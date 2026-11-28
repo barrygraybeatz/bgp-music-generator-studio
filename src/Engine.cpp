@@ -211,7 +211,7 @@ Mix mixFor(const Settings& s) {
     }
     return result;
 }
-bool exportWave(const std::filesystem::path& path, const Settings& s, const Pattern& pattern, const Kit* kit) {
+bool exportWave(const std::filesystem::path& path, const Settings& s, const Pattern& pattern, const Kit* kit, float masterGain) {
     if (!validPattern(s, pattern)) return false;
     constexpr int rate = 44100;
     const double step = rate * 15.0 / s.tempo;
@@ -243,7 +243,7 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     out.write("data",4); writeInt(out,frames*4,4,true);
     for (auto frame : audio)
         for (float sample : frame) {
-            const int level = int(std::clamp(sample, -1.0f, 1.0f) * 32767);
+            const int level = int(std::clamp(sample * masterGain, -1.0f, 1.0f) * 32767);
             writeInt(out,uint16_t(level),2,true);
         }
     out.close();

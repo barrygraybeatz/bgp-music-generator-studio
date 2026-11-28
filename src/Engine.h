@@ -31,6 +31,6 @@ Pattern generate(const Settings&);
 using Mix = std::array<std::array<double,2>,tracks>;
 Mix mixFor(const Settings&);
 bool exportMidi(const std::filesystem::path&, const Settings&, const Pattern&);
-bool exportWave(const std::filesystem::path&, const Settings&, const Pattern&, const Kit* = nullptr);
+bool exportWave(const std::filesystem::path&, const Settings&, const Pattern&, const Kit* = nullptr, float masterGain = 1.0f);
 double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre = 0);
 }

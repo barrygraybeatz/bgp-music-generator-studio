@@ -122,5 +122,54 @@ int main() {
             if (!library.readKit(entry.directory,error)) return 26;
         std::cout << "All 200 factory kits decoded through the application library reader\n";
     }
+    struct PlayHead final : juce::AudioPlayHead {
+        PositionInfo position;
+        juce::Optional<PositionInfo> getPosition() const override { return position; }
+    } head;
+    auto hosted = std::unique_ptr<juce::AudioProcessor>(createPluginFilter());
+    hosted->prepareToPlay(48000,256);
+    hosted->setPlayHead(&head);
+    hosted->getStateInformation(state);
+    xml = juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    xml->deleteAllChildElements();
+    xml->setAttribute("hostSync",true);
+    auto* note = xml->createNewChildElement("Note");
+    note->setAttribute("step",16);
+    note->setAttribute("length",1);
+    note->setAttribute("pitch",69);
+    note->setAttribute("velocity",110);
+    note->setAttribute("role",bgp::melody);
+    juce::AudioProcessor::copyXmlToBinary(*xml,restored);
+    hosted->setStateInformation(restored.getData(),int(restored.getSize()));
+    head.position.setBpm(120);
+    head.position.setIsPlaying(true);
+    head.position.setPpqPosition(4.0 - 128.0 / 24000.0);
+    hosted->processBlock(audio,midi);
+    if (audio.getMagnitude(0,128) != 0 || audio.getMagnitude(128,128) < 0.001f) return 27;
+    head.position.setPpqPosition(0.0);
+    hosted->processBlock(audio,midi);
+    if (audio.getMagnitude(0,256) != 0) return 28;
+    head.position.setBpm(60);
+    head.position.setPpqPosition(20.0 - 64.0 / 48000.0);
+    hosted->processBlock(audio,midi);
+    if (audio.getMagnitude(0,64) != 0 || audio.getMagnitude(64,192) < 0.001f) return 29;
+    head.position.setIsPlaying(false);
+    hosted->processBlock(audio,midi);
+    if (audio.getMagnitude(0,256) != 0) return 30;
+    head.position.setIsPlaying(true);
+    head.position.setPpqPosition(4.0);
+    hosted->processBlock(audio,midi);
+    const auto baseline = audio.getMagnitude(0,256);
+    auto* master = dynamic_cast<juce::AudioParameterFloat*>(hosted->getParameters()[0]);
+    if (!master || baseline < 0.001f) return 31;
+    master->setValueNotifyingHost(master->convertTo0to1(-12.0f));
+    for (int i = 0; i < 6; ++i) hosted->processBlock(audio,midi);
+    if (std::abs(audio.getMagnitude(0,256) / baseline - 0.25119f) > 0.005f) return 32;
+    hosted->getStateInformation(state);
+    xml = juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!xml || std::abs(xml->getDoubleAttribute("masterVolumeDb") + 12.0) > 0.01) return 33;
+    std::cout << "Master volume automation, smoothing, and saved value verified\n";
+    hosted->setPlayHead(nullptr);
+    std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";
 }

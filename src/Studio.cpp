@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 
 namespace {
 using namespace juce;
@@ -11,13 +12,17 @@ constexpr int maxNotes = 2048;
 class Studio final : public AudioProcessor {
 public:
     Studio() : AudioProcessor(BusesProperties().withOutput("Stereo", AudioChannelSet::stereo(), true)) {
+        addParameter(masterVolume = new AudioParameterFloat(
+            ParameterID{"masterVolume",1},"Master Volume",NormalisableRange<float>{-60.0f,6.0f,0.1f},0.0f));
         pattern = bgp::generate(settings);
         publish();
     }
     bgp::Settings settings;
     bgp::Pattern pattern;
-    std::atomic<bool> playing{false}, loop{true};
+    std::atomic<bool> playing{false}, loop{true}, hostSync{false};
     std::atomic<int> cursor{-1}, previewPad{-1};
+    AudioParameterFloat* masterVolume = nullptr;
+    float masterGain() const noexcept { return Decibels::decibelsToGain(masterVolume->get()); }
     bgp::Library library;
     File libraryRoot, kitFolder;
     std::array<File, 16> customSamples;
@@ -63,6 +68,8 @@ public:
         (void) bgp::voice(bgp::melody, 60, 0, 0, 0);
         resetPlayback();
         keys = {};
+        smoothedMaster.reset(rate,0.02);
+        smoothedMaster.setCurrentAndTargetValue(masterGain());
     }
     void releaseResources() override {}
     bool hasEditor() const override { return true; }
@@ -89,17 +96,45 @@ public:
                 applied = revision;
             }
         }
-        const double stepSize = rate * 15.0 / activeSettings.tempo;
-        const int64_t total = int64_t(stepSize * activeSettings.bars * 16);
+        double tempo = activeSettings.tempo;
+        bool run = playing.load();
+        bool hostDriven = false;
+        double hostStep = 0;
+        const int steps = activeSettings.bars * bgp::stepsPerBar;
+        if (hostSync.load()) {
+            if (auto* head = getPlayHead()) {
+                if (const auto position = head->getPosition()) {
+                    const auto bpm = position->getBpm();
+                    const auto ppq = position->getPpqPosition();
+                    if (bpm && ppq && std::isfinite(*bpm) && std::isfinite(*ppq)
+                        && *bpm >= 1 && *bpm <= 1000) {
+                        tempo = *bpm;
+                        run = position->getIsPlaying() && *ppq >= 0;
+                        hostDriven = true;
+                        hostStep = std::fmod(*ppq, steps / 4.0) * 4;
+                    }
+                }
+            }
+        }
+        const double stepSize = rate * 15.0 / tempo;
+        const int64_t total = std::max<int64_t>(1, std::llround(stepSize * steps));
+        if (hostDriven != wasHostDriven) resetPlayback();
+        wasHostDriven = hostDriven;
+        if (run && hostDriven) {
+            const auto target = std::min(total - 1, int64_t(std::llround(hostStep * stepSize)));
+            if (target < frame || tempo != lastTempo) first = 0;
+            frame = target;
+        }
+        lastTempo = tempo;
         const int requestedPad = previewPad.exchange(-1);
         if (requestedPad >= 0 && requestedPad < 16) {
             previewing = requestedPad;
             previewAge = 0;
         }
-        bool run = playing.load();
         if (!run) resetPlayback();
         auto event = midi.begin();
         const auto finish = midi.end();
+        smoothedMaster.setTargetValue(masterGain());
         auto* left = buffer.getWritePointer(0);
         auto* right = buffer.getWritePointer(1);
         for (int i = 0; i < buffer.getNumSamples(); ++i) {
@@ -137,7 +172,7 @@ public:
                 }
                 if (++frame >= total) {
                     resetPlayback();
-                    if (!loop.load()) { run = false; playing.store(false); }
+                    if (!hostDriven && !loop.load()) { run = false; playing.store(false); }
                 }
             }
             for (int pitch = 0; pitch < 128; ++pitch) {
@@ -160,8 +195,9 @@ public:
                 previewAge += 1 / rate;
                 if (previewAge >= (pad ? pad->mono.size() / pad->rate : 0.35)) previewing = -1;
             }
-            left[i] = float(std::clamp(value[0], -1.0, 1.0));
-            right[i] = float(std::clamp(value[1], -1.0, 1.0));
+            const auto master = smoothedMaster.getNextValue();
+            left[i] = float(std::clamp(value[0] * master, -1.0, 1.0));
+            right[i] = float(std::clamp(value[1] * master, -1.0, 1.0));
         }
         cursor.store(run ? int(frame / stepSize) : -1);
     }
@@ -182,6 +218,8 @@ public:
         }
         XmlElement xml("BGPProject");
         xml.setAttribute("version", 1);
+        xml.setAttribute("hostSync", hostSync.load());
+        xml.setAttribute("masterVolumeDb",double(masterVolume->get()));
         xml.setAttribute("libraryRoot", root.getFullPathName());
         xml.setAttribute("kitFolder", folder.getFullPathName());
         for (int i = 0; i < 16; ++i)
@@ -245,6 +283,10 @@ public:
             if (!selectedKit) selectedKit = std::make_unique<bgp::Kit>();
             library.readSample(customSamples[i], selectedKit->pads[i], error);
         }
+        hostSync.store(xml->getBoolAttribute("hostSync",false));
+        const double gainDb = xml->getDoubleAttribute("masterVolumeDb",0);
+        if (std::isfinite(gainDb))
+            masterVolume->setValueNotifyingHost(masterVolume->convertTo0to1(float(std::clamp(gainDb,-60.0,6.0))));
         settings = restored;
         pattern = std::move(notes);
         publishKit();
@@ -266,9 +308,12 @@ private:
     int count = 0, activeCount = 0;
     uint64_t revision = 0, applied = 0, patternRevision = 0, appliedPattern = 0;
     bgp::Mix mix{};
+    SmoothedValue<float> smoothedMaster{1.0f};
     int64_t frame = 0;
     double rate = 44100;
     int first = 0;
+    bool wasHostDriven = false;
+    double lastTempo = 0;
     void resetPlayback() { frame = 0; first = 0; }
 };
 
@@ -362,13 +407,35 @@ private:
     void timerCallback() override { repaint(); }
 };
 
+class MidiExportButton final : public TextButton {
+public:
+    MidiExportButton() : TextButton("MIDI") {}
+    std::function<void()> exportDrag;
+    void mouseDrag(const MouseEvent& event) override {
+        if (event.getDistanceFromDragStart() < 6 || dragged) return;
+        dragged = true;
+        setState(buttonNormal);
+        if (exportDrag) exportDrag();
+    }
+    void mouseDown(const MouseEvent& event) override {
+        dragged = false;
+        TextButton::mouseDown(event);
+    }
+    void mouseUp(const MouseEvent& event) override {
+        if (dragged) setState(buttonNormal);
+        TextButton::mouseUp(event);
+    }
+private:
+    bool dragged = false;
+};
+
 class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget {
 public:
     explicit Editor(Studio& p) : AudioProcessorEditor(p), studio(p), roll(p) {
         getLookAndFeel().setColour(TextButton::buttonColourId, Colour(0xff202020));
         getLookAndFeel().setColour(TextButton::textColourOffId, Colour(0xfff2f2f2));
-        for (auto* component : std::initializer_list<Component*>{&roll,&generate,&play,&stop,&loop,&key,
-             &scale,&bars,&tempo,&mode,&genre,&undo,&redo,&save,&load,&midi,&wave,&status,&openLibrary,&openDrums}) addAndMakeVisible(component);
+        for (auto* component : std::initializer_list<Component*>{&roll,&generate,&play,&stop,&loop,&hostSync,&key,
+             &scale,&bars,&tempo,&mode,&genre,&undo,&redo,&save,&load,&midi,&wave,&status,&master,&openLibrary,&openDrums}) addAndMakeVisible(component);
         for (auto* component : std::initializer_list<Component*>{&libraryTitle,&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit,&samplePad,&importSample,&preview,&libraryStatus})
             addChildComponent(component);
         for (int i = 0; i < 16; ++i) {
@@ -454,11 +521,34 @@ public:
             strip.mute.onClick = update;
             strip.solo.onClick = update;
         }
+        master.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
+        master.setTextBoxStyle(Slider::TextBoxBelow,false,72,19);
+        master.setTextValueSuffix(" dB");
+        master.setName("Master Volume");
+        master.setTooltip("Master Volume");
+        masterAttachment = std::make_unique<SliderParameterAttachment>(*studio.masterVolume,master);
         bars.setRange(4,32,1); bars.setTextValueSuffix(" bars");
         tempo.setRange(40,240,1); tempo.setTextValueSuffix(" BPM");
         syncSettings();
         loop.setToggleState(true,dontSendNotification);
         loop.onClick = [this] { studio.loop.store(loop.getToggleState()); };
+        hostSync.setVisible(!JUCEApplicationBase::isStandaloneApp());
+        hostSync.onClick = [this] {
+            studio.playing.store(false);
+            studio.hostSync.store(hostSync.getToggleState());
+        };
+        midi.setTooltip("Click to save MIDI, or drag it into your DAW");
+        midi.exportDrag = [this] {
+            auto file = std::make_shared<TemporaryFile>(".mid");
+            auto path = std::filesystem::u8path(file->getFile().getFullPathName().toStdString());
+            if (!bgp::exportMidi(path,studio.settings,studio.pattern)) {
+                status.setText("MIDI drag file could not be written",dontSendNotification);
+                return;
+            }
+            if (!DragAndDropContainer::performExternalDragDropOfFiles({file->getFile().getFullPathName()},
+                    false,&midi,[file] {}))
+                status.setText("MIDI drag unavailable. Click MIDI to save a file.",dontSendNotification);
+        };
         generate.setColour(TextButton::buttonColourId,Colour(0xff8b0000));
         roll.beforeEdit = [this] { checkpoint(); };
         undo.onClick = [this] { restoreHistory(history, future); };
@@ -477,7 +567,7 @@ public:
         };
         play.onClick = [this] { studio.playing.store(true); };
         stop.onClick = [this] { studio.playing.store(false); };
-        for (auto* button : {&save,&load,&midi,&wave})
+        for (auto* button : std::initializer_list<TextButton*>{&save,&load,&midi,&wave})
             button->onClick = [this,button] { selectFile(button); };
         setResizable(true,true);
         setResizeLimits(800,500,3200,2000);
@@ -508,16 +598,19 @@ public:
     }
     void resized() override {
         auto area = getLocalBounds().reduced(20);
-        area.removeFromTop(96);
+        auto header = area.removeFromTop(96);
+        master.setBounds(header.removeFromRight(91).reduced(4));
         auto settings = area.removeFromTop(38);
         int columns = 6;
         for (auto* component : std::initializer_list<Component*>{&mode,&genre,&key,&scale,&bars,&tempo})
             component->setBounds(settings.removeFromLeft(settings.getWidth() / columns--).reduced(3));
         auto tools = area.removeFromTop(60);
-        generate.setBounds(tools.withSizeKeepingCentre(200,48));
+        auto generateBounds = tools.withSizeKeepingCentre(std::min(200,tools.getWidth() - 630),48);
+        generate.setBounds(generateBounds);
         for (auto* component : std::initializer_list<Component*>{&play,&stop,&loop,&undo,&redo})
-            component->setBounds(tools.removeFromLeft(50).reduced(1,9));
-        for (auto* component : {&wave,&midi,&load,&save})
+            component->setBounds(tools.removeFromLeft(47).reduced(1,9));
+        if (hostSync.isVisible()) hostSync.setBounds(tools.removeFromLeft(75).reduced(1,9));
+        for (auto* component : std::initializer_list<TextButton*>{&wave,&midi,&load,&save})
             component->setBounds(tools.removeFromRight(68).reduced(2,9));
         status.setBounds(area.removeFromBottom(25));
         auto navigation = area.removeFromTop(35);
@@ -709,6 +802,7 @@ private:
         syncSettings();
     }
     void syncSettings() {
+        hostSync.setToggleState(studio.hostSync.load(),dontSendNotification);
         genre.setSelectedId(studio.settings.genre + 1,dontSendNotification);
         key.setSelectedId(studio.settings.key + 1,dontSendNotification);
         scale.setSelectedId(studio.settings.scale + 1,dontSendNotification);
@@ -740,7 +834,7 @@ private:
                 if (button == &midi || button == &wave) {
                     auto path = std::filesystem::u8path(file.getFullPathName().toStdString());
                     success = button == &midi ? bgp::exportMidi(path,studio.settings,studio.pattern)
-                                              : bgp::exportWave(path,studio.settings,studio.pattern,studio.selectedKit.get());
+                                              : bgp::exportWave(path,studio.settings,studio.pattern,studio.selectedKit.get(),studio.masterGain());
                 } else if (reading) {
                     MemoryBlock data;
                     if (file.getSize() <= 1048576 && file.loadFileAsData(data)
@@ -762,10 +856,12 @@ private:
     Studio& studio;
     Roll roll;
     TextButton generate{"GENERATE MIDI"}, play{"Play"}, stop{"Stop"}, save{"Save"},
-               load{"Load"}, midi{"MIDI"}, wave{"WAV"}, undo{"Undo"}, redo{"Redo"};
-    ToggleButton loop{"Loop"};
+               load{"Load"}, wave{"WAV"}, undo{"Undo"}, redo{"Redo"};
+    MidiExportButton midi;
+    ToggleButton loop{"Loop"}, hostSync{"Host Sync"};
     ComboBox key, scale, mode, genre;
-    Slider bars, tempo;
+    Slider bars, tempo, master;
+    std::unique_ptr<SliderParameterAttachment> masterAttachment;
     Label status;
     std::unique_ptr<FileChooser> chooser;
 };
