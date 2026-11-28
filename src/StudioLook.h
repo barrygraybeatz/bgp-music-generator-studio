@@ -6,29 +6,29 @@ class StudioLook final : public juce::LookAndFeel_V4 {
 public:
     StudioLook() {
         using namespace juce;
-        setColour(TextButton::buttonColourId,Colour(0xff202723));
+        setColour(TextButton::buttonColourId,Colour(0xff171717));
         setColour(TextButton::textColourOffId,ink);
         setColour(TextButton::textColourOnId,Colour(0xfff6f8ee));
-        setColour(ComboBox::backgroundColourId,Colour(0xff141816));
+        setColour(ComboBox::backgroundColourId,Colour(0xff080808));
         setColour(ComboBox::outlineColourId,edge);
         setColour(ComboBox::arrowColourId,ink);
         setColour(ComboBox::textColourId,Colour(0xfff6f8ee));
-        setColour(PopupMenu::backgroundColourId,Colour(0xff171c19));
+        setColour(PopupMenu::backgroundColourId,Colour(0xff0c0c0c));
         setColour(PopupMenu::highlightedBackgroundColourId,Colour(0xff344d24));
-        setColour(TextEditor::backgroundColourId,Colour(0xff141816));
+        setColour(TextEditor::backgroundColourId,Colour(0xff080808));
         setColour(TextEditor::outlineColourId,edge);
         setColour(TextEditor::textColourId,Colour(0xfff6f8ee));
         setColour(Label::textColourId,Colour(0xfff6f8ee));
         setColour(Slider::textBoxOutlineColourId,edge);
-        setColour(Slider::textBoxBackgroundColourId,Colour(0xff141816));
+        setColour(Slider::textBoxBackgroundColourId,Colour(0xff080808));
         setColour(Slider::textBoxTextColourId,ink);
         setColour(Slider::thumbColourId,Colour(0xffc1f568));
-        setColour(Slider::trackColourId,Colour(0xff738970));
+        setColour(Slider::trackColourId,Colour(0xff686868));
         setColour(ToggleButton::textColourId,ink);
         setColour(ToggleButton::tickColourId,ink);
-        setColour(ListBox::backgroundColourId,Colour(0xff171c19));
+        setColour(ListBox::backgroundColourId,Colour(0xff0c0c0c));
     }
-    const juce::Colour ink{0xfff1f3e8}, edge{0xff4d5d51};
+    const juce::Colour ink{0xfff1f3e8}, edge{0xff4e4e4e};
     void drawButtonBackground(juce::Graphics& g, juce::Button& button, const juce::Colour& colour,
                               bool highlighted, bool down) override {
         using namespace juce;
@@ -69,7 +69,7 @@ public:
         g.setGradientFill(ColourGradient(Colour(0xffd0ff70),box.getTopLeft(),Colour(0xff658959),box.getBottomRight(),false));
         g.fillEllipse(box);
         const auto face = box.reduced(d*0.07f);
-        g.setGradientFill(ColourGradient(Colour(0xff39443b),face.getTopLeft(),Colour(0xff171d19),face.getBottomRight(),false));
+        g.setGradientFill(ColourGradient(Colour(0xff343434),face.getTopLeft(),Colour(0xff090909),face.getBottomRight(),false));
         g.fillEllipse(face);
         const auto centre = face.getCentre();
         const auto angle = start + position*(end-start);

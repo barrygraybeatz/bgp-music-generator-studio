@@ -353,7 +353,7 @@ public:
         studio.publish();
     }
     void paint(Graphics& g) override {
-        g.fillAll(Colour(0xff141816));
+        g.fillAll(Colour(0xff080808));
         const auto area = grid();
         const float step = float(area.getWidth()) / (studio.settings.bars * 16);
         const float row = float(area.getHeight()) / pitches;
@@ -368,25 +368,25 @@ public:
             const int bottom = area.getY() + int((i+1)*row);
             const int height = bottom-y;
             const bool black = String(names[pitch % 12]).endsWithChar('#');
-            g.setColour(Colour(black ? 0xff141816 : 0xff252e28));
+            g.setColour(Colour(black ? 0xff080808 : 0xff222222));
             g.fillRect(area.getX(),y,area.getWidth(),height);
-            g.setColour(Colour(0xff313b33));
+            g.setColour(Colour(0xff303030));
             g.drawHorizontalLine(y,float(area.getX()),float(area.getRight()));
             g.setColour(Colour(0xffe5e9de));
             g.fillRect(0,y,area.getX()-1,height);
             if (black) {
-                g.setColour(Colour(0xff252e28));
+                g.setColour(Colour(0xff222222));
                 g.fillRect(0,y,area.getX()*2/3,height);
             }
             if (pitch % 12 == 0) {
-                g.setColour(Colour(0xff252e28));
+                g.setColour(Colour(0xff222222));
                 g.setFont(FontOptions(float(std::max(8,std::min(height+1,13)))).withStyle("Bold"));
                 g.drawText("C" + String(pitch/12-1),2,y,area.getX()-6,height,Justification::centredRight);
             }
         }
         for (int i = 0; i < studio.settings.bars * 16; i += std::max(1,std::min(4,division))) {
             const int x = area.getX()+int(i*step);
-            g.setColour(Colour(i%16 == 0 ? 0xff758b72 : i%4 == 0 ? 0xff455048 : 0xff292f29));
+            g.setColour(Colour(i%16 == 0 ? 0xff777777 : i%4 == 0 ? 0xff3d3d3d : 0xff242424));
             g.drawVerticalLine(x,float(area.getY()),float(getHeight()));
             if (i%16 == 0) {
                 g.setColour(Colour(0xfff1f3e8));
@@ -394,7 +394,7 @@ public:
                 g.drawText(String(i/16+1),x+3,0,25,area.getY(),Justification::centredLeft);
             }
         }
-        g.setColour(Colour(0xff4d5d51));
+        g.setColour(Colour(0xff4e4e4e));
         g.drawHorizontalLine(area.getBottom(),0,float(getWidth()));
         g.drawText("VEL",0,area.getBottom(),area.getX(),getHeight()-area.getBottom(),Justification::centred);
         for (size_t i = 0; i < studio.pattern.size(); ++i) {
@@ -604,7 +604,7 @@ public:
         for (int i = 0; i < 16; ++i) {
             auto& pad = pads[i];
             pad.setButtonText(String(i + 1) + "  " + padNames[i]);
-            pad.setColour(TextButton::buttonColourId,Colour(0xff252e28));
+            pad.setColour(TextButton::buttonColourId,Colour(0xff222222));
             pad.setColour(TextButton::buttonOnColourId,Colour(0xff344d24));
             pad.onClick = [this,i] { samplePad.setSelectedId(i + 1); triggerPad(i); };
             addChildComponent(pad);
@@ -759,7 +759,7 @@ public:
         sampleDrop.setColour(TextButton::buttonColourId,Colour(0xff344d24));
     }
     void fileDragExit(const StringArray&) override {
-        sampleDrop.setColour(TextButton::buttonColourId,Colour(0xff202723));
+        sampleDrop.setColour(TextButton::buttonColourId,Colour(0xff171717));
     }
     void filesDropped(const StringArray& files,int x,int y) override {
         fileDragExit(files);
@@ -773,7 +773,7 @@ public:
         loadReference(File(files[0]));
     }
     void paint(Graphics& g) override {
-        g.fillAll(Colour(0xff0e100f));
+        g.fillAll(Colour(0xff000000));
         Graphics::ScopedSaveState state(g);
         g.addTransform(AffineTransform::scale(getWidth()/1600.0f,getHeight()/1000.0f));
         panel(g,{5,5,1590,96});
@@ -898,9 +898,9 @@ private:
         return box.toFloat().transformedBy(AffineTransform::scale(getWidth()/1600.0f,getHeight()/1000.0f)).getSmallestIntegerContainer();
     }
     static void panel(Graphics& g,Rectangle<float> box) {
-        g.setGradientFill(ColourGradient(Colour(0xff252e28),0,box.getY(),Colour(0xff151a17),0,box.getBottom(),false));
+        g.setGradientFill(ColourGradient(Colour(0xff222222),0,box.getY(),Colour(0xff070707),0,box.getBottom(),false));
         g.fillRoundedRectangle(box,7);
-        g.setColour(Colour(0xff4d5d51));
+        g.setColour(Colour(0xff4e4e4e));
         g.drawRoundedRectangle(box.reduced(0.7f),7,1.2f);
     }
     static void caption(Graphics& g,const String& text,Rectangle<int> box,float height,
@@ -913,7 +913,7 @@ private:
         roll.tool=selected;
         int index=0;
         for (auto* control : {&draw,&select,&erase})
-            control->setColour(TextButton::buttonColourId,Colour(index++==selected ? 0xff344d24 : 0xff202723));
+            control->setColour(TextButton::buttonColourId,Colour(index++==selected ? 0xff344d24 : 0xff171717));
     }
     void updatePresets() {
         int row=0;
@@ -922,14 +922,14 @@ private:
             const bool match=button.getButtonText().containsIgnoreCase(search.getText());
             button.setVisible(match);
             if (match) button.setBounds(scaled({34,434+row++*43,266,37}));
-            button.setColour(TextButton::buttonColourId,Colour(sound.getSelectedId()==i+1 ? 0xff344d24 : 0xff202723));
+            button.setColour(TextButton::buttonColourId,Colour(sound.getSelectedId()==i+1 ? 0xff344d24 : 0xff171717));
         }
         repaint();
     }
     void selectTab(int tab) {
         activeTab=tab;
         for (int i=0;i<int(nav.size());++i)
-            nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==activeTab ? 0xff344d24 : 0xff202723));
+            nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==activeTab ? 0xff344d24 : 0xff171717));
         const int modes[]={1,2,3,4,0,0,5,1,0,6,7,0,0,0,0,0,0};
         if (modes[tab]) mode.setSelectedId(modes[tab],dontSendNotification);
         setWorkspace(tab==12 ? 1 : tab==8 ? 2 : tab==13 ? 3 : tab==16 ? 4 : 0);
@@ -1006,9 +1006,9 @@ private:
     }
     void drawWaveform(Graphics& g) {
         if (waveform.isEmpty()) return;
-        g.setColour(Colour(0xff141816));
+        g.setColour(Colour(0xff080808));
         g.fillRect(waveform);
-        g.setColour(Colour(0xff546658));
+        g.setColour(Colour(0xff555555));
         g.drawRect(waveform);
         const auto pad = samplePad.getSelectedId() - 1;
         if (!studio.selectedKit || pad < 0 || pad >= 16
