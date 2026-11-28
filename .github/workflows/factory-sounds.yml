@@ -1,6 +1,15 @@
 name: Factory Sound Library
 on:
   workflow_dispatch:
+    inputs:
+      desktop_run:
+        description: Successful desktop build run ID
+        required: true
+        default: '46096670423'
+      release_tag:
+        description: Tag for the development downloads
+        required: true
+        default: desktop-development-downloads
 permissions:
   contents: write
   actions: read
@@ -30,15 +39,17 @@ jobs:
       - name: Publish downloads
         env:
           GH_TOKEN: ${{ github.token }}
+          DESKTOP_RUN: ${{ inputs.desktop_run }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          gh run download 46096670423 -n BGP-Windows-development -D dist/windows
-          gh run download 46096670423 -n BGP-macOS-development -D dist/macos
+          gh run download "$DESKTOP_RUN" -n BGP-Windows-development -D dist/windows
+          gh run download "$DESKTOP_RUN" -n BGP-macOS-development -D dist/macos
           (cd dist/windows && sha256sum -c BGP_Windows_SHA256SUMS.txt)
           unzip -tq dist/macos/BGP-macOS-development.zip
           mv dist/windows/BGP_Music_Generator_Studio_Windows_Development.zip .
           mv dist/macos/BGP-macOS-development.zip BGP_Music_Generator_Studio_macOS_Development.zip
           sha256sum BGP_Factory_Sound_Library_v1.0.zip BGP_Music_Generator_Studio_Windows_Development.zip BGP_Music_Generator_Studio_macOS_Development.zip > BGP_SHA256SUMS.txt
-          gh release create desktop-development-downloads \
+          gh release create "$RELEASE_TAG" \
             BGP_Factory_Sound_Library_v1.0.zip \
             BGP_Music_Generator_Studio_Windows_Development.zip \
             BGP_Music_Generator_Studio_macOS_Development.zip \

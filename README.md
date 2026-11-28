@@ -1,5 +1,13 @@
 # B-G-P Music Generator Studio
 
+## Editor preview
+
+![B-G-P editor with the reference layout and the sample drop strip](Documentation/images/approved-layout-preview.png)
+
+### Generate from a sample
+
+Drop a WAV or AIFF on the bottom strip, or click the strip and browse. Choose a genre, verify or edit the estimated BPM, then choose Melody, Bassline, or Drum pattern and click **Generate from sample**. A detected pitch can set the key for melody and bass. A sample without a clear pulse uses the current BPM until you set a different value. For playing a custom drum sample directly, drop it on an individual pad in **Drum Machine**.
+
 ## Downloads
 
 | Download | Contents |

@@ -80,7 +80,7 @@ int main() {
     xml->setAttribute("kitFolder", kit.getFullPathName());
     juce::AudioProcessor::copyXmlToBinary(*xml, restored);
     plugin->setStateInformation(restored.getData(), int(restored.getSize()));
-    if (!click("Drum Machine") || !click("1  Kick")) return 16;
+    if (!click("DRUM MACHINE") || !click("1  Kick")) return 16;
     plugin->processBlock(audio, midi);
     if (std::abs(audio.getSample(0,0) - 0.0275f) > 0.001f) return 17;
     plugin->getStateInformation(state);
@@ -115,6 +115,42 @@ int main() {
     bgp::Sample renderedSound;
     if (!library.readSample(rendered,renderedSound,error)
         || std::abs(renderedSound.at(0) - 0.0275 / std::sqrt(2.0)) > 0.001) return 24;
+    if (!click("HOME") || !drag->isInterestedInFileDrag({aiff.getFullPathName()})) return 34;
+    drag->filesDropped({aiff.getFullPathName()},115,925);
+    juce::Slider* bpm=nullptr;
+    juce::ComboBox* output=nullptr;
+    for (auto* component : editor->getChildren()) {
+        if (component->getName()=="Sample BPM") bpm=dynamic_cast<juce::Slider*>(component);
+        if (component->getName()=="Sample output") output=dynamic_cast<juce::ComboBox*>(component);
+    }
+    if (!bpm || !output) return 35;
+    bpm->setValue(127,juce::dontSendNotification);
+    const int sampleRoles[]={bgp::melody,bgp::bass,bgp::drums};
+    for (int i=0;i<3;++i) {
+        output->setSelectedId(i+1,juce::dontSendNotification);
+        if (!click("Generate from sample")) return 36;
+        plugin->getStateInformation(state);
+        xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+        if (!xml || xml->getIntAttribute("tempo")!=127 || xml->getNumChildElements()==0) return 37;
+        for (auto* child : xml->getChildIterator())
+            if (child->getIntAttribute("role")!=sampleRoles[i]) return 38;
+    }
+    std::cout << "Sample drop and BPM-driven melody, bass, and drum generation passed\n";
+    if (auto screenshot=juce::SystemStats::getEnvironmentVariable("BGP_EDITOR_PREVIEW",{}); screenshot.isNotEmpty()) {
+        for (auto* component : editor->getChildren()) {
+            if (component->getName()=="Genre") dynamic_cast<juce::ComboBox*>(component)->setSelectedId(2,juce::sendNotificationSync);
+            if (component->getName()=="Scale") dynamic_cast<juce::ComboBox*>(component)->setSelectedId(2,juce::dontSendNotification);
+            if (component->getName()=="Bars") dynamic_cast<juce::Slider*>(component)->setValue(8,juce::dontSendNotification);
+        }
+        if (!click("HOME") || !click("GENERATE MIDI")) return 39;
+        output->setSelectedId(1,juce::dontSendNotification);
+        const auto image=editor->createComponentSnapshot(editor->getLocalBounds());
+        auto file=juce::File(screenshot);
+        if (file.existsAsFile() && !file.deleteFile()) return 40;
+        auto stream=file.createOutputStream();
+        juce::PNGImageFormat png;
+        if (!stream || !png.writeImageToStream(image,*stream)) return 41;
+    }
     if (auto factoryRoot = juce::SystemStats::getEnvironmentVariable("BGP_VERIFY_FACTORY_ROOT",{}); factoryRoot.isNotEmpty()) {
         auto factory = bgp::Library::scan(juce::File(factoryRoot));
         if (factory.size() != 200) return 25;

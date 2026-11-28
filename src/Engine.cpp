@@ -61,6 +61,11 @@ bool valid(const Settings& s) {
     return s.key >= 0 && s.key < 12 && s.scale >= 0 && s.scale < int(scales.size())
         && s.bars >= 4 && s.bars <= 32 && s.tempo >= 40 && s.tempo <= 240
         && s.density >= 0 && s.density <= 100 && s.mask <= 63 && s.genre >= 0 && s.genre < 40
+        && s.complexity >= -1 && s.complexity <= 100 && s.octave >= 2 && s.octave <= 6
+        && s.velocity >= 1 && s.velocity <= 100 && s.length >= 25 && s.length <= 100
+        && s.sound >= -1 && s.sound <= 3
+        && s.swing >= 0 && s.swing <= 100 && s.groove >= 0 && s.groove <= 100
+        && s.humanize >= 0 && s.humanize <= 100 && s.randomness >= 0 && s.randomness <= 100
         && s.muted <= 63 && s.solo <= 63
         && std::all_of(s.gain.begin(),s.gain.end(),[](int n) { return n >= 0 && n <= 150; })
         && std::all_of(s.pan.begin(),s.pan.end(),[](int n) { return n >= -100 && n <= 100; });
@@ -76,9 +81,21 @@ Pattern generate(const Settings& s) {
     std::mt19937 random(s.seed);
     const auto& scale = scales[s.scale];
     auto degree = [&](int d) { return s.key + scale[d % scale.size()] + 12 * (d / scale.size()); };
+    std::mt19937 expression(s.seed ^ 0xe5e0b611u);
     auto note = [&](int role, int step, int length, int pitch, int velocity) {
-        if (s.mask & (1u << role))
-            out.push_back({step, length, pitch, velocity, role});
+        if (!(s.mask & (1u << role))) return;
+        const int lastStep = (step / 16 + 1)*16-1;
+        if (role != chords && step % 4 == 2 && s.swing >= 50) step = std::min(step+1,lastStep);
+        if (role < drums) {
+            pitch = std::clamp(pitch + 12*(s.octave-4),0,127);
+            length = std::max(1,length*s.length/100);
+        } else if (step % 4 == 0) {
+            velocity += s.groove/8;
+        }
+        const int spread = s.humanize/5;
+        if (spread) velocity += int(expression() % (2*spread+1))-spread;
+        out.push_back({step,std::min(length,lastStep-step+1),pitch,
+                       std::clamp(velocity*s.velocity/100,1,127),role});
     };
     const int progressions[][4] = {{0,3,4,0},{0,5,3,4},{0,4,5,3},{0,2,3,4}};
     const auto& genre = genres[s.genre];
@@ -86,12 +103,15 @@ Pattern generate(const Settings& s) {
     for (int bar = 0; bar < s.bars; ++bar) {
         const int start = bar * 16;
         const int root = progression[bar % 4];
-        for (int tone = 0; tone < (s.density >= 66 ? 4 : 3); ++tone)
+        for (int tone = 0; tone < ((s.complexity < 0 ? s.density : s.complexity) >= 66 ? 4 : 3); ++tone)
             note(chords, start, 15, 48 + degree(root + tone * 2), 70 + tone * 3);
         for (int step = 0; step < 16; step += genre.subdivision) {
             const auto choice = random();
-            if (step == 0 || int(choice % 100) < s.density + genre.melodyBias)
-                note(melody, start + step, std::min(genre.subdivision, 16 - step), 60 + degree(root + 2 * (choice % 3)), 77 + choice % 23);
+            if (step == 0 || int(choice % 100) < s.density + genre.melodyBias) {
+                const int offset = s.randomness && int(expression()%100)<s.randomness
+                    ? int(expression()%scale.size()) : 2*int(choice%3);
+                note(melody,start+step,std::min(genre.subdivision,16-step),60+degree(root+offset),77+choice%23);
+            }
             if (step == 6 || (step == 14 && s.density > 50))
                 note(counter, start + step, 2, 72 + degree(root + 2), 63);
             if (step == 0 || step == 8 || (step == 14 && s.density > 70))
@@ -108,7 +128,14 @@ Pattern generate(const Settings& s) {
     }
     return out;
 }
-double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre) {
+int genreSound(int genre) {
+    constexpr int patches[] = {
+        0,1,0,1,0,0,2,2,1,1,3,1,2,1,2,2,2,0,3,3,
+        3,3,3,1,3,1,1,1,0,0,2,2,3,2,1,2,2,2,0,3
+    };
+    return patches[std::clamp(genre,0,39)];
+}
+double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre, int sound) {
     constexpr double tau = 6.283185307179586;
     if (role >= drums) {
         double decay = pitch == 36 ? 19 : 38;
@@ -123,11 +150,7 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
         for (int p = 0; p < 128; ++p) table[p] = 440 * std::pow(2.0, (p - 69) / 12.0);
         return table;
     }();
-    constexpr int patches[] = {
-        0,1,0,1,0,0,2,2,1,1,3,1,2,1,2,2,2,0,3,3,
-        3,3,3,1,3,1,1,1,0,0,2,2,3,2,1,2,2,2,0,3
-    };
-    const int patch = role == bass ? 1 : patches[genre];
+    const int patch = role == bass ? 1 : sound >= 0 ? sound : genreSound(genre);
     const double phase = tau * frequencies[pitch] * age;
     const auto fundamental = std::sin(phase);
     double sample = fundamental;
@@ -230,7 +253,7 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
         for (int i = onset; i < end; ++i) {
             double age = double(i - onset) / rate;
             double sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
-                                : voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre);
+                                : voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre,s.sound);
             for (int channel = 0; channel < 2; ++channel)
                 audio[i][channel] += float(sample * mix[n.role][channel]);
         }

@@ -1,6 +1,11 @@
 name: Publish standalone downloads
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Tag with the desktop download archives
+        required: true
+        default: desktop-development-downloads
 permissions:
   contents: write
 jobs:
@@ -11,8 +16,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          tag=desktop-development-downloads
+          tag="$RELEASE_TAG"
           gh release download "$tag" --pattern 'BGP_Music_Generator_Studio_*_Development.zip' --pattern BGP_SHA256SUMS.txt
           grep 'BGP_Music_Generator_Studio_' BGP_SHA256SUMS.txt | sha256sum -c -
           mkdir windows macos

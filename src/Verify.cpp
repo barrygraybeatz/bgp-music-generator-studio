@@ -1,4 +1,6 @@
 #include "Engine.h"
+#include "SampleAnalysis.h"
+#include <cmath>
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -34,6 +36,18 @@ int main(int argc, char** argv) {
         if (pattern.empty() || !std::all_of(pattern.begin(), pattern.end(),
                 [&](auto note) { return valid(profile, note); })) return 6;
     }
+    Sample pulse;
+    pulse.mono.resize(44100*6);
+    for (int onset=0;onset<int(pulse.mono.size());onset+=22050)
+        for (int i=0;i<1200;++i)
+            pulse.mono[onset+i]=float(std::sin(0.35*i)*(1.0-i/1200.0));
+    if (std::abs(analyseSample(pulse).tempo-120)>1) return 7;
+    Sample tone;
+    tone.mono.resize(44100);
+    for (size_t i=0;i<tone.mono.size();++i)
+        tone.mono[i]=float(0.5*std::sin(6.28318530718*440*i/44100));
+    if (analyseSample(tone).pitch!=69 || analyseSample(tone).tempo!=0) return 8;
+    std::cout << "Reference sample tempo and pitch tests passed\n";
     Settings s;
     auto pattern = generate(s);
     auto target = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::current_path();
