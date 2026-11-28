@@ -132,8 +132,10 @@ int main() {
         plugin->getStateInformation(state);
         xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
         if (!xml || xml->getIntAttribute("tempo")!=127 || xml->getNumChildElements()==0) return 37;
+        int matching=0;
         for (auto* child : xml->getChildIterator())
-            if (child->getIntAttribute("role")!=sampleRoles[i]) return 38;
+            if (child->getIntAttribute("role")==sampleRoles[i]) ++matching;
+        if (!matching || xml->getIntAttribute("mask")!=int(bgp::roleBit(sampleRoles[i]))) return 38;
     }
     std::cout << "Sample drop and BPM-driven melody, bass, and drum generation passed\n";
     if (auto screenshot=juce::SystemStats::getEnvironmentVariable("BGP_EDITOR_PREVIEW",{}); screenshot.isNotEmpty()) {
@@ -177,6 +179,92 @@ int main() {
             if (!library.readKit(entry.directory,error)) return 26;
         std::cout << "All 200 factory kits decoded through the application library reader\n";
     }
+    auto routed=std::unique_ptr<juce::AudioProcessor>(createPluginFilter());
+    routed->prepareToPlay(48000,256);
+    routed->getStateInformation(state);
+    xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    xml->deleteAllChildElements();
+    xml->setAttribute("key",3);
+    xml->setAttribute("scale",1);
+    const int pitches[]{63,66,70,39,36,64,75};
+    for (int role=0;role<bgp::tracks;++role) {
+        auto* note=xml->createNewChildElement("Note");
+        note->setAttribute("step",0);
+        note->setAttribute("length",2);
+        note->setAttribute("pitch",pitches[role]);
+        note->setAttribute("velocity",80);
+        note->setAttribute("role",role);
+    }
+    juce::AudioProcessor::copyXmlToBinary(*xml,restored);
+    routed->setStateInformation(restored.getData(),int(restored.getSize()));
+    std::unique_ptr<juce::AudioProcessorEditor> routedEditor(routed->createEditor());
+    auto routeClick=[&](const char* name) {
+        for (auto* member:routedEditor->getChildren())
+            if (auto* b=dynamic_cast<juce::Button*>(member); b && b->getButtonText()==name && b->isVisible() && b->isEnabled()) {
+                if (b->getClickingTogglesState()) b->setToggleState(!b->getToggleState(),juce::dontSendNotification);
+                if (!b->onClick) return false;
+                b->onClick();
+                return true;
+            }
+        return false;
+    };
+    const auto mix=bgp::mixFor(bgp::Settings{});
+    auto matches=[&](unsigned mask) {
+        for (int i=0;i<256;++i) {
+            double expected=0;
+            for (int role=0;role<bgp::tracks;++role)
+                if (mask & bgp::roleBit(role))
+                    expected+=bgp::voice(role,pitches[role],i/48000.0,0,80.0/127,0,role==bgp::synth?0:-1)*mix[role][0];
+            if (std::abs(audio.getSample(0,i)-expected)>0.00002) return false;
+        }
+        return true;
+    };
+    const char* tabs[]={"MIDI / PIANO ROLL","DRUM GEN","PERCUSSION","SYNTH"};
+    const unsigned masks[]={bgp::midiRoles,bgp::roleBit(bgp::drums),bgp::roleBit(bgp::percussion),bgp::roleBit(bgp::synth)};
+    for (int i=0;i<4;++i) {
+        if (!routeClick(tabs[i])) return 46;
+        routed->processBlock(audio,midi);
+        if (!matches(0)) return 47;
+        if (!routeClick("Play")) return 48;
+        routed->processBlock(audio,midi);
+        if (!matches(masks[i])) return 49;
+    }
+    if (!routeClick("Stop") || !routeClick("Play All")) return 50;
+    routed->processBlock(audio,midi);
+    if (!matches(bgp::allRoles)) return 51;
+    if (!routeClick("EFFECTS") || !routeClick("Enable Synth Effects") || !routeClick("Play")) return 52;
+    routed->processBlock(audio,midi);
+    if (matches(bgp::roleBit(bgp::synth)) || audio.getMagnitude(0,256)<0.001f) return 53;
+    if (!routeClick("DRUM GEN") || !routeClick("Play")) return 54;
+    routed->processBlock(audio,midi);
+    if (!matches(bgp::roleBit(bgp::drums))) return 55;
+    if (!routeClick("PERCUSSION") || !routeClick("Play")) return 62;
+    routed->processBlock(audio,midi);
+    if (!matches(bgp::roleBit(bgp::percussion))) return 63;
+    if (!routeClick("MIDI / PIANO ROLL") || !routeClick("Play")) return 64;
+    routed->processBlock(audio,midi);
+    if (!matches(bgp::midiRoles)) return 65;
+    if (!routeClick("EFFECTS") || !routeClick("Enable Synth Effects") || !routeClick("Play")) return 66;
+    routed->processBlock(audio,midi);
+    if (!matches(bgp::roleBit(bgp::synth))) return 67;
+    if (!routeClick("SYNTH") || !routeClick("Regenerate Sound")) return 56;
+    routed->getStateInformation(state);
+    xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!xml || xml->getIntAttribute("synthSound")!=1) return 57;
+    for (auto* note:xml->getChildIterator())
+        if (note->getIntAttribute("step")!=0 || note->getIntAttribute("pitch")!=pitches[note->getIntAttribute("role")])
+            return 58;
+    if (!routeClick("MIDI / PIANO ROLL") || !routeClick("REGEN MIDI")) return 59;
+    routed->getStateInformation(state);
+    xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!xml || xml->getIntAttribute("key")!=3 || xml->getIntAttribute("scale")!=1
+        || xml->getIntAttribute("synthSound")!=1) return 60;
+    for (auto* note:xml->getChildIterator()) {
+        const auto role=note->getIntAttribute("role");
+        const auto step=(bgp::midiRoles & bgp::roleBit(role)) ? 16 : 0;
+        if (note->getIntAttribute("step")!=step || note->getIntAttribute("pitch")!=pitches[role]) return 61;
+    }
+    std::cout << "Independent MIDI, drums, percussion and synth playback, Play All, synth-only effects, and separate regeneration passed\n";
     struct PlayHead final : juce::AudioPlayHead {
         PositionInfo position;
         juce::Optional<PositionInfo> getPosition() const override { return position; }

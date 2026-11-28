@@ -18,13 +18,13 @@ int main(int argc, char** argv) {
                 for (auto n : pattern) {
                     if (!valid(s, n)) return 1;
                     seen |= 1u << n.role;
-                    if (n.role < drums) {
+                    if (!rhythmic(n.role)) {
                         int pitch = (n.pitch + 12 - key) % 12;
                         if (std::find(scales[scale].begin(), scales[scale].end(), pitch)
                             == scales[scale].end()) return 2;
                     }
                 }
-                if (seen != 63) return 3;
+                if (seen != allRoles) return 3;
                 s.mask = 1u << melody;
                 for (auto n : generate(s)) if (n.role != melody) return 4;
             }

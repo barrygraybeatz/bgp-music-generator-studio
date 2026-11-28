@@ -60,13 +60,15 @@ int genreTempo(int genre) { return genres[std::clamp(genre,0,39)].tempo; }
 bool valid(const Settings& s) {
     return s.key >= 0 && s.key < 12 && s.scale >= 0 && s.scale < int(scales.size())
         && s.bars >= 4 && s.bars <= 32 && s.tempo >= 40 && s.tempo <= 240
-        && s.density >= 0 && s.density <= 100 && s.mask <= 63 && s.genre >= 0 && s.genre < 40
+        && s.density >= 0 && s.density <= 100 && s.mask <= allRoles && s.genre >= 0 && s.genre < 40
         && s.complexity >= -1 && s.complexity <= 100 && s.octave >= 2 && s.octave <= 6
         && s.velocity >= 1 && s.velocity <= 100 && s.length >= 25 && s.length <= 100
         && s.sound >= -1 && s.sound <= 3
         && s.swing >= 0 && s.swing <= 100 && s.groove >= 0 && s.groove <= 100
         && s.humanize >= 0 && s.humanize <= 100 && s.randomness >= 0 && s.randomness <= 100
-        && s.muted <= 63 && s.solo <= 63
+        && s.muted <= allRoles && s.solo <= allRoles
+        && s.synthSound >= 0 && s.synthSound <= 3 && s.drive >= 0 && s.drive <= 100
+        && s.tone >= 0 && s.tone <= 100
         && std::all_of(s.gain.begin(),s.gain.end(),[](int n) { return n >= 0 && n <= 150; })
         && std::all_of(s.pan.begin(),s.pan.end(),[](int n) { return n >= -100 && n <= 100; });
 }
@@ -86,7 +88,7 @@ Pattern generate(const Settings& s) {
         if (!(s.mask & (1u << role))) return;
         const int lastStep = (step / 16 + 1)*16-1;
         if (role != chords && step % 4 == 2 && s.swing >= 50) step = std::min(step+1,lastStep);
-        if (role < drums) {
+        if (!rhythmic(role)) {
             pitch = std::clamp(pitch + 12*(s.octave-4),0,127);
             length = std::max(1,length*s.length/100);
         } else if (step % 4 == 0) {
@@ -119,6 +121,8 @@ Pattern generate(const Settings& s) {
             if (genre.kick && step % 2 == 0)
                 note(drums, start + step, 1, 42, step % 4 ? 59 : 79);
         }
+        for (int step : {0,4,8,12})
+            note(synth,start+step,3,60+degree(root+(step/4)%3*2),64);
         for (int step = 0; step < 16; ++step) {
             const unsigned bit = 1u << step;
             if (genre.kick & bit) note(drums, start + step, 1, 36, 107);
@@ -127,6 +131,36 @@ Pattern generate(const Settings& s) {
         }
     }
     return out;
+}
+bool rearrangeMidi(Pattern& pattern,int bars) {
+    const int duration=bars*stepsPerBar;
+    bool changed=false;
+    for (auto& note : pattern) {
+        if (!(midiRoles & roleBit(note.role))) continue;
+        const int original=note.step;
+        int next=(original+stepsPerBar)%duration;
+        if (next+note.length>duration) next=0;
+        note.step=next;
+        changed |= next!=original;
+    }
+    return changed;
+}
+void SynthEffects::configure(const Settings& settings,double sampleRate) {
+    if (enabled != settings.effects) reset();
+    enabled=settings.effects;
+    blend=settings.drive/100.0;
+    const double cutoff=180*std::pow(80.0,settings.tone/100.0);
+    coefficient=1-std::exp(-6.283185307179586*cutoff/sampleRate);
+}
+
+std::array<double,2> SynthEffects::process(std::array<double,2> input) {
+    if (!enabled) return input;
+    for (size_t i=0;i<input.size();++i) {
+        const double shaped=input[i]*(1-blend)+std::tanh(input[i]*5.5)*blend;
+        memory[i]+=(shaped-memory[i])*coefficient;
+        input[i]=memory[i];
+    }
+    return input;
 }
 int genreSound(int genre) {
     constexpr int patches[] = {
@@ -137,7 +171,7 @@ int genreSound(int genre) {
 }
 double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre, int sound) {
     constexpr double tau = 6.283185307179586;
-    if (role >= drums) {
+    if (rhythmic(role)) {
         double decay = pitch == 36 ? 19 : 38;
         double noise = std::sin(tau * 11683 * age + 7 * std::sin(tau * 1379 * age));
         double oscillator = pitch == 36
@@ -210,7 +244,7 @@ bool exportMidi(const std::filesystem::path& path, const Settings& s, const Patt
         int previous = 0;
         for (auto [tick, velocity, pitch] : events) {
             vlq(track, tick - previous);
-            track.put(char((velocity ? 0x90 : 0x80) | (role >= drums ? 9 : role)));
+            track.put(char((velocity ? 0x90 : 0x80) | (rhythmic(role) ? 9 : role)));
             track.put(char(pitch)); track.put(char(velocity));
             previous = tick;
         }
@@ -239,23 +273,27 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     constexpr int rate = 44100;
     const double step = rate * 15.0 / s.tempo;
     int frames = int(step * s.bars * 16) + rate / 4;
-    if (kit) for (auto n : pattern) if (n.role >= drums)
+    if (kit) for (auto n : pattern) if (rhythmic(n.role))
         if (const auto* sample = kit->forNote(n.pitch))
             frames = std::max(frames, int(n.step * step + sample->mono.size() * rate / sample->rate) + 1);
     std::vector<std::array<float,2>> audio(frames);
     auto mix = mixFor(s);
+    std::vector<std::array<double,2>> synthAudio;
+    if (s.effects) synthAudio.resize(frames);
     for (auto n : pattern) {
         const int onset = int(n.step * step);
         const double held = n.length * step / rate;
-        const auto* pad = kit && n.role >= drums ? kit->forNote(n.pitch) : nullptr;
+        const auto* pad = kit && rhythmic(n.role) ? kit->forNote(n.pitch) : nullptr;
         const double duration = pad ? pad->mono.size() / pad->rate : held + 0.21;
         const int end = std::min(frames, onset + int(duration * rate) + 1);
         for (int i = onset; i < end; ++i) {
             double age = double(i - onset) / rate;
             double sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
-                                : voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre,s.sound);
-            for (int channel = 0; channel < 2; ++channel)
-                audio[i][channel] += float(sample * mix[n.role][channel]);
+                                : voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre,n.role==synth ? s.synthSound : s.sound);
+            for (int channel = 0; channel < 2; ++channel) {
+                if (s.effects && n.role == synth) synthAudio[i][channel] += sample*mix[n.role][channel];
+                else audio[i][channel] += float(sample*mix[n.role][channel]);
+            }
         }
     }
     std::ofstream out(path, std::ios::binary);
@@ -264,11 +302,16 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     writeInt(out,rate,4,true); writeInt(out,rate*4,4,true);
     writeInt(out,4,2,true); writeInt(out,16,2,true);
     out.write("data",4); writeInt(out,frames*4,4,true);
-    for (auto frame : audio)
-        for (float sample : frame) {
+    SynthEffects effects;
+    effects.configure(s,rate);
+    for (size_t i=0;i<audio.size();++i) {
+        const auto synthSignal=s.effects ? effects.process(synthAudio[i]) : std::array<double,2>{};
+        for (size_t channel=0;channel<2;++channel) {
+            const auto sample=audio[i][channel]+float(synthSignal[channel]);
             const int level = int(std::clamp(sample * masterGain, -1.0f, 1.0f) * 32767);
             writeInt(out,uint16_t(level),2,true);
         }
+    }
     out.close();
     return bool(out);
 }

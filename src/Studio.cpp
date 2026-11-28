@@ -24,6 +24,14 @@ public:
     bgp::Settings settings;
     bgp::Pattern pattern;
     std::atomic<bool> playing{false}, loop{true}, hostSync{false};
+    std::atomic<unsigned> audition{bgp::midiRoles}, stopRevision{0};
+    void stopAudition(unsigned scope) {
+        playing.store(false);
+        hostSync.store(false);
+        audition.store(scope);
+        previewPad.store(-1);
+        ++stopRevision;
+    }
     std::atomic<int> cursor{-1}, previewPad{-1};
     AudioParameterFloat* masterVolume = nullptr;
     float masterGain() const noexcept { return Decibels::decibelsToGain(masterVolume->get()); }
@@ -72,6 +80,8 @@ public:
         (void) bgp::voice(bgp::melody, 60, 0, 0, 0);
         resetPlayback();
         keys = {};
+        synthEffects.configure(activeSettings,rate);
+        synthEffects.reset();
         smoothedMaster.reset(rate,0.02);
         smoothedMaster.setCurrentAndTargetValue(masterGain());
     }
@@ -93,6 +103,7 @@ public:
                 activeCount = count;
                 std::copy_n(pending.begin(), count, active.begin());
                 mix = bgp::mixFor(activeSettings);
+                synthEffects.configure(activeSettings,rate);
                 if (appliedPattern != patternRevision) {
                     resetPlayback();
                     appliedPattern = patternRevision;
@@ -100,6 +111,18 @@ public:
                 applied = revision;
             }
         }
+        const auto scope=audition.load();
+        const auto stopped=stopRevision.load();
+        if (scope!=lastScope || stopped!=lastStop) {
+            keys={};
+            previewing=-1;
+            synthEffects.reset();
+            resetPlayback();
+            lastScope=scope;
+            lastStop=stopped;
+        }
+        const bool externalKeys=(scope & (bgp::midiRoles|bgp::roleBit(bgp::synth)))!=0;
+        const int keyboardRole=scope==bgp::roleBit(bgp::synth) ? bgp::synth : bgp::melody;
         double tempo = activeSettings.tempo;
         bool run = playing.load();
         bool hostDriven = false;
@@ -147,16 +170,16 @@ public:
                 if (m.numBytes >= 3) {
                     int kind = m.data[0] & 240;
                     int pitch = m.data[1] & 127;
-                    if (kind == 144 && m.data[2]) keys[pitch] = {0, 0, m.data[2] / 127.0, true};
+                    if (externalKeys && kind == 144 && m.data[2]) keys[pitch] = {0, 0, m.data[2] / 127.0, true};
                     if (kind == 128 || (kind == 144 && !m.data[2])) keys[pitch].held = false;
                     if (kind == 176 && (m.data[1] == 120 || m.data[1] == 123)) keys = {};
                 }
             }
-            std::array<double, 2> value{};
+            std::array<double, 2> value{}, synthValue{};
             if (run) {
                 while (first < activeCount) {
                     auto n = active[first];
-                    const auto* pad = activeKit && n.role >= bgp::drums ? activeKit->forNote(n.pitch) : nullptr;
+                    const auto* pad = activeKit && bgp::rhythmic(n.role) ? activeKit->forNote(n.pitch) : nullptr;
                     const auto duration = pad ? pad->mono.size() / pad->rate : n.length * stepSize / rate + 0.21;
                     if (frame < int64_t(n.step * stepSize + duration * rate)) break;
                     ++first;
@@ -166,12 +189,14 @@ public:
                     double age = ((frame - int64_t(n.step * stepSize)) / rate);
                     double released = std::max(0.0, age - n.length * stepSize / rate);
                     if (age < 0) break;
-                    const auto* pad = activeKit && n.role >= bgp::drums ? activeKit->forNote(n.pitch) : nullptr;
+                    if (!(scope & bgp::roleBit(n.role))) continue;
+                    const auto* pad = activeKit && bgp::rhythmic(n.role) ? activeKit->forNote(n.pitch) : nullptr;
                     if ((pad || released < 0.21) && (mix[n.role][0] || mix[n.role][1])) {
                         auto sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
-                                          : bgp::voice(n.role,n.pitch,age,released,n.velocity / 127.0,activeSettings.genre,activeSettings.sound);
-                        value[0] += sample * mix[n.role][0];
-                        value[1] += sample * mix[n.role][1];
+                                          : bgp::voice(n.role,n.pitch,age,released,n.velocity / 127.0,activeSettings.genre,n.role==bgp::synth ? activeSettings.synthSound : activeSettings.sound);
+                        auto& bus=n.role==bgp::synth ? synthValue : value;
+                        bus[0] += sample * mix[n.role][0];
+                        bus[1] += sample * mix[n.role][1];
                     }
                 }
                 if (++frame >= total) {
@@ -182,10 +207,11 @@ public:
             for (int pitch = 0; pitch < 128; ++pitch) {
                 auto& key = keys[pitch];
                 if (key.velocity == 0) continue;
-                auto sample = bgp::voice(bgp::melody, pitch, key.age, key.release,
-                                         key.velocity, activeSettings.genre,activeSettings.sound);
-                value[0] += sample * mix[bgp::melody][0];
-                value[1] += sample * mix[bgp::melody][1];
+                auto sample = bgp::voice(keyboardRole,pitch,key.age,key.release,key.velocity,activeSettings.genre,
+                                         keyboardRole==bgp::synth ? activeSettings.synthSound : activeSettings.sound);
+                auto& bus=keyboardRole==bgp::synth ? synthValue : value;
+                bus[0] += sample * mix[keyboardRole][0];
+                bus[1] += sample * mix[keyboardRole][1];
                 key.age += 1 / rate;
                 if (!key.held && (key.release += 1 / rate) >= 0.0625) key.velocity = 0;
             }
@@ -198,6 +224,11 @@ public:
                 value[1] += signal;
                 previewAge += 1 / rate;
                 if (previewAge >= (pad ? pad->mono.size() / pad->rate : 0.35)) previewing = -1;
+            }
+            if (scope & bgp::roleBit(bgp::synth)) {
+                const auto wet=synthEffects.process(synthValue);
+                value[0]+=wet[0];
+                value[1]+=wet[1];
             }
             const auto master = smoothedMaster.getNextValue();
             left[i] = float(std::clamp(value[0] * master, -1.0, 1.0));
@@ -236,6 +267,10 @@ public:
         xml.setAttribute("groove", saved.groove);
         xml.setAttribute("swing", saved.swing);
         xml.setAttribute("sound", saved.sound);
+        xml.setAttribute("synthSound",saved.synthSound);
+        xml.setAttribute("synthEffects",saved.effects);
+        xml.setAttribute("synthDrive",saved.drive);
+        xml.setAttribute("synthTone",saved.tone);
         xml.setAttribute("length", saved.length);
         xml.setAttribute("velocity", saved.velocity);
         xml.setAttribute("octave", saved.octave);
@@ -269,6 +304,10 @@ public:
         restored.groove = xml->getIntAttribute("groove",0);
         restored.swing = xml->getIntAttribute("swing",0);
         restored.sound = xml->getIntAttribute("sound",-1);
+        restored.synthSound=xml->getIntAttribute("synthSound",0);
+        restored.effects=xml->getBoolAttribute("synthEffects",false);
+        restored.drive=xml->getIntAttribute("synthDrive",35);
+        restored.tone=xml->getIntAttribute("synthTone",58);
         restored.length = xml->getIntAttribute("length",100);
         restored.velocity = xml->getIntAttribute("velocity",100);
         restored.octave = xml->getIntAttribute("octave",4);
@@ -277,7 +316,7 @@ public:
         restored.muted = unsigned(xml->getIntAttribute("muted", 0));
         restored.solo = unsigned(xml->getIntAttribute("solo", 0));
         for (int i = 0; i < bgp::tracks; ++i) {
-            restored.gain[i] = xml->getIntAttribute("gain" + String(i), 100);
+            restored.gain[i] = xml->getIntAttribute("gain" + String(i),restored.gain[i]);
             restored.pan[i] = xml->getIntAttribute("pan" + String(i), 0);
         }
         restored.seed = uint32_t(xml->getStringAttribute("seed").getLargeIntValue());
@@ -330,6 +369,8 @@ private:
     int count = 0, activeCount = 0;
     uint64_t revision = 0, applied = 0, patternRevision = 0, appliedPattern = 0;
     bgp::Mix mix{};
+    bgp::SynthEffects synthEffects;
+    unsigned lastScope=bgp::midiRoles, lastStop=0;
     SmoothedValue<float> smoothedMaster{1.0f};
     int64_t frame = 0;
     double rate = 44100;
@@ -344,14 +385,18 @@ public:
     explicit Roll(Studio& p) : studio(p) { startTimerHz(24); }
     enum Tool { draw, select, erase };
     Tool tool = draw;
+    unsigned shownRoles=bgp::midiRoles;
+    int editRole=bgp::melody;
     int division = 1;
     bool snapping = true;
     void quantize() {
         if (studio.pattern.empty() || division == 1) return;
         beforeEdit();
-        for (auto& n : studio.pattern)
+        for (auto& n : studio.pattern) {
+            if (!(shownRoles & bgp::roleBit(n.role))) continue;
             n.step = std::min((n.step + division / 2) / division * division,
                               studio.settings.bars * 16 - n.length);
+        }
         studio.publish();
     }
     void paint(Graphics& g) override {
@@ -360,8 +405,8 @@ public:
         const float step = float(area.getWidth()) / (studio.settings.bars * 16);
         const float row = float(area.getHeight()) / pitches;
         if (area.isEmpty()) return;
-        const std::array<Colour,6> palette{Colour(0xffff210b),Colour(0xffffdc19),Colour(0xfff3cb86),
-            Colour(0xff6da8ff),Colour(0xff8fb0dd),Colour(0xffdc7cdd)};
+        const std::array<Colour,bgp::tracks> palette{Colour(0xffff210b),Colour(0xffffdc19),Colour(0xfff3cb86),
+            Colour(0xff6da8ff),Colour(0xff8fb0dd),Colour(0xffdc7cdd),Colour(0xff42dfd7)};
         const char* names[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
         g.setFont(FontOptions(float(std::max(8,area.getY()-5))));
         for (int i = 0; i < pitches; ++i) {
@@ -401,6 +446,7 @@ public:
         g.drawText("VEL",0,area.getBottom(),area.getX(),getHeight()-area.getBottom(),Justification::centred);
         for (size_t i = 0; i < studio.pattern.size(); ++i) {
             const auto n = studio.pattern[i];
+            if (!(shownRoles & bgp::roleBit(n.role))) continue;
             const float x = area.getX()+n.step*step;
             const auto c = palette[size_t(n.role)];
             const int lane = getHeight()-area.getBottom()-3;
@@ -434,10 +480,13 @@ public:
         if (event.y >= grid().getBottom()) {
             const auto step = stepAt(event.x,false);
             if (studio.pattern.empty()) return;
-            auto note = std::min_element(studio.pattern.begin(),studio.pattern.end(),[step](auto a,auto b) {
-                return std::abs(a.step-step)<std::abs(b.step-step);
+            auto difference=[&](auto n) {
+                return (shownRoles & bgp::roleBit(n.role)) ? std::abs(n.step-step) : maxNotes;
+            };
+            auto note=std::min_element(studio.pattern.begin(),studio.pattern.end(),[&](auto a,auto b) {
+                return difference(a)<difference(b);
             });
-            if (std::abs(note->step-step)>1) return;
+            if (difference(*note)>1) return;
             beforeEdit();
             note->velocity = jlimit(1,127,127*(getHeight()-event.y)/std::max(1,getHeight()-grid().getBottom()));
             studio.publish();
@@ -449,7 +498,7 @@ public:
         edited = false;
         auto& notes = studio.pattern;
         auto found = std::find_if(notes.begin(),notes.end(), [&](auto n) {
-            return n.pitch == originPitch && originStep >= n.step && originStep < n.step + n.length;
+            return (shownRoles & bgp::roleBit(n.role)) && n.pitch == originPitch && originStep >= n.step && originStep < n.step + n.length;
         });
         if (event.mods.isRightButtonDown() || tool == erase) {
             if (found != notes.end()) {
@@ -463,7 +512,7 @@ public:
             resizing = event.mods.isShiftDown();
         } else if (tool == draw && notes.size() < maxNotes) {
             beforeEdit();
-            notes.push_back({stepAt(event.x),1,originPitch,96,bgp::melody});
+            notes.push_back({stepAt(event.x),1,originPitch,96,editRole});
             studio.publish();
         }
         repaint();
@@ -552,6 +601,29 @@ public:
                  &quantize,&snap,&grid,&sampleDrop,&sampleTempo,&sampleTarget,&sampleGenerate})
             addAndMakeVisible(component);
         for (auto* control : {&chordMode,&chordType}) addAndMakeVisible(*control);
+        addAndMakeVisible(playAll);
+        for (auto* component : std::initializer_list<Component*>{&synthPatch,&synthRegen,&effectEnable,&effectDrive,&effectTone})
+            addChildComponent(component);
+        for (int i=0;i<int(soundNames.size());++i) synthPatch.addItem(soundNames[size_t(i)],i+1);
+        synthPatch.onChange=[this] { changeSynth(synthPatch.getSelectedId()-1); };
+        synthRegen.onClick=[this] { changeSynth((studio.settings.synthSound+1)%int(soundNames.size())); };
+        for (auto* control : {&effectDrive,&effectTone}) {
+            control->setRange(0,100,1);
+            control->setTextValueSuffix("%");
+            control->setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
+            control->setTextBoxStyle(Slider::TextBoxBelow,false,64,20);
+        }
+        effectDrive.setName("Synth drive");
+        effectTone.setName("Synth tone");
+        auto updateEffects=[this] {
+            studio.settings.effects=effectEnable.getToggleState();
+            studio.settings.drive=int(effectDrive.getValue());
+            studio.settings.tone=int(effectTone.getValue());
+            studio.publish(false);
+        };
+        effectEnable.onClick=updateEffects;
+        effectDrive.onValueChange=updateEffects;
+        effectTone.onValueChange=updateEffects;
         chordMode.addItemList({"Basic","Advanced"},1);
         chordType.addItemList({"Short","Long","Sustained"},1);
         chordMode.onChange = [this] { parameters[0].setValue(chordMode.getSelectedId()==2 ? 75 : 45); };
@@ -563,7 +635,7 @@ public:
             auto& tab = nav[size_t(i)];
             tab.setButtonText(navNames[size_t(i)]);
             addAndMakeVisible(tab);
-            tab.setEnabled(i != 4 && i != 5 && i != 14 && i != 15);
+            tab.setEnabled(i != 4 && i != 5 && i != 15);
             if (!tab.isEnabled()) tab.setTooltip("Workspace pending in this development build");
             tab.onClick = [this,i] { selectTab(i); };
         }
@@ -679,7 +751,7 @@ public:
             if (!soundLock.getToggleState()) sound.setSelectedId(bgp::genreSound(genre.getSelectedId()-1)+1);
             repaint();
         };
-        const char* trackNames[] = {"Chords","Melody","Counter","Bass","Drums","Percussion"};
+        const char* trackNames[] = {"Chords","Melody","Counter","Bass","Drums","Percussion","Synth"};
         for (int i = 0; i < bgp::tracks; ++i) {
             auto& strip = mixer[i];
             for (auto* component : std::initializer_list<Component*>{&strip.name,&strip.gain,&strip.pan,
@@ -725,14 +797,15 @@ public:
         loop.onClick = [this] { studio.loop.store(loop.getToggleState()); };
         hostSync.setVisible(!JUCEApplicationBase::isStandaloneApp());
         hostSync.onClick = [this] {
-            studio.playing.store(false);
-            studio.hostSync.store(hostSync.getToggleState());
+            const bool enabled=hostSync.getToggleState();
+            studio.stopAudition(scopeForTab());
+            studio.hostSync.store(enabled);
         };
         midi.setTooltip("Click to save MIDI, or drag it into your DAW");
         midi.exportDrag = [this] {
             auto file = std::make_shared<TemporaryFile>(".mid");
             auto path = std::filesystem::u8path(file->getFile().getFullPathName().toStdString());
-            if (!bgp::exportMidi(path,studio.settings,studio.pattern)) {
+            if (!bgp::exportMidi(path,studio.settings,exportedPattern())) {
                 status.setText("MIDI drag file could not be written",dontSendNotification);
                 return;
             }
@@ -745,10 +818,22 @@ public:
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
         generate.onClick = [this] { generatePattern(1); };
-        regenerate.onClick = [this] { generatePattern(0); };
+        regenerate.onClick = [this] {
+            if (!(scopeForTab() & bgp::midiRoles)) return;
+            if (std::none_of(studio.pattern.begin(),studio.pattern.end(),[](auto n) {
+                    return (bgp::midiRoles & bgp::roleBit(n.role))!=0;
+                })) return;
+            checkpoint();
+            bgp::rearrangeMidi(studio.pattern,studio.settings.bars);
+            studio.publish();
+            generate.hit();
+            roll.repaint();
+            status.setText("MIDI rearranged in the original key and scale",dontSendNotification);
+        };
         variation.onClick = [this] { generatePattern(2 + uint32_t(parameters[8].getValue())); };
-        play.onClick = [this] { studio.playing.store(true); };
-        stop.onClick = [this] { studio.playing.store(false); };
+        play.onClick = [this] { startPlayback(scopeForTab()); };
+        playAll.onClick = [this] { startPlayback(bgp::allRoles); };
+        stop.onClick = [this] { stopPlayback(); };
         playTop.onClick = play.onClick;
         stopTop.onClick = stop.onClick;
         loopTop.setClickingTogglesState(true);
@@ -766,7 +851,7 @@ public:
         setResizable(true,true);
         setResizeLimits(800,500,3200,2000);
         setSize(1600,1000);
-        selectTab(0);
+        selectTab(0,false);
     }
     ~Editor() override {
         genreBrowser.setModel(nullptr);
@@ -824,6 +909,12 @@ public:
             caption(g,"MIXER",{243,503,1330,35},22);
         } else if (workspace == 4) {
             caption(g,"PROJECT SETTINGS",{243,503,1330,35},22);
+        } else if (workspace == 5) {
+            caption(g,"SYNTH SOUND",{245,507,560,32},21,Justification::centredLeft);
+        } else if (workspace == 6) {
+            caption(g,"SYNTH EFFECTS",{245,507,560,32},21,Justification::centredLeft);
+            caption(g,"Drive",{265,614,150,33},17);
+            caption(g,"Tone",{445,614,150,33},17);
         }
         for (int i=0;i<int(parameters.size());++i) {
             const int x=240+i%5*70, y=325+i/5*65;
@@ -848,10 +939,10 @@ public:
         put(scale,702,169,194,31); put(bars,928,169,194,31);
         put(octaveMenu,1154,169,194,31); put(soundLock,1380,169,194,31);
         put(mode,0,0,0,0);
-        for (int i=0;i<17;++i) {
+        for (int i=0;i<int(nav.size());++i) {
             const bool modeButton=i<8;
             const int column=modeButton?i:i-8;
-            const int count=modeButton?8:9;
+            const int count=modeButton ? 8 : int(nav.size())-8;
             const int rowWidth=modeButton?882:1336;
             const int start=242+column*rowWidth/count, end=242+(column+1)*rowWidth/count;
             put(nav[size_t(i)],start,modeButton?245:470,end-start-5,modeButton?39:29);
@@ -869,6 +960,10 @@ public:
         put(regenerate,1190,315,177,54); put(variation,1376,315,195,54);
         put(play,1018,384,83,41); put(stop,1110,384,83,41); put(loop,1202,384,81,41);
         put(midi,1292,384,139,41); put(wave,1440,384,131,41);
+        put(playAll,1376,428,195,25);
+        put(synthPatch,265,566,250,45); put(synthRegen,528,566,230,45);
+        put(effectEnable,265,570,250,38);
+        put(effectDrive,265,650,150,134); put(effectTone,445,650,150,134);
         put(draw,411,506,107,32); put(select,528,506,107,32); put(erase,645,506,107,32);
         put(quantize,762,506,128,32); put(snap,900,506,110,32); put(grid,1382,506,194,32);
         put(roll,240,544,1338,337);
@@ -879,7 +974,7 @@ public:
         if (workspace==3) {
             auto console=scaled({251,542,1315,310});
             for (auto& strip : mixer) {
-                auto cell=console.removeFromLeft(scaled({0,0,218,1}).getWidth()).reduced(4);
+                auto cell=console.removeFromLeft(scaled({0,0,187,1}).getWidth()).reduced(4);
                 strip.name.setBounds(cell.removeFromTop(23));
                 strip.gain.setBounds(cell.removeFromTop(std::max(35,cell.getHeight()/2)));
                 strip.pan.setBounds(cell.removeFromTop(std::max(25,cell.getHeight()/2)));
@@ -961,16 +1056,20 @@ private:
     ComboBox chordMode, chordType;
     ListBox genreBrowser;
     bgp::StudioLook look;
-    const std::array<const char*,17> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","FULL BEAT",
-        "DRUM MACHINE","DRUM GEN","PERCUSSION","PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS"};
+    const std::array<const char*,18> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","FULL BEAT",
+        "DRUM MACHINE","DRUM GEN","PERCUSSION","MIDI / PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS","SYNTH"};
     const std::array<const char*,4> soundNames{"Warm Keys","Dark Keys","Vintage Organ","Wide Pad"};
     const std::array<const char*,10> parameterNames{"Complexity","Density","Swing","Groove","Humanize","Velocity",
         "Octave","Length","Variation","Random"};
-    std::array<TextButton,17> nav;
+    std::array<TextButton,18> nav;
     std::array<TextButton,4> presets;
     std::array<Slider,10> parameters;
     TextEditor search;
-    TextButton browserLibrary{"FACTORY LIBRARY"}, variation{"VARIATION"}, regenerate{"REGENERATE"},
+    TextButton playAll{"Play All"}, synthRegen{"Regenerate Sound"};
+    ComboBox synthPatch;
+    ToggleButton effectEnable{"Enable Synth Effects"};
+    Slider effectDrive,effectTone;
+    TextButton browserLibrary{"FACTORY LIBRARY"}, variation{"VARIATION"}, regenerate{"REGEN MIDI"},
         playTop{"Play"}, stopTop{"Stop"}, loopTop{"Loop"}, draw{"Draw"}, select{"Select"}, erase{"Erase"},
         quantize{"Quantize"}, sampleDrop{"Drop audio here or browse for WAV / AIFF"}, sampleGenerate{"Generate from sample"};
     ToggleButton soundLock{"Sound Lock"}, snap{"Snap"};
@@ -1016,17 +1115,64 @@ private:
         }
         repaint();
     }
-    void selectTab(int tab) {
+    unsigned scopeForTab() const {
+        switch (activeTab) {
+            case 7: return bgp::allRoles;
+            case 8: case 9: return bgp::roleBit(bgp::drums);
+            case 10: return bgp::roleBit(bgp::percussion);
+            case 14: case 17: return bgp::roleBit(bgp::synth);
+            default: return bgp::midiRoles;
+        }
+    }
+
+    void startPlayback(unsigned scope) {
+        studio.audition.store(scope);
+        studio.playing.store(true);
+        const auto label=scope==bgp::allRoles ? "Playing all tracks"
+            : scope==bgp::roleBit(bgp::drums) ? "Playing drums"
+            : scope==bgp::roleBit(bgp::percussion) ? "Playing percussion"
+            : scope==bgp::roleBit(bgp::synth) ? "Playing synth" : "Playing MIDI";
+        status.setText(label,dontSendNotification);
+    }
+
+    void stopPlayback() {
+        studio.stopAudition(scopeForTab());
+        hostSync.setToggleState(false,dontSendNotification);
+        status.setText("Stopped",dontSendNotification);
+    }
+
+    void changeSynth(int patch) {
+        if (!isPositiveAndBelow(patch,int(soundNames.size())) || patch==studio.settings.synthSound) return;
+        checkpoint();
+        studio.settings.synthSound=patch;
+        studio.publish(false);
+        synthPatch.setSelectedId(patch+1,dontSendNotification);
+        status.setText(String("Synth sound: ")+soundNames[size_t(patch)],dontSendNotification);
+    }
+
+    void selectTab(int tab,bool stopOnChange=true) {
+        const bool changed=tab!=activeTab;
         activeTab=tab;
+        if (changed && stopOnChange) stopPlayback();
         for (int i=0;i<int(nav.size());++i)
             nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==activeTab ? 0xff790c09 : 0xff171717));
-        const int modes[]={1,2,3,4,0,0,5,1,0,6,7,0,0,0,0,0,0};
+        const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0};
         if (modes[tab]) mode.setSelectedId(modes[tab],dontSendNotification);
-        setWorkspace(tab==12 ? 1 : tab==8 ? 2 : tab==13 ? 3 : tab==16 ? 4 : 0);
+        const auto scope=scopeForTab();
+        roll.shownRoles=scope;
+        roll.editRole=scope==bgp::roleBit(bgp::drums) ? bgp::drums
+                     : scope==bgp::roleBit(bgp::percussion) ? bgp::percussion : bgp::melody;
+        regenerate.setEnabled((scope & bgp::midiRoles)!=0);
+        generate.setButtonText(scope==bgp::roleBit(bgp::drums) ? "GENERATE DRUMS"
+            : scope==bgp::roleBit(bgp::percussion) ? "GENERATE PERCUSSION"
+            : scope==bgp::roleBit(bgp::synth) ? "GENERATE SYNTH"
+            : scope==bgp::allRoles ? "GENERATE FULL BEAT" : "GENERATE MIDI");
+        setWorkspace(tab==12 ? 1 : tab==8 ? 2 : tab==13 ? 3 : tab==16 ? 4 : tab==17 ? 5 : tab==14 ? 6 : 0);
     }
     void generatePattern(uint32_t seedChange,int referenceRole=-1) {
         checkpoint();
         auto& s=studio.settings;
+        const int previousKey=s.key, previousScale=s.scale;
         s.key=key.getSelectedId()-1; s.scale=scale.getSelectedId()-1;
         s.bars=int(bars.getValue()); s.tempo=int(tempo.getValue());
         s.genre=genre.getSelectedId()-1; s.sound=sound.getSelectedId()-1;
@@ -1035,15 +1181,26 @@ private:
         s.humanize=int(parameters[4].getValue()); s.velocity=int(parameters[5].getValue());
         s.octave=int(parameters[6].getValue()); s.length=int(parameters[7].getValue());
         s.randomness=int(parameters[9].getValue());
-        const unsigned masks[]={63,1,2,7,8,16,32};
+        const unsigned masks[]={bgp::midiRoles,1,2,7,8,16,32};
         s.mask=masks[std::max(0,mode.getSelectedId()-1)];
+        const auto scope=scopeForTab();
+        if (scope!=bgp::midiRoles) s.mask=scope;
         if (referenceRole>=0) {
-            s.mask=1u<<referenceRole;
+            s.mask=bgp::roleBit(referenceRole);
             s.tempo=int(sampleTempo.getValue());
             if (referenceRole<bgp::drums && analysis.pitch>=0) s.key=analysis.pitch%12;
         }
         s.seed+=seedChange;
-        studio.pattern=bgp::generate(s);
+        auto generated=bgp::generate(s);
+        if (!(s.mask & bgp::midiRoles)) { s.key=previousKey; s.scale=previousScale; }
+        const int duration=s.bars*bgp::stepsPerBar;
+        auto& fullPattern=studio.pattern;
+        fullPattern.erase(std::remove_if(fullPattern.begin(),fullPattern.end(),[&](auto n) {
+            return (s.mask & bgp::roleBit(n.role)) || n.step>=duration;
+        }),fullPattern.end());
+        for (auto& n : fullPattern) n.length=std::min(n.length,duration-n.step);
+        const auto available=size_t(maxNotes)-fullPattern.size();
+        fullPattern.insert(fullPattern.end(),generated.begin(),generated.begin()+std::min(available,generated.size()));
         studio.publish();
         if (referenceRole>=0) syncSettings();
         generate.hit();
@@ -1134,6 +1291,10 @@ private:
             component->setVisible(page == 1 || page == 2);
         for (auto* component : std::initializer_list<Component*>{&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit})
             component->setVisible(page == 1);
+        for (auto* component : std::initializer_list<Component*>{&synthPatch,&synthRegen})
+            component->setVisible(page==5);
+        for (auto* component : std::initializer_list<Component*>{&effectEnable,&effectDrive,&effectTone})
+            component->setVisible(page==6);
         importSample.setVisible(page == 2);
         for (auto& pad : pads) pad.setVisible(page == 2);
         libraryTitle.setText(page == 1 ? "Factory drum kits" : "Sixteen sample pads",dontSendNotification);
@@ -1254,6 +1415,10 @@ private:
         mode.setSelectedId(found == std::end(masks) ? 1 : int(found - std::begin(masks)) + 1,
                            dontSendNotification);
         const auto& settings = studio.settings;
+        synthPatch.setSelectedId(settings.synthSound+1,dontSendNotification);
+        effectEnable.setToggleState(settings.effects,dontSendNotification);
+        effectDrive.setValue(settings.drive,dontSendNotification);
+        effectTone.setValue(settings.tone,dontSendNotification);
         sound.setSelectedId(1+(settings.sound>=0 ? settings.sound : bgp::genreSound(settings.genre)),dontSendNotification);
         octaveMenu.setSelectedId(settings.octave,dontSendNotification);
         chordMode.setSelectedId(settings.complexity>=66 || (settings.complexity<0 && settings.density>=66) ? 2 : 1,
@@ -1274,6 +1439,13 @@ private:
             strip.solo.setToggleState(studio.settings.solo & (1u << i),dontSendNotification);
         }
     }
+    bgp::Pattern exportedPattern() const {
+        bgp::Pattern selected;
+        const auto scope=scopeForTab();
+        std::copy_if(studio.pattern.begin(),studio.pattern.end(),std::back_inserter(selected),
+                     [scope](auto n) { return (scope & bgp::roleBit(n.role))!=0; });
+        return selected;
+    }
     void selectFile(TextButton* button) {
         const bool reading = button == &load;
         const String suffix = button == &midi ? ".mid" : button == &wave ? ".wav" : ".bgp";
@@ -1287,8 +1459,8 @@ private:
                 bool success = false;
                 if (button == &midi || button == &wave) {
                     auto path = std::filesystem::u8path(file.getFullPathName().toStdString());
-                    success = button == &midi ? bgp::exportMidi(path,studio.settings,studio.pattern)
-                                              : bgp::exportWave(path,studio.settings,studio.pattern,studio.selectedKit.get(),studio.masterGain());
+                    success = button == &midi ? bgp::exportMidi(path,studio.settings,exportedPattern())
+                                              : bgp::exportWave(path,studio.settings,exportedPattern(),studio.selectedKit.get(),studio.masterGain());
                 } else if (reading) {
                     MemoryBlock data;
                     if (file.getSize() <= 1048576 && file.loadFileAsData(data)
