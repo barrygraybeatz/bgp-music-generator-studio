@@ -1,0 +1,32 @@
+name: Publish standalone downloads
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Package standalone apps from the verified desktop builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=desktop-development-downloads
+          gh release download "$tag" --pattern 'BGP_Music_Generator_Studio_*_Development.zip' --pattern BGP_SHA256SUMS.txt
+          grep 'BGP_Music_Generator_Studio_' BGP_SHA256SUMS.txt | sha256sum -c -
+          mkdir windows macos
+          unzip -j BGP_Music_Generator_Studio_Windows_Development.zip BGP_Music_Generator_Studio.exe -d windows
+          unzip -q BGP_Music_Generator_Studio_macOS_Development.zip 'Standalone/BGP_Music_Generator_Studio.app/*' -d macos
+          test -s windows/BGP_Music_Generator_Studio.exe
+          test -x macos/Standalone/BGP_Music_Generator_Studio.app/Contents/MacOS/BGP_Music_Generator_Studio
+          printf '%s\n' 'Extract the ZIP and open BGP_Music_Generator_Studio.exe. This unsigned development build runs without a DAW.' > windows/START-HERE.txt
+          printf '%s\n' 'Extract the ZIP and move the app to Applications. This unsigned development build runs without a DAW.' > macos/Standalone/START-HERE.txt
+          windows_zip=BGP_Music_Generator_Studio_Windows_Standalone.zip
+          mac_zip=BGP_Music_Generator_Studio_macOS_Standalone.zip
+          (cd windows && zip -q "../$windows_zip" BGP_Music_Generator_Studio.exe START-HERE.txt)
+          (cd macos/Standalone && zip -qry "../../$mac_zip" BGP_Music_Generator_Studio.app START-HERE.txt)
+          unzip -tq "$windows_zip"
+          unzip -tq "$mac_zip"
+          sha256sum "$windows_zip" "$mac_zip" > BGP_Standalone_SHA256SUMS.txt
+          gh release upload "$tag" "$windows_zip" "$mac_zip" BGP_Standalone_SHA256SUMS.txt
