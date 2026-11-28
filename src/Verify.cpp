@@ -52,6 +52,25 @@ int main(int argc, char** argv) {
             return 9;
     }
     std::cout << "Independent drum and percussion seed variation verified\n";
+    std::array<int,synthCategoryNames.size()> categories{};
+    for (int patch=0;patch<int(synthPresetNames.size());++patch) {
+        ++categories[size_t(synthPresetCategory(patch))];
+        double energy=0, difference=0;
+        for (int i=1;i<=4096;++i) {
+            const auto age=i/44100.0;
+            const auto base=voice(synth,48,age,0,0.8,0,patch);
+            const auto variant=voice(synth,48,age,0,0.8,0,patch,1);
+            if (!std::isfinite(base) || !std::isfinite(variant)) return 10;
+            energy+=base*base;
+            difference+=std::abs(base-variant);
+        }
+        if (energy<0.01 || difference<0.01) return 11;
+    }
+    for (size_t i=0;i<9;++i)
+        if (categories[i]!=10) return 12;
+    for (int genre=0;genre<int(genreNames.size());++genre)
+        if (const auto preset=genreSynthPreset(genre); preset<0 || preset>=int(synthPresetNames.size())) return 13;
+    std::cout << "Synth preset categories, per-genre starting patches, and audible variations verified\n";
     Sample pulse;
     pulse.mono.resize(44100*6);
     for (int onset=0;onset<int(pulse.mono.size());onset+=22050)

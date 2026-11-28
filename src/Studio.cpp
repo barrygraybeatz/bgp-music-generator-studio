@@ -200,7 +200,7 @@ public:
                     const auto* pad = activeKit && bgp::rhythmic(n.role) ? activeKit->forNote(n.pitch) : nullptr;
                     if ((pad || released < 0.21) && (mix[n.role][0] || mix[n.role][1])) {
                         auto sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
-                                          : bgp::voice(n.role,n.pitch,age,released,n.velocity / 127.0,activeSettings.genre,n.role==bgp::synth ? activeSettings.synthSound : activeSettings.sound);
+                                          : bgp::voice(n.role,n.pitch,age,released,n.velocity / 127.0,activeSettings.genre,n.role==bgp::synth ? activeSettings.synthSound : activeSettings.sound,activeSettings.synthVariation);
                         auto& bus=n.role==bgp::synth ? synthValue : n.role==bgp::drums ? drumValue : value;
                         bus[0] += sample * mix[n.role][0];
                         bus[1] += sample * mix[n.role][1];
@@ -215,7 +215,7 @@ public:
                 auto& key = keys[pitch];
                 if (key.velocity == 0) continue;
                 auto sample = bgp::voice(keyboardRole,pitch,key.age,key.release,key.velocity,activeSettings.genre,
-                                         keyboardRole==bgp::synth ? activeSettings.synthSound : activeSettings.sound);
+                                         keyboardRole==bgp::synth ? activeSettings.synthSound : activeSettings.sound,activeSettings.synthVariation);
                 auto& bus=keyboardRole==bgp::synth ? synthValue : value;
                 bus[0] += sample * mix[keyboardRole][0];
                 bus[1] += sample * mix[keyboardRole][1];
@@ -278,6 +278,7 @@ public:
         xml.setAttribute("swing", saved.swing);
         xml.setAttribute("sound", saved.sound);
         xml.setAttribute("synthSound",saved.synthSound);
+        xml.setAttribute("synthVariation",saved.synthVariation);
         xml.setAttribute("synthEffects",saved.effects);
         xml.setAttribute("synthDrive",saved.drive);
         xml.setAttribute("synthTone",saved.tone);
@@ -322,6 +323,7 @@ public:
         restored.swing = xml->getIntAttribute("swing",0);
         restored.sound = xml->getIntAttribute("sound",-1);
         restored.synthSound=xml->getIntAttribute("synthSound",0);
+        restored.synthVariation=xml->getIntAttribute("synthVariation",0);
         restored.effects=xml->getBoolAttribute("synthEffects",false);
         restored.drive=xml->getIntAttribute("synthDrive",35);
         restored.tone=xml->getIntAttribute("synthTone",58);
@@ -639,9 +641,23 @@ public:
         for (auto* component : std::initializer_list<Component*>{&synthPatch,&synthRegen,&effectEnable,&effectDrive,&effectTone,
              &drumEffectEnable,&drumEffectDrive,&drumEffectTone,&auditionDrums})
             addChildComponent(component);
-        for (int i=0;i<int(soundNames.size());++i) synthPatch.addItem(soundNames[size_t(i)],i+1);
+        for (int category=0;category<int(bgp::synthCategoryNames.size());++category) {
+            synthPatch.addSectionHeading(bgp::synthCategoryNames[size_t(category)]);
+            for (int preset=0;preset<int(bgp::synthPresetNames.size());++preset)
+                if (bgp::synthPresetCategory(preset)==category)
+                    synthPatch.addItem(bgp::synthPresetNames[size_t(preset)],preset+1);
+        }
+        addChildComponent(genreSynthPreset);
+        genreSynthPreset.onClick=[this] { changeSynth(bgp::genreSynthPreset(genre.getSelectedId()-1)); };
+        synthPatch.setName("Synth preset");
         synthPatch.onChange=[this] { changeSynth(synthPatch.getSelectedId()-1); };
-        synthRegen.onClick=[this] { changeSynth((studio.settings.synthSound+1)%int(soundNames.size())); };
+        synthRegen.onClick=[this] {
+            checkpoint();
+            auto& variant=studio.settings.synthVariation;
+            variant=1+variant%15;
+            studio.publish(false);
+            showSynthSound();
+        };
         for (auto* control : {&effectDrive,&effectTone,&drumEffectDrive,&drumEffectTone}) {
             control->setRange(0,100,1);
             control->setTextValueSuffix("%");
@@ -1087,6 +1103,7 @@ public:
         put(midi,1292,384,139,41); put(wave,1440,384,131,41);
         put(playAll,1376,428,195,25);
         put(synthPatch,1016,506,172,32); put(synthRegen,1195,506,180,32);
+        put(genreSynthPreset,1016,433,155,24);
         put(effectEnable,265,570,250,38);
         put(effectDrive,265,650,150,134); put(effectTone,445,650,150,134);
         put(drumEffectEnable,792,570,250,38); put(auditionDrums,1060,570,167,38);
@@ -1206,6 +1223,7 @@ private:
     TextButton playAll{"Play All"}, synthRegen{"Regenerate Sound"};
     std::array<TextButton,4> beatSections{TextButton{"Edit MIDI"},TextButton{"Edit Drums"},
                                          TextButton{"Edit Percussion"},TextButton{"Edit Synth"}};
+    TextButton genreSynthPreset{"Genre Preset"};
     ComboBox synthPatch, primaryStyle, secondaryStyle;
     Slider styleBlend;
     std::array<ToggleButton,bgp::tracks> flexParts;
@@ -1289,12 +1307,19 @@ private:
     }
 
     void changeSynth(int patch) {
-        if (!isPositiveAndBelow(patch,int(soundNames.size())) || patch==studio.settings.synthSound) return;
+        if (!isPositiveAndBelow(patch,int(bgp::synthPresetNames.size())) || (patch==studio.settings.synthSound && studio.settings.synthVariation==0)) return;
         checkpoint();
         studio.settings.synthSound=patch;
+        studio.settings.synthVariation=0;
         studio.publish(false);
         synthPatch.setSelectedId(patch+1,dontSendNotification);
-        status.setText(String("Synth sound: ")+soundNames[size_t(patch)],dontSendNotification);
+        showSynthSound();
+    }
+    void showSynthSound() {
+        const auto& s=studio.settings;
+        const auto label=String("Synth sound: ")+bgp::synthPresetNames[size_t(s.synthSound)];
+        status.setText(s.synthVariation==0 ? label : label+" / Variation "+String(s.synthVariation),
+                       dontSendNotification);
     }
 
     void selectTab(int tab,bool stopOnChange=true) {
@@ -1511,7 +1536,7 @@ private:
             component->setVisible(page == 1 || page == 2);
         for (auto* component : std::initializer_list<Component*>{&installLibrary,&downloadLibrary,&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit})
             component->setVisible(page == 1);
-        for (auto* component : std::initializer_list<Component*>{&synthPatch,&synthRegen})
+        for (auto* component : std::initializer_list<Component*>{&synthPatch,&synthRegen,&genreSynthPreset})
             component->setVisible(page==5);
         for (auto* component : std::initializer_list<Component*>{&effectEnable,&effectDrive,&effectTone,
              &drumEffectEnable,&drumEffectDrive,&drumEffectTone,&auditionDrums})

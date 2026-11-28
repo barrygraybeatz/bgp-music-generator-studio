@@ -23,7 +23,7 @@ struct Settings {
     uint32_t seed = 1;
     unsigned mask = allRoles, flexMask = midiRoles;
     int primaryStyle=0, secondaryStyle=1, styleBlend=0;
-    int synthSound = 0, drive = 35, tone = 58;
+    int synthSound = 0, synthVariation = 0, drive = 35, tone = 58;
     bool effects = false;
     int drumDrive = 35, drumTone = 75;
     bool drumEffects = false;
@@ -37,6 +37,33 @@ extern const std::array<std::vector<int>, 28> scales;
 extern const std::array<const char*, 40> genreNames;
 int genreTempo(int genre);
 int genreSound(int genre);
+inline constexpr std::array<const char*,96> synthPresetNames{
+    "Warm Keys", "Dark Keys", "Vintage Organ", "Wide Pad", "Glass Bell",
+    "Soft Pluck", "Brass Lead", "Hollow Reed", "Slow Strings", "Electric Keys",
+    "Sub Pulse", "Metallic Hit", "Studio Grand", "Felt Upright", "Bright Concert",
+    "Soft Grand", "Tape Piano", "Pop Grand", "Muted Upright", "Dark Room Piano",
+    "Hard Hammer", "Air Piano", "Rhodes Velvet", "Reed Electric", "Clav Snap",
+    "Dream Keys", "FM Chime Keys", "Worn EP", "Gospel Electric", "Solo Cello",
+    "Chamber Violins", "Viola Section", "Low Ensemble", "Tremolo Strings", "Silk Ensemble",
+    "Bright Violins", "Warm Quartet", "Swelling Strings", "Soft Trumpet", "Big Horns",
+    "Muted Trumpet", "Low Trombone", "Round Flugel", "Bright Section", "Soft Ensemble",
+    "Stab Brass", "Air Horn", "Nylon Fingerstyle", "Steel Pick", "Muted Electric",
+    "Clean Jazz Guitar", "Twang Guitar", "Bright Strum", "Warm Hollowbody", "Palm Pick",
+    "Chorus Guitar", "Overdrive Guitar", "Round Finger Bass", "Picked Bass", "Soft Fretless",
+    "Deep Sub", "Reese Bass", "Analog Square Bass", "Mellow Triangle Bass", "Funk Slap",
+    "Grit Bass", "Clean 808", "Deep 808", "Punch 808", "Short 808",
+    "Long 808", "Drive 808", "Rounded 808", "Clipped 808", "Knock 808",
+    "Soft Attack 808",
+    "Concert Flute","Breathy Flute","Piccolo","Folk Flute","Low Flute",
+    "Overblown Flute","Soft Clarinet","Warm Oboe","Reed Sax","Air Recorder",
+    "Analog Lead","Digital Lead","Soft Square","Wide Saw","Pulse Lead",
+    "Sync Lead","FM Lead","Retro Triangle","Acid Lead","Octave Lead",
+};
+inline constexpr std::array<const char*,10> synthCategoryNames{
+    "Pianos","Keys","Strings","Brass","Guitars","Basses","808s","Woodwinds and Flutes","Synth Leads","Organ, Pad and Textures"
+};
+int synthPresetCategory(int preset);
+int genreSynthPreset(int genre);
 bool valid(const Settings&);
 bool valid(const Settings&, const Note&);
 Pattern generate(const Settings&);
@@ -58,5 +85,5 @@ using Mix = std::array<std::array<double,2>,tracks>;
 Mix mixFor(const Settings&);
 bool exportMidi(const std::filesystem::path&, const Settings&, const Pattern&);
 bool exportWave(const std::filesystem::path&, const Settings&, const Pattern&, const Kit* = nullptr, float masterGain = 1.0f);
-double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre = 0, int sound = -1);
+double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre = 0, int sound = -1, int variation = 0);
 }

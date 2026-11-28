@@ -92,7 +92,7 @@ bool valid(const Settings& s) {
         && s.swing >= 0 && s.swing <= 100 && s.groove >= 0 && s.groove <= 100
         && s.humanize >= 0 && s.humanize <= 100 && s.randomness >= 0 && s.randomness <= 100
         && s.muted <= allRoles && s.solo <= allRoles
-        && s.synthSound >= 0 && s.synthSound <= 3 && s.drive >= 0 && s.drive <= 100
+        && s.synthSound >= 0 && s.synthSound < int(synthPresetNames.size()) && s.synthVariation>=0 && s.synthVariation<16 && s.drive >= 0 && s.drive <= 100
         && s.tone >= 0 && s.tone <= 100
         && s.drumDrive >= 0 && s.drumDrive <= 100 && s.drumTone >= 0 && s.drumTone <= 100
         && std::all_of(s.gain.begin(),s.gain.end(),[](int n) { return n >= 0 && n <= 150; })
@@ -203,7 +203,24 @@ int genreSound(int genre) {
     };
     return patches[std::clamp(genre,0,39)];
 }
-double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre, int sound) {
+namespace {
+enum SynthCategory { piano, keys, strings, brass, guitar, bassPreset, eightOhEight, woodwind, synthLead, textures };
+constexpr std::array<int,9> extendedStart{12,22,29,38,47,57,66,76,86};
+}
+int synthPresetCategory(int preset) {
+    constexpr int originalCategories[]{keys,keys,textures,textures,textures,textures,brass,textures,strings,keys,bassPreset,textures};
+    if (preset<0 || preset>=int(synthPresetNames.size())) return textures;
+    if (preset<12) return originalCategories[preset];
+    return int(std::upper_bound(extendedStart.begin(),extendedStart.end(),preset)-extendedStart.begin())-1;
+}
+int genreSynthPreset(int genre) {
+    constexpr int defaults[]{
+        22,66,13,30,24,23,25,26,48,60,8,80,2,61,76,17,47,18,88,89,
+        19,59,62,94,91,69,61,65,20,83,49,64,34,51,56,54,48,79,13,37
+    };
+    return defaults[std::clamp(genre,0,39)];
+}
+double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre, int sound, int variation) {
     constexpr double tau = 6.283185307179586;
     if (rhythmic(role)) {
         double decay = pitch == 36 ? 19 : 38;
@@ -238,6 +255,110 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
             envelope = std::min(1.0, age * 30);
             sample += 0.35 * std::sin(phase * 1.005) + 0.17 * std::sin(2 * phase);
             break;
+    }
+    if (role==synth && patch>=4) {
+        switch (patch) {
+            case 4:
+                sample=std::sin(phase+1.65*std::exp(-7*age)*std::sin(phase*2.71));
+                envelope*=std::exp(-3*age);
+                break;
+            case 5:
+                sample+=0.32*std::sin(2*phase)+0.19*std::sin(3*phase);
+                envelope*=std::exp(-8*age);
+                break;
+            case 6:
+                sample=std::tanh(2.1*(fundamental+0.35*std::sin(2*phase)));
+                envelope=std::min(1.0,age*42);
+                break;
+            case 7:
+                sample+=0.34*std::sin(3*phase)-0.24*std::sin(5*phase);
+                envelope=std::min(1.0,age*73);
+                break;
+            case 8:
+                sample=0.52*fundamental+0.31*std::sin(phase*1.008)+0.25*std::sin(2*phase);
+                envelope=std::min(1.0,age*12);
+                break;
+            case 9:
+                sample=std::sin(phase+0.62*std::exp(-3*age)*std::sin(phase*2));
+                envelope*=0.64+0.36*std::exp(-2*age);
+                break;
+            case 10:
+                sample=0.77*fundamental+0.38*std::sin(phase*0.5);
+                break;
+            case 11:
+                sample=std::sin(phase+2.25*std::exp(-13*age)*std::sin(phase*3.39));
+                envelope*=std::exp(-7*age);
+                break;
+        }
+    }
+    if (role==synth && patch>=12 && patch<int(synthPresetNames.size())) {
+        const int category=synthPresetCategory(patch);
+        const int character=patch-extendedStart[size_t(category)];
+        struct Character { double brightness, damping, velocityShape, width; };
+        constexpr Character characters[]{
+            {.40,1.2,1.0,0.4},{.24,2.8,0.8,0.2},{.67,1.3,1.1,0.35},{.32,1.0,0.9,0.75},
+            {.47,3.2,0.7,0.82},{.57,2.3,1.3,0.65},{.21,4.4,0.65,0.33},
+            {.71,1.8,1.4,0.17},{.84,4.7,1.2,0.5},{.38,.6,0.6,1.0}
+        };
+        const auto c=characters[character];
+        const double bright=c.brightness*(0.72+0.28*velocity);
+        const double decay=std::exp(-c.damping*age);
+        switch (category) {
+            case piano:
+                sample+=bright*(0.65*std::sin(phase*2.003)+0.25*std::sin(phase*3.015))*decay;
+                envelope*=0.4+0.6*decay;
+                break;
+            case keys:
+                sample=std::sin(phase+bright*2.8*decay*std::sin(phase*(2+character%3)));
+                envelope*=0.48+0.52*decay;
+                break;
+            case strings:
+                sample=0.61*fundamental+0.30*std::sin(phase*(1+0.003*c.width))
+                    +bright*(0.52*std::sin(2*phase)-0.29*std::sin(3*phase));
+                envelope=std::min(1.0,age*(7+18*c.velocityShape))*(0.92+0.08*std::sin(tau*(4+c.width)*age));
+                break;
+            case brass:
+                sample=std::tanh((1+3*bright)*(fundamental+0.31*bright*std::sin(2*phase)
+                    +0.24*bright*std::sin(3*phase)));
+                envelope=std::min(1.0,age*(21+45*c.velocityShape));
+                break;
+            case guitar:
+                sample+=bright*(0.59*std::sin(2*phase)-0.42*std::sin(3*phase)+0.24*std::sin(5*phase))
+                    *std::exp(-(3+2*c.damping)*age);
+                sample+=0.15*c.width*std::sin(phase*1.006);
+                envelope*=std::exp(-(1+c.damping)*age);
+                break;
+            case bassPreset:
+                sample=std::tanh((1+2*bright)*(fundamental+0.25*bright*std::sin(3*phase)))
+                    +0.16*c.width*std::sin(2*phase)*decay;
+                envelope*=0.71+0.29*decay;
+                break;
+            case woodwind:
+                sample=0.78*fundamental+bright*0.33*std::sin(phase*(character<6 ? 2 : 3))
+                    +0.032*std::sin(tau*1337*age+4.0*std::sin(tau*719*age))*std::exp(-6*age);
+                envelope=std::min(1.0,age*(19+32*c.velocityShape))*(0.96+0.04*std::sin(tau*(4.5+c.width)*age));
+                break;
+            case synthLead:
+                sample=0.72*fundamental+bright*(0.58*std::sin(phase*(2+character%2))
+                    -0.22*std::sin(3*phase)+0.17*std::sin(4*phase));
+                sample+=0.14*c.width*std::sin(phase*(1.003+0.004*c.width));
+                envelope=std::min(1.0,age*(45+100*c.velocityShape))*(0.8+0.2*decay);
+                break;
+            case eightOhEight: {
+                const double drop=(2.6+4*bright)*(1-std::exp(-(38+2*character)*age));
+                sample=std::tanh((1+5*bright)*std::sin(phase+drop));
+                envelope*=std::exp(-(0.35+c.damping)*age);
+                break;
+            }
+        }
+    }
+    if (role==synth && variation>0) {
+        const double blend=0.14+0.025*(variation%5);
+        const double phaseMultiplier=1.002+0.004*(variation%4);
+        const int harmonic=2+variation%5;
+        sample=(1-blend)*sample+blend*(0.64*std::sin(phase*phaseMultiplier)
+             +0.36*std::sin(phase*harmonic)*std::exp(-(2+variation%5)*age));
+        envelope*=0.83+0.17*std::exp(-(1+variation%4)*age);
     }
     return 0.085 * velocity * envelope * std::max(0.0, 1.0 - releaseAge * 16) * sample;
 }
@@ -324,7 +445,7 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
         for (int i = onset; i < end; ++i) {
             double age = double(i - onset) / rate;
             double sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
-                                : voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre,n.role==synth ? s.synthSound : s.sound);
+                                : voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre,n.role==synth ? s.synthSound : s.sound, s.synthVariation);
             for (int channel = 0; channel < 2; ++channel) {
                 if (s.effects && n.role == synth) synthAudio[i][channel] += sample*mix[n.role][channel];
                 else if (s.drumEffects && n.role == drums) drumAudio[i][channel] += sample*mix[n.role][channel];

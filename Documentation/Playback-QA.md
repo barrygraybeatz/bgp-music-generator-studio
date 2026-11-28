@@ -4,7 +4,7 @@
 
 ## Sounds for testers
 
-The **Sound** menu and **Synth** workspace include Warm Keys, Dark Keys, Vintage Organ, and Wide Pad. Drum Machine also has built-in sounds. Those sounds work immediately without a download.
+The **Sound** menu includes Warm Keys, Dark Keys, Vintage Organ, and Wide Pad. The **Synth** workspace includes 96 starting presets, with ten per category for Pianos, Keys, Strings, Brass, Guitars, Basses, 808s, Woodwinds and Flutes, and Synth Leads. Genre Preset selects a starting sound matched to the current genre. Drum Machine also has built-in sounds. Those sounds work immediately without a download.
 
 For the optional 200-kit library, [download the Factory Sound Library ZIP](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-v1.0-smooth-desktop/BGP_Factory_Sound_Library_v1.0.zip). New builds also link to it from **Library → Download Factory Kits**. To install in the plugin, open **Library → Install Factory Sounds**, select the downloaded ZIP, and choose a destination folder. The installer checks all 200 kits and leaves an existing library in place. For manual setup, extract the ZIP, open **Library → Locate / Change**, select the extracted **Factory Sound Library** folder, choose a kit, and click **Load Kit**. Use **Preview Pad** to check the sound.
 
@@ -20,7 +20,7 @@ For the optional 200-kit library, [download the Factory Sound Library ZIP](https
 
 Changing workspaces stops the previous audition and turns off Host Sync. Start playback or explicitly enable Host Sync in the selected workspace. Drum pad and incoming MIDI auditions are triggered directly. MIDI/WAV export follows the selected workspace. For exporting all parts, use Light Beat.
 
-**Regen MIDI** rotates existing MIDI material by one bar through the pattern. It preserves note pitches, lengths, velocities, key, and scale. **Regenerate Sound** cycles the synth through its four timbres without changing the arrangement. Effects has separate Drive and Tone controls for synth and drums. Each bus is bypassed until its own toggle is enabled. Use Audition Drums to compare wet and dry drums directly in Effects. Percussion and MIDI stay dry.
+**Regen MIDI** rotates existing MIDI material by one bar through the pattern. It preserves note pitches, lengths, velocities, key, and scale. **Regenerate Sound** makes another timbre variation of the selected synth preset without changing the arrangement. Effects has separate Drive and Tone controls for synth and drums. Each bus is bypassed until its own toggle is enabled. Use Audition Drums to compare wet and dry drums directly in Effects. Percussion and MIDI stay dry.
 
 ## Light Beat workflow
 

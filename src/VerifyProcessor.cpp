@@ -297,7 +297,10 @@ int main() {
     if (!routeClick("SYNTH") || !routeClick("Regenerate Sound")) return 56;
     routed->getStateInformation(state);
     xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
-    if (!xml || xml->getIntAttribute("synthSound")!=1) return 57;
+    if (!xml || xml->getIntAttribute("synthSound")!=0 || xml->getIntAttribute("synthVariation")!=1) return 57;
+    if (!routeClick("Play")) return 101;
+    routed->processBlock(audio,midi);
+    if (matches(bgp::roleBit(bgp::synth)) || audio.getMagnitude(0,256)<0.001f) return 102;
     for (auto* note:xml->getChildIterator())
         if (note->getIntAttribute("step")!=0 || note->getIntAttribute("pitch")!=pitches[note->getIntAttribute("role")])
             return 58;
@@ -305,7 +308,7 @@ int main() {
     routed->getStateInformation(state);
     xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
     if (!xml || xml->getIntAttribute("key")!=3 || xml->getIntAttribute("scale")!=1
-        || xml->getIntAttribute("synthSound")!=1) return 60;
+        || xml->getIntAttribute("synthSound")!=0 || xml->getIntAttribute("synthVariation")!=1) return 60;
     for (auto* note:xml->getChildIterator()) {
         const auto role=note->getIntAttribute("role");
         const auto step=(bgp::midiRoles & bgp::roleBit(role)) ? 16 : 0;
