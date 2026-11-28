@@ -785,16 +785,16 @@ public:
         panel(g,{12,955,1576,34});
         g.setGradientFill(ColourGradient(Colour(0xffffe5cc),0,14,Colour(0xffdf7438),0,58,false));
         g.setFont(FontOptions(55).withStyle("Bold"));
-        g.drawText("B-G-P",28,9,180,53,Justification::centredLeft);
+        g.drawText("HITMAKER",28,9,305,53,Justification::centredLeft);
         Path signal;
-        signal.startNewSubPath(193,42);
-        for (int i=1;i<300;++i) {
-            const auto envelope = (1.0f-i/300.0f)*4.8f;
-            signal.lineTo(193.0f+i,42.0f+envelope*std::sin(i*2.18f)*std::cos(i*0.29f));
+        signal.startNewSubPath(329,42);
+        for (int i=1;i<213;++i) {
+            const auto envelope = (1.0f-i/213.0f)*4.8f;
+            signal.lineTo(329.0f+i,42.0f+envelope*std::sin(i*2.18f)*std::cos(i*0.29f));
         }
         g.setColour(Colour(0xffff9856));
         g.strokePath(signal,PathStrokeType(1));
-        caption(g,"MUSIC GENERATOR STUDIO",{30,65,460,24},21,Justification::centredLeft);
+        caption(g,"MIDI WORKSTATION  /  BY B-G-P",{30,65,460,24},21,Justification::centredLeft);
         const char* captions[]={"GENRE","SOUND","KEY","SCALE","BARS","OCTAVE","SOUND LOCK"};
         for (int i=0;i<7;++i) {
             panel(g,{12+i*226.0f,112,220,65});
@@ -822,7 +822,7 @@ public:
         caption(g,genre.getText().toUpperCase()+"   |   "+key.getText()+" "+scale.getText().toUpperCase()
             +"   |   "+sound.getText().toUpperCase()+"   |   "+String(int(bars.getValue()))+" BARS",
             {30,956,790,31},17,Justification::centredLeft);
-        caption(g,"B-G-P V1.0",{1380,956,188,31},17,Justification::centredRight);
+        caption(g,"HITMAKER V1.0",{1380,956,188,31},17,Justification::centredRight);
         if (workspace == 1 || workspace == 2) {
             g.addTransform(AffineTransform::scale(1600.0f/getWidth(),1000.0f/getHeight()));
             drawWaveform(g);
