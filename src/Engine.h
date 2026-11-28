@@ -37,7 +37,7 @@ extern const std::array<std::vector<int>, 28> scales;
 extern const std::array<const char*, 40> genreNames;
 int genreTempo(int genre);
 int genreSound(int genre);
-inline constexpr std::array<const char*,96> synthPresetNames{
+inline constexpr std::array<const char*,115> synthPresetNames{
     "Warm Keys", "Dark Keys", "Vintage Organ", "Wide Pad", "Glass Bell",
     "Soft Pluck", "Brass Lead", "Hollow Reed", "Slow Strings", "Electric Keys",
     "Sub Pulse", "Metallic Hit", "Studio Grand", "Felt Upright", "Bright Concert",
@@ -58,9 +58,14 @@ inline constexpr std::array<const char*,96> synthPresetNames{
     "Overblown Flute","Soft Clarinet","Warm Oboe","Reed Sax","Air Recorder",
     "Analog Lead","Digital Lead","Soft Square","Wide Saw","Pulse Lead",
     "Sync Lead","FM Lead","Retro Triangle","Acid Lead","Octave Lead",
+    "Analog Blanket","Glass Horizon","Choir Mist","Evolving Tape","Dark Nebula",
+    "Air Choir","Velvet Wash","Orbit Pad","Dawn Strings","Granular Haze",
+    "Rising Arpeggio","Falling Arpeggio","Pendulum Plucks","Octave Pulse",
+    "Syncopated Stabs","Broken Chords","Shifting Sequence","Triplet Steps",
+    "Init Sine",
 };
-inline constexpr std::array<const char*,10> synthCategoryNames{
-    "Pianos","Keys","Strings","Brass","Guitars","Basses","808s","Woodwinds and Flutes","Synth Leads","Organ, Pad and Textures"
+inline constexpr std::array<const char*,13> synthCategoryNames{
+    "Pianos","Keys","Strings","Brass","Guitars","Basses","808s","Woodwinds and Flutes","Synth Leads","Organs, Bells and Plucks","Pads and Atmospheres","Arpeggios and Sequences","Init"
 };
 int synthPresetCategory(int preset);
 int genreSynthPreset(int genre);

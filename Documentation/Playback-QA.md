@@ -4,7 +4,7 @@
 
 ## Sounds for testers
 
-The **Sound** menu includes Warm Keys, Dark Keys, Vintage Organ, and Wide Pad. The **Synth** workspace includes 96 starting presets, with ten per category for Pianos, Keys, Strings, Brass, Guitars, Basses, 808s, Woodwinds and Flutes, and Synth Leads. Genre Preset selects a starting sound matched to the current genre. Drum Machine also has built-in sounds. Those sounds work immediately without a download.
+The **Sound** menu includes Warm Keys, Dark Keys, Vintage Organ, and Wide Pad. The **Synth** workspace includes 115 starting presets, with ten per category for Pianos, Keys, Strings, Brass, Guitars, Basses, 808s, Woodwinds and Flutes, and Synth Leads. Choose a pad, atmosphere, arpeggio, sequence or Init Sine in the Synth preset menu. Use Generate Synth to put an arpeggio or sequence into the piano roll. Genre Preset selects a starting sound matched to the current genre. Drum Machine also has built-in sounds. Those sounds work immediately without a download.
 
 For the optional 200-kit library, [download the Factory Sound Library ZIP](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-v1.0-smooth-desktop/BGP_Factory_Sound_Library_v1.0.zip). New builds also link to it from **Library → Download Factory Kits**. To install in the plugin, open **Library → Install Factory Sounds**, select the downloaded ZIP, and choose a destination folder. The installer checks all 200 kits and leaves an existing library in place. For manual setup, extract the ZIP, open **Library → Locate / Change**, select the extracted **Factory Sound Library** folder, choose a kit, and click **Load Kit**. Use **Preview Pad** to check the sound.
 

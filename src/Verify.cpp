@@ -68,6 +68,16 @@ int main(int argc, char** argv) {
     }
     for (size_t i=0;i<9;++i)
         if (categories[i]!=10) return 12;
+    if (categories[10]!=10 || categories[11]!=8 || categories[12]!=1) return 14;
+    for (int patch=106;patch<114;++patch) {
+        Settings sequence;
+        sequence.synthSound=patch;
+        sequence.mask=roleBit(synth);
+        const auto generated=generate(sequence);
+        if (generated.size()<=size_t(sequence.bars*4)) return 15;
+        for (const auto& note : generated)
+            if (note.role!=synth || !valid(sequence,note)) return 16;
+    }
     for (int genre=0;genre<int(genreNames.size());++genre)
         if (const auto preset=genreSynthPreset(genre); preset<0 || preset>=int(synthPresetNames.size())) return 13;
     std::cout << "Synth preset categories, per-genre starting patches, and audible variations verified\n";

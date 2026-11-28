@@ -43,8 +43,10 @@ QA tester bundle
    the optional kit library. For synth variations, open Synth, choose a
    preset, and click Regenerate Sound. The variation stays based on that
    preset. Choose from ten each of Pianos, Keys, Strings, Brass, Guitars,
-   Basses, 808s, Woodwinds and Flutes, and Synth Leads, plus six other
-   sounds. Click Genre Preset for a suggested patch from your genre.
+   Basses, 808s, Woodwinds and Flutes, and Synth Leads, plus pads, motion
+   presets, an Init Sine patch, and other sounds. For an arpeggio or motion
+   sequence, select its preset and click Generate Synth to write the notes.
+   Click Genre Preset for a suggested patch from your genre.
    On Home, choose a patch in Sound, click
    Generate MIDI, and click Play. To hear all tracks, open Light Beat,
    click Generate Full Beat, then click Play All.

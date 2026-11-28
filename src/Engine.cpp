@@ -103,6 +103,23 @@ bool valid(const Settings& s, const Note& n) {
         && n.length <= s.bars * 16 - n.step && n.pitch >= 0 && n.pitch <= 127
         && n.velocity >= 1 && n.velocity <= 127 && n.role >= 0 && n.role < tracks;
 }
+namespace {
+constexpr int firstPadPreset=96, firstSequencePreset=106, initPreset=114;
+struct Sequence {
+    std::array<int,8> steps, degrees;
+    int count, gate;
+};
+constexpr Sequence sequences[]{
+    {{0,2,4,6,8,10,12,14},{0,2,4,7,0,2,4,7},8,1},
+    {{0,2,4,6,8,10,12,14},{7,4,2,0,7,4,2,0},8,1},
+    {{0,2,4,6,8,10,12,14},{0,2,4,7,4,2,0,2},8,1},
+    {{0,2,4,6,8,10,12,14},{0,7,0,7,0,7,0,7},8,1},
+    {{0,3,7,10,14},{0,2,4,0,4},5,2},
+    {{0,3,6,8,11,14},{0,4,2,7,4,2},6,2},
+    {{0,1,4,6,9,11,13,15},{0,2,4,2,6,4,7,4},8,1},
+    {{0,3,5,8,11,13},{0,2,4,7,4,2},6,1},
+};
+}
 Pattern generate(const Settings& s) {
     Pattern out;
     if (!valid(s)) return out;
@@ -148,8 +165,14 @@ Pattern generate(const Settings& s) {
             if (genre.kick && step % 2 == 0)
                 note(drums, start + step, 1, 42, step % 4 ? 59 : 79);
         }
-        for (int step : {0,4,8,12})
-            note(synth,start+step,3,60+degree(root+(step/4)%3*2),64);
+        if (s.synthSound>=firstSequencePreset && s.synthSound<initPreset) {
+            const auto& sequence=sequences[s.synthSound-firstSequencePreset];
+            for (int i=0;i<sequence.count;++i)
+                note(synth,start+sequence.steps[i],sequence.gate,60+degree(root+sequence.degrees[i]),i%4==0 ? 83 : 66);
+        } else {
+            for (int step : {0,4,8,12})
+                note(synth,start+step,3,60+degree(root+(step/4)%3*2),64);
+        }
         // Keep the genre's main hits and use seeded accents on unoccupied steps.
         const int drumAccent=1+2*int(rhythm()%8);
         const int percussionAccent=1+2*int(rhythm()%8);
@@ -211,6 +234,7 @@ int synthPresetCategory(int preset) {
     constexpr int originalCategories[]{keys,keys,textures,textures,textures,textures,brass,textures,strings,keys,bassPreset,textures};
     if (preset<0 || preset>=int(synthPresetNames.size())) return textures;
     if (preset<12) return originalCategories[preset];
+    if (preset>=firstPadPreset) return preset<firstSequencePreset ? 10 : preset<initPreset ? 11 : 12;
     return int(std::upper_bound(extendedStart.begin(),extendedStart.end(),preset)-extendedStart.begin())-1;
 }
 int genreSynthPreset(int genre) {
@@ -291,7 +315,7 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
                 break;
         }
     }
-    if (role==synth && patch>=12 && patch<int(synthPresetNames.size())) {
+    if (role==synth && patch>=12 && patch<firstPadPreset) {
         const int category=synthPresetCategory(patch);
         const int character=patch-extendedStart[size_t(category)];
         struct Character { double brightness, damping, velocityShape, width; };
@@ -351,6 +375,19 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
                 break;
             }
         }
+    }
+    if (role==synth && patch>=firstPadPreset && patch<firstSequencePreset) {
+        const int color=patch-firstPadPreset;
+        const double motion=0.5+0.5*std::sin(tau*(0.12+0.05*color)*age);
+        const double spread=0.0015*(color+2);
+        sample=0.6*fundamental+0.21*std::sin(phase*(1+spread))
+            +0.19*std::sin(phase*(1-spread))+0.18*motion*std::sin((2+color%3)*phase);
+        envelope=std::min(1.0,age*(3.4+0.5*color))*(0.75+0.25*motion);
+    }
+    if (role==synth && patch>=firstSequencePreset && patch<initPreset) {
+        const int color=patch-firstSequencePreset;
+        sample=std::sin(phase+(0.35+0.19*color)*std::exp(-8*age)*std::sin((2+color%3)*phase));
+        envelope*=std::exp(-(2.0+0.7*color)*age);
     }
     if (role==synth && variation>0) {
         const double blend=0.14+0.025*(variation%5);
