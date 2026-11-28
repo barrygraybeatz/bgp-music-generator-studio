@@ -2,7 +2,8 @@ name: Factory Sound Library
 on:
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
+  actions: read
 jobs:
   factory:
     runs-on: ubuntu-latest
@@ -26,3 +27,22 @@ jobs:
             BGP_Factory_Sound_Library_v1.0.zip
             SHA256SUMS.txt
           if-no-files-found: error
+      - name: Publish downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 46096670423 -n BGP-Windows-development -D dist/windows
+          gh run download 46096670423 -n BGP-macOS-development -D dist/macos
+          (cd dist/windows && sha256sum -c BGP_Windows_SHA256SUMS.txt)
+          unzip -tq dist/macos/BGP-macOS-development.zip
+          mv dist/windows/BGP_Music_Generator_Studio_Windows_Development.zip .
+          mv dist/macos/BGP-macOS-development.zip BGP_Music_Generator_Studio_macOS_Development.zip
+          sha256sum BGP_Factory_Sound_Library_v1.0.zip BGP_Music_Generator_Studio_Windows_Development.zip BGP_Music_Generator_Studio_macOS_Development.zip > BGP_SHA256SUMS.txt
+          gh release create desktop-development-downloads \
+            BGP_Factory_Sound_Library_v1.0.zip \
+            BGP_Music_Generator_Studio_Windows_Development.zip \
+            BGP_Music_Generator_Studio_macOS_Development.zip \
+            BGP_SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --prerelease \
+            --title 'B-G-P Studio desktop development downloads' \
+            --notes 'Unsigned Windows and macOS development builds, plus the separate factory sound library. The Windows VST3 passed pluginval. Native DAW validation is pending.'
