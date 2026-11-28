@@ -538,6 +538,8 @@ public:
         setLookAndFeel(&look);
         masthead = ImageCache::getFromMemory(HitmakerArtwork::hitmakermasthead_png,
                                              HitmakerArtwork::hitmakermasthead_pngSize);
+        generate.setGlove(ImageCache::getFromMemory(HitmakerArtwork::hitmakerglove_png,
+                                                     HitmakerArtwork::hitmakerglove_pngSize));
         genreBrowser.setModel(this);
         genreBrowser.setName("Genre browser");
         addAndMakeVisible(genreBrowser);
