@@ -1,5 +1,7 @@
 # Playback and release QA
 
+[Download the illustrated instruction sheet](HITMAKER-Instruction-Sheet.pdf).
+
 ## Independent playback
 
 | Workspace | Play |
@@ -8,11 +10,15 @@
 | Drum Machine and Drum Gen | Drums only |
 | Percussion | Percussion only |
 | Synth and Effects | Synth only |
-| Full Beat or the Play All button | Combined MIDI, drums, percussion, and synth |
+| Light Beat or the Play All button | Combined MIDI, drums, percussion, and synth |
 
-Changing workspaces stops the previous audition and turns off Host Sync. Start playback or explicitly enable Host Sync in the selected workspace. Drum pad and incoming MIDI auditions are triggered directly. MIDI/WAV export follows the selected workspace. For exporting all parts, use Full Beat.
+Changing workspaces stops the previous audition and turns off Host Sync. Start playback or explicitly enable Host Sync in the selected workspace. Drum pad and incoming MIDI auditions are triggered directly. MIDI/WAV export follows the selected workspace. For exporting all parts, use Light Beat.
 
 **Regen MIDI** rotates existing MIDI material by one bar through the pattern. It preserves note pitches, lengths, velocities, key, and scale. **Regenerate Sound** cycles the synth through its four timbres without changing the arrangement. Effects has separate Drive and Tone controls for synth and drums. Each bus is bypassed until its own toggle is enabled. Use Audition Drums to compare wet and dry drums directly in Effects. Percussion and MIDI stay dry.
+
+## Light Beat workflow
+
+Open **Light Beat** and select **Generate Full Beat** to make a starting arrangement. **Regen Full Beat** replaces the arrangement with a new generation across all tracks. Use the four **Edit** shortcuts above the arrangement to open the corresponding section of the same project. The section's Play control auditions only that part. **Regen MIDI** rearranges MIDI, **Regen Drums** and **Regen Percussion** replace their own parts, and **Generate Synth** replaces the synth notes. Each part has its own piano roll. When another part already exists, generation in a section keeps the arrangement's existing bar count and tempo. Return to Light Beat or use **Play All** to hear the revised arrangement.
 
 ## Before sharing with testers
 

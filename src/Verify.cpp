@@ -36,6 +36,22 @@ int main(int argc, char** argv) {
         if (pattern.empty() || !std::all_of(pattern.begin(), pattern.end(),
                 [&](auto note) { return valid(profile, note); })) return 6;
     }
+    for (const int role : {drums, percussion}) {
+        Settings part;
+        part.mask = roleBit(role);
+        const auto first = generate(part);
+        ++part.seed;
+        const auto next = generate(part);
+        auto hits = [](const Pattern& pattern) {
+            std::vector<int> steps;
+            for (const auto& note : pattern) steps.push_back(note.step);
+            return steps;
+        };
+        if (first.empty() || next.empty() || hits(first) == hits(next)
+            || std::any_of(next.begin(), next.end(), [role](const auto& note) { return note.role != role; }))
+            return 9;
+    }
+    std::cout << "Independent drum and percussion seed variation verified\n";
     Sample pulse;
     pulse.mono.resize(44100*6);
     for (int onset=0;onset<int(pulse.mono.size());onset+=22050)

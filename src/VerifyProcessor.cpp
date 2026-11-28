@@ -300,6 +300,51 @@ int main() {
         if (note->getIntAttribute("step")!=step || note->getIntAttribute("pitch")!=pitches[role]) return 61;
     }
     std::cout << "Independent MIDI, drums, percussion and synth playback, Play All, synth-only effects, and separate regeneration passed\n";
+    auto arrangement=[&] {
+        routed->getStateInformation(state);
+        return juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    };
+    auto section=[](const juce::XmlElement& pattern,unsigned mask) {
+        juce::StringArray notes;
+        for (auto* note : pattern.getChildIterator()) {
+            const int role=note->getIntAttribute("role",-1);
+            if (role>=0 && (mask & bgp::roleBit(role))) notes.add(note->toString());
+        }
+        notes.sort(false);
+        return notes;
+    };
+    if (!routeClick("LIGHT BEAT") || routeClick("REGEN MIDI") || !routeClick("GENERATE FULL BEAT"))
+        return 81;
+    auto full=arrangement();
+    for (int role=0;role<bgp::tracks;++role)
+        if (section(*full,bgp::roleBit(role)).isEmpty()) return 82;
+    if (!routeClick("REGEN FULL BEAT") || section(*full,bgp::allRoles)==section(*arrangement(),bgp::allRoles))
+        return 83;
+    const char* editButtons[]={"Edit MIDI","Edit Drums","Edit Percussion","Edit Synth"};
+    const char* sectionActions[]={"REGEN MIDI","REGEN DRUMS","REGEN PERCUSSION","GENERATE SYNTH"};
+    for (int i=0;i<4;++i) {
+        if (!routeClick("LIGHT BEAT")) return 84;
+        auto before=arrangement();
+        if (!routeClick(editButtons[i]) || routeClick("REGEN FULL BEAT") || !routeClick(sectionActions[i]))
+            return 85;
+        auto after=arrangement();
+        const unsigned others=bgp::allRoles & ~masks[i];
+        if (section(*before,others)!=section(*after,others)
+            || section(*after,masks[i]).isEmpty()
+            || before->getIntAttribute("bars")!=after->getIntAttribute("bars")
+            || before->getIntAttribute("tempo")!=after->getIntAttribute("tempo"))
+        {
+            std::cerr << "Light Beat section " << editButtons[i] << " replaced "
+                      << section(*before,masks[i]).size() << " notes with "
+                      << section(*after,masks[i]).size() << " notes. Remaining notes "
+                      << section(*before,others).size() << " -> " << section(*after,others).size()
+                      << ", tempo " << before->getIntAttribute("tempo") << " -> "
+                      << after->getIntAttribute("tempo") << ", bars " << before->getIntAttribute("bars")
+                      << " -> " << after->getIntAttribute("bars") << '\n';
+            return 86;
+        }
+    }
+    std::cout << "Light Beat whole regeneration and isolated section redesign passed\n";
     struct PlayHead final : juce::AudioPlayHead {
         PositionInfo position;
         juce::Optional<PositionInfo> getPosition() const override { return position; }

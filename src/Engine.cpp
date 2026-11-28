@@ -84,6 +84,7 @@ Pattern generate(const Settings& s) {
     std::mt19937 random(s.seed);
     const auto& scale = scales[s.scale];
     auto degree = [&](int d) { return s.key + scale[d % scale.size()] + 12 * (d / scale.size()); };
+    std::mt19937 rhythm(s.seed ^ 0x7e32f4a1u);
     std::mt19937 expression(s.seed ^ 0xe5e0b611u);
     auto note = [&](int role, int step, int length, int pitch, int velocity) {
         if (!(s.mask & (1u << role))) return;
@@ -124,6 +125,13 @@ Pattern generate(const Settings& s) {
         }
         for (int step : {0,4,8,12})
             note(synth,start+step,3,60+degree(root+(step/4)%3*2),64);
+        // Keep the genre's main hits and use seeded accents on unoccupied steps.
+        const int drumAccent=1+2*int(rhythm()%8);
+        const int percussionAccent=1+2*int(rhythm()%8);
+        if (genre.kick && !((genre.kick | genre.snare) & (1u << drumAccent)))
+            note(drums,start+drumAccent,1,42,58);
+        if (genre.percussion && !(genre.percussion & (1u << percussionAccent)))
+            note(percussion,start+percussionAccent,1,64,58);
         for (int step = 0; step < 16; ++step) {
             const unsigned bit = 1u << step;
             if (genre.kick & bit) note(drums, start + step, 1, 36, 107);

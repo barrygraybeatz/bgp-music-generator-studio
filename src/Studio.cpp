@@ -401,6 +401,7 @@ public:
     enum Tool { draw, select, erase };
     Tool tool = draw;
     unsigned shownRoles=bgp::midiRoles;
+    bool readOnly=false;
     int editRole=bgp::melody;
     int division = 1;
     bool snapping = true;
@@ -491,7 +492,7 @@ public:
     }
     std::function<void()> beforeEdit;
     void mouseDown(const MouseEvent& event) override {
-        if (event.x < grid().getX() || event.y < grid().getY()) return;
+        if (readOnly || event.x < grid().getX() || event.y < grid().getY()) return;
         if (event.y >= grid().getBottom()) {
             const auto step = stepAt(event.x,false);
             if (studio.pattern.empty()) return;
@@ -533,7 +534,7 @@ public:
         repaint();
     }
     void mouseDrag(const MouseEvent& event) override {
-        if (selected < 0 || selected >= int(studio.pattern.size())) return;
+        if (readOnly || selected < 0 || selected >= int(studio.pattern.size())) return;
         const int delta = stepAt(event.x) - originStep;
         const int pitchDelta = pitchAt(event.y) - originPitch;
         if (!edited) {
@@ -617,6 +618,11 @@ public:
             addAndMakeVisible(component);
         for (auto* control : {&chordMode,&chordType}) addAndMakeVisible(*control);
         addAndMakeVisible(playAll);
+        const int sectionTabs[]{11,9,10,17};
+        for (size_t i=0;i<beatSections.size();++i) {
+            addChildComponent(beatSections[i]);
+            beatSections[i].onClick=[this,tab=sectionTabs[i]] { selectTab(tab); };
+        }
         for (auto* component : std::initializer_list<Component*>{&synthPatch,&synthRegen,&effectEnable,&effectDrive,&effectTone,
              &drumEffectEnable,&drumEffectDrive,&drumEffectTone,&auditionDrums})
             addChildComponent(component);
@@ -847,7 +853,11 @@ public:
         redo.onClick = [this] { restoreHistory(future, history); };
         generate.onClick = [this] { generatePattern(1); };
         regenerate.onClick = [this] {
-            if (!(scopeForTab() & bgp::midiRoles)) return;
+            const auto scope=scopeForTab();
+            if (scope!=bgp::midiRoles) {
+                generatePattern(1);
+                return;
+            }
             if (std::none_of(studio.pattern.begin(),studio.pattern.end(),[](auto n) {
                     return (bgp::midiRoles & bgp::roleBit(n.role))!=0;
                 })) return;
@@ -886,7 +896,7 @@ public:
         setLookAndFeel(nullptr);
     }
     bool isInterestedInFileDrag(const StringArray& files) override {
-        return files.size() == 1 && File::isAbsolutePath(files[0])
+        return activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
             && File(files[0]).hasFileExtension("wav;aif;aiff");
     }
     void fileDragEnter(const StringArray&,int,int) override {
@@ -932,13 +942,13 @@ public:
         caption(g,"MASTER",{1490,95,94,22},14);
         caption(g,"4 / 4",{1252,94,66,23},15);
         if (workspace == 0) {
-            caption(g,"PIANO ROLL",{242,503,161,34},17);
+            caption(g,activeTab==7 ? "ARRANGEMENT" : "PIANO ROLL",{242,503,161,34},17);
         } else if (workspace == 3) {
             caption(g,"MIXER",{243,503,1330,35},22);
         } else if (workspace == 4) {
             caption(g,"PROJECT SETTINGS",{243,503,1330,35},22);
         } else if (workspace == 5) {
-            caption(g,"SYNTH SOUND",{245,507,560,32},21,Justification::centredLeft);
+            caption(g,"SYNTH PIANO ROLL",{242,503,161,34},17);
         } else if (workspace == 6) {
             caption(g,"SYNTH EFFECTS",{245,507,560,32},21,Justification::centredLeft);
             caption(g,"Drive",{265,614,150,33},17);
@@ -992,11 +1002,13 @@ public:
         put(play,1018,384,83,41); put(stop,1110,384,83,41); put(loop,1202,384,81,41);
         put(midi,1292,384,139,41); put(wave,1440,384,131,41);
         put(playAll,1376,428,195,25);
-        put(synthPatch,265,566,250,45); put(synthRegen,528,566,230,45);
+        put(synthPatch,1016,506,172,32); put(synthRegen,1195,506,180,32);
         put(effectEnable,265,570,250,38);
         put(effectDrive,265,650,150,134); put(effectTone,445,650,150,134);
         put(drumEffectEnable,792,570,250,38); put(auditionDrums,1060,570,167,38);
         put(drumEffectDrive,792,650,150,134); put(drumEffectTone,972,650,150,134);
+        for (size_t i=0;i<beatSections.size();++i)
+            put(beatSections[i],414+int(i)*255,506,243,32);
         put(draw,411,506,107,32); put(select,528,506,107,32); put(erase,645,506,107,32);
         put(quantize,762,506,128,32); put(snap,900,506,110,32); put(grid,1382,506,194,32);
         put(roll,240,544,1338,337);
@@ -1089,7 +1101,7 @@ private:
     ComboBox chordMode, chordType;
     ListBox genreBrowser;
     bgp::StudioLook look;
-    const std::array<const char*,18> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","FULL BEAT",
+    const std::array<const char*,18> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
         "DRUM MACHINE","DRUM GEN","PERCUSSION","MIDI / PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS","SYNTH"};
     const std::array<const char*,4> soundNames{"Warm Keys","Dark Keys","Vintage Organ","Wide Pad"};
     const std::array<const char*,10> parameterNames{"Complexity","Density","Swing","Groove","Humanize","Velocity",
@@ -1099,6 +1111,8 @@ private:
     std::array<Slider,10> parameters;
     TextEditor search;
     TextButton playAll{"Play All"}, synthRegen{"Regenerate Sound"};
+    std::array<TextButton,4> beatSections{TextButton{"Edit MIDI"},TextButton{"Edit Drums"},
+                                         TextButton{"Edit Percussion"},TextButton{"Edit Synth"}};
     ComboBox synthPatch;
     ToggleButton effectEnable{"Enable Synth Effects"};
     Slider effectDrive,effectTone;
@@ -1195,10 +1209,22 @@ private:
         const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0};
         if (modes[tab]) mode.setSelectedId(modes[tab],dontSendNotification);
         const auto scope=scopeForTab();
+        const bool wholeBeat=scope==bgp::allRoles;
         roll.shownRoles=scope;
+        roll.readOnly=wholeBeat;
+        for (auto& button : beatSections) button.setVisible(wholeBeat);
+        for (auto* control : std::initializer_list<Component*>{&sampleDrop,&sampleTempo,&sampleTarget,&sampleGenerate})
+            control->setVisible(!wholeBeat);
         roll.editRole=scope==bgp::roleBit(bgp::drums) ? bgp::drums
-                     : scope==bgp::roleBit(bgp::percussion) ? bgp::percussion : bgp::melody;
-        regenerate.setEnabled((scope & bgp::midiRoles)!=0);
+                     : scope==bgp::roleBit(bgp::percussion) ? bgp::percussion
+                     : scope==bgp::roleBit(bgp::synth) ? bgp::synth
+                     : tab==1 ? bgp::chords : tab==6 ? bgp::bass : bgp::melody;
+        regenerate.setEnabled(tab!=14 && tab!=17);
+        regenerate.setButtonText(wholeBeat ? "REGEN FULL BEAT"
+            : scope==bgp::roleBit(bgp::drums) ? "REGEN DRUMS"
+            : scope==bgp::roleBit(bgp::percussion) ? "REGEN PERCUSSION" : "REGEN MIDI");
+        variation.setVisible(!wholeBeat);
+        variation.setButtonText("VARIATION");
         generate.setButtonText(scope==bgp::roleBit(bgp::drums) ? "GENERATE DRUMS"
             : scope==bgp::roleBit(bgp::percussion) ? "GENERATE PERCUSSION"
             : scope==bgp::roleBit(bgp::synth) ? "GENERATE SYNTH"
@@ -1208,7 +1234,7 @@ private:
     void generatePattern(uint32_t seedChange,int referenceRole=-1) {
         checkpoint();
         auto& s=studio.settings;
-        const int previousKey=s.key, previousScale=s.scale;
+        const int previousKey=s.key, previousScale=s.scale, previousBars=s.bars, previousTempo=s.tempo;
         s.key=key.getSelectedId()-1; s.scale=scale.getSelectedId()-1;
         s.bars=int(bars.getValue()); s.tempo=int(tempo.getValue());
         s.genre=genre.getSelectedId()-1; s.sound=sound.getSelectedId()-1;
@@ -1226,6 +1252,13 @@ private:
             s.tempo=int(sampleTempo.getValue());
             if (referenceRole<bgp::drums && analysis.pitch>=0) s.key=analysis.pitch%12;
         }
+        const bool hasOtherParts=std::any_of(studio.pattern.begin(),studio.pattern.end(),[&s](auto n) {
+            return (s.mask & bgp::roleBit(n.role))==0;
+        });
+        if (hasOtherParts) {
+            s.bars=previousBars;
+            if (referenceRole<0) s.tempo=previousTempo;
+        }
         s.seed+=seedChange;
         auto generated=bgp::generate(s);
         if (!(s.mask & bgp::midiRoles)) { s.key=previousKey; s.scale=previousScale; }
@@ -1238,7 +1271,7 @@ private:
         const auto available=size_t(maxNotes)-fullPattern.size();
         fullPattern.insert(fullPattern.end(),generated.begin(),generated.begin()+std::min(available,generated.size()));
         studio.publish();
-        if (referenceRole>=0) syncSettings();
+        if (referenceRole>=0 || hasOtherParts) syncSettings();
         generate.hit();
         roll.repaint();
         repaint();
@@ -1318,8 +1351,9 @@ private:
     void setWorkspace(int page) {
         workspace = page;
         for (auto* component : std::initializer_list<Component*>{&roll,&draw,&select,&erase,&quantize,&snap,&grid})
-            component->setVisible(page==0);
+            component->setVisible((page==0 && activeTab!=7) || page==5);
 
+        roll.setVisible(page==0 || page==5);
         for (auto& strip : mixer)
             for (auto* component : std::initializer_list<Component*>{&strip.name,&strip.gain,&strip.pan,&strip.mute,&strip.solo})
                 component->setVisible(page == 3);
