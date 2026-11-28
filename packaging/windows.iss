@@ -1,0 +1,22 @@
+[Setup]
+AppId=BGP.MusicGeneratorStudio
+AppName=B-G-P Music Generator Studio
+AppVersion=1.0.0
+AppPublisher=B-G-P
+DefaultDirName={autopf}\B-G-P Music Generator Studio
+DefaultGroupName=B-G-P Music Generator Studio
+OutputDir=..
+OutputBaseFilename=BGP_Music_Generator_Studio_Setup
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=admin
+Compression=lzma2
+SolidCompression=yes
+UninstallDisplayIcon={app}\BGP_Music_Generator_Studio.exe
+
+[Files]
+Source: "..\build\BGPStudio_artefacts\Release\Standalone\BGP_Music_Generator_Studio.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\BGPStudio_artefacts\Release\VST3\BGP_Music_Generator_Studio.vst3\*"; DestDir: "{commoncf64}\VST3\BGP_Music_Generator_Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\B-G-P Music Generator Studio"; Filename: "{app}\BGP_Music_Generator_Studio.exe"

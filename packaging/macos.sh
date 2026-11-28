@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+products="$1"
+output="$2"
+root="$(mktemp -d)"
+trap 'rm -rf "$root"' EXIT
+mkdir -p "$root/Applications" "$root/Library/Audio/Plug-Ins/VST3" "$root/Library/Audio/Plug-Ins/Components"
+ditto "$products/Standalone/BGP_Music_Generator_Studio.app" "$root/Applications/BGP_Music_Generator_Studio.app"
+ditto "$products/VST3/BGP_Music_Generator_Studio.vst3" "$root/Library/Audio/Plug-Ins/VST3/BGP_Music_Generator_Studio.vst3"
+ditto "$products/AU/BGP_Music_Generator_Studio.component" "$root/Library/Audio/Plug-Ins/Components/BGP_Music_Generator_Studio.component"
+pkgbuild --root "$root" --identifier com.bgp.musicgeneratorstudio --version 1.0.0 --install-location / "$output"

@@ -1,0 +1,246 @@
+#include "Engine.h"
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <random>
+#include <sstream>
+#include <tuple>
+
+namespace bgp {
+const std::array<const char*, 28> scaleNames{
+    "Major","Natural Minor","Harmonic Minor","Melodic Minor","Major Pentatonic",
+    "Minor Pentatonic","Blues","Dorian","Phrygian","Lydian","Mixolydian","Locrian",
+    "Chromatic","Whole Tone","Diminished","Harmonic Major","Double Harmonic",
+    "Hungarian Minor","Persian","Arabic","Japanese","Hirajoshi","In Sen",
+    "Neapolitan Major","Neapolitan Minor","Enigmatic","Prometheus","Pelog"};
+const std::array<std::vector<int>, 28> scales{{
+    {0,2,4,5,7,9,11},{0,2,3,5,7,8,10},{0,2,3,5,7,8,11},{0,2,3,5,7,9,11},
+    {0,2,4,7,9},{0,3,5,7,10},{0,3,5,6,7,10},{0,2,3,5,7,9,10},
+    {0,1,3,5,7,8,10},{0,2,4,6,7,9,11},{0,2,4,5,7,9,10},{0,1,3,5,6,8,10},
+    {0,1,2,3,4,5,6,7,8,9,10,11},{0,2,4,6,8,10},{0,2,3,5,6,8,9,11},
+    {0,2,4,5,7,8,11},{0,1,4,5,7,8,11},{0,2,3,6,7,8,11},{0,1,4,5,6,8,11},
+    {0,2,4,5,6,8,10},{0,1,5,7,8},{0,2,3,7,8},{0,1,5,7,10},
+    {0,1,3,5,7,9,11},{0,1,3,5,7,8,11},{0,1,4,6,8,10,11},{0,2,4,6,9,10},{0,1,3,7,8}}};
+const std::array<const char*, 40> genreNames{
+    "Hip-Hop","Trap","Boom Bap","Drill","R&B","Neo Soul","Soul","Gospel",
+    "Afrobeats","Amapiano","Afro House","Dancehall","Reggae","Reggaeton","Latin",
+    "Salsa","Bachata","Pop","K-Pop","EDM","House","Deep House","Tech House",
+    "Techno","Trance","Dubstep","Drum and Bass","Jungle","Lo-Fi","Jazz","Blues",
+    "Funk","Disco","Rock","Metal","Punk","Country","Folk","Classical","Cinematic"};
+namespace {
+struct Genre {
+    int tempo, progression, subdivision, melodyBias;
+    unsigned kick, snare, percussion;
+};
+constexpr Genre genres[] = {
+    {94,0,2,0,0x0481,0x1010,0x8208}, {142,1,1,-16,0x4241,0x0100,0x4022},
+    {89,2,2,-10,0x0241,0x1010,0x8008}, {146,1,1,-21,0x2881,0x0808,0x8022},
+    {78,2,2,6,0x0901,0x1010,0x4200}, {83,3,2,12,0x0209,0x1010,0x4008},
+    {102,3,2,8,0x0881,0x1010,0x2208}, {110,0,2,14,0x0441,0x1010,0x8088},
+    {105,1,1,6,0x0921,0x1040,0x8888}, {112,2,2,-8,0x1111,0x1010,0x2248},
+    {120,0,2,0,0x1111,0x1010,0x8488}, {101,2,2,1,0x0441,0x2010,0x8882},
+    {76,0,2,-10,0x0100,0x1000,0x2222}, {93,1,2,-5,0x1111,0x4040,0x8882},
+    {110,3,1,8,0x0101,0x0820,0x9248}, {184,3,1,12,0x0480,0x2104,0x8849},
+    {128,1,2,2,0x1111,0x1000,0x9249}, {114,2,2,7,0x1101,0x1010,0x4408},
+    {126,1,1,10,0x1109,0x1010,0x880a}, {130,2,1,9,0x1111,0x1010,0x4444},
+    {124,3,2,-5,0x1111,0x1010,0x4444}, {119,2,2,-8,0x1111,0x1010,0x4448},
+    {127,0,1,-15,0x1111,0x1010,0x8422}, {135,0,1,-20,0x1111,0x1010,0x8888},
+    {138,1,1,22,0x1111,0x1010,0x4444}, {140,1,1,-14,0x0241,0x0100,0x8088},
+    {174,2,1,4,0x0401,0x1010,0xaaaa}, {167,3,1,-4,0x0481,0x1410,0xa8aa},
+    {72,3,2,-14,0x0821,0x1010,0x0208}, {136,3,2,13,0x0101,0x1010,0x4848},
+    {97,0,2,9,0x1101,0x1010,0x4408}, {108,3,1,16,0x0449,0x1010,0x2222},
+    {118,2,2,4,0x1111,0x1010,0x4444}, {123,0,2,3,0x0901,0x1010,0x4000},
+    {156,1,1,12,0x55d5,0x1010,0x4040}, {175,2,2,-2,0x4545,0x1010,0x0000},
+    {106,0,2,2,0x0101,0x1010,0x0400}, {94,0,2,-9,0x0101,0x1000,0x0200},
+    {84,3,1,15,0x0000,0x0000,0x0000}, {72,1,2,-12,0x0001,0x1000,0x8000}
+};
+static_assert(std::size(genres) == 40);
+}
+int genreTempo(int genre) { return genres[std::clamp(genre,0,39)].tempo; }
+bool valid(const Settings& s) {
+    return s.key >= 0 && s.key < 12 && s.scale >= 0 && s.scale < int(scales.size())
+        && s.bars >= 4 && s.bars <= 32 && s.tempo >= 40 && s.tempo <= 240
+        && s.density >= 0 && s.density <= 100 && s.mask <= 63 && s.genre >= 0 && s.genre < 40
+        && s.muted <= 63 && s.solo <= 63
+        && std::all_of(s.gain.begin(),s.gain.end(),[](int n) { return n >= 0 && n <= 150; })
+        && std::all_of(s.pan.begin(),s.pan.end(),[](int n) { return n >= -100 && n <= 100; });
+}
+bool valid(const Settings& s, const Note& n) {
+    return n.step >= 0 && n.step < s.bars * 16 && n.length > 0
+        && n.length <= s.bars * 16 - n.step && n.pitch >= 0 && n.pitch <= 127
+        && n.velocity >= 1 && n.velocity <= 127 && n.role >= 0 && n.role < tracks;
+}
+Pattern generate(const Settings& s) {
+    Pattern out;
+    if (!valid(s)) return out;
+    std::mt19937 random(s.seed);
+    const auto& scale = scales[s.scale];
+    auto degree = [&](int d) { return s.key + scale[d % scale.size()] + 12 * (d / scale.size()); };
+    auto note = [&](int role, int step, int length, int pitch, int velocity) {
+        if (s.mask & (1u << role))
+            out.push_back({step, length, pitch, velocity, role});
+    };
+    const int progressions[][4] = {{0,3,4,0},{0,5,3,4},{0,4,5,3},{0,2,3,4}};
+    const auto& genre = genres[s.genre];
+    const auto& progression = progressions[(genre.progression + int(random() % 2)) % 4];
+    for (int bar = 0; bar < s.bars; ++bar) {
+        const int start = bar * 16;
+        const int root = progression[bar % 4];
+        for (int tone = 0; tone < (s.density >= 66 ? 4 : 3); ++tone)
+            note(chords, start, 15, 48 + degree(root + tone * 2), 70 + tone * 3);
+        for (int step = 0; step < 16; step += genre.subdivision) {
+            const auto choice = random();
+            if (step == 0 || int(choice % 100) < s.density + genre.melodyBias)
+                note(melody, start + step, std::min(genre.subdivision, 16 - step), 60 + degree(root + 2 * (choice % 3)), 77 + choice % 23);
+            if (step == 6 || (step == 14 && s.density > 50))
+                note(counter, start + step, 2, 72 + degree(root + 2), 63);
+            if (step == 0 || step == 8 || (step == 14 && s.density > 70))
+                note(bass, start + step, step == 14 ? 2 : 5, 24 + degree(root), 100);
+            if (genre.kick && step % 2 == 0)
+                note(drums, start + step, 1, 42, step % 4 ? 59 : 79);
+        }
+        for (int step = 0; step < 16; ++step) {
+            const unsigned bit = 1u << step;
+            if (genre.kick & bit) note(drums, start + step, 1, 36, 107);
+            if (genre.snare & bit) note(drums, start + step, 1, 38, 100);
+            if (genre.percussion & bit) note(percussion, start + step, 1, 64, 67 + step);
+        }
+    }
+    return out;
+}
+double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre) {
+    constexpr double tau = 6.283185307179586;
+    if (role >= drums) {
+        double decay = pitch == 36 ? 19 : 38;
+        double noise = std::sin(tau * 11683 * age + 7 * std::sin(tau * 1379 * age));
+        double oscillator = pitch == 36
+            ? std::sin(tau * (48 * age + 3 * (1 - std::exp(-54 * age))))
+            : 0.75 * noise + 0.25 * std::sin(tau * (pitch == 38 ? 183 : 361) * age);
+        return 0.19 * velocity * std::exp(-decay * age) * oscillator;
+    }
+    static const auto frequencies = [] {
+        std::array<double, 128> table{};
+        for (int p = 0; p < 128; ++p) table[p] = 440 * std::pow(2.0, (p - 69) / 12.0);
+        return table;
+    }();
+    constexpr int patches[] = {
+        0,1,0,1,0,0,2,2,1,1,3,1,2,1,2,2,2,0,3,3,
+        3,3,3,1,3,1,1,1,0,0,2,2,3,2,1,2,2,2,0,3
+    };
+    const int patch = role == bass ? 1 : patches[genre];
+    const double phase = tau * frequencies[pitch] * age;
+    const auto fundamental = std::sin(phase);
+    double sample = fundamental;
+    double envelope = std::min(1.0, age * 180);
+    switch (patch) {
+        case 0:
+            sample += 0.42 * std::sin(2 * phase) * std::exp(-4 * age);
+            envelope *= 0.55 + 0.45 * std::exp(-2 * age);
+            break;
+        case 1:
+            sample += 0.12 * std::sin(3 * phase);
+            break;
+        case 2:
+            sample += 0.30 * std::sin(3 * phase) + 0.08 * std::sin(5 * phase);
+            break;
+        case 3:
+            envelope = std::min(1.0, age * 30);
+            sample += 0.35 * std::sin(phase * 1.005) + 0.17 * std::sin(2 * phase);
+            break;
+    }
+    return 0.085 * velocity * envelope * std::max(0.0, 1.0 - releaseAge * 16) * sample;
+}
+namespace {
+void writeInt(std::ostream& out, uint32_t value, int bytes, bool little) {
+    for (int i = 0; i < bytes; ++i)
+        out.put(char((value >> (8 * (little ? i : bytes - 1 - i))) & 255));
+}
+void vlq(std::ostream& out, unsigned value) {
+    if (value >= 128) {
+        unsigned shift = 7;
+        while ((value >> shift) >= 128) shift += 7;
+        for (; shift > 0; shift -= 7) out.put(char(128 | ((value >> shift) & 127)));
+    }
+    out.put(char(value & 127));
+}
+bool validPattern(const Settings& s, const Pattern& p) {
+    return valid(s) && std::all_of(p.begin(), p.end(), [&](auto n){ return valid(s,n); });
+}
+}
+bool exportMidi(const std::filesystem::path& path, const Settings& s, const Pattern& pattern) {
+    if (!validPattern(s, pattern)) return false;
+    std::ofstream out(path, std::ios::binary);
+    out.write("MThd", 4); writeInt(out, 6, 4, false);
+    writeInt(out, 1, 2, false); writeInt(out, tracks + 1, 2, false); writeInt(out, 480, 2, false);
+    for (int role = -1; role < tracks; ++role) {
+        std::ostringstream track;
+        if (role == -1) {
+            track.write("\0\xff\x51\x03", 4);
+            writeInt(track, 60000000 / s.tempo, 3, false);
+        }
+        std::vector<std::tuple<int, int, int>> events;
+        for (auto n : pattern) if (n.role == role) {
+            events.emplace_back(n.step * 120, n.velocity, n.pitch);
+            events.emplace_back((n.step + n.length) * 120, 0, n.pitch);
+        }
+        std::sort(events.begin(), events.end());
+        int previous = 0;
+        for (auto [tick, velocity, pitch] : events) {
+            vlq(track, tick - previous);
+            track.put(char((velocity ? 0x90 : 0x80) | (role >= drums ? 9 : role)));
+            track.put(char(pitch)); track.put(char(velocity));
+            previous = tick;
+        }
+        vlq(track, s.bars * 1920 - previous);
+        track.write("\xff\x2f\0", 3);
+        const auto bytes = track.str();
+        out.write("MTrk", 4); writeInt(out, uint32_t(bytes.size()), 4, false);
+        out.write(bytes.data(), bytes.size());
+    }
+    out.close();
+    return bool(out);
+}
+Mix mixFor(const Settings& s) {
+    Mix result{};
+    for (int role = 0; role < tracks; ++role) {
+        unsigned bit = 1u << role;
+        if ((s.muted & bit) || (s.solo && !(s.solo & bit))) continue;
+        double angle = (s.pan[role] + 100) * 0.007853981633974483;
+        double gain = s.gain[role] / 100.0;
+        result[role] = {gain * std::cos(angle), gain * std::sin(angle)};
+    }
+    return result;
+}
+bool exportWave(const std::filesystem::path& path, const Settings& s, const Pattern& pattern) {
+    if (!validPattern(s, pattern)) return false;
+    constexpr int rate = 44100;
+    const double step = rate * 15.0 / s.tempo;
+    const int frames = int(step * s.bars * 16) + rate / 4;
+    std::vector<std::array<float,2>> audio(frames);
+    auto mix = mixFor(s);
+    for (auto n : pattern) {
+        const int onset = int(n.step * step);
+        const double held = n.length * step / rate;
+        const int end = std::min(frames, onset + int((held + 0.21) * rate));
+        for (int i = onset; i < end; ++i) {
+            double age = double(i - onset) / rate;
+            double sample = voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre);
+            for (int channel = 0; channel < 2; ++channel)
+                audio[i][channel] += float(sample * mix[n.role][channel]);
+        }
+    }
+    std::ofstream out(path, std::ios::binary);
+    out.write("RIFF",4); writeInt(out, 36 + frames * 4, 4, true); out.write("WAVEfmt ",8);
+    writeInt(out,16,4,true); writeInt(out,1,2,true); writeInt(out,2,2,true);
+    writeInt(out,rate,4,true); writeInt(out,rate*4,4,true);
+    writeInt(out,4,2,true); writeInt(out,16,2,true);
+    out.write("data",4); writeInt(out,frames*4,4,true);
+    for (auto frame : audio)
+        for (float sample : frame) {
+            const int level = int(std::clamp(sample, -1.0f, 1.0f) * 32767);
+            writeInt(out,uint16_t(level),2,true);
+        }
+    out.close();
+    return bool(out);
+}
+}
