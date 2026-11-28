@@ -2,6 +2,12 @@
 
 [Download the illustrated instruction sheet](HITMAKER-Instruction-Sheet.pdf).
 
+## Sounds for testers
+
+The **Sound** menu and **Synth** workspace include Warm Keys, Dark Keys, Vintage Organ, and Wide Pad. Drum Machine also has built-in sounds. Those sounds work immediately without a download.
+
+For the optional 200-kit library, [download the Factory Sound Library ZIP](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-v1.0-smooth-desktop/BGP_Factory_Sound_Library_v1.0.zip). New builds also link to it from **Library → Download Factory Kits**. Extract the ZIP, open **Library → Locate / Change**, select the extracted **Factory Sound Library** folder, choose a kit, and click **Load Kit**. Use **Preview Pad** to check the sound.
+
 ## Independent playback
 
 | Workspace | Play |

@@ -623,7 +623,7 @@ public:
         addAndMakeVisible(genreBrowser);
         for (auto* component : std::initializer_list<Component*>{&roll,&generate,&play,&stop,&loop,&hostSync,&key,
              &scale,&bars,&tempo,&mode,&genre,&undo,&redo,&save,&load,&midi,&wave,&status,&master}) addAndMakeVisible(component);
-        for (auto* component : std::initializer_list<Component*>{&libraryTitle,&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit,&samplePad,&importSample,&preview,&libraryStatus})
+        for (auto* component : std::initializer_list<Component*>{&libraryTitle,&downloadLibrary,&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit,&samplePad,&importSample,&preview,&libraryStatus})
             addChildComponent(component);
         for (auto* component : std::initializer_list<Component*>{&sound,&octaveMenu,&soundLock,&search,
                  &browserLibrary,&variation,&regenerate,&playTop,&stopTop,&loopTop,&draw,&select,&erase,
@@ -745,6 +745,14 @@ public:
             samplePad.addItem(padNames[i], i + 1);
         }
         samplePad.setSelectedId(1);
+        downloadLibrary.setTooltip("Download the factory drum kits, then extract the ZIP and use Locate / Change.");
+        downloadLibrary.onClick = [this] {
+            const URL archive("https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/"
+                              "hitmaker-v1.0-smooth-desktop/BGP_Factory_Sound_Library_v1.0.zip");
+            libraryStatus.setText(archive.launchInDefaultBrowser()
+                ? "Extract the ZIP, then use Locate / Change to select the Factory Sound Library folder."
+                : "Open the Factory Sound Library link in the HITMAKER GitHub README.",dontSendNotification);
+        };
         location.onClick = [this] { chooseLibrary(); };
         rescan.onClick = [this] { scanLibrary(); };
         verify.onClick = [this] {
@@ -1427,7 +1435,7 @@ private:
     }
     const std::array<const char*,16> padNames{"Kick","Snare","Clap","Closed Hat","Open Hat","Cymbal","Low Tom","High Tom","Rim","Shaker","Congas","Bongo","Cowbell","Clave","Woodblock","808"};
     std::array<TextButton,16> pads;
-    TextButton location{"Locate / Change"},
+    TextButton downloadLibrary{"Download Factory Kits"}, location{"Locate / Change"},
                rescan{"Rescan"}, verify{"Verify Selected"}, loadKit{"Load Kit"}, clearKit{"Built-in Drums"},
                importSample{"Import WAV / AIFF"}, preview{"Preview Pad"};
     Label libraryTitle, libraryStatus;
@@ -1487,7 +1495,7 @@ private:
                 component->setVisible(page == 3);
         for (auto* component : std::initializer_list<Component*>{&libraryTitle,&libraryStatus,&samplePad,&preview})
             component->setVisible(page == 1 || page == 2);
-        for (auto* component : std::initializer_list<Component*>{&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit})
+        for (auto* component : std::initializer_list<Component*>{&downloadLibrary,&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit})
             component->setVisible(page == 1);
         for (auto* component : std::initializer_list<Component*>{&synthPatch,&synthRegen})
             component->setVisible(page==5);
@@ -1504,6 +1512,7 @@ private:
         libraryTitle.setBounds(area.removeFromTop(36));
         auto row = area.removeFromTop(36);
         if (workspace == 1) {
+            downloadLibrary.setBounds(row.removeFromLeft(176).reduced(2));
             for (auto* control : {&location,&rescan,&verify,&loadKit,&clearKit})
                 control->setBounds(row.removeFromLeft(128).reduced(2));
             factoryKit.setBounds(area.removeFromTop(36).reduced(2));
@@ -1533,7 +1542,7 @@ private:
             factoryKit.addItem(kit.name,index++);
         }
         factoryKit.setSelectedId(selected ? selected : kits.empty() ? 0 : 1,dontSendNotification);
-        libraryStatus.setText(kits.empty() ? "Locate the extracted Factory Sound Library folder."
+        libraryStatus.setText(kits.empty() ? "Download Factory Kits, then locate the extracted Factory Sound Library folder."
                              : String(int(kits.size())) + " kits available.",dontSendNotification);
     }
     void chooseLibrary() {
