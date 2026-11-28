@@ -6,29 +6,29 @@ class StudioLook final : public juce::LookAndFeel_V4 {
 public:
     StudioLook() {
         using namespace juce;
-        setColour(TextButton::buttonColourId,Colour(0xff161616));
-        setColour(TextButton::textColourOffId,gold);
-        setColour(TextButton::textColourOnId,Colour(0xfff2f2f2));
-        setColour(ComboBox::backgroundColourId,Colour(0xff121212));
+        setColour(TextButton::buttonColourId,Colour(0xff192038));
+        setColour(TextButton::textColourOffId,ink);
+        setColour(TextButton::textColourOnId,Colour(0xfff5f2ff));
+        setColour(ComboBox::backgroundColourId,Colour(0xff10162a));
         setColour(ComboBox::outlineColourId,edge);
-        setColour(ComboBox::arrowColourId,gold);
-        setColour(ComboBox::textColourId,Colour(0xfff2f2f2));
-        setColour(PopupMenu::backgroundColourId,Colour(0xff151515));
-        setColour(PopupMenu::highlightedBackgroundColourId,Colour(0xff8b0000));
-        setColour(TextEditor::backgroundColourId,Colour(0xff111111));
+        setColour(ComboBox::arrowColourId,ink);
+        setColour(ComboBox::textColourId,Colour(0xfff5f2ff));
+        setColour(PopupMenu::backgroundColourId,Colour(0xff131a30));
+        setColour(PopupMenu::highlightedBackgroundColourId,Colour(0xff5534b0));
+        setColour(TextEditor::backgroundColourId,Colour(0xff10162a));
         setColour(TextEditor::outlineColourId,edge);
-        setColour(TextEditor::textColourId,Colour(0xfff2f2f2));
-        setColour(Label::textColourId,Colour(0xfff2f2f2));
+        setColour(TextEditor::textColourId,Colour(0xfff5f2ff));
+        setColour(Label::textColourId,Colour(0xfff5f2ff));
         setColour(Slider::textBoxOutlineColourId,edge);
-        setColour(Slider::textBoxBackgroundColourId,Colour(0xff111111));
-        setColour(Slider::textBoxTextColourId,gold);
-        setColour(Slider::thumbColourId,gold);
-        setColour(Slider::trackColourId,edge);
-        setColour(ToggleButton::textColourId,gold);
-        setColour(ToggleButton::tickColourId,gold);
-        setColour(ListBox::backgroundColourId,Colour(0xff151515));
+        setColour(Slider::textBoxBackgroundColourId,Colour(0xff10162a));
+        setColour(Slider::textBoxTextColourId,ink);
+        setColour(Slider::thumbColourId,Colour(0xff43dfd1));
+        setColour(Slider::trackColourId,Colour(0xff6172ab));
+        setColour(ToggleButton::textColourId,ink);
+        setColour(ToggleButton::tickColourId,ink);
+        setColour(ListBox::backgroundColourId,Colour(0xff131a30));
     }
-    const juce::Colour gold{0xfff5d77b}, edge{0xffb78a31};
+    const juce::Colour ink{0xffe7e8ff}, edge{0xff4a587f};
     void drawButtonBackground(juce::Graphics& g, juce::Button& button, const juce::Colour& colour,
                               bool highlighted, bool down) override {
         using namespace juce;
@@ -38,10 +38,12 @@ public:
               base.darker(down ? 0.70f : 0.30f),0,box.getBottom(),false));
         g.fillRoundedRectangle(box,5);
         const bool generate = button.getButtonText() == "GENERATE MIDI";
-        g.setColour(edge.withAlpha(button.isEnabled() ? 0.95f : 0.35f));
+        const auto border = generate ? Colour(0xffbd9dff)
+            : (colour == Colour(0xff5534b0) ? Colour(0xffa686ff) : edge);
+        g.setColour(border.withAlpha(button.isEnabled() ? 0.95f : 0.35f));
         g.drawRoundedRectangle(box,5,generate ? 3.0f : 1.0f);
         if (generate) {
-            g.setColour(gold.withAlpha(0.75f));
+            g.setColour(Colour(0xffbca5ff).withAlpha(0.75f));
             g.drawRoundedRectangle(box.reduced(4),4,1);
         }
     }
@@ -54,16 +56,16 @@ public:
         using namespace juce;
         const auto d = float(std::max(0,std::min(width,height)-6));
         Rectangle<float> box(float(x) + (width-d)/2,float(y) + (height-d)/2,d,d);
-        g.setGradientFill(ColourGradient(gold,box.getTopLeft(),edge.darker(0.7f),box.getBottomRight(),false));
+        g.setGradientFill(ColourGradient(Colour(0xff7af4e3),box.getTopLeft(),Colour(0xff5a61ad),box.getBottomRight(),false));
         g.fillEllipse(box);
         const auto face = box.reduced(d*0.07f);
-        g.setGradientFill(ColourGradient(Colour(0xff303030),face.getTopLeft(),Colour(0xff080808),face.getBottomRight(),false));
+        g.setGradientFill(ColourGradient(Colour(0xff30395a),face.getTopLeft(),Colour(0xff11182d),face.getBottomRight(),false));
         g.fillEllipse(face);
         const auto centre = face.getCentre();
         const auto angle = start + position*(end-start);
         const auto tip = centre.getPointOnCircumference(d*0.38f,angle);
         const auto root = centre.getPointOnCircumference(d*0.15f,angle);
-        g.setColour(Colour(0xffd71920));
+        g.setColour(Colour(0xff43dfd1));
         g.drawLine(Line<float>(root,tip),2);
     }
 };
