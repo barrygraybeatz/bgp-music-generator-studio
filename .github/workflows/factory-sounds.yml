@@ -1,0 +1,28 @@
+name: Factory Sound Library
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  factory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate and package factory samples
+        run: |
+          python -m pip install numpy==2.3.5
+          python tools/factory.py 'Factory Sound Library'
+          test "$(find 'Factory Sound Library' -name '*.wav' | wc -l)" -eq 3200
+          zip -qr BGP_Factory_Sound_Library_v1.0.zip 'Factory Sound Library'
+          unzip -tq BGP_Factory_Sound_Library_v1.0.zip
+          sha256sum BGP_Factory_Sound_Library_v1.0.zip > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BGP_Factory_Sound_Library_v1.0
+          path: |
+            BGP_Factory_Sound_Library_v1.0.zip
+            SHA256SUMS.txt
+          if-no-files-found: error
