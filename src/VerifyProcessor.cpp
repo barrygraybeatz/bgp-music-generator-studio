@@ -151,6 +151,25 @@ int main() {
         juce::PNGImageFormat png;
         if (!stream || !png.writeImageToStream(image,*stream)) return 41;
     }
+    if (auto frames=juce::SystemStats::getEnvironmentVariable("BGP_EDITOR_ANIMATION",{}); frames.isNotEmpty()) {
+        juce::TextButton* generator=nullptr;
+        for (auto* component : editor->getChildren())
+            if (auto* button=dynamic_cast<juce::TextButton*>(component);
+                button && button->getButtonText()=="GENERATE MIDI") generator=button;
+        if (!generator || !click("HOME") || !click("GENERATE MIDI")) return 42;
+        juce::File directory(frames);
+        if (directory.createDirectory().failed()) return 43;
+        juce::PNGImageFormat png;
+        for (int n=0;n<26;++n) {
+            const auto region=generator->getBounds().expanded(10,6);
+            auto frame=editor->createComponentSnapshot(region);
+            auto file=directory.getChildFile("frame-"+juce::String(n).paddedLeft('0',2)+".png");
+            if (file.existsAsFile() && !file.deleteFile()) return 44;
+            auto stream=file.createOutputStream();
+            if (!stream || !png.writeImageToStream(frame,*stream)) return 45;
+            juce::Thread::sleep(12);
+        }
+    }
     if (auto factoryRoot = juce::SystemStats::getEnvironmentVariable("BGP_VERIFY_FACTORY_ROOT",{}); factoryRoot.isNotEmpty()) {
         auto factory = bgp::Library::scan(juce::File(factoryRoot));
         if (factory.size() != 200) return 25;
