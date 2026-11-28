@@ -80,8 +80,9 @@ public:
         (void) bgp::voice(bgp::melody, 60, 0, 0, 0);
         resetPlayback();
         keys = {};
-        synthEffects.configure(activeSettings,rate);
+        configureEffects();
         synthEffects.reset();
+        drumEffects.reset();
         smoothedMaster.reset(rate,0.02);
         smoothedMaster.setCurrentAndTargetValue(masterGain());
     }
@@ -103,7 +104,7 @@ public:
                 activeCount = count;
                 std::copy_n(pending.begin(), count, active.begin());
                 mix = bgp::mixFor(activeSettings);
-                synthEffects.configure(activeSettings,rate);
+                configureEffects();
                 if (appliedPattern != patternRevision) {
                     resetPlayback();
                     appliedPattern = patternRevision;
@@ -117,6 +118,7 @@ public:
             keys={};
             previewing=-1;
             synthEffects.reset();
+            drumEffects.reset();
             resetPlayback();
             lastScope=scope;
             lastStop=stopped;
@@ -175,7 +177,7 @@ public:
                     if (kind == 176 && (m.data[1] == 120 || m.data[1] == 123)) keys = {};
                 }
             }
-            std::array<double, 2> value{}, synthValue{};
+            std::array<double, 2> value{}, synthValue{}, drumValue{};
             if (run) {
                 while (first < activeCount) {
                     auto n = active[first];
@@ -194,7 +196,7 @@ public:
                     if ((pad || released < 0.21) && (mix[n.role][0] || mix[n.role][1])) {
                         auto sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
                                           : bgp::voice(n.role,n.pitch,age,released,n.velocity / 127.0,activeSettings.genre,n.role==bgp::synth ? activeSettings.synthSound : activeSettings.sound);
-                        auto& bus=n.role==bgp::synth ? synthValue : value;
+                        auto& bus=n.role==bgp::synth ? synthValue : n.role==bgp::drums ? drumValue : value;
                         bus[0] += sample * mix[n.role][0];
                         bus[1] += sample * mix[n.role][1];
                     }
@@ -220,8 +222,8 @@ public:
                 if (pad && pad->mono.empty()) pad = nullptr;
                 const double signal = pad ? 0.25 * pad->at(previewAge)
                     : bgp::voice(bgp::drums,bgp::Kit::notes[size_t(previewing)],previewAge,0,1);
-                value[0] += signal;
-                value[1] += signal;
+                drumValue[0] += signal;
+                drumValue[1] += signal;
                 previewAge += 1 / rate;
                 if (previewAge >= (pad ? pad->mono.size() / pad->rate : 0.35)) previewing = -1;
             }
@@ -230,6 +232,9 @@ public:
                 value[0]+=wet[0];
                 value[1]+=wet[1];
             }
+            const auto drumSignal=drumEffects.process(drumValue);
+            value[0]+=drumSignal[0];
+            value[1]+=drumSignal[1];
             const auto master = smoothedMaster.getNextValue();
             left[i] = float(std::clamp(value[0] * master, -1.0, 1.0));
             right[i] = float(std::clamp(value[1] * master, -1.0, 1.0));
@@ -271,6 +276,9 @@ public:
         xml.setAttribute("synthEffects",saved.effects);
         xml.setAttribute("synthDrive",saved.drive);
         xml.setAttribute("synthTone",saved.tone);
+        xml.setAttribute("drumEffects",saved.drumEffects);
+        xml.setAttribute("drumDrive",saved.drumDrive);
+        xml.setAttribute("drumTone",saved.drumTone);
         xml.setAttribute("length", saved.length);
         xml.setAttribute("velocity", saved.velocity);
         xml.setAttribute("octave", saved.octave);
@@ -308,6 +316,9 @@ public:
         restored.effects=xml->getBoolAttribute("synthEffects",false);
         restored.drive=xml->getIntAttribute("synthDrive",35);
         restored.tone=xml->getIntAttribute("synthTone",58);
+        restored.drumEffects=xml->getBoolAttribute("drumEffects",false);
+        restored.drumDrive=xml->getIntAttribute("drumDrive",35);
+        restored.drumTone=xml->getIntAttribute("drumTone",75);
         restored.length = xml->getIntAttribute("length",100);
         restored.velocity = xml->getIntAttribute("velocity",100);
         restored.octave = xml->getIntAttribute("octave",4);
@@ -369,7 +380,11 @@ private:
     int count = 0, activeCount = 0;
     uint64_t revision = 0, applied = 0, patternRevision = 0, appliedPattern = 0;
     bgp::Mix mix{};
-    bgp::SynthEffects synthEffects;
+    bgp::ChannelEffects synthEffects,drumEffects;
+    void configureEffects() {
+        synthEffects.configure(activeSettings.effects,activeSettings.drive,activeSettings.tone,rate);
+        drumEffects.configure(activeSettings.drumEffects,activeSettings.drumDrive,activeSettings.drumTone,rate);
+    }
     unsigned lastScope=bgp::midiRoles, lastStop=0;
     SmoothedValue<float> smoothedMaster{1.0f};
     int64_t frame = 0;
@@ -602,12 +617,13 @@ public:
             addAndMakeVisible(component);
         for (auto* control : {&chordMode,&chordType}) addAndMakeVisible(*control);
         addAndMakeVisible(playAll);
-        for (auto* component : std::initializer_list<Component*>{&synthPatch,&synthRegen,&effectEnable,&effectDrive,&effectTone})
+        for (auto* component : std::initializer_list<Component*>{&synthPatch,&synthRegen,&effectEnable,&effectDrive,&effectTone,
+             &drumEffectEnable,&drumEffectDrive,&drumEffectTone,&auditionDrums})
             addChildComponent(component);
         for (int i=0;i<int(soundNames.size());++i) synthPatch.addItem(soundNames[size_t(i)],i+1);
         synthPatch.onChange=[this] { changeSynth(synthPatch.getSelectedId()-1); };
         synthRegen.onClick=[this] { changeSynth((studio.settings.synthSound+1)%int(soundNames.size())); };
-        for (auto* control : {&effectDrive,&effectTone}) {
+        for (auto* control : {&effectDrive,&effectTone,&drumEffectDrive,&drumEffectTone}) {
             control->setRange(0,100,1);
             control->setTextValueSuffix("%");
             control->setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
@@ -624,6 +640,18 @@ public:
         effectEnable.onClick=updateEffects;
         effectDrive.onValueChange=updateEffects;
         effectTone.onValueChange=updateEffects;
+        drumEffectDrive.setName("Drum drive");
+        drumEffectTone.setName("Drum tone");
+        auto updateDrumEffects=[this] {
+            studio.settings.drumEffects=drumEffectEnable.getToggleState();
+            studio.settings.drumDrive=int(drumEffectDrive.getValue());
+            studio.settings.drumTone=int(drumEffectTone.getValue());
+            studio.publish(false);
+        };
+        drumEffectEnable.onClick=updateDrumEffects;
+        drumEffectDrive.onValueChange=updateDrumEffects;
+        drumEffectTone.onValueChange=updateDrumEffects;
+        auditionDrums.onClick=[this] { startPlayback(bgp::roleBit(bgp::drums)); };
         chordMode.addItemList({"Basic","Advanced"},1);
         chordType.addItemList({"Short","Long","Sustained"},1);
         chordMode.onChange = [this] { parameters[0].setValue(chordMode.getSelectedId()==2 ? 75 : 45); };
@@ -915,6 +943,9 @@ public:
             caption(g,"SYNTH EFFECTS",{245,507,560,32},21,Justification::centredLeft);
             caption(g,"Drive",{265,614,150,33},17);
             caption(g,"Tone",{445,614,150,33},17);
+            caption(g,"DRUM EFFECTS",{786,507,550,32},21,Justification::centredLeft);
+            caption(g,"Drive",{792,614,150,33},17);
+            caption(g,"Tone",{972,614,150,33},17);
         }
         for (int i=0;i<int(parameters.size());++i) {
             const int x=240+i%5*70, y=325+i/5*65;
@@ -964,6 +995,8 @@ public:
         put(synthPatch,265,566,250,45); put(synthRegen,528,566,230,45);
         put(effectEnable,265,570,250,38);
         put(effectDrive,265,650,150,134); put(effectTone,445,650,150,134);
+        put(drumEffectEnable,792,570,250,38); put(auditionDrums,1060,570,167,38);
+        put(drumEffectDrive,792,650,150,134); put(drumEffectTone,972,650,150,134);
         put(draw,411,506,107,32); put(select,528,506,107,32); put(erase,645,506,107,32);
         put(quantize,762,506,128,32); put(snap,900,506,110,32); put(grid,1382,506,194,32);
         put(roll,240,544,1338,337);
@@ -1069,6 +1102,9 @@ private:
     ComboBox synthPatch;
     ToggleButton effectEnable{"Enable Synth Effects"};
     Slider effectDrive,effectTone;
+    ToggleButton drumEffectEnable{"Enable Drum Effects"};
+    TextButton auditionDrums{"Audition Drums"};
+    Slider drumEffectDrive,drumEffectTone;
     TextButton browserLibrary{"FACTORY LIBRARY"}, variation{"VARIATION"}, regenerate{"REGEN MIDI"},
         playTop{"Play"}, stopTop{"Stop"}, loopTop{"Loop"}, draw{"Draw"}, select{"Select"}, erase{"Erase"},
         quantize{"Quantize"}, sampleDrop{"Drop audio here or browse for WAV / AIFF"}, sampleGenerate{"Generate from sample"};
@@ -1293,7 +1329,8 @@ private:
             component->setVisible(page == 1);
         for (auto* component : std::initializer_list<Component*>{&synthPatch,&synthRegen})
             component->setVisible(page==5);
-        for (auto* component : std::initializer_list<Component*>{&effectEnable,&effectDrive,&effectTone})
+        for (auto* component : std::initializer_list<Component*>{&effectEnable,&effectDrive,&effectTone,
+             &drumEffectEnable,&drumEffectDrive,&drumEffectTone,&auditionDrums})
             component->setVisible(page==6);
         importSample.setVisible(page == 2);
         for (auto& pad : pads) pad.setVisible(page == 2);
@@ -1419,6 +1456,9 @@ private:
         effectEnable.setToggleState(settings.effects,dontSendNotification);
         effectDrive.setValue(settings.drive,dontSendNotification);
         effectTone.setValue(settings.tone,dontSendNotification);
+        drumEffectEnable.setToggleState(settings.drumEffects,dontSendNotification);
+        drumEffectDrive.setValue(settings.drumDrive,dontSendNotification);
+        drumEffectTone.setValue(settings.drumTone,dontSendNotification);
         sound.setSelectedId(1+(settings.sound>=0 ? settings.sound : bgp::genreSound(settings.genre)),dontSendNotification);
         octaveMenu.setSelectedId(settings.octave,dontSendNotification);
         chordMode.setSelectedId(settings.complexity>=66 || (settings.complexity<0 && settings.density>=66) ? 2 : 1,

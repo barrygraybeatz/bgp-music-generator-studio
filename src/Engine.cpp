@@ -69,6 +69,7 @@ bool valid(const Settings& s) {
         && s.muted <= allRoles && s.solo <= allRoles
         && s.synthSound >= 0 && s.synthSound <= 3 && s.drive >= 0 && s.drive <= 100
         && s.tone >= 0 && s.tone <= 100
+        && s.drumDrive >= 0 && s.drumDrive <= 100 && s.drumTone >= 0 && s.drumTone <= 100
         && std::all_of(s.gain.begin(),s.gain.end(),[](int n) { return n >= 0 && n <= 150; })
         && std::all_of(s.pan.begin(),s.pan.end(),[](int n) { return n >= -100 && n <= 100; });
 }
@@ -145,15 +146,15 @@ bool rearrangeMidi(Pattern& pattern,int bars) {
     }
     return changed;
 }
-void SynthEffects::configure(const Settings& settings,double sampleRate) {
-    if (enabled != settings.effects) reset();
-    enabled=settings.effects;
-    blend=settings.drive/100.0;
-    const double cutoff=180*std::pow(80.0,settings.tone/100.0);
-    coefficient=1-std::exp(-6.283185307179586*cutoff/sampleRate);
+void ChannelEffects::configure(bool active,int drive,int tone,double sampleRate) {
+    if (enabled != active) reset();
+    enabled=active;
+    blend=drive/100.0;
+    const double cutoff=180*std::pow(80.0,tone/100.0);
+    coefficient=tone==100 ? 1.0 : 1-std::exp(-6.283185307179586*cutoff/sampleRate);
 }
 
-std::array<double,2> SynthEffects::process(std::array<double,2> input) {
+std::array<double,2> ChannelEffects::process(std::array<double,2> input) {
     if (!enabled) return input;
     for (size_t i=0;i<input.size();++i) {
         const double shaped=input[i]*(1-blend)+std::tanh(input[i]*5.5)*blend;
@@ -278,8 +279,9 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
             frames = std::max(frames, int(n.step * step + sample->mono.size() * rate / sample->rate) + 1);
     std::vector<std::array<float,2>> audio(frames);
     auto mix = mixFor(s);
-    std::vector<std::array<double,2>> synthAudio;
+    std::vector<std::array<double,2>> synthAudio,drumAudio;
     if (s.effects) synthAudio.resize(frames);
+    if (s.drumEffects) drumAudio.resize(frames);
     for (auto n : pattern) {
         const int onset = int(n.step * step);
         const double held = n.length * step / rate;
@@ -292,6 +294,7 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
                                 : voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre,n.role==synth ? s.synthSound : s.sound);
             for (int channel = 0; channel < 2; ++channel) {
                 if (s.effects && n.role == synth) synthAudio[i][channel] += sample*mix[n.role][channel];
+                else if (s.drumEffects && n.role == drums) drumAudio[i][channel] += sample*mix[n.role][channel];
                 else audio[i][channel] += float(sample*mix[n.role][channel]);
             }
         }
@@ -302,12 +305,14 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     writeInt(out,rate,4,true); writeInt(out,rate*4,4,true);
     writeInt(out,4,2,true); writeInt(out,16,2,true);
     out.write("data",4); writeInt(out,frames*4,4,true);
-    SynthEffects effects;
-    effects.configure(s,rate);
+    ChannelEffects synthEffects,drumEffects;
+    synthEffects.configure(s.effects,s.drive,s.tone,rate);
+    drumEffects.configure(s.drumEffects,s.drumDrive,s.drumTone,rate);
     for (size_t i=0;i<audio.size();++i) {
-        const auto synthSignal=s.effects ? effects.process(synthAudio[i]) : std::array<double,2>{};
+        const auto synthSignal=s.effects ? synthEffects.process(synthAudio[i]) : std::array<double,2>{};
+        const auto drumSignal=s.drumEffects ? drumEffects.process(drumAudio[i]) : std::array<double,2>{};
         for (size_t channel=0;channel<2;++channel) {
-            const auto sample=audio[i][channel]+float(synthSignal[channel]);
+            const auto sample=audio[i][channel]+float(synthSignal[channel]+drumSignal[channel]);
             const int level = int(std::clamp(sample * masterGain, -1.0f, 1.0f) * 32767);
             writeInt(out,uint16_t(level),2,true);
         }

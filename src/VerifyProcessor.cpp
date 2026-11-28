@@ -247,6 +247,41 @@ int main() {
     if (!routeClick("EFFECTS") || !routeClick("Enable Synth Effects") || !routeClick("Play")) return 66;
     routed->processBlock(audio,midi);
     if (!matches(bgp::roleBit(bgp::synth))) return 67;
+    if (!routeClick("Audition Drums")) return 68;
+    routed->processBlock(audio,midi);
+    if (!matches(bgp::roleBit(bgp::drums))) return 69;
+    juce::Slider* drumDrive=nullptr;
+    juce::Slider* drumTone=nullptr;
+    for (auto* component:routedEditor->getChildren()) {
+        if (component->getName()=="Drum drive") drumDrive=dynamic_cast<juce::Slider*>(component);
+        if (component->getName()=="Drum tone") drumTone=dynamic_cast<juce::Slider*>(component);
+    }
+    if (!drumDrive || !drumTone) return 70;
+    drumDrive->setValue(78,juce::sendNotificationSync);
+    drumTone->setValue(42,juce::sendNotificationSync);
+    if (!routeClick("Stop") || !routeClick("Audition Drums")) return 71;
+    routed->processBlock(audio,midi);
+    if (!matches(bgp::roleBit(bgp::drums))) return 72;
+    if (!routeClick("Enable Drum Effects") || !routeClick("Stop") || !routeClick("Audition Drums")) return 73;
+    routed->processBlock(audio,midi);
+    if (matches(bgp::roleBit(bgp::drums)) || audio.getMagnitude(0,256)<0.001f) return 74;
+    bgp::ChannelEffects modeledDrums;
+    modeledDrums.configure(true,78,42,48000);
+    for (int i=0;i<256;++i) {
+        const auto dry=bgp::voice(bgp::drums,36,i/48000.0,0,80.0/127,0,-1);
+        const auto wet=modeledDrums.process({dry*mix[bgp::drums][0],dry*mix[bgp::drums][1]});
+        if (std::abs(audio.getSample(0,i)-wet[0])>0.00002) return 75;
+    }
+    if (!routeClick("PERCUSSION") || !routeClick("Play")) return 76;
+    routed->processBlock(audio,midi);
+    if (!matches(bgp::roleBit(bgp::percussion))) return 77;
+    if (!routeClick("EFFECTS") || !routeClick("Play")) return 78;
+    routed->processBlock(audio,midi);
+    if (!matches(bgp::roleBit(bgp::synth))) return 79;
+    if (!routeClick("Enable Drum Effects") || !routeClick("Audition Drums")) return 80;
+    routed->processBlock(audio,midi);
+    if (!matches(bgp::roleBit(bgp::drums))) return 81;
+    std::cout << "Drum effect opt-in, Drive and Tone, and isolated output verified\n";
     if (!routeClick("SYNTH") || !routeClick("Regenerate Sound")) return 56;
     routed->getStateInformation(state);
     xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));

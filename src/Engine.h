@@ -24,6 +24,8 @@ struct Settings {
     unsigned mask = allRoles;
     int synthSound = 0, drive = 35, tone = 58;
     bool effects = false;
+    int drumDrive = 35, drumTone = 75;
+    bool drumEffects = false;
     std::array<int, tracks> gain{100,100,100,100,100,100,75};
     std::array<int, tracks> pan{};
     unsigned muted = 0, solo = 0;
@@ -38,10 +40,10 @@ bool valid(const Settings&);
 bool valid(const Settings&, const Note&);
 Pattern generate(const Settings&);
 bool rearrangeMidi(Pattern&, int bars);
-class SynthEffects {
+class ChannelEffects {
 public:
     void reset() { memory = {}; }
-    void configure(const Settings&,double sampleRate);
+    void configure(bool active,int drive,int tone,double sampleRate);
     std::array<double,2> process(std::array<double,2>);
 private:
     bool enabled = false;
