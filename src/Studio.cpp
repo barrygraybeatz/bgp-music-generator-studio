@@ -54,7 +54,7 @@ public:
         if (restart) ++patternRevision;
     }
 
-    const String getName() const override { return "B-G-P Music Generator Studio"; }
+    const String getName() const override { return "HITMAKER MIDI Generator Studio"; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }

@@ -1,10 +1,10 @@
 [Setup]
 AppId=BGP.MusicGeneratorStudio
-AppName=B-G-P Music Generator Studio
+AppName=HITMAKER MIDI Generator Studio
 AppVersion=1.0.0
 AppPublisher=B-G-P
 DefaultDirName={autopf}\B-G-P Music Generator Studio
-DefaultGroupName=B-G-P Music Generator Studio
+DefaultGroupName=HITMAKER MIDI Generator Studio
 OutputDir=..
 OutputBaseFilename=BGP_Music_Generator_Studio_v1.0_Windows_Setup
 ArchitecturesAllowed=x64compatible
@@ -19,4 +19,4 @@ Source: "..\build\BGPStudio_artefacts\Release\Standalone\BGP_Music_Generator_Stu
 Source: "..\build\BGPStudio_artefacts\Release\VST3\BGP_Music_Generator_Studio.vst3\*"; DestDir: "{commoncf64}\VST3\BGP_Music_Generator_Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\B-G-P Music Generator Studio"; Filename: "{app}\BGP_Music_Generator_Studio.exe"
+Name: "{group}\HITMAKER MIDI Generator Studio"; Filename: "{app}\BGP_Music_Generator_Studio.exe"

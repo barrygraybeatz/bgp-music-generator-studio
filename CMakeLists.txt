@@ -26,7 +26,7 @@ if(BGP_DESKTOP)
     list(APPEND formats AU)
   endif()
   juce_add_plugin(BGPStudio COMPANY_NAME "B-G-P" PLUGIN_MANUFACTURER_CODE BgpS PLUGIN_CODE Bg01
-    PRODUCT_NAME "BGP_Music_Generator_Studio" IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE
+    PRODUCT_NAME "BGP_Music_Generator_Studio" PLUGIN_NAME "HITMAKER MIDI Generator Studio" IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE
     FORMATS ${formats})
   target_sources(BGPStudio PRIVATE src/Studio.cpp src/Library.cpp)
   target_compile_definitions(BGPStudio PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)

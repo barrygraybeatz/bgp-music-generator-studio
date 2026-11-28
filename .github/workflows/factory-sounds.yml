@@ -55,5 +55,5 @@ jobs:
             BGP_Music_Generator_Studio_macOS_Development.zip \
             BGP_SHA256SUMS.txt \
             --target "$GITHUB_SHA" --prerelease \
-            --title 'B-G-P Studio desktop development downloads' \
+            --title 'HITMAKER MIDI Generator Studio desktop downloads' \
             --notes 'Unsigned Windows and macOS development builds, plus the separate factory sound library. The Windows VST3 passed pluginval. Native DAW validation is pending.'
