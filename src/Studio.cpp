@@ -358,8 +358,8 @@ public:
         const float step = float(area.getWidth()) / (studio.settings.bars * 16);
         const float row = float(area.getHeight()) / pitches;
         if (area.isEmpty()) return;
-        const std::array<Colour,6> palette{Colour(0xfff18571),Colour(0xffd0f57c),Colour(0xfff8aa83),
-            Colour(0xff6da8ff),Colour(0xff59c789),Colour(0xffdc7cdd)};
+        const std::array<Colour,6> palette{Colour(0xffe77b86),Colour(0xffffb17d),Colour(0xfff3cb86),
+            Colour(0xff6da8ff),Colour(0xff8fb0dd),Colour(0xffdc7cdd)};
         const char* names[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
         g.setFont(FontOptions(float(std::max(8,area.getY()-5))));
         for (int i = 0; i < pitches; ++i) {
@@ -372,7 +372,7 @@ public:
             g.fillRect(area.getX(),y,area.getWidth(),height);
             g.setColour(Colour(0xff303030));
             g.drawHorizontalLine(y,float(area.getX()),float(area.getRight()));
-            g.setColour(Colour(0xffe5e9de));
+            g.setColour(Colour(0xffe9e5e1));
             g.fillRect(0,y,area.getX()-1,height);
             if (black) {
                 g.setColour(Colour(0xff222222));
@@ -389,7 +389,7 @@ public:
             g.setColour(Colour(i%16 == 0 ? 0xff777777 : i%4 == 0 ? 0xff3d3d3d : 0xff242424));
             g.drawVerticalLine(x,float(area.getY()),float(getHeight()));
             if (i%16 == 0) {
-                g.setColour(Colour(0xfff1f3e8));
+                g.setColour(Colour(0xfff1eee9));
                 g.setFont(FontOptions(float(std::max(9,area.getY()-6))).withStyle("Bold"));
                 g.drawText(String(i/16+1),x+3,0,25,area.getY(),Justification::centredLeft);
             }
@@ -416,9 +416,9 @@ public:
         const int position = studio.cursor.load();
         if (position >= 0) {
             const float x = area.getX()+position*step;
-            g.setColour(Colour(0x60d0f57c));
+            g.setColour(Colour(0x60ff9856));
             g.drawLine(x,float(area.getY()),x,float(getHeight()),5);
-            g.setColour(Colour(0xffe4ffad));
+            g.setColour(Colour(0xffffcb9f));
             g.drawLine(x,float(area.getY()),x,float(getHeight()),1.5f);
         }
     }
@@ -557,7 +557,7 @@ public:
             preset.onClick = [this,i] { sound.setSelectedId(i+1); };
             addAndMakeVisible(preset);
         }
-        search.setTextToShowWhenEmpty("Search sounds...",Colour(0xffa8b7a9));
+        search.setTextToShowWhenEmpty("Search sounds...",Colour(0xffada6a0));
         search.onTextChange = [this] { updatePresets(); };
         sound.onChange = [this] {
             studio.settings.sound = sound.getSelectedId()-1;
@@ -605,7 +605,7 @@ public:
             auto& pad = pads[i];
             pad.setButtonText(String(i + 1) + "  " + padNames[i]);
             pad.setColour(TextButton::buttonColourId,Colour(0xff222222));
-            pad.setColour(TextButton::buttonOnColourId,Colour(0xff344d24));
+            pad.setColour(TextButton::buttonOnColourId,Colour(0xff76381d));
             pad.onClick = [this,i] { samplePad.setSelectedId(i + 1); triggerPad(i); };
             addChildComponent(pad);
             samplePad.addItem(padNames[i], i + 1);
@@ -722,7 +722,7 @@ public:
                     false,&midi,[file] {}))
                 status.setText("MIDI drag unavailable. Click MIDI to save a file.",dontSendNotification);
         };
-        generate.setColour(TextButton::buttonColourId,Colour(0xffbbef50));
+        generate.setColour(TextButton::buttonColourId,Colour(0xffff7937));
         roll.beforeEdit = [this] { checkpoint(); };
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
@@ -756,7 +756,7 @@ public:
             && File(files[0]).hasFileExtension("wav;aif;aiff");
     }
     void fileDragEnter(const StringArray&,int,int) override {
-        sampleDrop.setColour(TextButton::buttonColourId,Colour(0xff344d24));
+        sampleDrop.setColour(TextButton::buttonColourId,Colour(0xff76381d));
     }
     void fileDragExit(const StringArray&) override {
         sampleDrop.setColour(TextButton::buttonColourId,Colour(0xff171717));
@@ -783,7 +783,7 @@ public:
         panel(g,{1276,287,312,604});
         panel(g,{12,900,1576,49});
         panel(g,{12,955,1576,34});
-        g.setGradientFill(ColourGradient(Colour(0xffefffdc),0,14,Colour(0xffa7dc4c),0,58,false));
+        g.setGradientFill(ColourGradient(Colour(0xffffe5cc),0,14,Colour(0xffdf7438),0,58,false));
         g.setFont(FontOptions(55).withStyle("Bold"));
         g.drawText("B-G-P",28,9,180,53,Justification::centredLeft);
         Path signal;
@@ -792,7 +792,7 @@ public:
             const auto envelope = (1.0f-i/300.0f)*4.8f;
             signal.lineTo(193.0f+i,42.0f+envelope*std::sin(i*2.18f)*std::cos(i*0.29f));
         }
-        g.setColour(Colour(0xffc1f568));
+        g.setColour(Colour(0xffff9856));
         g.strokePath(signal,PathStrokeType(1));
         caption(g,"MUSIC GENERATOR STUDIO",{30,65,460,24},21,Justification::centredLeft);
         const char* captions[]={"GENRE","SOUND","KEY","SCALE","BARS","OCTAVE","SOUND LOCK"};
@@ -800,7 +800,7 @@ public:
             panel(g,{12+i*226.0f,112,220,65});
             caption(g,captions[i],{25+i*226,115,190,22},16,Justification::centredLeft);
         }
-        g.setColour(Colour(0xffc1f568));
+        g.setColour(Colour(0xffff9856));
         g.fillRect(22.0f,326.0f,286.0f,1.0f);
         g.fillRect(1290.0f,326.0f,284.0f,1.0f);
         caption(g,"SOUND BROWSER",{22,290,286,37},23);
@@ -905,7 +905,7 @@ private:
     }
     static void caption(Graphics& g,const String& text,Rectangle<int> box,float height,
                         Justification align = Justification::centred) {
-        g.setColour(Colour(0xfff1f3e8));
+        g.setColour(Colour(0xfff1eee9));
         g.setFont(FontOptions(height).withStyle("Bold"));
         g.drawFittedText(text,box,align,1);
     }
@@ -913,7 +913,7 @@ private:
         roll.tool=selected;
         int index=0;
         for (auto* control : {&draw,&select,&erase})
-            control->setColour(TextButton::buttonColourId,Colour(index++==selected ? 0xff344d24 : 0xff171717));
+            control->setColour(TextButton::buttonColourId,Colour(index++==selected ? 0xff76381d : 0xff171717));
     }
     void updatePresets() {
         int row=0;
@@ -922,14 +922,14 @@ private:
             const bool match=button.getButtonText().containsIgnoreCase(search.getText());
             button.setVisible(match);
             if (match) button.setBounds(scaled({34,434+row++*43,266,37}));
-            button.setColour(TextButton::buttonColourId,Colour(sound.getSelectedId()==i+1 ? 0xff344d24 : 0xff171717));
+            button.setColour(TextButton::buttonColourId,Colour(sound.getSelectedId()==i+1 ? 0xff76381d : 0xff171717));
         }
         repaint();
     }
     void selectTab(int tab) {
         activeTab=tab;
         for (int i=0;i<int(nav.size());++i)
-            nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==activeTab ? 0xff344d24 : 0xff171717));
+            nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==activeTab ? 0xff76381d : 0xff171717));
         const int modes[]={1,2,3,4,0,0,5,1,0,6,7,0,0,0,0,0,0};
         if (modes[tab]) mode.setSelectedId(modes[tab],dontSendNotification);
         setWorkspace(tab==12 ? 1 : tab==8 ? 2 : tab==13 ? 3 : tab==16 ? 4 : 0);
@@ -1013,7 +1013,7 @@ private:
         const auto pad = samplePad.getSelectedId() - 1;
         if (!studio.selectedKit || pad < 0 || pad >= 16
             || studio.selectedKit->pads[size_t(pad)].mono.empty()) {
-            g.setColour(Colour(0xffa8b7a9));
+            g.setColour(Colour(0xffada6a0));
             g.drawText("No sample loaded on this pad",waveform,Justification::centred);
             return;
         }
@@ -1022,7 +1022,7 @@ private:
         if (width < 1) return;
         const float height = waveform.getHeight() * 0.46f;
         const float mid = float(waveform.getCentreY());
-        g.setColour(Colour(0xffd0f57c));
+        g.setColour(Colour(0xffffb17d));
         for (int x = 0; x < width; ++x) {
             const auto begin = size_t(x) * samples.size() / size_t(width);
             const auto end = std::max(begin + 1,size_t(x + 1) * samples.size() / size_t(width));
