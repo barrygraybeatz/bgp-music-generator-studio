@@ -345,6 +345,54 @@ int main() {
         }
     }
     std::cout << "Light Beat whole regeneration and isolated section redesign passed\n";
+    const auto screenshotFolder=juce::SystemStats::getEnvironmentVariable("BGP_GENERATION_PREVIEWS",{});
+    auto shot=[&](const char* filename) {
+        if (screenshotFolder.isEmpty()) return true;
+        auto file=juce::File(screenshotFolder).getChildFile(filename);
+        file.deleteFile();
+        auto stream=file.createOutputStream();
+        return stream && juce::PNGImageFormat().writeImageToStream(
+            routedEditor->createComponentSnapshot(routedEditor->getLocalBounds()),*stream);
+    };
+    const char* generators[]{"CHORDS","MELODY","HYBRID"};
+    const char* firstShots[]{"chords-first.png","melody-first.png","hybrid-first.png"};
+    const char* secondShots[]{"chords-variation.png","melody-variation.png","hybrid-variation.png"};
+    const unsigned generatorMasks[]{bgp::roleBit(bgp::chords),bgp::roleBit(bgp::melody),7};
+    for (int i=0;i<3;++i) {
+        if (!routeClick(generators[i]) || !routeClick("GENERATE MIDI") || !shot(firstShots[i])) return 87;
+        auto first=arrangement();
+        if (!routeClick("VARIATION") || !shot(secondShots[i])) return 88;
+        auto second=arrangement();
+        if (section(*first,generatorMasks[i])==section(*second,generatorMasks[i])
+            || section(*first,bgp::allRoles & ~generatorMasks[i])!=section(*second,bgp::allRoles & ~generatorMasks[i])
+            || first->getIntAttribute("key")!=second->getIntAttribute("key")
+            || first->getIntAttribute("scale")!=second->getIntAttribute("scale")) return 89;
+    }
+    if (!routeClick("FLEX") || !routeClick("Drums")) return 90;
+    const unsigned flexMask=bgp::midiRoles | bgp::roleBit(bgp::drums);
+    auto beforeFlex=arrangement();
+    if (!routeClick("GENERATE FLEX") || !shot("flex.png")) return 91;
+    auto afterFlex=arrangement();
+    if (afterFlex->getIntAttribute("flexMask")!=int(flexMask)
+        || afterFlex->getIntAttribute("mask")!=int(flexMask)
+        || section(*beforeFlex,bgp::allRoles & ~flexMask)!=section(*afterFlex,bgp::allRoles & ~flexMask)) return 92;
+    if (!routeClick("TYPE BEAT")) return 93;
+    for (auto* member : routedEditor->getChildren()) {
+        if (member->getName()=="Primary style")
+            dynamic_cast<juce::ComboBox&>(*member).setSelectedId(4,juce::sendNotificationSync);
+        if (member->getName()=="Style blend")
+            dynamic_cast<juce::Slider&>(*member).setValue(25,juce::sendNotificationSync);
+    }
+    if (!routeClick("GENERATE TYPE BEAT") || !shot("type.png")) return 94;
+    auto type=arrangement();
+    if (type->getIntAttribute("primaryStyle")!=3 || type->getIntAttribute("styleBlend")!=25
+        || type->getIntAttribute("mask")!=int(bgp::allRoles)
+        || section(*type,bgp::allRoles)==section(*afterFlex,bgp::allRoles)) return 95;
+    if (!routeClick("SCALE & THEORY") || !shot("theory.png") || !routeClick("C")) return 96;
+    routed->processBlock(audio,midi);
+    if (audio.getMagnitude(0,256)<0.001f
+        || section(*type,bgp::allRoles)!=section(*arrangement(),bgp::allRoles)) return 97;
+    std::cout << "Chord, melody and hybrid variations, Flex isolation, Type Beat blending and Theory audition passed\n";
     struct PlayHead final : juce::AudioPlayHead {
         PositionInfo position;
         juce::Optional<PositionInfo> getPosition() const override { return position; }

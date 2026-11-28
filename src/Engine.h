@@ -21,7 +21,8 @@ struct Settings {
     int complexity = -1, octave = 4, velocity = 100, length = 100, sound = -1;
     int swing = 0, groove = 0, humanize = 0, randomness = 0;
     uint32_t seed = 1;
-    unsigned mask = allRoles;
+    unsigned mask = allRoles, flexMask = midiRoles;
+    int primaryStyle=0, secondaryStyle=1, styleBlend=0;
     int synthSound = 0, drive = 35, tone = 58;
     bool effects = false;
     int drumDrive = 35, drumTone = 75;
@@ -39,7 +40,10 @@ int genreSound(int genre);
 bool valid(const Settings&);
 bool valid(const Settings&, const Note&);
 Pattern generate(const Settings&);
-bool rearrangeMidi(Pattern&, int bars);
+bool rearrangeMidi(Pattern&, int bars, unsigned mask=midiRoles);
+extern const std::array<const char*,10> styleNames;
+void applyTypeBeatStyle(Settings&);
+
 class ChannelEffects {
 public:
     void reset() { memory = {}; }

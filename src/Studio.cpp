@@ -30,9 +30,10 @@ public:
         hostSync.store(false);
         audition.store(scope);
         previewPad.store(-1);
+        theoryPreview.store(-1);
         ++stopRevision;
     }
-    std::atomic<int> cursor{-1}, previewPad{-1};
+    std::atomic<int> cursor{-1}, previewPad{-1}, theoryPreview{-1};
     AudioParameterFloat* masterVolume = nullptr;
     float masterGain() const noexcept { return Decibels::decibelsToGain(masterVolume->get()); }
     bgp::Library library;
@@ -159,6 +160,10 @@ public:
         if (requestedPad >= 0 && requestedPad < 16) {
             previewing = requestedPad;
             previewAge = 0;
+        }
+        const int theoryNote=theoryPreview.exchange(-1);
+        if (isPositiveAndBelow(theoryNote,128)) {
+            keys[theoryNote]={0,0,0.8,false};
         }
         if (!run) resetPlayback();
         auto event = midi.begin();
@@ -291,6 +296,10 @@ public:
             xml.setAttribute("pan" + String(i), saved.pan[i]);
         }
         xml.setAttribute("seed", String(int64(saved.seed))); xml.setAttribute("mask", int(saved.mask));
+        xml.setAttribute("flexMask",int(saved.flexMask));
+        xml.setAttribute("primaryStyle",saved.primaryStyle);
+        xml.setAttribute("secondaryStyle",saved.secondaryStyle);
+        xml.setAttribute("styleBlend",saved.styleBlend);
         for (auto n : notes) {
             auto* child = xml.createNewChildElement("Note");
             child->setAttribute("step", n.step); child->setAttribute("length", n.length);
@@ -332,6 +341,10 @@ public:
         }
         restored.seed = uint32_t(xml->getStringAttribute("seed").getLargeIntValue());
         restored.mask = unsigned(xml->getIntAttribute("mask"));
+        restored.flexMask=unsigned(xml->getIntAttribute("flexMask",int(bgp::midiRoles)));
+        restored.primaryStyle=xml->getIntAttribute("primaryStyle",0);
+        restored.secondaryStyle=xml->getIntAttribute("secondaryStyle",1);
+        restored.styleBlend=xml->getIntAttribute("styleBlend",0);
         if (!bgp::valid(restored) || xml->getNumChildElements() > maxNotes) return false;
         bgp::Pattern notes;
         for (auto* child : xml->getChildIterator()) {
@@ -669,8 +682,6 @@ public:
             auto& tab = nav[size_t(i)];
             tab.setButtonText(navNames[size_t(i)]);
             addAndMakeVisible(tab);
-            tab.setEnabled(i != 4 && i != 5 && i != 15);
-            if (!tab.isEnabled()) tab.setTooltip("Workspace pending in this development build");
             tab.onClick = [this,i] { selectTab(i); };
         }
         for (int i = 0; i < int(soundNames.size()); ++i) {
@@ -827,6 +838,39 @@ public:
             slider->setTextBoxStyle(Slider::TextBoxLeft,false,78,25);
             slider->onValueChange = [this] { repaint(); };
         }
+        const char* flexNames[]{"Chords","Melody","Counter","Bass","Drums","Percussion","Synth"};
+        for (int role=0;role<bgp::tracks;++role) {
+            auto& part=flexParts[size_t(role)];
+            addChildComponent(part);
+            part.setButtonText(flexNames[role]);
+            part.onClick=[this,role] {
+                auto& mask=studio.settings.flexMask;
+                checkpoint();
+                mask^=bgp::roleBit(role);
+                studio.publish(false);
+                updateFlex();
+            };
+        }
+        for (auto* control : {&primaryStyle,&secondaryStyle}) {
+            addChildComponent(*control);
+            for (auto* name : bgp::styleNames) control->addItem(name,control->getNumItems()+1);
+            control->onChange=[this] { updateStyle(); };
+        }
+        primaryStyle.setName("Primary style");
+        secondaryStyle.setName("Secondary style");
+        addChildComponent(styleBlend);
+        styleBlend.setName("Style blend");
+        styleBlend.setRange(0,100,1);
+        styleBlend.setTextValueSuffix("%");
+        styleBlend.onValueChange=[this] { updateStyle(); };
+        for (int pitch=0;pitch<12;++pitch) {
+            auto& note=theoryKeys[size_t(pitch)];
+            addChildComponent(note);
+            note.setButtonText(keys[pitch]);
+            note.onClick=[this,pitch] { studio.theoryPreview.store(60+pitch); };
+        }
+        key.onChange=[this] { updateTheory(); };
+        scale.onChange=[this] { updateTheory(); };
         syncSettings();
         loop.setToggleState(true,dontSendNotification);
         loop.onClick = [this] { studio.loop.store(loop.getToggleState()); };
@@ -855,7 +899,7 @@ public:
         generate.onClick = [this] { generatePattern(1); };
         regenerate.onClick = [this] {
             const auto scope=scopeForTab();
-            if (scope!=bgp::midiRoles) {
+            if (activeTab==4 || activeTab==5 || scope!=bgp::midiRoles) {
                 generatePattern(1);
                 return;
             }
@@ -863,7 +907,7 @@ public:
                     return (bgp::midiRoles & bgp::roleBit(n.role))!=0;
                 })) return;
             checkpoint();
-            bgp::rearrangeMidi(studio.pattern,studio.settings.bars);
+            bgp::rearrangeMidi(studio.pattern,studio.settings.bars,generationMask());
             studio.publish();
             generate.hit();
             roll.repaint();
@@ -942,7 +986,28 @@ public:
         caption(g,"PARAMETERS",{244,304,350,19},15,Justification::centredLeft);
         caption(g,"MASTER",{1490,95,94,22},14);
         caption(g,"4 / 4",{1252,94,66,23},15);
-        if (workspace == 0) {
+        if (activeTab==5) {
+            caption(g,"PRIMARY",{250,550,120,38},16);
+            caption(g,"SECONDARY",{630,550,119,38},16);
+            caption(g,"BLEND",{1009,550,112,38},16);
+        }
+        if (workspace==7) {
+            caption(g,"SCALE & THEORY",{244,514,1322,40},30);
+            caption(g,key.getText()+" "+scale.getText()+"  •  Tap notes to audition",
+                    {245,558,1310,46},22);
+            if (scale.getSelectedId()>0 && key.getSelectedId()>0) {
+                const auto& intervals=bgp::scales[size_t(scale.getSelectedId()-1)];
+                StringArray triads;
+                for (size_t degree=0;degree<intervals.size();++degree) {
+                    StringArray tones;
+                    for (size_t offset : {0u,2u,4u})
+                        tones.add(theoryKeys[size_t((key.getSelectedId()-1+intervals[(degree+offset)%intervals.size()])%12)].getButtonText());
+                    triads.add(tones.joinIntoString(" – "));
+                }
+                caption(g,"Scale-degree triads",{245,738,1310,35},21);
+                caption(g,triads.joinIntoString("    |    "),{260,776,1290,58},20);
+            }
+        } else if (workspace == 0) {
             caption(g,activeTab==7 ? "ARRANGEMENT" : "PIANO ROLL",{242,503,161,34},17);
         } else if (workspace == 3) {
             caption(g,"MIXER",{243,503,1330,35},22);
@@ -1012,7 +1077,15 @@ public:
             put(beatSections[i],414+int(i)*255,506,243,32);
         put(draw,411,506,107,32); put(select,528,506,107,32); put(erase,645,506,107,32);
         put(quantize,762,506,128,32); put(snap,900,506,110,32); put(grid,1382,506,194,32);
-        put(roll,240,544,1338,337);
+        const bool hasOptions=activeTab==4 || activeTab==5;
+        put(roll,240,hasOptions ? 597 : 544,1338,hasOptions ? 284 : 337);
+        for (int role=0;role<bgp::tracks;++role)
+            put(flexParts[size_t(role)],252+role*181,550,176,38);
+        put(primaryStyle,378,550,246,38);
+        put(secondaryStyle,755,550,246,38);
+        put(styleBlend,1125,550,412,38);
+        for (int pitch=0;pitch<12;++pitch)
+            put(theoryKeys[size_t(pitch)],263+pitch*106,615,100,100);
         put(sampleDrop,21,906,564,36); put(sampleTempo,605,904,223,38);
         put(sampleTarget,850,906,221,36); put(sampleGenerate,1084,906,250,36);
         put(status,820,956,550,29);
@@ -1114,7 +1187,10 @@ private:
     TextButton playAll{"Play All"}, synthRegen{"Regenerate Sound"};
     std::array<TextButton,4> beatSections{TextButton{"Edit MIDI"},TextButton{"Edit Drums"},
                                          TextButton{"Edit Percussion"},TextButton{"Edit Synth"}};
-    ComboBox synthPatch;
+    ComboBox synthPatch, primaryStyle, secondaryStyle;
+    Slider styleBlend;
+    std::array<ToggleButton,bgp::tracks> flexParts;
+    std::array<TextButton,12> theoryKeys;
     ToggleButton effectEnable{"Enable Synth Effects"};
     Slider effectDrive,effectTone;
     ToggleButton drumEffectEnable{"Enable Drum Effects"};
@@ -1168,7 +1244,8 @@ private:
     }
     unsigned scopeForTab() const {
         switch (activeTab) {
-            case 7: return bgp::allRoles;
+            case 4: return studio.settings.flexMask;
+            case 5: case 7: return bgp::allRoles;
             case 8: case 9: return bgp::roleBit(bgp::drums);
             case 10: return bgp::roleBit(bgp::percussion);
             case 14: case 17: return bgp::roleBit(bgp::synth);
@@ -1210,8 +1287,8 @@ private:
         const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0};
         if (modes[tab]) mode.setSelectedId(modes[tab],dontSendNotification);
         const auto scope=scopeForTab();
-        const bool wholeBeat=scope==bgp::allRoles;
-        roll.shownRoles=scope;
+        const bool wholeBeat=tab==7;
+        roll.shownRoles=(tab==1 || tab==2 || tab==3 || tab==6) ? generationMask() : scope;
         roll.readOnly=wholeBeat;
         for (auto& button : beatSections) button.setVisible(wholeBeat);
         for (auto* control : std::initializer_list<Component*>{&sampleDrop,&sampleTempo,&sampleTarget,&sampleGenerate})
@@ -1220,19 +1297,62 @@ private:
                      : scope==bgp::roleBit(bgp::percussion) ? bgp::percussion
                      : scope==bgp::roleBit(bgp::synth) ? bgp::synth
                      : tab==1 ? bgp::chords : tab==6 ? bgp::bass : bgp::melody;
-        regenerate.setEnabled(tab!=14 && tab!=17);
-        regenerate.setButtonText(wholeBeat ? "REGEN FULL BEAT"
+        regenerate.setEnabled(tab!=14 && tab!=17 && tab!=15);
+        regenerate.setButtonText(tab==4 ? "REGEN FLEX" : tab==5 ? "REGEN TYPE BEAT" : wholeBeat ? "REGEN FULL BEAT"
             : scope==bgp::roleBit(bgp::drums) ? "REGEN DRUMS"
             : scope==bgp::roleBit(bgp::percussion) ? "REGEN PERCUSSION" : "REGEN MIDI");
         variation.setVisible(!wholeBeat);
         variation.setButtonText("VARIATION");
-        generate.setButtonText(scope==bgp::roleBit(bgp::drums) ? "GENERATE DRUMS"
+        generate.setEnabled(tab!=15 && (tab!=4 || scope!=0));
+        regenerate.setEnabled(regenerate.isEnabled() && (tab!=4 || scope!=0));
+        variation.setEnabled(generate.isEnabled());
+        generate.setButtonText(tab==4 ? "GENERATE FLEX" : tab==5 ? "GENERATE TYPE BEAT" : scope==bgp::roleBit(bgp::drums) ? "GENERATE DRUMS"
             : scope==bgp::roleBit(bgp::percussion) ? "GENERATE PERCUSSION"
             : scope==bgp::roleBit(bgp::synth) ? "GENERATE SYNTH"
             : scope==bgp::allRoles ? "GENERATE FULL BEAT" : "GENERATE MIDI");
-        setWorkspace(tab==12 ? 1 : tab==8 ? 2 : tab==13 ? 3 : tab==16 ? 4 : tab==17 ? 5 : tab==14 ? 6 : 0);
+        setWorkspace(tab==12 ? 1 : tab==8 ? 2 : tab==13 ? 3 : tab==16 ? 4 : tab==17 ? 5 : tab==14 ? 6 : tab==15 ? 7 : 0);
+    }
+    unsigned generationMask() const {
+        const unsigned masks[]{bgp::midiRoles,1,2,7,8,16,32};
+        if (activeTab==4) return studio.settings.flexMask;
+        const auto scope=scopeForTab();
+        return scope==bgp::midiRoles ? masks[jlimit(0,6,mode.getSelectedId()-1)] : scope;
+    }
+    void updateFlex() {
+        const auto mask=studio.settings.flexMask;
+        for (int role=0;role<bgp::tracks;++role)
+            flexParts[size_t(role)].setToggleState((mask & bgp::roleBit(role))!=0,dontSendNotification);
+        if (activeTab==4) {
+            stopPlayback();
+            roll.shownRoles=mask;
+            generate.setEnabled(mask!=0);
+            regenerate.setEnabled(mask!=0);
+            variation.setEnabled(mask!=0);
+            roll.repaint();
+        }
+    }
+    void updateStyle() {
+        auto& s=studio.settings;
+        const int a=primaryStyle.getSelectedId()-1, b=secondaryStyle.getSelectedId()-1;
+        if (a<0 || b<0) return;
+        s.primaryStyle=a;
+        s.secondaryStyle=b;
+        s.styleBlend=int(styleBlend.getValue());
+        studio.publish(false);
+    }
+    void updateTheory() {
+        if (key.getSelectedId()<1 || scale.getSelectedId()<1) return;
+        const int root=key.getSelectedId()-1;
+        const auto& intervals=bgp::scales[size_t(scale.getSelectedId()-1)];
+        for (int pitch=0;pitch<12;++pitch) {
+            const auto member=std::find(intervals.begin(),intervals.end(),(pitch+12-root)%12)!=intervals.end();
+            theoryKeys[size_t(pitch)].setColour(TextButton::buttonColourId,
+                Colour(pitch==root ? 0xff790c09 : member ? 0xff715222 : 0xff171717));
+        }
+        repaint();
     }
     void generatePattern(uint32_t seedChange,int referenceRole=-1) {
+        if (referenceRole<0 && generationMask()==0) return;
         checkpoint();
         auto& s=studio.settings;
         const int previousKey=s.key, previousScale=s.scale, previousSound=s.sound;
@@ -1245,10 +1365,8 @@ private:
         s.humanize=int(parameters[4].getValue()); s.velocity=int(parameters[5].getValue());
         s.octave=int(parameters[6].getValue()); s.length=int(parameters[7].getValue());
         s.randomness=int(parameters[9].getValue());
-        const unsigned masks[]={bgp::midiRoles,1,2,7,8,16,32};
-        s.mask=masks[std::max(0,mode.getSelectedId()-1)];
-        const auto scope=scopeForTab();
-        if (scope!=bgp::midiRoles) s.mask=scope;
+        s.mask=generationMask();
+        if (activeTab==5 && referenceRole<0) bgp::applyTypeBeatStyle(s);
         if (referenceRole>=0) {
             s.mask=bgp::roleBit(referenceRole);
             s.tempo=int(sampleTempo.getValue());
@@ -1266,7 +1384,7 @@ private:
             s.scale=previousScale;
             s.sound=previousSound;
         }
-        s.seed+=seedChange;
+        s.seed+=seedChange+(seedChange%4==0 ? 1u : 0u);
         auto generated=bgp::generate(s);
         const int duration=s.bars*bgp::stepsPerBar;
         auto& fullPattern=studio.pattern;
@@ -1277,7 +1395,7 @@ private:
         const auto available=size_t(maxNotes)-fullPattern.size();
         fullPattern.insert(fullPattern.end(),generated.begin(),generated.begin()+std::min(available,generated.size()));
         studio.publish();
-        if (referenceRole>=0 || hasOtherParts) syncSettings();
+        if (referenceRole>=0 || hasOtherParts || activeTab==5) syncSettings();
         generate.hit();
         roll.repaint();
         repaint();
@@ -1356,6 +1474,10 @@ private:
     }
     void setWorkspace(int page) {
         workspace = page;
+        for (auto& part : flexParts) part.setVisible(activeTab==4);
+        for (auto* component : std::initializer_list<Component*>{&primaryStyle,&secondaryStyle,&styleBlend})
+            component->setVisible(activeTab==5);
+        for (auto& note : theoryKeys) note.setVisible(page==7);
         for (auto* component : std::initializer_list<Component*>{&roll,&draw,&select,&erase,&quantize,&snap,&grid})
             component->setVisible((page==0 && activeTab!=7) || page==5);
 
@@ -1487,11 +1609,13 @@ private:
         genreBrowser.selectRow(studio.settings.genre,dontSendNotification);
         key.setSelectedId(studio.settings.key + 1,dontSendNotification);
         scale.setSelectedId(studio.settings.scale + 1,dontSendNotification);
-        const unsigned masks[] = {63,1,2,7,8,16,32};
-        auto found = std::find(std::begin(masks),std::end(masks),studio.settings.mask);
-        mode.setSelectedId(found == std::end(masks) ? 1 : int(found - std::begin(masks)) + 1,
-                           dontSendNotification);
+
         const auto& settings = studio.settings;
+        primaryStyle.setSelectedId(settings.primaryStyle+1,dontSendNotification);
+        secondaryStyle.setSelectedId(settings.secondaryStyle+1,dontSendNotification);
+        styleBlend.setValue(settings.styleBlend,dontSendNotification);
+        updateFlex();
+        updateTheory();
         synthPatch.setSelectedId(settings.synthSound+1,dontSendNotification);
         effectEnable.setToggleState(settings.effects,dontSendNotification);
         effectDrive.setValue(settings.drive,dontSendNotification);

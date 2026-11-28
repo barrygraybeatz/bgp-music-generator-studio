@@ -57,9 +57,34 @@ constexpr Genre genres[] = {
 static_assert(std::size(genres) == 40);
 }
 int genreTempo(int genre) { return genres[std::clamp(genre,0,39)].tempo; }
+const std::array<const char*,10> styleNames{
+    "Sparse Pocket","Swing Session","Late Night","Double Time","Offbeat Keys",
+    "Heavy Accent","Open Atmosphere","Broken Rhythm","Tight Groove","Wide Harmony"
+};
+void applyTypeBeatStyle(Settings& s) {
+    struct Style { int bpm, density, complexity, swing, groove, humanize, randomness; };
+    constexpr Style styles[]{
+        {-6,33,36,20,65,24,18},{-3,57,55,76,68,42,25},{-11,43,72,58,32,36,38},
+        {12,88,46,12,80,14,32},{4,62,64,55,42,23,60},{6,66,48,34,100,12,43},
+        {-8,47,83,16,26,18,52},{1,74,61,68,56,39,84},{3,70,53,8,75,5,17},
+        {-4,54,94,44,46,31,66}
+    };
+    const auto& a=styles[std::clamp(s.primaryStyle,0,9)];
+    const auto& b=styles[std::clamp(s.secondaryStyle,0,9)];
+    auto blend=[&](int x,int y) { return x+(y-x)*s.styleBlend/100; };
+    s.tempo=std::clamp(genreTempo(s.genre)+blend(a.bpm,b.bpm),40,240);
+    s.density=blend(a.density,b.density);
+    s.complexity=blend(a.complexity,b.complexity);
+    s.swing=blend(a.swing,b.swing);
+    s.groove=blend(a.groove,b.groove);
+    s.humanize=blend(a.humanize,b.humanize);
+    s.randomness=blend(a.randomness,b.randomness);
+}
 bool valid(const Settings& s) {
     return s.key >= 0 && s.key < 12 && s.scale >= 0 && s.scale < int(scales.size())
         && s.bars >= 4 && s.bars <= 32 && s.tempo >= 40 && s.tempo <= 240
+        && s.flexMask<=allRoles && s.primaryStyle>=0 && s.primaryStyle<10
+        && s.secondaryStyle>=0 && s.secondaryStyle<10 && s.styleBlend>=0 && s.styleBlend<=100
         && s.density >= 0 && s.density <= 100 && s.mask <= allRoles && s.genre >= 0 && s.genre < 40
         && s.complexity >= -1 && s.complexity <= 100 && s.octave >= 2 && s.octave <= 6
         && s.velocity >= 1 && s.velocity <= 100 && s.length >= 25 && s.length <= 100
@@ -103,7 +128,7 @@ Pattern generate(const Settings& s) {
     };
     const int progressions[][4] = {{0,3,4,0},{0,5,3,4},{0,4,5,3},{0,2,3,4}};
     const auto& genre = genres[s.genre];
-    const auto& progression = progressions[(genre.progression + int(random() % 2)) % 4];
+    const auto& progression = progressions[(genre.progression + s.seed % 4) % 4];
     for (int bar = 0; bar < s.bars; ++bar) {
         const int start = bar * 16;
         const int root = progression[bar % 4];
@@ -141,11 +166,11 @@ Pattern generate(const Settings& s) {
     }
     return out;
 }
-bool rearrangeMidi(Pattern& pattern,int bars) {
+bool rearrangeMidi(Pattern& pattern,int bars,unsigned mask) {
     const int duration=bars*stepsPerBar;
     bool changed=false;
     for (auto& note : pattern) {
-        if (!(midiRoles & roleBit(note.role))) continue;
+        if (!(mask & midiRoles & roleBit(note.role))) continue;
         const int original=note.step;
         int next=(original+stepsPerBar)%duration;
         if (next+note.length>duration) next=0;
