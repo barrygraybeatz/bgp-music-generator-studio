@@ -782,7 +782,8 @@ public:
         genre.onChange = [this] {
             tempo.setValue(bgp::genreTempo(genre.getSelectedId()-1));
             genreBrowser.selectRow(genre.getSelectedId()-1,dontSendNotification);
-            if (!soundLock.getToggleState()) sound.setSelectedId(bgp::genreSound(genre.getSelectedId()-1)+1);
+            if ((scopeForTab() & bgp::midiRoles) && !soundLock.getToggleState())
+                sound.setSelectedId(bgp::genreSound(genre.getSelectedId()-1)+1);
             repaint();
         };
         const char* trackNames[] = {"Chords","Melody","Counter","Bass","Drums","Percussion","Synth"};
@@ -1234,7 +1235,8 @@ private:
     void generatePattern(uint32_t seedChange,int referenceRole=-1) {
         checkpoint();
         auto& s=studio.settings;
-        const int previousKey=s.key, previousScale=s.scale, previousBars=s.bars, previousTempo=s.tempo;
+        const int previousKey=s.key, previousScale=s.scale, previousSound=s.sound;
+        const int previousBars=s.bars, previousTempo=s.tempo;
         s.key=key.getSelectedId()-1; s.scale=scale.getSelectedId()-1;
         s.bars=int(bars.getValue()); s.tempo=int(tempo.getValue());
         s.genre=genre.getSelectedId()-1; s.sound=sound.getSelectedId()-1;
@@ -1259,9 +1261,13 @@ private:
             s.bars=previousBars;
             if (referenceRole<0) s.tempo=previousTempo;
         }
+        if (!(s.mask & bgp::midiRoles)) {
+            s.key=previousKey;
+            s.scale=previousScale;
+            s.sound=previousSound;
+        }
         s.seed+=seedChange;
         auto generated=bgp::generate(s);
-        if (!(s.mask & bgp::midiRoles)) { s.key=previousKey; s.scale=previousScale; }
         const int duration=s.bars*bgp::stepsPerBar;
         auto& fullPattern=studio.pattern;
         fullPattern.erase(std::remove_if(fullPattern.begin(),fullPattern.end(),[&](auto n) {
