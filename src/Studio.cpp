@@ -358,7 +358,7 @@ public:
         const float step = float(area.getWidth()) / (studio.settings.bars * 16);
         const float row = float(area.getHeight()) / pitches;
         if (area.isEmpty()) return;
-        const std::array<Colour,6> palette{Colour(0xffe77b86),Colour(0xffffb17d),Colour(0xfff3cb86),
+        const std::array<Colour,6> palette{Colour(0xffe77b86),Colour(0xffde8b53),Colour(0xfff3cb86),
             Colour(0xff6da8ff),Colour(0xff8fb0dd),Colour(0xffdc7cdd)};
         const char* names[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
         g.setFont(FontOptions(float(std::max(8,area.getY()-5))));
@@ -416,9 +416,9 @@ public:
         const int position = studio.cursor.load();
         if (position >= 0) {
             const float x = area.getX()+position*step;
-            g.setColour(Colour(0x60ff9856));
+            g.setColour(Colour(0x60d6763a));
             g.drawLine(x,float(area.getY()),x,float(getHeight()),5);
-            g.setColour(Colour(0xffffcb9f));
+            g.setColour(Colour(0xffe9a268));
             g.drawLine(x,float(area.getY()),x,float(getHeight()),1.5f);
         }
     }
@@ -605,7 +605,7 @@ public:
             auto& pad = pads[i];
             pad.setButtonText(String(i + 1) + "  " + padNames[i]);
             pad.setColour(TextButton::buttonColourId,Colour(0xff222222));
-            pad.setColour(TextButton::buttonOnColourId,Colour(0xff76381d));
+            pad.setColour(TextButton::buttonOnColourId,Colour(0xff592a17));
             pad.onClick = [this,i] { samplePad.setSelectedId(i + 1); triggerPad(i); };
             addChildComponent(pad);
             samplePad.addItem(padNames[i], i + 1);
@@ -722,7 +722,7 @@ public:
                     false,&midi,[file] {}))
                 status.setText("MIDI drag unavailable. Click MIDI to save a file.",dontSendNotification);
         };
-        generate.setColour(TextButton::buttonColourId,Colour(0xffff7937));
+        generate.setColour(TextButton::buttonColourId,Colour(0xff963811));
         roll.beforeEdit = [this] { checkpoint(); };
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
@@ -756,7 +756,7 @@ public:
             && File(files[0]).hasFileExtension("wav;aif;aiff");
     }
     void fileDragEnter(const StringArray&,int,int) override {
-        sampleDrop.setColour(TextButton::buttonColourId,Colour(0xff76381d));
+        sampleDrop.setColour(TextButton::buttonColourId,Colour(0xff592a17));
     }
     void fileDragExit(const StringArray&) override {
         sampleDrop.setColour(TextButton::buttonColourId,Colour(0xff171717));
@@ -783,7 +783,7 @@ public:
         panel(g,{1276,287,312,604});
         panel(g,{12,900,1576,49});
         panel(g,{12,955,1576,34});
-        g.setGradientFill(ColourGradient(Colour(0xffffe5cc),0,14,Colour(0xffdf7438),0,58,false));
+        g.setGradientFill(ColourGradient(Colour(0xffdf9b68),0,14,Colour(0xffb65724),0,58,false));
         g.setFont(FontOptions(55).withStyle("Bold"));
         g.drawText("HITMAKER",28,9,305,53,Justification::centredLeft);
         Path signal;
@@ -792,7 +792,7 @@ public:
             const auto envelope = (1.0f-i/213.0f)*4.8f;
             signal.lineTo(329.0f+i,42.0f+envelope*std::sin(i*2.18f)*std::cos(i*0.29f));
         }
-        g.setColour(Colour(0xffff9856));
+        g.setColour(Colour(0xffd6763a));
         g.strokePath(signal,PathStrokeType(1));
         caption(g,"MIDI WORKSTATION  /  BY B-G-P",{30,65,460,24},21,Justification::centredLeft);
         const char* captions[]={"GENRE","SOUND","KEY","SCALE","BARS","OCTAVE","SOUND LOCK"};
@@ -800,7 +800,7 @@ public:
             panel(g,{12+i*226.0f,112,220,65});
             caption(g,captions[i],{25+i*226,115,190,22},16,Justification::centredLeft);
         }
-        g.setColour(Colour(0xffff9856));
+        g.setColour(Colour(0xffd6763a));
         g.fillRect(22.0f,326.0f,286.0f,1.0f);
         g.fillRect(1290.0f,326.0f,284.0f,1.0f);
         caption(g,"SOUND BROWSER",{22,290,286,37},23);
@@ -913,7 +913,7 @@ private:
         roll.tool=selected;
         int index=0;
         for (auto* control : {&draw,&select,&erase})
-            control->setColour(TextButton::buttonColourId,Colour(index++==selected ? 0xff76381d : 0xff171717));
+            control->setColour(TextButton::buttonColourId,Colour(index++==selected ? 0xff592a17 : 0xff171717));
     }
     void updatePresets() {
         int row=0;
@@ -922,14 +922,14 @@ private:
             const bool match=button.getButtonText().containsIgnoreCase(search.getText());
             button.setVisible(match);
             if (match) button.setBounds(scaled({34,434+row++*43,266,37}));
-            button.setColour(TextButton::buttonColourId,Colour(sound.getSelectedId()==i+1 ? 0xff76381d : 0xff171717));
+            button.setColour(TextButton::buttonColourId,Colour(sound.getSelectedId()==i+1 ? 0xff592a17 : 0xff171717));
         }
         repaint();
     }
     void selectTab(int tab) {
         activeTab=tab;
         for (int i=0;i<int(nav.size());++i)
-            nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==activeTab ? 0xff76381d : 0xff171717));
+            nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==activeTab ? 0xff592a17 : 0xff171717));
         const int modes[]={1,2,3,4,0,0,5,1,0,6,7,0,0,0,0,0,0};
         if (modes[tab]) mode.setSelectedId(modes[tab],dontSendNotification);
         setWorkspace(tab==12 ? 1 : tab==8 ? 2 : tab==13 ? 3 : tab==16 ? 4 : 0);
@@ -1022,7 +1022,7 @@ private:
         if (width < 1) return;
         const float height = waveform.getHeight() * 0.46f;
         const float mid = float(waveform.getCentreY());
-        g.setColour(Colour(0xffffb17d));
+        g.setColour(Colour(0xffde8b53));
         for (int x = 0; x < width; ++x) {
             const auto begin = size_t(x) * samples.size() / size_t(width);
             const auto end = std::max(begin + 1,size_t(x + 1) * samples.size() / size_t(width));

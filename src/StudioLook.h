@@ -14,7 +14,7 @@ public:
         setColour(ComboBox::arrowColourId,ink);
         setColour(ComboBox::textColourId,Colour(0xfff7f2ed));
         setColour(PopupMenu::backgroundColourId,Colour(0xff0c0c0c));
-        setColour(PopupMenu::highlightedBackgroundColourId,Colour(0xff76381d));
+        setColour(PopupMenu::highlightedBackgroundColourId,Colour(0xff592a17));
         setColour(TextEditor::backgroundColourId,Colour(0xff080808));
         setColour(TextEditor::outlineColourId,edge);
         setColour(TextEditor::textColourId,Colour(0xfff7f2ed));
@@ -22,7 +22,7 @@ public:
         setColour(Slider::textBoxOutlineColourId,edge);
         setColour(Slider::textBoxBackgroundColourId,Colour(0xff080808));
         setColour(Slider::textBoxTextColourId,ink);
-        setColour(Slider::thumbColourId,Colour(0xffff9856));
+        setColour(Slider::thumbColourId,Colour(0xffd6763a));
         setColour(Slider::trackColourId,Colour(0xff686868));
         setColour(ToggleButton::textColourId,ink);
         setColour(ToggleButton::tickColourId,ink);
@@ -38,12 +38,12 @@ public:
               base.darker(down ? 0.70f : 0.30f),0,box.getBottom(),false));
         g.fillRoundedRectangle(box,5);
         const bool generate = button.getButtonText() == "GENERATE MIDI";
-        const auto border = generate ? Colour(0xffffbc88)
-            : (colour == Colour(0xff76381d) ? Colour(0xffd7814c) : edge);
+        const auto border = generate ? Colour(0xffbc6734)
+            : (colour == Colour(0xff592a17) ? Colour(0xffae602f) : edge);
         g.setColour(border.withAlpha(button.isEnabled() ? 0.95f : 0.35f));
         g.drawRoundedRectangle(box,5,generate ? 3.0f : 1.0f);
         if (generate) {
-            g.setColour(Colour(0xffffa96c).withAlpha(0.75f));
+            g.setColour(Colour(0xffcb7038).withAlpha(0.75f));
             g.drawRoundedRectangle(box.reduced(4),4,1);
         }
     }
@@ -52,7 +52,7 @@ public:
             LookAndFeel_V4::drawButtonText(g,button,highlighted,down);
             return;
         }
-        g.setColour(juce::Colour(0xff20100b));
+        g.setColour(juce::Colour(0xfffff1e7));
         g.setFont(getTextButtonFont(button,button.getHeight()));
         g.drawFittedText(button.getButtonText(),button.getLocalBounds().reduced(6),
                          juce::Justification::centred,1);
@@ -66,7 +66,7 @@ public:
         using namespace juce;
         const auto d = float(std::max(0,std::min(width,height)-6));
         Rectangle<float> box(float(x) + (width-d)/2,float(y) + (height-d)/2,d,d);
-        g.setGradientFill(ColourGradient(Colour(0xffffa86a),box.getTopLeft(),Colour(0xff84432c),box.getBottomRight(),false));
+        g.setGradientFill(ColourGradient(Colour(0xffd87539),box.getTopLeft(),Colour(0xff6c301d),box.getBottomRight(),false));
         g.fillEllipse(box);
         const auto face = box.reduced(d*0.07f);
         g.setGradientFill(ColourGradient(Colour(0xff343434),face.getTopLeft(),Colour(0xff090909),face.getBottomRight(),false));
@@ -75,7 +75,7 @@ public:
         const auto angle = start + position*(end-start);
         const auto tip = centre.getPointOnCircumference(d*0.38f,angle);
         const auto root = centre.getPointOnCircumference(d*0.15f,angle);
-        g.setColour(Colour(0xffff9856));
+        g.setColour(Colour(0xffd6763a));
         g.drawLine(Line<float>(root,tip),2);
     }
 };
