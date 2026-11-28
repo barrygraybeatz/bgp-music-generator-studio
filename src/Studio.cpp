@@ -358,7 +358,7 @@ public:
         const float step = float(area.getWidth()) / (studio.settings.bars * 16);
         const float row = float(area.getHeight()) / pitches;
         if (area.isEmpty()) return;
-        const std::array<Colour,6> palette{Colour(0xffe77b86),Colour(0xffde8b53),Colour(0xfff3cb86),
+        const std::array<Colour,6> palette{Colour(0xffff351f),Colour(0xffffcd32),Colour(0xfff3cb86),
             Colour(0xff6da8ff),Colour(0xff8fb0dd),Colour(0xffdc7cdd)};
         const char* names[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
         g.setFont(FontOptions(float(std::max(8,area.getY()-5))));
@@ -418,7 +418,7 @@ public:
             const float x = area.getX()+position*step;
             g.setColour(Colour(0x60d6763a));
             g.drawLine(x,float(area.getY()),x,float(getHeight()),5);
-            g.setColour(Colour(0xffe9a268));
+            g.setColour(Colour(0xffff4525));
             g.drawLine(x,float(area.getY()),x,float(getHeight()),1.5f);
         }
     }
@@ -608,7 +608,7 @@ public:
             auto& pad = pads[i];
             pad.setButtonText(String(i + 1) + "  " + padNames[i]);
             pad.setColour(TextButton::buttonColourId,Colour(0xff222222));
-            pad.setColour(TextButton::buttonOnColourId,Colour(0xff592a17));
+            pad.setColour(TextButton::buttonOnColourId,Colour(0xff790c09));
             pad.onClick = [this,i] { samplePad.setSelectedId(i + 1); triggerPad(i); };
             addChildComponent(pad);
             samplePad.addItem(padNames[i], i + 1);
@@ -726,7 +726,7 @@ public:
                     false,&midi,[file] {}))
                 status.setText("MIDI drag unavailable. Click MIDI to save a file.",dontSendNotification);
         };
-        generate.setColour(TextButton::buttonColourId,Colour(0xff963811));
+        generate.setColour(TextButton::buttonColourId,Colour(0xffb61f13));
         roll.beforeEdit = [this] { checkpoint(); };
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
@@ -763,7 +763,7 @@ public:
             && File(files[0]).hasFileExtension("wav;aif;aiff");
     }
     void fileDragEnter(const StringArray&,int,int) override {
-        sampleDrop.setColour(TextButton::buttonColourId,Colour(0xff592a17));
+        sampleDrop.setColour(TextButton::buttonColourId,Colour(0xff790c09));
     }
     void fileDragExit(const StringArray&) override {
         sampleDrop.setColour(TextButton::buttonColourId,Colour(0xff171717));
@@ -872,10 +872,10 @@ private:
     void paintListBoxItem(int row,Graphics& g,int width,int height,bool selected) override {
         if (!isPositiveAndBelow(row,getNumRows())) return;
         if (selected) {
-            g.setColour(Colour(0xff592a17));
+            g.setColour(Colour(0xff790c09));
             g.fillRoundedRectangle(Rectangle<float>(1,1,float(width-2),float(height-2)),4);
         }
-        g.setColour(Colour(0xffcb7038));
+        g.setColour(Colour(0xffe6bc67));
         g.drawRoundedRectangle(Rectangle<float>(7,height*0.36f,12,height*0.43f),1,1);
         g.drawLine(8,height*0.35f,14,height*0.35f,2);
         g.setColour(Colour(0xfff7f2ed));
@@ -887,7 +887,7 @@ private:
     }
     void drawHeader(Graphics& g) {
         const Rectangle<float> beam(176,15,1243,100);
-        g.setGradientFill(ColourGradient(Colour(0x457b320d),beam.getCentre(),Colours::transparentBlack,
+        g.setGradientFill(ColourGradient(Colour(0x55ac410f),beam.getCentre(),Colours::transparentBlack,
                                         beam.getTopRight(),true));
         g.fillRect(beam);
         drawStudioHardware(g,186,29);
@@ -899,24 +899,28 @@ private:
             const float pulse=4.0f+22.0f*distance*std::pow(std::abs(std::sin(i*0.052f)),3.0f);
             signal.lineTo(366.0f+i,69.0f+pulse*std::sin(i*2.17f)*std::cos(i*0.17f));
         }
-        g.setColour(Colour(0x70c66023));
+        g.setColour(Colour(0x80ed3909));
         g.strokePath(signal,PathStrokeType(4));
-        g.setColour(Colour(0xffef9752));
+        g.setColour(Colour(0xffffba45));
         g.strokePath(signal,PathStrokeType(1.1f));
         const Rectangle<float> title(483,12,636,110);
         g.setGradientFill(ColourGradient(Colour(0xee17110c),title.getTopLeft(),Colour(0xea080606),title.getBottomRight(),false));
         g.fillRoundedRectangle(title,13);
-        g.setColour(Colour(0xff6b3b23));
+        g.setColour(Colour(0xffac792c));
         g.drawRoundedRectangle(title,13,1.2f);
         g.setFont(FontOptions(74).withStyle("Bold"));
         g.setColour(Colours::black);
         g.drawText("HITMAKER",484,16,636,74,Justification::centred);
-        ColourGradient metal(Colour(0xffffd3a5),0,28,Colour(0xffa34118),0,108,false);
-        metal.addColour(0.48,Colour(0xffeeb47b));
-        metal.addColour(0.53,Colour(0xffa95126));
+        ColourGradient metal(Colour(0xffffedab),0,28,Colour(0xffac6515),0,108,false);
+        metal.addColour(0.48,Colour(0xffffd267));
+        metal.addColour(0.53,Colour(0xffa16119));
         g.setGradientFill(metal);
         g.drawText("HITMAKER",483,13,636,74,Justification::centred);
-        caption(g,"MIDI GENERATOR STUDIO",{494,87,613,27},22);
+        const Rectangle<float> plaque(605,89,390,27);
+        g.setGradientFill(ColourGradient(Colour(0xff49130a),0,89,Colour(0xff200805),0,116,false));
+        g.fillRoundedRectangle(plaque,10);
+        bgp::StudioLook::strokeGold(g,plaque,10,0.9f);
+        caption(g,"MIDI GENERATOR STUDIO",{615,89,370,26},20);
     }
     static void drawStudioHardware(Graphics& g,float x,float y) {
         Rectangle<float> synth(x,y+25,147,57);
@@ -943,15 +947,15 @@ private:
         Rectangle<float> speaker(x+152,y,56,84);
         g.setGradientFill(ColourGradient(Colour(0xff483a31),speaker.getTopLeft(),Colour(0xff121010),speaker.getBottomRight(),false));
         g.fillRoundedRectangle(speaker,8);
-        g.setColour(Colour(0xff825337));
+        g.setColour(Colour(0xff98713d));
         g.drawRoundedRectangle(speaker,8,1);
         for (float diameter : {17.0f,39.0f}) {
             Rectangle<float> ring(x+180-diameter/2,y+(diameter<20 ? 16 : 55)-diameter/2,diameter,diameter);
             g.setColour(Colour(0xff0a0908));
             g.fillEllipse(ring);
-            g.setColour(Colour(0xffc6814b));
+            g.setColour(Colour(0xffcd9d48));
             g.drawEllipse(ring.reduced(2),1.1f);
-            g.setGradientFill(ColourGradient(Colour(0xffdc8e54),ring.getCentre(),Colour(0xff332218),ring.getBottomRight(),true));
+            g.setGradientFill(ColourGradient(Colour(0xffffbd49),ring.getCentre(),Colour(0xff332218),ring.getBottomRight(),true));
             g.fillEllipse(ring.reduced(diameter*0.24f));
         }
     }
@@ -980,10 +984,14 @@ private:
         return box.toFloat().transformedBy(AffineTransform::scale(getWidth()/1600.0f,getHeight()/1000.0f)).getSmallestIntegerContainer();
     }
     static void panel(Graphics& g,Rectangle<float> box) {
-        g.setGradientFill(ColourGradient(Colour(0xff222222),0,box.getY(),Colour(0xff070707),0,box.getBottom(),false));
+        ColourGradient enamel(Colour(0xff292827),0,box.getY(),Colour(0xff080808),0,box.getBottom(),false);
+        enamel.addColour(0.14,Colour(0xff161514));
+        enamel.addColour(0.50,Colour(0xff0c0b0b));
+        g.setGradientFill(enamel);
         g.fillRoundedRectangle(box,7);
-        g.setColour(Colour(0xff4e4e4e));
-        g.drawRoundedRectangle(box.reduced(0.7f),7,1.2f);
+        bgp::StudioLook::strokeGold(g,box.reduced(0.8f),7,1.6f);
+        g.setColour(Colour(0x507f633c));
+        g.drawRoundedRectangle(box.reduced(3),5,0.6f);
     }
     static void caption(Graphics& g,const String& text,Rectangle<int> box,float height,
                         Justification align = Justification::centred) {
@@ -995,7 +1003,7 @@ private:
         roll.tool=selected;
         int index=0;
         for (auto* control : {&draw,&select,&erase})
-            control->setColour(TextButton::buttonColourId,Colour(index++==selected ? 0xff592a17 : 0xff171717));
+            control->setColour(TextButton::buttonColourId,Colour(index++==selected ? 0xff790c09 : 0xff171717));
     }
     void updatePresets() {
         int row=0;
@@ -1004,14 +1012,14 @@ private:
             const bool match=button.getButtonText().containsIgnoreCase(search.getText());
             button.setVisible(match);
             if (match) button.setBounds(scaled({22,777+row++*26,191,24}));
-            button.setColour(TextButton::buttonColourId,Colour(sound.getSelectedId()==i+1 ? 0xff592a17 : 0xff171717));
+            button.setColour(TextButton::buttonColourId,Colour(sound.getSelectedId()==i+1 ? 0xff790c09 : 0xff171717));
         }
         repaint();
     }
     void selectTab(int tab) {
         activeTab=tab;
         for (int i=0;i<int(nav.size());++i)
-            nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==activeTab ? 0xff592a17 : 0xff171717));
+            nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==activeTab ? 0xff790c09 : 0xff171717));
         const int modes[]={1,2,3,4,0,0,5,1,0,6,7,0,0,0,0,0,0};
         if (modes[tab]) mode.setSelectedId(modes[tab],dontSendNotification);
         setWorkspace(tab==12 ? 1 : tab==8 ? 2 : tab==13 ? 3 : tab==16 ? 4 : 0);
@@ -1104,7 +1112,7 @@ private:
         if (width < 1) return;
         const float height = waveform.getHeight() * 0.46f;
         const float mid = float(waveform.getCentreY());
-        g.setColour(Colour(0xffde8b53));
+        g.setColour(Colour(0xffffcd32));
         for (int x = 0; x < width; ++x) {
             const auto begin = size_t(x) * samples.size() / size_t(width);
             const auto end = std::max(begin + 1,size_t(x + 1) * samples.size() / size_t(width));
