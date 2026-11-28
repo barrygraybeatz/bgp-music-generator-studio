@@ -41,13 +41,13 @@ public:
         Graphics::ScopedSaveState state(g);
         g.setOpacity(opacity);
         if (active) {
-            g.setColour(Colour(0x55ff270c));
+            g.setColour(Colour(0x95ff2c0c));
             g.drawRoundedRectangle(box.expanded(0.7f),radius,main ? 7.0f : 2.5f);
         }
-        ColourGradient face(active ? Colour(highlighted ? 0xfffb3d25 : 0xffd12b1f) : Colour(0xff444240),
+        ColourGradient face(active ? Colour(highlighted ? 0xfffb3d25 : 0xfff0321c) : Colour(0xff444240),
                             0,box.getY(),active ? Colour(0xff5a0604) : Colour(0xff111010),
                             0,box.getBottom(),false);
-        face.addColour(0.42,active ? Colour(0xffa4150d) : Colour(0xff22201f));
+        face.addColour(0.42,active ? Colour(0xffc0180c) : Colour(0xff22201f));
         face.addColour(0.54,active ? Colour(0xff560604) : Colour(0xff080808));
         if (down) g.setColour(active ? Colour(0xff670704) : Colour(0xff111111));
         else g.setGradientFill(face);
@@ -65,11 +65,13 @@ public:
     }
     static void strokeGold(juce::Graphics& g,juce::Rectangle<float> box,float radius,float width) {
         using namespace juce;
-        ColourGradient metal(Colour(0xffffecb4),0,box.getY(),Colour(0xffdd9b32),0,box.getBottom(),false);
-        metal.addColour(0.20,Colour(0xffba883d));
+        ColourGradient metal(Colour(0xfffff7d2),0,box.getY(),Colour(0xffffba32),0,box.getBottom(),false);
+        metal.addColour(0.10,Colour(0xffffdc7a));
+        metal.addColour(0.27,Colour(0xffad7429));
         metal.addColour(0.47,Colour(0xff543410));
         metal.addColour(0.74,Colour(0xff986016));
-        metal.addColour(0.90,Colour(0xfff8d27c));
+        metal.addColour(0.88,Colour(0xffffd974));
+        metal.addColour(0.96,Colour(0xfffff0aa));
         g.setGradientFill(metal);
         g.drawRoundedRectangle(box,radius,width);
     }
@@ -92,7 +94,7 @@ public:
         using namespace juce;
         const auto d = float(std::max(0,std::min(width,height)-6));
         Rectangle<float> box(float(x) + (width-d)/2,float(y) + (height-d)/2,d,d);
-        g.setGradientFill(ColourGradient(Colour(0xffffdd83),box.getTopLeft(),Colour(0xff875511),box.getBottomRight(),false));
+        g.setGradientFill(ColourGradient(Colour(0xffffe896),box.getTopLeft(),Colour(0xff875511),box.getBottomRight(),false));
         g.fillEllipse(box);
         const auto face = box.reduced(d*0.07f);
         g.setGradientFill(ColourGradient(Colour(0xff343434),face.getTopLeft(),Colour(0xff090909),face.getBottomRight(),false));
@@ -103,7 +105,7 @@ public:
         const auto root = centre.getPointOnCircumference(d*0.15f,angle);
         Path light;
         light.addCentredArc(centre.x,centre.y,d*0.46f,d*0.46f,0,start,angle,true);
-        g.setColour(Colour(0xffd62610));
+        g.setColour(Colour(0xffff3516));
         g.strokePath(light,PathStrokeType(std::max(1.2f,d*0.04f)));
         g.setColour(Colour(0xffff3e22));
         g.drawLine(Line<float>(root,tip),2);

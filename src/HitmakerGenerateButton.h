@@ -29,6 +29,13 @@ public:
         g.setColour(Colours::black);
         g.fillRoundedRectangle(frame,radius);
         StudioLook::strokeGold(g,frame,radius,3);
+        for (const auto y : {frame.getY()+1.0f,frame.getBottom()-1.0f}) {
+            const auto x=frame.getCentreX();
+            const auto flareWidth=frame.getWidth()*0.36f;
+            g.setGradientFill(ColourGradient(Colour(0xffffe299),x,y,Colours::transparentBlack,
+                                             x+flareWidth,y,true));
+            g.fillEllipse(x-flareWidth,y-1.6f,2*flareWidth,3.2f);
+        }
         if (highlighted || down) {
             g.setColour(Colour(down ? 0xffffd082 : 0xffa86022));
             g.drawRoundedRectangle(frame.reduced(3),radius-3,1.2f);

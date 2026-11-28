@@ -360,7 +360,7 @@ public:
         const float step = float(area.getWidth()) / (studio.settings.bars * 16);
         const float row = float(area.getHeight()) / pitches;
         if (area.isEmpty()) return;
-        const std::array<Colour,6> palette{Colour(0xffff351f),Colour(0xffffcd32),Colour(0xfff3cb86),
+        const std::array<Colour,6> palette{Colour(0xffff210b),Colour(0xffffdc19),Colour(0xfff3cb86),
             Colour(0xff6da8ff),Colour(0xff8fb0dd),Colour(0xffdc7cdd)};
         const char* names[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
         g.setFont(FontOptions(float(std::max(8,area.getY()-5))));
@@ -930,13 +930,32 @@ private:
         metal.addColour(0.78,Colour(0xfff8be49));
         g.setGradientFill(metal);
         g.fillPath(outline);
-        const Rectangle<float> plaque(545,91,510,30);
-        ColourGradient badge(Colour(0xffbe2914),0,91,Colour(0xff360504),0,121,false);
-        badge.addColour(0.46,Colour(0xff6d0c06));
+        const Rectangle<float> plaque(480,81,640,47);
+        ColourGradient halo(Colour(0xafff2b0a),800,124,Colours::transparentBlack,800,137,true);
+        g.setGradientFill(halo);
+        g.fillEllipse(482.0f,119.0f,636.0f,16.0f);
+        ColourGradient badge(Colour(0xffe22b11),0,81,Colour(0xff560401),0,128,false);
+        badge.addColour(0.42,Colour(0xff850c04));
+        badge.addColour(0.55,Colour(0xff360301));
         g.setGradientFill(badge);
-        g.fillRoundedRectangle(plaque,14);
-        bgp::StudioLook::strokeGold(g,plaque,14,1.4f);
-        caption(g,"MIDI GENERATOR STUDIO",{555,92,490,28},22);
+        g.fillRoundedRectangle(plaque,18);
+        bgp::StudioLook::strokeGold(g,plaque,18,2.3f);
+        GlyphArrangement subtitle;
+        subtitle.addFittedText(Font(FontOptions(Font::getDefaultSerifFontName(),39.0f,Font::bold | Font::italic)),
+                               "MIDI GENERATOR STUDIO",490,82,620,44,Justification::centred,1);
+        Path subtitlePath;
+        subtitle.createPath(subtitlePath);
+        auto subtitleShadow=subtitlePath;
+        subtitleShadow.applyTransform(AffineTransform::translation(0,2));
+        g.setColour(Colour(0xff2b0800));
+        g.strokePath(subtitleShadow,PathStrokeType(4));
+        g.setColour(Colour(0xffffd578));
+        g.strokePath(subtitlePath,PathStrokeType(0.9f));
+        ColourGradient lettering(Colour(0xfffffff3),0,88,Colour(0xffffad33),0,122,false);
+        lettering.addColour(0.45,Colour(0xffffedb9));
+        lettering.addColour(0.63,Colour(0xffd88d22));
+        g.setGradientFill(lettering);
+        g.fillPath(subtitlePath);
     }
     Image masthead;
     ComboBox chordMode, chordType;
