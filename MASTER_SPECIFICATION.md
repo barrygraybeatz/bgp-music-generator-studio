@@ -1,0 +1,75 @@
+# B-G-P Music Generator Studio v1.0
+## Official final master development specification — repository requirements record
+
+This record captures the requirements by section. The full wording and examples are in the user's master specification in the project conversation. An approved GUI image is referenced there. The attachment was unavailable when this record was created.
+
+### 1–2. Product and release
+Build a complete JUCE/C++/CMake music production plugin and standalone workstation, primary DAW FL Studio, version 1.0 Full Release. Preserve working source and every specified feature. Use an internal synthesizer, sampler, effects rack, mixer and MIDI editor. Support complete offline beat production without subscriptions, watermarks, expiry, lockouts, generation/export limits, mandatory internet or external instrument/effect plugins. Compile, debug, test and ship real installation files.
+
+### 3–5. Appearance, scaling and layout
+The approved image governs styling. Use a matte black and charcoal studio-hardware interface with restrained gold and deep red, beveled edges, recessed panels, subtle texture and shadows, and professional typography. Upper-left metallic B-G-P logo, MUSIC GENERATOR STUDIO beneath, subtle red waveform and discreet Version 1.0. Omit expanded producer name and pre-release labels. Colors: #080808, #151515, #202020, #292929, #806020, #D4AF37, #F5D77B, #FFF1B5, #8B0000, #D71920, #FF3030, #F2F2F2, #A8A8A8, #555555.
+
+Default 1600 × 1000. Support free resize, 50–200% scaling, high DPI, full-screen standalone, persisted dimensions, collapsible side panels, expandable roll and independent X/Y zoom. Keep it readable on small laptops and touch screens. Header has branding at left, transport center and master at right. Global controls below, then two tab rows. Browser left, generator and editing center, parameter knobs right, status bottom. Home excludes drum machine, sequencers, mixer and effects.
+
+### 6. Dedicated workspaces
+Row 1: Home, Chords, Melody, Hybrid, Flex, Type Beat, Bass/808, Full Beat.
+Row 2: Drum Machine, Drum Generator, Percussion, Piano Roll, Sound Library, Mixer, Effects, Scale & Theory, Settings.
+Each opens a complete workspace. Use matte black, thin gold borders and gold inactive letters, red active tabs with restrained illumination.
+
+### 7. Appearance and themes
+Settings-only theme controls. Original Black/Gold/Red, Black/Purple, Black/Blue, Black/Purplish Blue, Black/Gold/Purple, Black/Teal, Black/Green, Black/Orange, Black/Pink, Black/Silver, Blackout and Custom. Per-surface, font, logo, border, accent, button, tab, knob, fader, pad, roll, grid, role-note, cursor and velocity-lane colors. RGB, hex, HSB, metallic shine, glow and live preview. Save, load, rename, delete, import, export and reset. Persist selections and apply throughout without changing audio or layout.
+
+### 8–12. Header, global controls, generator, browser and parameters
+Transport play, stop, record where applicable, loop, BPM, meter, sync and position. Master volume and stereo meters. Save/load, project browser, favorites, settings, GUI scale, full-screen, help and information. Global genre, instrument, key, scale, BPM, bars, octave, time signature, Sound Lock and Scale Lock. Auto-select a genre instrument unless locked.
+Centered Generator approximately 320 × 72, deep red metallic, gold border and upper-case text, waveform and press animation. Matching labeled buttons for all generators. Undo/redo left; variation, regenerate and randomize right; playback/export underneath.
+Left browser about 250 px: search, library, genres, instruments, kits, percussion, user presets, favorites, recents, preview, collapsible folder tree and red selection. Right about 260 px: two columns of black and gold knobs with red indicators, ticks, values, mouse/touch/wheel and reset. Complexity, density, swing, groove, humanization, velocity, octave range, chord length, variation and randomness.
+
+### 13–14. Genre and scale engines
+Extensible profiles for Hip-Hop, Trap, Boom Bap, Drill, R&B, Neo Soul, Soul, Gospel, Afrobeats, Amapiano, Afro House, Dancehall, Reggae, Reggaeton, Latin, Salsa, Bachata, Pop, K-Pop, EDM, House, Deep House, Tech House, Techno, Trance, Dubstep, Drum and Bass, Jungle, Lo-Fi, Jazz, Blues, Funk, Disco, Rock, Metal, Punk, Country, Folk, Classical and Cinematic. Distinct tempo ranges, harmony, voicing, melodic/rhythmic behavior, swing, groove, bass, drums, percussion and instrumentation.
+All 12 keys and major, natural/harmonic/melodic minor, major/minor pentatonic, major/minor blues, Dorian, Phrygian, Lydian, Mixolydian, Locrian, chromatic, whole tone, diminished, harmonic major, double harmonic, Hungarian major/minor, Neapolitan major/minor, Persian, Arabic, Japanese, Hirajoshi, In Sen and additional world/synthetic scales. Custom create/edit/name/save/load, lock, transpose, highlight, chord suggestions and interactive keyboard.
+
+### 15–19. Generators
+Chords: major/minor triads, seventh/ninth/eleventh/thirteenth, sus, dim, aug, added notes, inversions, passing, short/long/melodic, open/closed voicings, voice leading, custom progression, names over roll, complexity/tension/length/rhythm/velocity/octave/voicing/humanization/swing.
+Melody: lead/counter/arpeggio/riff/motif/call-response/repeated phrases, melodic and rhythmic variations, genre/key/scale/chords and adjustable complexity/density/velocity/swing/groove/humanization/octave/repetition/syncopation.
+Hybrid: coordinated chords and melodies, independent settings, advanced combinations, melody complexity, balance, instruments, generation/regeneration/lock/volume per track, red chords and gold melody.
+Flex: independently switch chords, melody, counter, arpeggios, bass, drums and percussion. Per-track settings, instrument, generation/regeneration, gain, mute, solo and lock.
+Type Beat: 400 distinct meaningful original-style presets, ten per genre. Primary/secondary profiles, blend, influence, mood, tempo, complexity, instruments and automatic selection, style lock and variation. Gold-bordered dark cards, active red. The user listed J. Cole, Kendrick Lamar, Drake, Nas, Jay-Z, Eminem, 50 Cent, Jadakiss, 2Pac, The Notorious B.I.G.; Future, Travis Scott, Young Thug, Lil Baby, Gunna, 21 Savage, Gucci Mane, Migos, Lil Durk, Playboi Carti; Chris Brown, Usher, Bryson Tiller, SZA, Summer Walker, PARTYNEXTDOOR, Brent Faiyaz, H.E.R., Jacquees, The Weeknd; and Pop Smoke, Central Cee, Chief Keef, King Von, Fivio Foreign, G Herbo, Lil Reese, Headie One, Digga D, Sheff G as examples of broad inspiration. No copying, unauthorized samples or implied endorsements. Use descriptive names where clearance is required.
+
+### 20. Piano roll
+4–32 bars, independent zoom, fit all, expand/resize/full screen, draw/select/delete/move/resize, multi-select/cut/copy/paste/duplicate, quantize, snap, velocity lane, scale/chord highlighting, transpose, loop markers, red cursor, undo/redo and MIDI import/export. Charcoal alternating lanes, gold bars, gray beats, realistic vertical keyboard with names/octaves. Default notes: chords #D71920, melody #D4AF37, counter #E88A24, bass #3689D9, drums #36A269, percussion #9A56CF. Theme-editable.
+
+### 21–22. Instrument engine
+Polyphonic subtractive, FM, additive, wavetable, physical-model-inspired and sample playback with oscillators, filters, ADSR, LFO, modulation, glide, tuning, pitch bend, velocity and presets. At least 150 meaningful factory melodic presets spanning concert/studio/felt pianos, electric keys, drawbar/gospel organs, bells, plucks, pads, strings, brass, woodwinds, acoustic/electric-style guitar, electric/synth/sub/Reese bass, clean/deep/distorted/sliding 808s, leads and textures. Label synthesized instruments honestly and use original or licensed material. Every genre influences generation and sound selection. Follow the detailed genre-specific instrumentation in the conversation, including gritty Boom Bap, extended Neo Soul, Gospel organ, Amapiano log drums, Salsa montuno, Dubstep modulation, Reese DnB, Lo-Fi vinyl character and Cinematic orchestral textures.
+
+### 23–27. Drums, factory kits, percussion and bass
+MPC-style 4 × 4 pads with gold frames/red trigger lights, WAV/AIFF and drag/drop, waveform, trimming, reverse, layers, pitch/tuning/gain/pan/ADSR/filter/choke/velocity/mute/solo/pad FX/custom kits, 16/32/64 steps with probability/velocity/swing/rolls/triplets/accents/microtiming. Five meaningful distinct kits per genre, 200 total, up to 16 relevant pads of kicks, snares, claps, hats, cymbals, toms, rims, shakers, percussion and 808s. Include provenance and metadata.
+Drum Generator: independent kick/snare/clap/closed/open hat/rim/tom/cymbal/808/percussion, recessed/gold/red sequencer states, kit, groove/swing/complexity/density/fills/ghosts/rolls/triplets/velocity/humanization, locks/regeneration/MIDI, 4–32 bars.
+Percussion: congas, bongos, shakers, tambourines, cowbells, claves, timbales, woodblocks, log drums, tribal, orchestral and genre percussion. Browser, kits, tracks, waveform, sequencer, syncopation/polyrhythm/accents/fills/swing/complexity/humanization and MIDI/WAV.
+Bass/808: sub/synth/electric/clean, distorted, sliding, sustained and short 808. Follow key/scale/chords with glide, slides, octave, syncopation, length, distortion, saturation, filters, envelopes, waveform and roll.
+
+### 28–34. Arrangement, processing and management
+Full Beat: coordinated chords, melody, counter, bass, drums, percussion. Color-coded timeline, each track generate/regenerate/lock/mute/solo/edit/export/volume/instrument. Zoom/loop/play/edit, per-track and multitrack MIDI, per-track WAV and full stereo WAV.
+Effects: reverb, delay, ping-pong, chorus, flanger, phaser, parametric EQ, compression, multiband, sidechain, limiter, gate, distortion, saturation, overdrive, bitcrusher, low/high/band-pass, widening, tremolo, vibrato, auto pan, transient shaping, tape, vinyl and pitch shifting. Expandable architecture, bypass, wet/dry, ordering, presets, automation, EQ graphics and dynamics/input/output meters. Functional DSP.
+Mixer: six musical tracks, drum pads, returns and master at far right. Metal vertical faders, gold pan, mute/solo, green/yellow/red meters, inserts, sends, dB display and supported multi-output.
+Library: instruments, drums, percussion, users, samples, genre/instrument filter, favorites, search, preview, waveform, controls. Browse, Locate, Change Location, Rescan, Verify. Internal/external/SSD/removable/microSD where permitted, persisted relocation and recovery.
+Theory: browse keys/scales, custom editor, interactive keyboard, gold scale and red root, chord/progression/voicing suggestions, lock and transpose.
+Settings: appearance, scaling, devices, buffer/rate/performance, library/export/project folders, controllers, defaults and reset. Show applicable settings.
+Status: genre, key, scale, instrument, length, CPU, engine, MIDI, library, version.
+
+### 35–39. Platform and projects
+FL Studio first, plus applicable Ableton, Logic, Studio One, Cubase, Pro Tools. Host tempo/transport, MIDI in/out as supported, sample accuracy, automation, MIDI drag-and-drop, WAV/audio render, state/presets/multi-output. Internal instruments play generated material.
+Persist patterns, sounds, samples, effects, mixer, genres/Type Beat, parameters, locks, window, themes and paths in desktop/Android-compatible deterministic projects, undo/redo and portable samples option.
+Win 10/11 x64 standalone with the 17 workspaces, audio/MIDI selection, recording, playback, QWERTY/external MIDI, full screen, offline generation, beat production, projects and exports/themes. macOS equivalent, Intel/Apple Silicon universal where possible. Android native ARM64 landscape, Logitech G Cloud seven-inch 1920 × 1080, touch piano roll/pads, pinch, mapped controller, external MIDI, adjustable buffer, low CPU, offline instruments/effects/beat creation, project interchange, MIDI/WAV/themes, microSD where permitted.
+
+### 40–42. Formats, installers and separate library
+Windows: VST3, standalone, authorized VST2/AAX. macOS: VST3, AU, standalone, authorized VST2/AAX. Android native APK. Respect licensing, signing and notarization.
+Windows files: BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe, BGP_Music_Generator_Studio.exe, BGP_Music_Generator_Studio.vst3, conditional .dll and .aaxplugin. Mac files: BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg, BGP_Music_Generator_Studio.app, .vst3, .component, conditional .vst and .aaxplugin. Android: BGP_Music_Generator_Studio_v1.0.apk.
+Library: BGP_Factory_Sound_Library_v1.0_Windows_Setup.exe, BGP_Factory_Sound_Library_v1.0_Mac_Installer.pkg and BGP_Factory_Sound_Library_v1.0.zip. User-selected location, relocation and verification, Android import. Include 150 instruments, 200 kits, percussion, 808/bass/synth, 400 style presets, 40 genre profiles, FX presets, themes, metadata and licensing.
+
+### 43–46. Engineering and QA
+Modular JUCE C++ for GUI/theme, theory/generation/genre/style, sound and sequencing, editor/effects/mixer, projects/library/export/platform. Reusable custom LookAndFeel knobs, buttons, tabs, roll, sequencer, pads, faders, meters, waveforms, browser and color tools. Real controls and real DSP. Avoid blocking, unsafe locks, disk operations and unnecessary allocation on audio thread. Optimize memory and CPU.
+Native Windows/macOS runners, Android SDK/NDK and ARM64, automated workflows, authorized SDKs and credentials. Persistent checklist and verified build report. Eleven milestones cover core GUI/themes/audio, editor and generation, drums/library/bass, profiles and Full Beat, effects/mixer/projects/library, cross-workspace appearance, Windows, Android, macOS, authorized formats, and packaging.
+Test every implemented control, compatibility with FL Studio/native hosts, playback, MIDI, generation, note edits, import/export/stems, project persistence, undo/redo, resize/zoom/themes, library install/relocation, Android touch/controller, CPU/memory, clipping/invalid values/dropouts/safety. Use automated unit/integration tests and pluginval where applicable. Claim only performed checks.
+
+### 47–50. Delivery and change control
+Final directory BGP_Music_Generator_Studio_v1.0_FULL_RELEASE with Windows, macOS, Android, Factory Sound Library, Documentation and Source Backup. Archives BGP_Music_Generator_Studio_v1.0_Windows.zip, BGP_Music_Generator_Studio_v1.0_macOS.zip, BGP_Music_Generator_Studio_v1.0_Android.zip, BGP_Factory_Sound_Library_v1.0.zip, BGP_Music_Generator_Studio_v1.0_Source_Backup.zip. Include usable compiled binaries, content, manual, install instructions, licensing, checksums, compatibility, verified build report and actual tests. No fake deliverables. If blocked, document missing resources and runner/SDK/credential requirements, continue available work, and distinguish pending builds. Keep approved layout, color options only in settings, all required workspaces, sounds and counts. Request approval for specification changes. Reconstruct unavailable instrument assets with original synth/recordings or licensed samples and accurately describe the result.

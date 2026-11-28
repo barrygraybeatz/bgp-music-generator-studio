@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "Library.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <algorithm>
 #include <atomic>
@@ -16,7 +17,23 @@ public:
     bgp::Settings settings;
     bgp::Pattern pattern;
     std::atomic<bool> playing{false}, loop{true};
-    std::atomic<int> cursor{-1};
+    std::atomic<int> cursor{-1}, previewPad{-1};
+    bgp::Library library;
+    File libraryRoot, kitFolder;
+    std::array<File, 16> customSamples;
+    std::unique_ptr<bgp::Kit> selectedKit;
+
+    void publishKit() {
+        auto next = selectedKit ? std::make_unique<bgp::Kit>(*selectedKit) : nullptr;
+        {
+            const SpinLock::ScopedLockType guard(exchange);
+            pendingKit.swap(next);
+            ++kitRevision;
+            publishedRoot = libraryRoot;
+            publishedFolder = kitFolder;
+            publishedSamples = customSamples;
+        }
+    }
 
     void publish(bool restart = true) {
         const SpinLock::ScopedLockType guard(exchange);
@@ -55,6 +72,11 @@ public:
         ScopedNoDenormals noDenormals;
         {
             const SpinLock::ScopedTryLockType guard(exchange);
+            if (guard.isLocked() && appliedKit != kitRevision) {
+                activeKit.swap(pendingKit);
+                appliedKit = kitRevision;
+                previewing = -1;
+            }
             if (guard.isLocked() && applied != revision) {
                 activeSettings = snapshot;
                 activeCount = count;
@@ -69,6 +91,11 @@ public:
         }
         const double stepSize = rate * 15.0 / activeSettings.tempo;
         const int64_t total = int64_t(stepSize * activeSettings.bars * 16);
+        const int requestedPad = previewPad.exchange(-1);
+        if (requestedPad >= 0 && requestedPad < 16) {
+            previewing = requestedPad;
+            previewAge = 0;
+        }
         bool run = playing.load();
         if (!run) resetPlayback();
         auto event = midi.begin();
@@ -90,7 +117,9 @@ public:
             if (run) {
                 while (first < activeCount) {
                     auto n = active[first];
-                    if (frame < int64_t((n.step + n.length) * stepSize + 0.21 * rate)) break;
+                    const auto* pad = activeKit && n.role >= bgp::drums ? activeKit->forNote(n.pitch) : nullptr;
+                    const auto duration = pad ? pad->mono.size() / pad->rate : n.length * stepSize / rate + 0.21;
+                    if (frame < int64_t(n.step * stepSize + duration * rate)) break;
                     ++first;
                 }
                 for (int j = first; j < activeCount; ++j) {
@@ -98,9 +127,10 @@ public:
                     double age = ((frame - int64_t(n.step * stepSize)) / rate);
                     double released = std::max(0.0, age - n.length * stepSize / rate);
                     if (age < 0) break;
-                    if (released < 0.21 && (mix[n.role][0] || mix[n.role][1])) {
-                        auto sample = bgp::voice(n.role, n.pitch, age, released,
-                                                 n.velocity / 127.0, activeSettings.genre);
+                    const auto* pad = activeKit && n.role >= bgp::drums ? activeKit->forNote(n.pitch) : nullptr;
+                    if ((pad || released < 0.21) && (mix[n.role][0] || mix[n.role][1])) {
+                        auto sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
+                                          : bgp::voice(n.role,n.pitch,age,released,n.velocity / 127.0,activeSettings.genre);
                         value[0] += sample * mix[n.role][0];
                         value[1] += sample * mix[n.role][1];
                     }
@@ -120,6 +150,16 @@ public:
                 key.age += 1 / rate;
                 if (!key.held && (key.release += 1 / rate) >= 0.0625) key.velocity = 0;
             }
+            if (previewing >= 0) {
+                const auto* pad = activeKit ? &activeKit->pads[size_t(previewing)] : nullptr;
+                if (pad && pad->mono.empty()) pad = nullptr;
+                const double signal = pad ? 0.25 * pad->at(previewAge)
+                    : bgp::voice(bgp::drums,bgp::Kit::notes[size_t(previewing)],previewAge,0,1);
+                value[0] += signal;
+                value[1] += signal;
+                previewAge += 1 / rate;
+                if (previewAge >= (pad ? pad->mono.size() / pad->rate : 0.35)) previewing = -1;
+            }
             left[i] = float(std::clamp(value[0], -1.0, 1.0));
             right[i] = float(std::clamp(value[1], -1.0, 1.0));
         }
@@ -130,13 +170,22 @@ public:
         bgp::Settings saved;
         bgp::Pattern notes;
         notes.reserve(maxNotes);
+        File root, folder;
+        std::array<File, 16> samples;
         {
             const SpinLock::ScopedLockType guard(exchange);
             saved = snapshot;
+            root = publishedRoot;
+            folder = publishedFolder;
+            samples = publishedSamples;
             notes.assign(pending.begin(), pending.begin() + count);
         }
         XmlElement xml("BGPProject");
         xml.setAttribute("version", 1);
+        xml.setAttribute("libraryRoot", root.getFullPathName());
+        xml.setAttribute("kitFolder", folder.getFullPathName());
+        for (int i = 0; i < 16; ++i)
+            if (samples[i] != File{}) xml.setAttribute("sample" + String(i), samples[i].getFullPathName());
         xml.setAttribute("key", saved.key); xml.setAttribute("scale", saved.scale);
         xml.setAttribute("bars", saved.bars); xml.setAttribute("tempo", saved.tempo);
         xml.setAttribute("density", saved.density);
@@ -182,8 +231,23 @@ public:
             if (!child->hasTagName("Note") || !bgp::valid(restored,n)) return false;
             notes.push_back(n);
         }
+        auto restoreFile = [&](const String& name) {
+            const auto value = xml->getStringAttribute(name);
+            return File::isAbsolutePath(value) ? File(value) : File{};
+        };
+        libraryRoot = restoreFile("libraryRoot");
+        kitFolder = restoreFile("kitFolder");
+        String error;
+        selectedKit = kitFolder.isDirectory() ? library.readKit(kitFolder, error) : nullptr;
+        for (int i = 0; i < 16; ++i) {
+            customSamples[i] = restoreFile("sample" + String(i));
+            if (!customSamples[i].existsAsFile()) continue;
+            if (!selectedKit) selectedKit = std::make_unique<bgp::Kit>();
+            library.readSample(customSamples[i], selectedKit->pads[i], error);
+        }
         settings = restored;
         pattern = std::move(notes);
+        publishKit();
         publish();
         return true;
     }
@@ -191,6 +255,12 @@ private:
     struct Key { double age, release, velocity; bool held; };
     std::array<Key, 128> keys{};
     SpinLock exchange;
+    std::unique_ptr<bgp::Kit> pendingKit, activeKit;
+    uint64_t kitRevision = 0, appliedKit = 0;
+    File publishedRoot, publishedFolder;
+    std::array<File, 16> publishedSamples;
+    int previewing = -1;
+    double previewAge = 0;
     std::array<bgp::Note, maxNotes> pending{}, active{};
     bgp::Settings snapshot, activeSettings;
     int count = 0, activeCount = 0;
@@ -292,13 +362,62 @@ private:
     void timerCallback() override { repaint(); }
 };
 
-class Editor final : public AudioProcessorEditor {
+class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget {
 public:
     explicit Editor(Studio& p) : AudioProcessorEditor(p), studio(p), roll(p) {
         getLookAndFeel().setColour(TextButton::buttonColourId, Colour(0xff202020));
         getLookAndFeel().setColour(TextButton::textColourOffId, Colour(0xfff2f2f2));
         for (auto* component : std::initializer_list<Component*>{&roll,&generate,&play,&stop,&loop,&key,
-             &scale,&bars,&tempo,&mode,&genre,&undo,&redo,&save,&load,&midi,&wave,&status}) addAndMakeVisible(component);
+             &scale,&bars,&tempo,&mode,&genre,&undo,&redo,&save,&load,&midi,&wave,&status,&openLibrary,&openDrums}) addAndMakeVisible(component);
+        for (auto* component : std::initializer_list<Component*>{&libraryTitle,&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit,&samplePad,&importSample,&preview,&libraryStatus})
+            addChildComponent(component);
+        for (int i = 0; i < 16; ++i) {
+            auto& pad = pads[i];
+            pad.setButtonText(String(i + 1) + "  " + padNames[i]);
+            pad.setColour(TextButton::buttonColourId,Colour(0xff202020));
+            pad.setColour(TextButton::buttonOnColourId,Colour(0xff8b0000));
+            pad.onClick = [this,i] { samplePad.setSelectedId(i + 1); triggerPad(i); };
+            addChildComponent(pad);
+            samplePad.addItem(padNames[i], i + 1);
+        }
+        samplePad.setSelectedId(1);
+        openLibrary.onClick = [this] { setWorkspace(workspace == 1 ? 0 : 1); };
+        openDrums.onClick = [this] { setWorkspace(workspace == 2 ? 0 : 2); };
+        location.onClick = [this] { chooseLibrary(); };
+        rescan.onClick = [this] { scanLibrary(); };
+        verify.onClick = [this] {
+            auto id = factoryKit.getSelectedId();
+            if (id < 1 || id > int(kits.size())) return;
+            String error;
+            auto result = studio.library.readKit(kits[size_t(id - 1)].directory,error);
+            libraryStatus.setText(result ? "Selected kit verified. All 16 pads decoded." : error,dontSendNotification);
+        };
+        loadKit.onClick = [this] {
+            auto id = factoryKit.getSelectedId();
+            if (id < 1 || id > int(kits.size())) return;
+            const auto& item = kits[size_t(id - 1)];
+            String error;
+            if (auto loaded = studio.library.readKit(item.directory,error)) {
+                studio.selectedKit = std::move(loaded);
+                studio.kitFolder = item.directory;
+                studio.customSamples = {};
+                studio.publishKit();
+                libraryStatus.setText("Loaded " + item.name,dontSendNotification);
+                repaint();
+            } else libraryStatus.setText(error,dontSendNotification);
+        };
+        clearKit.onClick = [this] {
+            studio.selectedKit.reset();
+            studio.kitFolder = File{};
+            studio.customSamples = {};
+            studio.publishKit();
+            libraryStatus.setText("Using built-in drum synthesis.",dontSendNotification);
+            repaint();
+        };
+        samplePad.onChange = [this] { repaint(); };
+        preview.onClick = [this] { triggerPad(samplePad.getSelectedId() - 1); };
+        importSample.onClick = [this] { chooseSample(); };
+        scanLibrary();
         StringArray keys{"C","C♯","D","E♭","E","F","F♯","G","A♭","A","B♭","B"};
         key.addItemList(keys, 1);
         for (auto* name : bgp::scaleNames) scale.addItem(name, scale.getNumItems() + 1);
@@ -364,6 +483,19 @@ public:
         setResizeLimits(800,500,3200,2000);
         setSize(1600,1000);
     }
+    bool isInterestedInFileDrag(const StringArray& files) override {
+        return workspace == 2 && files.size() == 1 && File::isAbsolutePath(files[0])
+            && File(files[0]).hasFileExtension("wav;aif;aiff");
+    }
+    void filesDropped(const StringArray& files, int x, int y) override {
+        if (!isInterestedInFileDrag(files)) return;
+        for (int pad = 0; pad < 16; ++pad)
+            if (pads[pad].getBounds().contains(x,y)) {
+                samplePad.setSelectedId(pad + 1);
+                importPad(File(files[0]),pad);
+                return;
+            }
+    }
     void paint(Graphics& g) override {
         g.fillAll(Colour(0xff080808));
         g.setGradientFill(ColourGradient(Colour(0xfff5d77b),0,20,Colour(0xff806020),0,85,false));
@@ -372,6 +504,7 @@ public:
         g.setColour(Colour(0xffd4af37));
         g.setFont(Font(FontOptions(17).withStyle("Bold")));
         g.drawText("MUSIC GENERATOR STUDIO",20,80,getWidth()-40,28,Justification::centred);
+        if (workspace != 0) drawWaveform(g);
     }
     void resized() override {
         auto area = getLocalBounds().reduced(20);
@@ -387,6 +520,13 @@ public:
         for (auto* component : {&wave,&midi,&load,&save})
             component->setBounds(tools.removeFromRight(68).reduced(2,9));
         status.setBounds(area.removeFromBottom(25));
+        auto navigation = area.removeFromTop(35);
+        openLibrary.setBounds(navigation.removeFromLeft(152).reduced(2));
+        openDrums.setBounds(navigation.removeFromLeft(152).reduced(2));
+        if (workspace != 0) {
+            layoutLibrary(area);
+            return;
+        }
         auto console = area.removeFromBottom(110);
         for (int i = 0; i < bgp::tracks; ++i) {
             auto stripBounds = console.removeFromLeft(console.getWidth() / (bgp::tracks - i)).reduced(4,1);
@@ -401,6 +541,151 @@ public:
         roll.setBounds(area.reduced(3));
     }
 private:
+    const std::array<const char*,16> padNames{"Kick","Snare","Clap","Closed Hat","Open Hat","Cymbal","Low Tom","High Tom","Rim","Shaker","Congas","Bongo","Cowbell","Clave","Woodblock","808"};
+    std::array<TextButton,16> pads;
+    TextButton openLibrary{"Sound Library"}, openDrums{"Drum Machine"}, location{"Locate / Change"},
+               rescan{"Rescan"}, verify{"Verify Selected"}, loadKit{"Load Kit"}, clearKit{"Built-in Drums"},
+               importSample{"Import WAV / AIFF"}, preview{"Preview Pad"};
+    Label libraryTitle, libraryStatus;
+    ComboBox factoryKit, samplePad;
+    std::vector<bgp::LibraryKit> kits;
+    int workspace = 0;
+    Rectangle<int> waveform;
+
+    void triggerPad(int pad) {
+        if (pad < 0 || pad >= 16) return;
+        studio.previewPad.store(pad);
+        pads[pad].setToggleState(true,dontSendNotification);
+        Component::SafePointer<TextButton> button(&pads[pad]);
+        Timer::callAfterDelay(120,[button] {
+            if (button != nullptr) button->setToggleState(false,dontSendNotification);
+        });
+    }
+    void drawWaveform(Graphics& g) {
+        if (waveform.isEmpty()) return;
+        g.setColour(Colour(0xff151515));
+        g.fillRect(waveform);
+        g.setColour(Colour(0xff806020));
+        g.drawRect(waveform);
+        const auto pad = samplePad.getSelectedId() - 1;
+        if (!studio.selectedKit || pad < 0 || pad >= 16
+            || studio.selectedKit->pads[size_t(pad)].mono.empty()) {
+            g.setColour(Colour(0xffa8a8a8));
+            g.drawText("No sample loaded on this pad",waveform,Justification::centred);
+            return;
+        }
+        const auto& samples = studio.selectedKit->pads[size_t(pad)].mono;
+        const int width = waveform.getWidth() - 2;
+        if (width < 1) return;
+        const float height = waveform.getHeight() * 0.46f;
+        const float mid = float(waveform.getCentreY());
+        g.setColour(Colour(0xffd4af37));
+        for (int x = 0; x < width; ++x) {
+            const auto begin = size_t(x) * samples.size() / size_t(width);
+            const auto end = std::max(begin + 1,size_t(x + 1) * samples.size() / size_t(width));
+            auto peaks = std::minmax_element(samples.begin() + begin,samples.begin() + end);
+            g.drawVerticalLine(waveform.getX() + 1 + x,mid - *peaks.second * height,
+                              mid - *peaks.first * height + 1);
+        }
+    }
+    void setWorkspace(int page) {
+        workspace = page;
+        openLibrary.setColour(TextButton::buttonColourId, Colour(page == 1 ? 0xff8b0000 : 0xff202020));
+        openDrums.setColour(TextButton::buttonColourId, Colour(page == 2 ? 0xff8b0000 : 0xff202020));
+        roll.setVisible(page == 0);
+        for (auto& strip : mixer)
+            for (auto* component : std::initializer_list<Component*>{&strip.name,&strip.gain,&strip.pan,&strip.mute,&strip.solo})
+                component->setVisible(page == 0);
+        for (auto* component : std::initializer_list<Component*>{&libraryTitle,&libraryStatus,&samplePad,&preview})
+            component->setVisible(page != 0);
+        for (auto* component : std::initializer_list<Component*>{&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit})
+            component->setVisible(page == 1);
+        importSample.setVisible(page == 2);
+        for (auto& pad : pads) pad.setVisible(page == 2);
+        libraryTitle.setText(page == 1 ? "Factory drum kits" : "Sixteen sample pads",dontSendNotification);
+        resized();
+    }
+    void layoutLibrary(Rectangle<int> area) {
+        libraryTitle.setBounds(area.removeFromTop(36));
+        auto row = area.removeFromTop(36);
+        if (workspace == 1) {
+            for (auto* control : {&location,&rescan,&verify,&loadKit,&clearKit})
+                control->setBounds(row.removeFromLeft(128).reduced(2));
+            factoryKit.setBounds(area.removeFromTop(36).reduced(2));
+        } else {
+            importSample.setBounds(row.removeFromLeft(150).reduced(2));
+        }
+        if (workspace == 1) row = area.removeFromTop(36);
+        samplePad.setBounds(row.removeFromLeft(130).reduced(2));
+        preview.setBounds(row.removeFromLeft(90).reduced(2));
+        libraryStatus.setBounds(area.removeFromTop(32));
+        waveform = area.removeFromTop(76).reduced(4);
+        if (workspace == 2) {
+            for (int y = 0; y < 4; ++y) {
+                auto padRow = area.removeFromTop(area.getHeight() / (4 - y));
+                for (int x = 0; x < 4; ++x)
+                    pads[y * 4 + x].setBounds(padRow.removeFromLeft(padRow.getWidth() / (4 - x)).reduced(5));
+            }
+        }
+    }
+    void scanLibrary() {
+        kits = studio.libraryRoot.isDirectory() ? bgp::Library::scan(studio.libraryRoot) : std::vector<bgp::LibraryKit>{};
+        factoryKit.clear(dontSendNotification);
+        int index = 1;
+        int selected = 0;
+        for (const auto& kit : kits) {
+            if (kit.directory == studio.kitFolder) selected = index;
+            factoryKit.addItem(kit.name,index++);
+        }
+        factoryKit.setSelectedId(selected ? selected : kits.empty() ? 0 : 1,dontSendNotification);
+        libraryStatus.setText(kits.empty() ? "Locate the extracted Factory Sound Library folder."
+                             : String(int(kits.size())) + " kits available.",dontSendNotification);
+    }
+    void chooseLibrary() {
+        chooser = std::make_unique<FileChooser>("Locate Factory Sound Library",studio.libraryRoot);
+        chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
+            [this](const FileChooser& fc) {
+                auto root = fc.getResult();
+                if (!root.isDirectory()) return;
+                if (studio.libraryRoot != File{} && studio.kitFolder.isAChildOf(studio.libraryRoot)) {
+                    const auto moved = root.getChildFile(studio.kitFolder.getRelativePathFrom(studio.libraryRoot));
+                    String error;
+                    if (auto relocated = studio.library.readKit(moved,error)) {
+                        for (int i = 0; i < 16; ++i)
+                            if (studio.customSamples[i] != File{} && studio.selectedKit)
+                                relocated->pads[i] = studio.selectedKit->pads[i];
+                        studio.selectedKit = std::move(relocated);
+                        studio.kitFolder = moved;
+                    }
+                }
+                studio.libraryRoot = root;
+                studio.publishKit();
+                scanLibrary();
+            });
+    }
+    void chooseSample() {
+        const int pad = samplePad.getSelectedId() - 1;
+        if (pad < 0 || pad >= 16) return;
+        chooser = std::make_unique<FileChooser>("Import drum sample",File{},"*.wav;*.aif;*.aiff");
+        chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+            [this,pad](const FileChooser& fc) {
+                auto file = fc.getResult();
+                if (!file.existsAsFile()) return;
+                importPad(file,pad);
+            });
+    }
+    void importPad(const File& file, int pad) {
+        String error;
+        bgp::Sample result;
+        if (studio.library.readSample(file,result,error)) {
+            if (!studio.selectedKit) studio.selectedKit = std::make_unique<bgp::Kit>();
+            studio.selectedKit->pads[size_t(pad)] = std::move(result);
+            studio.customSamples[size_t(pad)] = file;
+            studio.publishKit();
+            libraryStatus.setText("Imported " + file.getFileName(),dontSendNotification);
+            repaint();
+        } else libraryStatus.setText(error,dontSendNotification);
+    }
     struct Strip {
         Label name;
         Slider gain, pan;
@@ -455,7 +740,7 @@ private:
                 if (button == &midi || button == &wave) {
                     auto path = std::filesystem::u8path(file.getFullPathName().toStdString());
                     success = button == &midi ? bgp::exportMidi(path,studio.settings,studio.pattern)
-                                              : bgp::exportWave(path,studio.settings,studio.pattern);
+                                              : bgp::exportWave(path,studio.settings,studio.pattern,studio.selectedKit.get());
                 } else if (reading) {
                     MemoryBlock data;
                     if (file.getSize() <= 1048576 && file.loadFileAsData(data)
@@ -463,6 +748,7 @@ private:
                         history.clear();
                         future.clear();
                         syncSettings();
+                        scanLibrary();
                         success = true;
                     }
                 } else {

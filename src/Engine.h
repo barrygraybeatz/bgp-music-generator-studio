@@ -1,4 +1,5 @@
 #pragma once
+#include "Sampler.h"
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -30,6 +31,6 @@ Pattern generate(const Settings&);
 using Mix = std::array<std::array<double,2>,tracks>;
 Mix mixFor(const Settings&);
 bool exportMidi(const std::filesystem::path&, const Settings&, const Pattern&);
-bool exportWave(const std::filesystem::path&, const Settings&, const Pattern&);
+bool exportWave(const std::filesystem::path&, const Settings&, const Pattern&, const Kit* = nullptr);
 double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre = 0);
 }

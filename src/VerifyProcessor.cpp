@@ -1,4 +1,5 @@
-#include <juce_audio_utils/juce_audio_utils.h>
+#include "Library.h"
+#include "Engine.h"
 #include <cmath>
 #include <iostream>
 
@@ -46,5 +47,80 @@ int main() {
     if (!click("Stop")) return 7;
     plugin->processBlock(audio, midi);
     if (audio.getMagnitude(0, 256) != 0) return 8;
-    std::cout << "Processor MIDI onset, release, project state, and pattern playback verified\n";
+    auto directory = juce::File::getSpecialLocation(juce::File::tempDirectory)
+        .getNonexistentChildFile("bgp-kit-test", "", false);
+    struct Cleanup {
+        juce::File directory;
+        ~Cleanup() { directory.deleteRecursively(); }
+    } cleanup{directory};
+    auto kit = directory.getChildFile("01 Test Genre").getChildFile("Kit 1");
+    if (kit.createDirectory().failed()) return 9;
+    for (int i = 1; i <= 16; ++i) {
+        auto name = juce::String(i).paddedLeft('0', 2) + " Test.wav";
+        std::unique_ptr<juce::OutputStream> stream = kit.getChildFile(name).createOutputStream();
+        juce::WavAudioFormat format;
+        auto writer = format.createWriterFor(stream,juce::AudioFormatWriterOptions{}
+            .withSampleRate(44100).withNumChannels(1).withBitsPerSample(16));
+        if (!writer) return 10;
+        juce::AudioBuffer<float> source(1, 256);
+        for (int j = 0; j < 256; ++j) source.setSample(0,j,0.1f + i * 0.01f);
+        if (!writer->writeFromAudioSampleBuffer(source,0,256)) return 11;
+    }
+    auto found = bgp::Library::scan(directory);
+    if (found.size() != 1 || found[0].directory != kit) return 12;
+    bgp::Library library;
+    juce::String error;
+    auto decoded = library.readKit(kit,error);
+    if (!decoded || std::abs(decoded->pads[0].at(0) - 0.11f) > 0.001f) return 13;
+    auto invalid = kit.getChildFile("16 Test.wav");
+    if (!invalid.deleteFile() || library.readKit(kit,error)) return 14;
+    // Restore the 16th pad from a valid WAV before testing processor playback.
+    if (!kit.getChildFile("15 Test.wav").copyFileTo(invalid)) return 15;
+    xml->setAttribute("libraryRoot", directory.getFullPathName());
+    xml->setAttribute("kitFolder", kit.getFullPathName());
+    juce::AudioProcessor::copyXmlToBinary(*xml, restored);
+    plugin->setStateInformation(restored.getData(), int(restored.getSize()));
+    if (!click("Drum Machine") || !click("1  Kick")) return 16;
+    plugin->processBlock(audio, midi);
+    if (std::abs(audio.getSample(0,0) - 0.0275f) > 0.001f) return 17;
+    plugin->getStateInformation(state);
+    xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), int(state.getSize()));
+    if (!xml || xml->getStringAttribute("kitFolder") != kit.getFullPathName()) return 18;
+    auto aiff = directory.getChildFile("Replacement.aiff");
+    {
+        std::unique_ptr<juce::OutputStream> stream = aiff.createOutputStream();
+        juce::AiffAudioFormat format;
+        auto writer = format.createWriterFor(stream,juce::AudioFormatWriterOptions{}
+            .withSampleRate(44100).withNumChannels(1).withBitsPerSample(16));
+        juce::AudioBuffer<float> source(1, 256);
+        for (int j = 0; j < 256; ++j) source.setSample(0,j,-0.52f);
+        if (!writer || !writer->writeFromAudioSampleBuffer(source,0,256)) return 19;
+    }
+    auto* drag = dynamic_cast<juce::FileDragAndDropTarget*>(editor.get());
+    if (!drag || !drag->isInterestedInFileDrag({aiff.getFullPathName()})) return 20;
+    for (auto* component : editor->getChildren())
+        if (auto* button = dynamic_cast<juce::TextButton*>(component);
+            button && button->getButtonText() == "1  Kick") {
+            auto point = button->getBounds().getCentre();
+            drag->filesDropped({aiff.getFullPathName()},point.x,point.y);
+        }
+    if (!click("1  Kick")) return 21;
+    plugin->processBlock(audio, midi);
+    if (std::abs(audio.getSample(0,0) + 0.13f) > 0.001f) return 22;
+    const auto rendered = directory.getChildFile("render.wav");
+    bgp::Settings settings;
+    settings.tempo = 120;
+    if (!bgp::exportWave(std::filesystem::u8path(rendered.getFullPathName().toStdString()),
+        settings, {{0,1,36,127,bgp::drums}}, decoded.get())) return 23;
+    bgp::Sample renderedSound;
+    if (!library.readSample(rendered,renderedSound,error)
+        || std::abs(renderedSound.at(0) - 0.0275 / std::sqrt(2.0)) > 0.001) return 24;
+    if (auto factoryRoot = juce::SystemStats::getEnvironmentVariable("BGP_VERIFY_FACTORY_ROOT",{}); factoryRoot.isNotEmpty()) {
+        auto factory = bgp::Library::scan(juce::File(factoryRoot));
+        if (factory.size() != 200) return 25;
+        for (const auto& entry : factory)
+            if (!library.readKit(entry.directory,error)) return 26;
+        std::cout << "All 200 factory kits decoded through the application library reader\n";
+    }
+    std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";
 }

@@ -32,12 +32,12 @@ jobs:
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
           & $compiler packaging/windows.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Compress-Archive -Path BGP_Music_Generator_Studio_Setup.exe,build/BGPStudio_artefacts/Release/Standalone/*,build/BGPStudio_artefacts/Release/VST3/* -DestinationPath BGP-Windows-development.zip
+          Compress-Archive -Path BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe,build/BGPStudio_artefacts/Release/Standalone/*,build/BGPStudio_artefacts/Release/VST3/* -DestinationPath BGP-Windows-development.zip
       - name: Archive macOS bundles
         if: runner.os == 'macOS'
         run: |
-          bash packaging/macos.sh build/BGPStudio_artefacts/Release BGP_Music_Generator_Studio_Installer.pkg
-          zip -q BGP-macOS-development.zip BGP_Music_Generator_Studio_Installer.pkg
+          bash packaging/macos.sh build/BGPStudio_artefacts/Release BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg
+          zip -q BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg
           cd build/BGPStudio_artefacts/Release
           zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" Standalone VST3 AU
       - uses: actions/upload-artifact@v4

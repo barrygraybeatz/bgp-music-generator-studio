@@ -211,20 +211,26 @@ Mix mixFor(const Settings& s) {
     }
     return result;
 }
-bool exportWave(const std::filesystem::path& path, const Settings& s, const Pattern& pattern) {
+bool exportWave(const std::filesystem::path& path, const Settings& s, const Pattern& pattern, const Kit* kit) {
     if (!validPattern(s, pattern)) return false;
     constexpr int rate = 44100;
     const double step = rate * 15.0 / s.tempo;
-    const int frames = int(step * s.bars * 16) + rate / 4;
+    int frames = int(step * s.bars * 16) + rate / 4;
+    if (kit) for (auto n : pattern) if (n.role >= drums)
+        if (const auto* sample = kit->forNote(n.pitch))
+            frames = std::max(frames, int(n.step * step + sample->mono.size() * rate / sample->rate) + 1);
     std::vector<std::array<float,2>> audio(frames);
     auto mix = mixFor(s);
     for (auto n : pattern) {
         const int onset = int(n.step * step);
         const double held = n.length * step / rate;
-        const int end = std::min(frames, onset + int((held + 0.21) * rate));
+        const auto* pad = kit && n.role >= drums ? kit->forNote(n.pitch) : nullptr;
+        const double duration = pad ? pad->mono.size() / pad->rate : held + 0.21;
+        const int end = std::min(frames, onset + int(duration * rate) + 1);
         for (int i = onset; i < end; ++i) {
             double age = double(i - onset) / rate;
-            double sample = voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre);
+            double sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
+                                : voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre);
             for (int channel = 0; channel < 2; ++channel)
                 audio[i][channel] += float(sample * mix[n.role][channel]);
         }
