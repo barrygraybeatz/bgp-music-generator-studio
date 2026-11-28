@@ -623,7 +623,7 @@ public:
         addAndMakeVisible(genreBrowser);
         for (auto* component : std::initializer_list<Component*>{&roll,&generate,&play,&stop,&loop,&hostSync,&key,
              &scale,&bars,&tempo,&mode,&genre,&undo,&redo,&save,&load,&midi,&wave,&status,&master}) addAndMakeVisible(component);
-        for (auto* component : std::initializer_list<Component*>{&libraryTitle,&downloadLibrary,&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit,&samplePad,&importSample,&preview,&libraryStatus})
+        for (auto* component : std::initializer_list<Component*>{&libraryTitle,&installLibrary,&downloadLibrary,&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit,&samplePad,&importSample,&preview,&libraryStatus})
             addChildComponent(component);
         for (auto* component : std::initializer_list<Component*>{&sound,&octaveMenu,&soundLock,&search,
                  &browserLibrary,&variation,&regenerate,&playTop,&stopTop,&loopTop,&draw,&select,&erase,
@@ -745,6 +745,9 @@ public:
             samplePad.addItem(padNames[i], i + 1);
         }
         samplePad.setSelectedId(1);
+        addChildComponent(installPrompt);
+        installLibrary.onClick=[this] { chooseFactoryArchive(); };
+        installPrompt.onClick=[this] { selectTab(12); chooseFactoryArchive(); };
         downloadLibrary.setTooltip("Download the factory drum kits, then extract the ZIP and use Locate / Change.");
         downloadLibrary.onClick = [this] {
             const URL archive("https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/"
@@ -787,6 +790,13 @@ public:
         samplePad.onChange = [this] { repaint(); };
         preview.onClick = [this] { triggerPad(samplePad.getSelectedId() - 1); };
         importSample.onClick = [this] { chooseSample(); };
+        if (studio.libraryRoot==File{}) {
+            const auto saved=libraryLocationFile().loadFileAsString();
+            if (File::isAbsolutePath(saved) && File(saved).isDirectory()) {
+                studio.libraryRoot=File(saved);
+                studio.publishKit();
+            }
+        }
         scanLibrary();
         genre.setName("Genre");
         scale.setName("Scale");
@@ -1097,6 +1107,7 @@ public:
         put(sampleDrop,21,906,564,36); put(sampleTempo,605,904,223,38);
         put(sampleTarget,850,906,221,36); put(sampleGenerate,1084,906,250,36);
         put(status,820,956,550,29);
+        put(installPrompt,1343,906,229,36);
         if (workspace==1 || workspace==2) layoutLibrary(scaled({240,506,1338,377}));
         if (workspace==3) {
             auto console=scaled({251,542,1315,310});
@@ -1435,13 +1446,16 @@ private:
     }
     const std::array<const char*,16> padNames{"Kick","Snare","Clap","Closed Hat","Open Hat","Cymbal","Low Tom","High Tom","Rim","Shaker","Congas","Bongo","Cowbell","Clave","Woodblock","808"};
     std::array<TextButton,16> pads;
-    TextButton downloadLibrary{"Download Factory Kits"}, location{"Locate / Change"},
+    TextButton installLibrary{"Install Factory Sounds"}, installPrompt{"Install factory sounds?"},
+               downloadLibrary{"Download Factory Kits"}, location{"Locate / Change"},
                rescan{"Rescan"}, verify{"Verify Selected"}, loadKit{"Load Kit"}, clearKit{"Built-in Drums"},
                importSample{"Import WAV / AIFF"}, preview{"Preview Pad"};
     Label libraryTitle, libraryStatus;
     ComboBox factoryKit, samplePad;
     std::vector<bgp::LibraryKit> kits;
     int workspace = 0;
+    bool installingFactory=false;
+    ThreadPool factoryInstaller{1};
     Rectangle<int> waveform;
 
     void triggerPad(int pad) {
@@ -1495,7 +1509,7 @@ private:
                 component->setVisible(page == 3);
         for (auto* component : std::initializer_list<Component*>{&libraryTitle,&libraryStatus,&samplePad,&preview})
             component->setVisible(page == 1 || page == 2);
-        for (auto* component : std::initializer_list<Component*>{&downloadLibrary,&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit})
+        for (auto* component : std::initializer_list<Component*>{&installLibrary,&downloadLibrary,&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit})
             component->setVisible(page == 1);
         for (auto* component : std::initializer_list<Component*>{&synthPatch,&synthRegen})
             component->setVisible(page==5);
@@ -1504,6 +1518,7 @@ private:
             component->setVisible(page==6);
         importSample.setVisible(page == 2);
         for (auto& pad : pads) pad.setVisible(page == 2);
+        installPrompt.setVisible(activeTab==0 && kits.empty());
         libraryTitle.setText(page == 1 ? "Factory drum kits" : "Sixteen sample pads",dontSendNotification);
         resized();
         repaint();
@@ -1512,6 +1527,7 @@ private:
         libraryTitle.setBounds(area.removeFromTop(36));
         auto row = area.removeFromTop(36);
         if (workspace == 1) {
+            installLibrary.setBounds(row.removeFromLeft(190).reduced(2));
             downloadLibrary.setBounds(row.removeFromLeft(176).reduced(2));
             for (auto* control : {&location,&rescan,&verify,&loadKit,&clearKit})
                 control->setBounds(row.removeFromLeft(128).reduced(2));
@@ -1542,8 +1558,59 @@ private:
             factoryKit.addItem(kit.name,index++);
         }
         factoryKit.setSelectedId(selected ? selected : kits.empty() ? 0 : 1,dontSendNotification);
-        libraryStatus.setText(kits.empty() ? "Download Factory Kits, then locate the extracted Factory Sound Library folder."
+        installPrompt.setVisible(activeTab==0 && kits.empty());
+        libraryStatus.setText(kits.empty() ? "Install the factory ZIP, or locate an existing library. Built-in sounds are ready."
                              : String(int(kits.size())) + " kits available.",dontSendNotification);
+    }
+    static File libraryLocationFile() {
+        return File::getSpecialLocation(File::userApplicationDataDirectory)
+            .getChildFile("HITMAKER MIDI Generator Studio").getChildFile("factory-library-path.txt");
+    }
+    void saveLibraryLocation() {
+        const auto file=libraryLocationFile();
+        if (file.getParentDirectory().createDirectory().wasOk())
+            file.replaceWithText(studio.libraryRoot.getFullPathName());
+    }
+    void chooseFactoryArchive() {
+        if (installingFactory) return;
+        chooser=std::make_unique<FileChooser>("Choose the Factory Sound Library ZIP",
+            File::getSpecialLocation(File::userDocumentsDirectory),"*.zip");
+        chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+            [self=Component::SafePointer<Editor>(this)](const FileChooser& fc) {
+                const auto archive=fc.getResult();
+                if (archive.existsAsFile())
+                    MessageManager::callAsync([self,archive] { if (self) self->chooseFactoryDestination(archive); });
+            });
+    }
+    void chooseFactoryDestination(const File& archive) {
+        chooser=std::make_unique<FileChooser>("Choose where to install Factory Sound Library",
+            File::getSpecialLocation(File::userDocumentsDirectory));
+        chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
+            [self=Component::SafePointer<Editor>(this),archive](const FileChooser& fc) {
+                const auto destination=fc.getResult();
+                if (self && destination.isDirectory()) self->installFactoryArchive(archive,destination);
+            });
+    }
+    void installFactoryArchive(const File& archive,const File& destination) {
+        installingFactory=true;
+        installLibrary.setEnabled(false);
+        libraryStatus.setText("Installing and verifying factory sounds…",dontSendNotification);
+        factoryInstaller.addJob([self=Component::SafePointer<Editor>(this),archive,destination] {
+            const auto result=bgp::Library::installFactoryArchive(archive,destination);
+            MessageManager::callAsync([self,result,destination] {
+                if (!self) return;
+                self->installingFactory=false;
+                self->installLibrary.setEnabled(true);
+                if (result.failed()) {
+                    self->libraryStatus.setText(result.getErrorMessage(),dontSendNotification);
+                    return;
+                }
+                self->studio.libraryRoot=destination.getChildFile("Factory Sound Library");
+                self->studio.publishKit();
+                self->scanLibrary();
+                self->saveLibraryLocation();
+            });
+        });
     }
     void chooseLibrary() {
         chooser = std::make_unique<FileChooser>("Locate Factory Sound Library",studio.libraryRoot);
@@ -1565,6 +1632,7 @@ private:
                 studio.libraryRoot = root;
                 studio.publishKit();
                 scanLibrary();
+                if (!kits.empty()) saveLibraryLocation();
             });
     }
     void chooseSample() {

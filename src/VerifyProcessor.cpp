@@ -172,6 +172,18 @@ int main() {
             juce::Thread::sleep(12);
         }
     }
+    if (auto archive=juce::SystemStats::getEnvironmentVariable("BGP_VERIFY_FACTORY_ARCHIVE",{}); archive.isNotEmpty()) {
+        const auto destination=directory.getChildFile("install-destination");
+        if (destination.createDirectory().failed()) return 98;
+        const auto result=bgp::Library::installFactoryArchive(juce::File(archive),destination);
+        if (result.failed()) {
+            std::cerr << result.getErrorMessage() << '\n';
+            return 99;
+        }
+        if (bgp::Library::scan(destination.getChildFile("Factory Sound Library")).size()!=200
+            || bgp::Library::installFactoryArchive(juce::File(archive),destination).wasOk()) return 100;
+        std::cout << "Official factory archive installed, decoded, and existing library protected\n";
+    }
     if (auto factoryRoot = juce::SystemStats::getEnvironmentVariable("BGP_VERIFY_FACTORY_ROOT",{}); factoryRoot.isNotEmpty()) {
         auto factory = bgp::Library::scan(juce::File(factoryRoot));
         if (factory.size() != 200) return 25;

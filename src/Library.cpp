@@ -6,6 +6,63 @@ using namespace juce;
 
 Library::Library() { formats.registerBasicFormats(); }
 
+Result Library::installFactoryArchive(const File& archive,const File& destination) {
+    const String folderName("Factory Sound Library");
+    const auto target=destination.getChildFile(folderName);
+    if (!destination.isDirectory() || target.exists() || target.isSymbolicLink())
+        return Result::fail("Choose a writable folder without an existing Factory Sound Library.");
+    ZipFile zip(archive);
+    if (zip.getNumEntries()<3200 || zip.getNumEntries()>4000)
+        return Result::fail("Choose the official HITMAKER Factory Sound Library ZIP.");
+    const auto staging=destination.getNonexistentChildFile(".hitmaker-install","",false);
+    if (auto result=staging.createDirectory(); result.failed()) return result;
+    struct Cleanup { File path; ~Cleanup() { path.deleteRecursively(); } } cleanup{staging};
+    std::array<char,16384> block{};
+    int wavCount=0;
+    for (int index=0;index<zip.getNumEntries();++index) {
+        const auto* entry=zip.getEntry(index);
+        const auto& name=entry->filename;
+        const bool directory=name.endsWithChar('/');
+        const auto relative=directory ? name.dropLastCharacters(1) : name;
+        auto parts=StringArray::fromTokens(relative,"/",{});
+        if (!name.startsWith(folderName+"/") || name.containsAnyOf("\\:") || entry->isSymbolicLink
+            || parts.size()>4 || parts.contains({}) || parts.contains(".") || parts.contains("..")
+            || !std::all_of(parts.begin(),parts.end(),[](const auto& part) { return File::createLegalFileName(part)==part; }))
+            return Result::fail("The archive contains an invalid path.");
+        if (directory) continue;
+        const bool wav=parts.size()==4 && name.endsWithIgnoreCase(".wav");
+        if ((!wav && name!=folderName+"/Provenance.txt") || entry->uncompressedSize<=0 || entry->uncompressedSize>150000)
+            return Result::fail("The archive contains unexpected files.");
+        auto file=staging.getChildFile(relative);
+        if (file.exists() || file.getParentDirectory().createDirectory().failed())
+            return Result::fail("Could not create the library files.");
+        std::unique_ptr<InputStream> input(zip.createStreamForEntry(*entry));
+        auto output=file.createOutputStream();
+        if (!input || !output) return Result::fail("Could not read or write the sound archive.");
+        for (auto remaining=entry->uncompressedSize;remaining>0;) {
+            const int count=input->read(block.data(),int(jmin<int64>(remaining,int64(block.size()))));
+            if (count<=0 || !output->write(block.data(),size_t(count)))
+                return Result::fail("A factory sound could not be extracted.");
+            remaining-=count;
+        }
+        output->flush();
+        if (output->getStatus().failed() || input->read(block.data(),1)!=0)
+            return Result::fail("A factory sound has an invalid length.");
+        if (wav) ++wavCount;
+    }
+    const auto installed=staging.getChildFile(folderName);
+    const auto kits=scan(installed);
+    if (wavCount!=3200 || kits.size()!=200)
+        return Result::fail("The factory sound archive is incomplete.");
+    Library library;
+    String error;
+    for (const auto& kit : kits)
+        if (!library.readKit(kit.directory,error)) return Result::fail(error);
+    if (target.exists() || target.isSymbolicLink() || !installed.moveFileTo(target))
+        return Result::fail("Could not move the factory library into the selected folder.");
+    return Result::ok();
+}
+
 std::vector<LibraryKit> Library::scan(const File& root) {
     std::vector<LibraryKit> kits;
     for (const auto& genre : root.findChildFiles(File::findDirectories, false)) {

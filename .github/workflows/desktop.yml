@@ -1,6 +1,11 @@
 name: Desktop development builds
 on:
   workflow_dispatch:
+    inputs:
+      publish_qa:
+        description: Publish the combined QA bundle after both desktop builds pass
+        type: boolean
+        default: false
   pull_request:
 permissions:
   contents: read
@@ -72,3 +77,51 @@ jobs:
             BGP_Music_Generator_Studio_Windows_Development.zip
             BGP_Windows_SHA256SUMS.txt
           if-no-files-found: error
+  publish-qa:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_qa && github.ref_name == 'qa-hitmaker-independent-playback'
+    needs: desktop
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: BGP-*-development
+          merge-multiple: true
+          path: bundle
+      - name: Assemble and verify the QA ZIP
+        shell: bash
+        run: |
+          cd bundle
+          sha256sum -c BGP_Windows_SHA256SUMS.txt
+          rm BGP_Windows_SHA256SUMS.txt
+          curl --fail --silent --show-error --location --retry 3 'https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-v1.0-smooth-desktop/BGP_Factory_Sound_Library_v1.0.zip' -o BGP_Factory_Sound_Library_v1.0.zip
+          echo 'b48dab87ac11a7532b509f0a990166949d37ebda4ff8030f7d6ee8db0688e709  BGP_Factory_Sound_Library_v1.0.zip' | sha256sum -c -
+          for archive in ./*.zip; do unzip -tq "$archive"; done
+          cp ../Documentation/QA-START-HERE.txt START-HERE.txt
+          cp ../Documentation/HITMAKER-Instruction-Sheet.pdf .
+          sha256sum ./*.zip > SHA256SUMS.txt
+          zip -0q ../HITMAKER-QA-Complete-Download.zip ./*.zip START-HERE.txt HITMAKER-Instruction-Sheet.pdf SHA256SUMS.txt
+          cd ..
+          unzip -tq HITMAKER-QA-Complete-Download.zip
+          sha256sum HITMAKER-QA-Complete-Download.zip > HITMAKER-QA-Complete-Download.sha256
+      - name: Publish the verified installer bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          cat > QA-RELEASE.md <<'EOF'
+          Download **HITMAKER-QA-Complete-Download.zip** and open **START-HERE.txt** for Windows and Mac installation, DAW scanning, standalone use, and choosing where to install the sounds.
+
+          The ZIP includes Windows x64 (VST3 and standalone), universal macOS (VST3, Audio Unit and standalone), 200 factory kits, the illustrated guide, and checksums. The melodic presets and built-in drums are part of the plugin.
+
+          These unsigned QA builds passed automated CI. Commercial signing, notarization, and hands-on DAW validation are pending.
+          EOF
+          printf '\n[Desktop CI and validation logs](%s/%s/actions/runs/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> QA-RELEASE.md
+          tag="hitmaker-qa-desktop-${GITHUB_SHA:0:7}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "The QA bundle for this commit is already published."
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title 'HITMAKER QA Desktop Bundle' --notes-file QA-RELEASE.md HITMAKER-QA-Complete-Download.zip HITMAKER-QA-Complete-Download.sha256
+          fi

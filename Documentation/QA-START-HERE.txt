@@ -1,0 +1,52 @@
+HITMAKER MIDI GENERATOR STUDIO
+Windows + macOS + Factory Sound Library
+QA tester bundle
+
+1. Extract HITMAKER-QA-Complete-Download.zip to a folder you can find again.
+   Open the inner desktop ZIP for your operating system and extract it too.
+
+2. WINDOWS 10/11 (64-bit)
+   Run BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe.
+   Restart your DAW. In FL Studio, open Options > Manage plugins and click
+   Find installed plugins. Add HITMAKER MIDI Generator Studio as an instrument.
+   Outside a DAW, open the installed standalone app or the included
+   BGP_Music_Generator_Studio.exe. Pick an audio output if prompted.
+
+3. macOS (Intel and Apple Silicon)
+   Open BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg and follow Installer.
+   Restart the DAW. Use VST3 in FL Studio or Audio Unit in Logic Pro.
+   For standalone use, open the installed app or the app in the Standalone
+   folder inside the Mac ZIP. Pick an audio output if prompted.
+
+   These are unsigned QA builds. If the operating system or your organization
+   blocks installation, report the exact message to the person who sent you
+   the bundle. Code signing, notarization and hands-on DAW validation are
+   pending for commercial distribution.
+
+4. FACTORY DRUM KITS
+   If you see "Install factory sounds?" on Home, click it, or open
+   Library > Install Factory Sounds. Select BGP_Factory_Sound_Library_v1.0.zip
+   from this bundle, then choose where to put the library. Pick a writable
+   folder such as Documents/HITMAKER, or a folder on an external drive.
+   HITMAKER creates a "Factory Sound Library" folder there and checks the kits.
+
+   For manual installation, extract the entire "Factory Sound Library" folder
+   from the ZIP and keep its internal folders intact. In HITMAKER, use
+   Library > Locate / Change to select the extracted top-level folder.
+   Keep external drives connected when opening projects that use them.
+   Once the library appears in Library, choose a kit and click Load Kit.
+   Select a pad and click Preview Pad, or open Drum Machine and tap a pad.
+   After moving the library, use Locate / Change to point to the new folder.
+
+5. FIRST SOUND AND FIRST BEAT
+   You can hear the built-in instruments and drum sounds before installing
+   the optional kit library. On Home, choose a patch in Sound, click
+   Generate MIDI, and click Play. To hear all tracks, open Light Beat,
+   click Generate Full Beat, then click Play All.
+   For the controls and workflow, see HITMAKER-Instruction-Sheet.pdf.
+
+6. TEST FEEDBACK
+   Include the operating system, DAW and version (or standalone), and the
+   steps that led to the issue. Include the plugin format and any error text.
+
+SHA256SUMS.txt covers the three inner archives.
