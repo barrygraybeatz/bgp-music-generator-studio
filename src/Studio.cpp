@@ -906,11 +906,13 @@ private:
         if (isPositiveAndBelow(row,getNumRows())) genre.setSelectedId(row+1);
     }
     void drawHeader(Graphics& g) {
+        Graphics::ScopedSaveState headerState(g);
+        g.setOpacity(1.0f);
         if (masthead.isValid())
             g.drawImage(masthead,7,7,1586,126,0,222,masthead.getWidth(),245);
-        const auto font = Font(FontOptions(Font::getDefaultSerifFontName(),79.0f,Font::bold));
+        const auto font = Font(FontOptions(Font::getDefaultSerifFontName(),72.0f,Font::bold));
         GlyphArrangement letters;
-        letters.addFittedText(font,"HITMAKER",480,5,643,86,Justification::centred,1);
+        letters.addFittedText(font,"HITMAKER",480,10,643,77,Justification::centred,1);
         Path outline;
         letters.createPath(outline);
         auto shadow=outline;
