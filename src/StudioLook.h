@@ -27,6 +27,7 @@ public:
         setColour(ToggleButton::textColourId,ink);
         setColour(ToggleButton::tickColourId,ink);
         setColour(ListBox::backgroundColourId,Colour(0xff0c0c0c));
+        setColour(ScrollBar::thumbColourId,Colour(0xffae602f));
     }
     const juce::Colour ink{0xfff1eee9}, edge{0xff4e4e4e};
     void drawButtonBackground(juce::Graphics& g, juce::Button& button, const juce::Colour& colour,

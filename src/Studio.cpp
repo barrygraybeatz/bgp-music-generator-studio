@@ -530,10 +530,13 @@ private:
     bool dragged = false;
 };
 
-class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget {
+class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, private ListBoxModel {
 public:
     explicit Editor(Studio& p) : AudioProcessorEditor(p), studio(p), roll(p) {
         setLookAndFeel(&look);
+        genreBrowser.setModel(this);
+        genreBrowser.setName("Genre browser");
+        addAndMakeVisible(genreBrowser);
         for (auto* component : std::initializer_list<Component*>{&roll,&generate,&play,&stop,&loop,&hostSync,&key,
              &scale,&bars,&tempo,&mode,&genre,&undo,&redo,&save,&load,&midi,&wave,&status,&master}) addAndMakeVisible(component);
         for (auto* component : std::initializer_list<Component*>{&libraryTitle,&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit,&samplePad,&importSample,&preview,&libraryStatus})
@@ -658,6 +661,7 @@ public:
         for (auto* name : bgp::genreNames) genre.addItem(name, genre.getNumItems() + 1);
         genre.onChange = [this] {
             tempo.setValue(bgp::genreTempo(genre.getSelectedId()-1));
+            genreBrowser.selectRow(genre.getSelectedId()-1,dontSendNotification);
             if (!soundLock.getToggleState()) sound.setSelectedId(bgp::genreSound(genre.getSelectedId()-1)+1);
             repaint();
         };
@@ -750,7 +754,10 @@ public:
         setSize(1600,1000);
         selectTab(0);
     }
-    ~Editor() override { setLookAndFeel(nullptr); }
+    ~Editor() override {
+        genreBrowser.setModel(nullptr);
+        setLookAndFeel(nullptr);
+    }
     bool isInterestedInFileDrag(const StringArray& files) override {
         return files.size() == 1 && File::isAbsolutePath(files[0])
             && File(files[0]).hasFileExtension("wav;aif;aiff");
@@ -776,53 +783,38 @@ public:
         g.fillAll(Colour(0xff000000));
         Graphics::ScopedSaveState state(g);
         g.addTransform(AffineTransform::scale(getWidth()/1600.0f,getHeight()/1000.0f));
-        panel(g,{5,5,1590,96});
-        panel(g,{12,287,310,604});
-        panel(g,{332,287,934,186});
-        panel(g,{332,480,934,411});
-        panel(g,{1276,287,312,604});
+        panel(g,{5,5,1590,130});
+        panel(g,{12,298,211,594});
+        panel(g,{230,298,1358,173});
+        panel(g,{230,478,1358,414});
         panel(g,{12,900,1576,49});
         panel(g,{12,955,1576,34});
-        g.setGradientFill(ColourGradient(Colour(0xffdf9b68),0,14,Colour(0xffb65724),0,58,false));
-        g.setFont(FontOptions(55).withStyle("Bold"));
-        g.drawText("HITMAKER",28,9,305,53,Justification::centredLeft);
-        Path signal;
-        signal.startNewSubPath(329,42);
-        for (int i=1;i<213;++i) {
-            const auto envelope = (1.0f-i/213.0f)*4.8f;
-            signal.lineTo(329.0f+i,42.0f+envelope*std::sin(i*2.18f)*std::cos(i*0.29f));
-        }
-        g.setColour(Colour(0xffd6763a));
-        g.strokePath(signal,PathStrokeType(1));
-        caption(g,"MIDI WORKSTATION  /  BY B-G-P",{30,65,460,24},21,Justification::centredLeft);
+        drawHeader(g);
         const char* captions[]={"GENRE","SOUND","KEY","SCALE","BARS","OCTAVE","SOUND LOCK"};
         for (int i=0;i<7;++i) {
-            panel(g,{12+i*226.0f,112,220,65});
-            caption(g,captions[i],{25+i*226,115,190,22},16,Justification::centredLeft);
+            panel(g,{12+i*226.0f,145,220,60});
+            caption(g,captions[i],{25+i*226,147,190,22},16,Justification::centredLeft);
         }
-        g.setColour(Colour(0xffd6763a));
-        g.fillRect(22.0f,326.0f,286.0f,1.0f);
-        g.fillRect(1290.0f,326.0f,284.0f,1.0f);
-        caption(g,"SOUND BROWSER",{22,290,286,37},23);
-        caption(g,"MIDI GENERATION WORKSPACE",{342,291,910,34},22);
-        caption(g,"PARAMETERS",{1281,291,300,37},23);
-        caption(g,"MASTER",{1488,77,96,19},14);
-        caption(g,"4/4",{1178,35,84,36},19);
+        caption(g,"GENRE BROWSER",{23,301,188,33},20);
+        caption(g,"SOUNDS",{23,678,188,29},17);
+        caption(g,"MIDI GENERATION WORKSPACE",{694,302,460,29},19);
+        caption(g,"MASTER",{1490,95,94,22},14);
+        caption(g,"4 / 4",{1252,94,66,23},15);
         if (workspace == 0) {
-            caption(g,"PIANO ROLL",{342,482,165,35},19);
+            caption(g,"PIANO ROLL",{242,481,161,35},19);
         } else if (workspace == 3) {
-            caption(g,"MIXER",{342,488,910,40},22);
+            caption(g,"MIXER",{243,486,1330,40},22);
         } else if (workspace == 4) {
-            caption(g,"PROJECT SETTINGS",{342,488,910,40},22);
+            caption(g,"PROJECT SETTINGS",{243,486,1330,40},22);
         }
         for (int i=0;i<int(parameters.size());++i) {
-            const int x=1290+i%2*144, y=330+i/2*110;
-            caption(g,parameterNames[size_t(i)],{x,y,137,27},18);
+            const int x=240+i%5*88, y=306+i/5*82;
+            caption(g,parameterNames[size_t(i)],{x,y,85,19},13);
         }
         caption(g,genre.getText().toUpperCase()+"   |   "+key.getText()+" "+scale.getText().toUpperCase()
             +"   |   "+sound.getText().toUpperCase()+"   |   "+String(int(bars.getValue()))+" BARS",
             {30,956,790,31},17,Justification::centredLeft);
-        caption(g,"HITMAKER V1.0",{1380,956,188,31},17,Justification::centredRight);
+        caption(g,"V1.0",{1380,956,188,31},17,Justification::centredRight);
         if (workspace == 1 || workspace == 2) {
             g.addTransform(AffineTransform::scale(1600.0f/getWidth(),1000.0f/getHeight()));
             drawWaveform(g);
@@ -830,40 +822,42 @@ public:
     }
     void resized() override {
         auto put = [this](Component& c,int x,int y,int w,int h) { c.setBounds(scaled({x,y,w,h})); };
-        put(playTop,596,22,95,51); put(stopTop,700,22,95,51); put(loopTop,805,22,95,51);
-        put(tempo,1015,22,150,51); put(master,1503,8,66,69);
-        if (hostSync.isVisible()) put(hostSync,923,25,88,45);
-        put(genre,24,139,194,34); put(sound,250,139,194,34); put(key,476,139,194,34);
-        put(scale,702,139,194,34); put(bars,928,139,194,34);
-        put(octaveMenu,1154,139,194,34); put(soundLock,1380,139,194,34);
+        put(save,18,17,68,31); put(load,91,17,68,31);
+        put(playTop,1125,94,52,29); put(stopTop,1182,94,52,29); put(loopTop,1320,94,65,29);
+        put(tempo,1389,90,98,34); put(master,1512,28,53,62);
+        if (hostSync.isVisible()) put(hostSync,1400,42,103,29);
+        put(genre,24,169,194,31); put(sound,250,169,194,31); put(key,476,169,194,31);
+        put(scale,702,169,194,31); put(bars,928,169,194,31);
+        put(octaveMenu,1154,169,194,31); put(soundLock,1380,169,194,31);
         put(mode,0,0,0,0);
         for (int i=0;i<17;++i) {
             const bool top=i<8;
             const int j=top?i:i-8;
             const int count=top?8:9;
             const int start=12+j*1576/count, end=12+(j+1)*1576/count;
-            put(nav[size_t(i)],start,top?191:234,end-start-5,38);
+            put(nav[size_t(i)],start,top?214:253,end-start-5,35);
         }
-        put(search,24,333,286,41); put(browserLibrary,24,384,286,38);
+        genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*0.024f)));
+        put(genreBrowser,22,336,191,332);
+        put(search,22,707,191,30); put(browserLibrary,22,743,191,28);
         updatePresets();
         for (int i=0;i<int(parameters.size());++i)
-            put(parameters[size_t(i)],1290+i%2*144,355+i/2*110,137,77);
-        put(undo,355,342,96,43); put(redo,459,342,96,43);
-        put(generate,572,326,445,78); put(variation,1041,325,204,39); put(regenerate,1041,370,204,39);
-        put(play,390,421,118,39); put(stop,520,421,118,39); put(loop,652,421,105,39);
-        put(midi,775,421,213,39); put(wave,1000,421,245,39);
-        put(save,346,553,200,45); put(load,556,553,200,45);
-        put(draw,520,484,93,34); put(select,620,484,94,34); put(erase,721,484,92,34);
-        put(quantize,820,484,112,34); put(snap,946,484,90,34); put(grid,1090,484,162,34);
-        put(roll,342,525,914,356);
+            put(parameters[size_t(i)],240+i%5*88,325+i/5*82,85,58);
+        put(undo,692,343,73,59); put(redo,774,343,73,59);
+        put(generate,858,334,390,78); put(regenerate,1260,343,148,59); put(variation,1419,343,152,59);
+        put(play,700,421,109,38); put(stop,820,421,109,38); put(loop,940,421,88,38);
+        put(midi,1041,421,240,38); put(wave,1292,421,279,38);
+        put(draw,411,484,107,34); put(select,528,484,107,34); put(erase,645,484,107,34);
+        put(quantize,762,484,128,34); put(snap,900,484,110,34); put(grid,1382,484,194,34);
+        put(roll,240,525,1338,356);
         put(sampleDrop,21,906,564,36); put(sampleTempo,605,904,223,38);
         put(sampleTarget,850,906,221,36); put(sampleGenerate,1084,906,250,36);
         put(status,820,956,550,29);
-        if (workspace==1 || workspace==2) layoutLibrary(scaled({342,486,914,397}));
+        if (workspace==1 || workspace==2) layoutLibrary(scaled({240,486,1338,397}));
         if (workspace==3) {
-            auto console=scaled({354,542,890,310});
+            auto console=scaled({251,542,1315,310});
             for (auto& strip : mixer) {
-                auto cell=console.removeFromLeft(scaled({0,0,148,1}).getWidth()).reduced(4);
+                auto cell=console.removeFromLeft(scaled({0,0,218,1}).getWidth()).reduced(4);
                 strip.name.setBounds(cell.removeFromTop(23));
                 strip.gain.setBounds(cell.removeFromTop(std::max(35,cell.getHeight()/2)));
                 strip.pan.setBounds(cell.removeFromTop(std::max(25,cell.getHeight()/2)));
@@ -874,6 +868,94 @@ public:
         }
     }
 private:
+    int getNumRows() override { return int(bgp::genreNames.size()); }
+    void paintListBoxItem(int row,Graphics& g,int width,int height,bool selected) override {
+        if (!isPositiveAndBelow(row,getNumRows())) return;
+        if (selected) {
+            g.setColour(Colour(0xff592a17));
+            g.fillRoundedRectangle(Rectangle<float>(1,1,float(width-2),float(height-2)),4);
+        }
+        g.setColour(Colour(0xffcb7038));
+        g.drawRoundedRectangle(Rectangle<float>(7,height*0.36f,12,height*0.43f),1,1);
+        g.drawLine(8,height*0.35f,14,height*0.35f,2);
+        g.setColour(Colour(0xfff7f2ed));
+        g.setFont(FontOptions(float(std::min(17,height-4))));
+        g.drawFittedText(bgp::genreNames[size_t(row)],26,0,width-29,height,Justification::centredLeft,1);
+    }
+    void selectedRowsChanged(int row) override {
+        if (isPositiveAndBelow(row,getNumRows())) genre.setSelectedId(row+1);
+    }
+    void drawHeader(Graphics& g) {
+        const Rectangle<float> beam(176,15,1243,100);
+        g.setGradientFill(ColourGradient(Colour(0x457b320d),beam.getCentre(),Colours::transparentBlack,
+                                        beam.getTopRight(),true));
+        g.fillRect(beam);
+        drawStudioHardware(g,186,29);
+        drawStudioHardware(g,1190,8);
+        Path signal;
+        signal.startNewSubPath(366,69);
+        for (int i=1;i<825;++i) {
+            const float distance=std::abs(i-412.0f)/412.0f;
+            const float pulse=4.0f+22.0f*distance*std::pow(std::abs(std::sin(i*0.052f)),3.0f);
+            signal.lineTo(366.0f+i,69.0f+pulse*std::sin(i*2.17f)*std::cos(i*0.17f));
+        }
+        g.setColour(Colour(0x70c66023));
+        g.strokePath(signal,PathStrokeType(4));
+        g.setColour(Colour(0xffef9752));
+        g.strokePath(signal,PathStrokeType(1.1f));
+        const Rectangle<float> title(483,12,636,110);
+        g.setGradientFill(ColourGradient(Colour(0xee17110c),title.getTopLeft(),Colour(0xea080606),title.getBottomRight(),false));
+        g.fillRoundedRectangle(title,13);
+        g.setColour(Colour(0xff6b3b23));
+        g.drawRoundedRectangle(title,13,1.2f);
+        g.setFont(FontOptions(74).withStyle("Bold"));
+        g.setColour(Colours::black);
+        g.drawText("HITMAKER",484,16,636,74,Justification::centred);
+        ColourGradient metal(Colour(0xffffd3a5),0,28,Colour(0xffa34118),0,108,false);
+        metal.addColour(0.48,Colour(0xffeeb47b));
+        metal.addColour(0.53,Colour(0xffa95126));
+        g.setGradientFill(metal);
+        g.drawText("HITMAKER",483,13,636,74,Justification::centred);
+        caption(g,"MIDI GENERATOR STUDIO",{494,87,613,27},22);
+    }
+    static void drawStudioHardware(Graphics& g,float x,float y) {
+        Rectangle<float> synth(x,y+25,147,57);
+        g.setGradientFill(ColourGradient(Colour(0xff36312e),synth.getTopLeft(),Colour(0xff121111),synth.getBottomRight(),false));
+        g.fillRoundedRectangle(synth,5);
+        g.setColour(Colour(0xff655245));
+        g.drawRoundedRectangle(synth,5,1);
+        for (int i=0;i<10;++i) {
+            const float k=x+9+i*13.4f;
+            g.setColour(Colour(0xff0b0b0b));
+            g.fillEllipse(k,y+32,7,7);
+            g.setColour(Colour(0xffc07748));
+            g.drawLine(k+4,y+32,k+4,y+35,1);
+        }
+        for (int i=0;i<18;++i) {
+            const float k=x+6+i*7.5f;
+            g.setColour(Colour(0xffcdc4b5));
+            g.fillRoundedRectangle(k,y+48,6.7f,27,1);
+            if (i%7!=2 && i%7!=6) {
+                g.setColour(Colour(0xff171616));
+                g.fillRect(k+5.0f,y+48,4.5f,17.0f);
+            }
+        }
+        Rectangle<float> speaker(x+152,y,56,84);
+        g.setGradientFill(ColourGradient(Colour(0xff483a31),speaker.getTopLeft(),Colour(0xff121010),speaker.getBottomRight(),false));
+        g.fillRoundedRectangle(speaker,8);
+        g.setColour(Colour(0xff825337));
+        g.drawRoundedRectangle(speaker,8,1);
+        for (float diameter : {17.0f,39.0f}) {
+            Rectangle<float> ring(x+180-diameter/2,y+(diameter<20 ? 16 : 55)-diameter/2,diameter,diameter);
+            g.setColour(Colour(0xff0a0908));
+            g.fillEllipse(ring);
+            g.setColour(Colour(0xffc6814b));
+            g.drawEllipse(ring.reduced(2),1.1f);
+            g.setGradientFill(ColourGradient(Colour(0xffdc8e54),ring.getCentre(),Colour(0xff332218),ring.getBottomRight(),true));
+            g.fillEllipse(ring.reduced(diameter*0.24f));
+        }
+    }
+    ListBox genreBrowser;
     bgp::StudioLook look;
     const std::array<const char*,17> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","FULL BEAT",
         "DRUM MACHINE","DRUM GEN","PERCUSSION","PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS"};
@@ -921,7 +1003,7 @@ private:
             auto& button=presets[size_t(i)];
             const bool match=button.getButtonText().containsIgnoreCase(search.getText());
             button.setVisible(match);
-            if (match) button.setBounds(scaled({34,434+row++*43,266,37}));
+            if (match) button.setBounds(scaled({22,777+row++*26,191,24}));
             button.setColour(TextButton::buttonColourId,Colour(sound.getSelectedId()==i+1 ? 0xff592a17 : 0xff171717));
         }
         repaint();
@@ -1035,8 +1117,7 @@ private:
         workspace = page;
         for (auto* component : std::initializer_list<Component*>{&roll,&draw,&select,&erase,&quantize,&snap,&grid})
             component->setVisible(page==0);
-        save.setVisible(page==4);
-        load.setVisible(page==4);
+
         for (auto& strip : mixer)
             for (auto* component : std::initializer_list<Component*>{&strip.name,&strip.gain,&strip.pan,&strip.mute,&strip.solo})
                 component->setVisible(page == 3);
@@ -1156,6 +1237,7 @@ private:
     void syncSettings() {
         hostSync.setToggleState(studio.hostSync.load(),dontSendNotification);
         genre.setSelectedId(studio.settings.genre + 1,dontSendNotification);
+        genreBrowser.selectRow(studio.settings.genre,dontSendNotification);
         key.setSelectedId(studio.settings.key + 1,dontSendNotification);
         scale.setSelectedId(studio.settings.scale + 1,dontSendNotification);
         const unsigned masks[] = {63,1,2,7,8,16,32};
