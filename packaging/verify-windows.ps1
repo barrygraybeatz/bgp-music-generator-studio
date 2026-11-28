@@ -1,0 +1,39 @@
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$product = 'BGP_Music_Generator_Studio'
+$installer = (Resolve-Path "${product}_v1.0_Windows_Setup.exe").Path
+$products = (Resolve-Path 'build/BGPStudio_artefacts/Release').Path
+$report = (New-Item -ItemType Directory -Force 'build/windows-validation').FullName
+$installDir = Join-Path $env:RUNNER_TEMP 'BGP-Studio-install-test'
+$bundle = Join-Path $env:CommonProgramFiles "VST3/$product.vst3"
+$installerLog = Join-Path $report 'installer.log'
+$validationLog = Join-Path $report 'pluginval.log'
+$pluginvalZip = Join-Path $env:RUNNER_TEMP 'pluginval-1.0.4-windows.zip'
+$pluginvalDir = Join-Path $env:RUNNER_TEMP 'pluginval-1.0.4-windows'
+
+function Assert-SameFile([string] $source, [string] $installed) {
+    $expected = Get-FileHash -LiteralPath $source -Algorithm SHA256
+    $actual = Get-FileHash -LiteralPath $installed -Algorithm SHA256
+    if ($expected.Hash -ne $actual.Hash) { throw "Installed file differs: $installed" }
+}
+
+$setup = Start-Process -PassThru -Wait -FilePath $installer -ArgumentList @(
+    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installDir`"", "/LOG=`"$installerLog`""
+)
+if ($setup.ExitCode -ne 0) { throw "Installer failed with exit code $($setup.ExitCode)" }
+
+Assert-SameFile "$products/Standalone/$product.exe" "$installDir/$product.exe"
+Assert-SameFile "$products/VST3/$product.vst3/Contents/x86_64-win/$product.vst3" "$bundle/Contents/x86_64-win/$product.vst3"
+Assert-SameFile "$products/VST3/$product.vst3/Contents/Resources/moduleinfo.json" "$bundle/Contents/Resources/moduleinfo.json"
+
+Invoke-WebRequest -Uri 'https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip' -OutFile $pluginvalZip
+Expand-Archive -LiteralPath $pluginvalZip -DestinationPath $pluginvalDir -Force
+$validator = Get-ChildItem -LiteralPath $pluginvalDir -Filter pluginval.exe -File -Recurse | Select-Object -First 1
+if (!$validator) { throw 'pluginval.exe is missing from the downloaded archive' }
+
+& $validator.FullName --strictness-level 5 --validate-in-process --validate $bundle 2>&1 | Tee-Object -FilePath $validationLog
+$exitCode = $LASTEXITCODE
+if ($exitCode -ne 0 -or !(Select-String -LiteralPath $validationLog -Pattern '^SUCCESS\s*$' -Quiet)) {
+    throw "pluginval did not report success (exit code $exitCode)"
+}

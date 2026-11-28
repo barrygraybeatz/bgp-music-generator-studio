@@ -8,7 +8,7 @@
 | 4. Type Beat and arrangement | 40 basic profiles and six generated roles | 400 profiles, deeper genre/patch behavior, full arrangement controls |
 | 5. DSP, mixer, storage | Gain/pan/mute/solo, automatable master volume, project and kit references, stereo mix render, movable library root | All 27 effects, stems, metering, multi-out, portable projects and complete library tools |
 | 6. Appearance | Existing dark theme, separate Library and Drum Machine views | Remaining workspaces and complete Settings theme tools |
-| 7. Windows | Host sync, MIDI drag control, workflow and unsigned Inno Setup recipe | Run native builds, sign, verify installer and FL Studio |
+| 7. Windows | Host sync, MIDI drag control, Windows CI with installer and pluginval checks | Run native CI, sign the installer, and verify FL Studio |
 | 8. Android | Portable C++ core | Android app, workflow, SDK/NDK runner, signing, ARM64 G Cloud device |
 | 9. macOS | Universal workflow and unsigned pkg recipe | Run native builds, sign and notarize, validate AU/VST3 and standalone |
 | 10. VST2 and AAX | Build options remain disabled | Authorized SDKs, applicable signing/Pro Tools validation |

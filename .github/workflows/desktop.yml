@@ -11,6 +11,7 @@ jobs:
       matrix:
         os: [windows-2022, macos-15]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Configure Windows x64
@@ -23,7 +24,7 @@ jobs:
         run: |
           cmake --build build --config Release --parallel 3
           ctest --test-dir build -C Release --output-on-failure
-      - name: Archive Windows binaries
+      - name: Build Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -32,7 +33,30 @@ jobs:
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
           & $compiler packaging/windows.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Compress-Archive -Path BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe,build/BGPStudio_artefacts/Release/Standalone/*,build/BGPStudio_artefacts/Release/VST3/* -DestinationPath BGP-Windows-development.zip
+      - name: Validate Windows installation and plugin
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/verify-windows.ps1
+      - name: Archive Windows development build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $products = 'build/BGPStudio_artefacts/Release'
+          Compress-Archive -LiteralPath @(
+            'BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe',
+            "$products/Standalone/BGP_Music_Generator_Studio.exe",
+            "$products/VST3/BGP_Music_Generator_Studio.vst3",
+            'Documentation/Windows-validation.md',
+            'build/windows-validation'
+          ) -DestinationPath BGP_Music_Generator_Studio_Windows_Development.zip
+          $archive = Get-FileHash BGP_Music_Generator_Studio_Windows_Development.zip -Algorithm SHA256
+          "$($archive.Hash.ToLowerInvariant())  $(Split-Path $archive.Path -Leaf)" | Set-Content -Encoding ascii BGP_Windows_SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        with:
+          name: BGP-Windows-validation-logs
+          path: build/windows-validation/
+          if-no-files-found: ignore
       - name: Archive macOS bundles
         if: runner.os == 'macOS'
         run: |
@@ -43,5 +67,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: BGP-${{ runner.os }}-development
-          path: BGP-*-development.zip
+          path: |
+            BGP-*-development.zip
+            BGP_Music_Generator_Studio_Windows_Development.zip
+            BGP_Windows_SHA256SUMS.txt
           if-no-files-found: error
