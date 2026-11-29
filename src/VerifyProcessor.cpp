@@ -1,5 +1,6 @@
 #include "Library.h"
 #include "Engine.h"
+#include "SampleChops.h"
 #include <cmath>
 #include <iostream>
 
@@ -130,6 +131,25 @@ int main() {
     bgp::Sample renderedSound;
     if (!library.readSample(rendered,renderedSound,error)
         || std::abs(renderedSound.at(0) - 0.0275 / std::sqrt(2.0)) > 0.001) return 24;
+    bgp::ChopBank chops;
+    chops.source.rate = 48000;
+    chops.source.mono.resize(48000);
+    std::fill_n(chops.source.mono.begin() + 12048, 480, 0.5f);
+    chops.slice(bgp::ChopMode::even, 4, 120);
+    if (chops.edges[1] != 12000 || chops.edges[4] != 48000) return 151;
+    chops.slice(bgp::ChopMode::transients, 4, 120);
+    if (std::abs(int(chops.edges[1]) - 12048) > 144 || chops.edges[1] == 12000) return 152;
+    chops.slice(bgp::ChopMode::triplets, 16, 120);
+    if (chops.count != 6 || chops.edges[1] != 8000 || chops.edges[6] != 48000) return 153;
+    if (!click("SAMPLE CHOPS")) return 154;
+    drag->filesDropped({aiff.getFullPathName()},500,600);
+    midi.addEvent(juce::MidiMessage::noteOn(1, 36, juce::uint8(127)),83);
+    plugin->processBlock(audio,midi);
+    if (audio.getMagnitude(0,83) != 0 || audio.getSample(0,90) >= -0.01f) return 155;
+    midi.clear();
+    plugin->processBlock(audio,midi);
+    if (audio.getMagnitude(0,256) != 0) return 156;
+    std::cout << "Sample Chops grid, transient detection, AIFF drop, and MIDI-triggered playback verified\n";
     if (!click("HOME") || !drag->isInterestedInFileDrag({aiff.getFullPathName()})) return 34;
     drag->filesDropped({aiff.getFullPathName()},115,925);
     juce::Slider* bpm=nullptr;

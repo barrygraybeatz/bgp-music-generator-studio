@@ -5,6 +5,7 @@
 #include "HitmakerArtwork.h"
 #include "HitmakerGenerateButton.h"
 #include "SampleAnalysis.h"
+#include "SampleChopsView.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <algorithm>
 #include <atomic>
@@ -45,6 +46,16 @@ public:
     File libraryRoot, kitFolder;
     std::array<File, 16> customSamples;
     std::unique_ptr<bgp::Kit> selectedKit;
+
+    std::atomic<bool> chopWorkspace{false};
+    std::atomic<int> chopTrigger{-1};
+
+    void publishChops(const bgp::ChopBank& bank) {
+        auto next = std::make_unique<bgp::ChopBank>(bank);
+        const SpinLock::ScopedLockType guard(exchange);
+        pendingChops.swap(next);
+        ++chopRevision;
+    }
 
     void publishKit() {
         auto next = selectedKit ? std::make_unique<bgp::Kit>(*selectedKit) : nullptr;
@@ -99,8 +110,17 @@ public:
 
     void processBlock(AudioBuffer<float>& buffer, MidiBuffer& midi) override {
         ScopedNoDenormals noDenormals;
+        int requestedChop = -1;
         {
             const SpinLock::ScopedTryLockType guard(exchange);
+            if (guard.isLocked()) {
+                if (chopRevision != appliedChops) {
+                    activeChops.swap(pendingChops);
+                    appliedChops = chopRevision;
+                    chopPad = -1;
+                }
+                requestedChop = chopTrigger.exchange(-1);
+            }
             if (guard.isLocked() && appliedKit != kitRevision) {
                 activeKit.swap(pendingKit);
                 appliedKit = kitRevision;
@@ -130,7 +150,11 @@ public:
             lastScope=scope;
             lastStop=stopped;
         }
-        const bool externalKeys=(scope & (bgp::midiRoles|bgp::roleBit(bgp::synth)))!=0;
+        const bool chopMode = chopWorkspace.load();
+        if (!chopMode || stopped != chopStop) chopPad = -1;
+        chopStop = stopped;
+        if (chopMode && requestedChop >= 0) startChop(requestedChop, 1.0f);
+        const bool externalKeys= !chopMode && (scope & (bgp::midiRoles|bgp::roleBit(bgp::synth)))!=0;
         const int keyboardRole=scope==bgp::roleBit(bgp::synth) ? bgp::synth : bgp::melody;
         double tempo = activeSettings.tempo;
         bool run = playing.load();
@@ -184,6 +208,8 @@ public:
                 if (m.numBytes >= 3) {
                     int kind = m.data[0] & 240;
                     int pitch = m.data[1] & 127;
+                    if (chopMode && kind == 144 && m.data[2])
+                        startChop(pitch - 36, m.data[2] / 127.0f);
                     if (externalKeys && kind == 144 && m.data[2]) keys[pitch] = {0, 0, m.data[2] / 127.0, true};
                     if (kind == 128 || (kind == 144 && !m.data[2])) keys[pitch].held = false;
                     if (kind == 176 && (m.data[1] == 120 || m.data[1] == 123)) keys = {};
@@ -238,6 +264,15 @@ public:
                 drumValue[1] += signal;
                 previewAge += 1 / rate;
                 if (previewAge >= (pad ? pad->mono.size() / pad->rate : 0.35)) previewing = -1;
+            }
+            if (chopPad >= 0) {
+                const auto signal = activeChops->at(chopPad, chopAge) * chopVelocity * 0.8f;
+                value[0] += signal;
+                value[1] += signal;
+                chopAge += 1 / rate;
+                const auto pad = size_t(chopPad);
+                if (chopAge * activeChops->source.rate >= double(activeChops->edges[pad+1] - activeChops->edges[pad]))
+                    chopPad = -1;
             }
             if (scope & bgp::roleBit(bgp::synth)) {
                 const auto wet=synthEffects.process(synthValue);
@@ -402,6 +437,19 @@ private:
     std::array<Key, 128> keys{};
     SpinLock exchange;
     std::unique_ptr<bgp::Kit> pendingKit, activeKit;
+    std::unique_ptr<bgp::ChopBank> pendingChops, activeChops;
+    uint64_t chopRevision = 0, appliedChops = 0;
+    unsigned chopStop = 0;
+    int chopPad = -1;
+    double chopAge = 0;
+    float chopVelocity = 1;
+
+    void startChop(int pad, float velocity) noexcept {
+        if (!activeChops || !isPositiveAndBelow(pad, activeChops->count)) return;
+        chopPad = pad;
+        chopAge = 0;
+        chopVelocity = velocity;
+    }
     uint64_t kitRevision = 0, appliedKit = 0;
     File publishedRoot, publishedFolder;
     std::array<File, 16> publishedSamples;
@@ -801,8 +849,11 @@ private:
 
 class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, private ListBoxModel {
 public:
-    explicit Editor(Studio& p) : AudioProcessorEditor(p), pedalView(p.pedalboard,true), studio(p), roll(p), drumGrid(p) {
+    explicit Editor(Studio& p) : AudioProcessorEditor(p), pedalView(p.pedalboard,true), studio(p), roll(p), drumGrid(p), chops(p.library) {
         setLookAndFeel(&look);
+        addChildComponent(chops);
+        chops.publish = [this](const bgp::ChopBank& bank) { studio.publishChops(bank); };
+        chops.trigger = [this](int pad) { studio.chopTrigger.store(pad); };
         masthead = ImageCache::getFromMemory(HitmakerArtwork::hitmakermasthead_png,
                                              HitmakerArtwork::hitmakermasthead_pngSize);
         generate.setGlove(ImageCache::getFromMemory(HitmakerArtwork::hitmakerglove_png,
@@ -1237,6 +1288,7 @@ public:
         selectTab(0,false);
     }
     ~Editor() override {
+        studio.chopWorkspace.store(false);
         genreBrowser.setModel(nullptr);
         setLookAndFeel(nullptr);
     }
@@ -1253,6 +1305,10 @@ public:
     void filesDropped(const StringArray& files,int x,int y) override {
         fileDragExit(files);
         if (!isInterestedInFileDrag(files)) return;
+        if (activeTab == 19) {
+            chops.load(File(files[0]));
+            return;
+        }
         for (int pad=0; pad<16; ++pad)
             if (workspace==2 && pads[pad].getBounds().contains(x,y)) {
                 selectDrumPad(pad);
@@ -1346,6 +1402,7 @@ public:
     }
     void resized() override {
         pedalView.setBounds(getLocalBounds());
+        chops.setBounds(scaled({230, 503, 1358, 445}));
         auto put = [this](Component& c,int x,int y,int w,int h) { c.setBounds(scaled({x,y,w,h})); };
         put(save,18,17,68,31); put(load,91,17,68,31);
         put(playTop,1125,94,52,29); put(stopTop,1182,94,52,29); put(loopTop,1320,94,65,29);
@@ -1497,12 +1554,12 @@ private:
     ComboBox chordMode, chordType;
     ListBox genreBrowser;
     bgp::StudioLook look;
-    const std::array<const char*,19> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
-        "DRUM MACHINE","DRUM GEN","PERCUSSION","MIDI / PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS","SYNTH","PEDALBOARD"};
+    const std::array<const char*,20> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
+        "DRUM MACHINE","DRUM GEN","PERCUSSION","MIDI / PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS","SYNTH","PEDALBOARD","SAMPLE CHOPS"};
     const std::array<const char*,4> soundNames{"Warm Keys","Dark Keys","Vintage Organ","Wide Pad"};
     const std::array<const char*,10> parameterNames{"Complexity","Density","Swing","Groove","Humanize","Velocity",
         "Octave","Length","Variation","Random"};
-    std::array<TextButton,19> nav;
+    std::array<TextButton,20> nav;
     bgp::PedalboardView pedalView;
     std::array<TextButton,4> presets;
     std::array<Slider,10> parameters;
@@ -1572,6 +1629,7 @@ private:
             case 5: case 7: return bgp::allRoles;
             case 8: case 9: return bgp::roleBit(bgp::drums);
             case 10: return bgp::roleBit(bgp::percussion);
+            case 19: return 0;
             case 14: case 17: return bgp::roleBit(bgp::synth);
             default: return bgp::midiRoles;
         }
@@ -1620,7 +1678,7 @@ private:
         if (changed && stopOnChange) stopPlayback();
         for (int i=0;i<int(nav.size());++i)
             nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==activeTab ? 0xff790c09 : 0xff171717));
-        const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0};
+        const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0,0,0};
         if (modes[tab]) mode.setSelectedId(modes[tab],dontSendNotification);
         const auto scope=scopeForTab();
         const bool wholeBeat=tab==7;
@@ -1649,6 +1707,17 @@ private:
         generate.setTooltip(tab==6 ? "Generate a bassline in the selected key and scale."
                                    : "The gloves clash when a new pattern is generated.");
         setWorkspace(tab==12 ? 1 : (tab==8 || tab==9) ? 2 : tab==13 ? 3 : tab==16 ? 4 : tab==17 ? 5 : tab==14 ? 6 : tab==15 ? 7 : 0);
+        const bool chopping = tab == 19;
+        studio.chopWorkspace.store(chopping);
+        chops.setVisible(chopping);
+        if (chopping) {
+            chops.setTempo(tempo.getValue());
+            chops.toFront(false);
+            generate.setEnabled(false);
+            regenerate.setEnabled(false);
+            variation.setEnabled(false);
+            status.setText("Sample Chops | Load a sample and play its slices from the pads",dontSendNotification);
+        }
     }
     unsigned generationMask() const {
         const unsigned masks[]{bgp::midiRoles,1,2,7,8,16,32};
@@ -2186,6 +2255,7 @@ private:
     Studio& studio;
     Roll roll;
     DrumGrid drumGrid;
+    bgp::SampleChopsView chops;
     bgp::HitmakerGenerateButton generate;
     TextButton play{"Play"}, stop{"Stop"}, save{"Save"},
                load{"Load"}, wave{"EXPORT WAV"}, undo{"Undo"}, redo{"Redo"};
