@@ -677,36 +677,6 @@ private:
     bool dragged = false;
 };
 
-class DrumPad final : public TextButton {
-public:
-    int number=0;
-    String voice;
-    bool selected=false;
-    void paintButton(Graphics& g,bool hover,bool down) override {
-        const bool hit=down || getToggleState();
-        const auto shell=getLocalBounds().toFloat().reduced(1.5f);
-        const auto surface=shell.reduced(4.0f);
-        g.setColour(Colour(0xff09070a));
-        g.fillRoundedRectangle(shell,7);
-        g.setColour(Colour(hit ? 0xffffbf69 : selected ? 0xffbc985b : 0xff62504a));
-        g.drawRoundedRectangle(shell.reduced(0.5f),7,hit ? 2.5f : 1.f);
-        const auto top=Colour(hit ? 0xffd84a32 : hover ? 0xff584047 : 0xff373036);
-        const auto bottom=Colour(hit ? 0xff771d17 : 0xff211c24);
-        g.setGradientFill(ColourGradient(top,surface.getTopLeft(),bottom,surface.getBottomLeft(),false));
-        g.fillRoundedRectangle(surface,5);
-        g.setColour(Colour(hit ? 0xffffcc78 : 0xff867169));
-        g.drawRoundedRectangle(surface,5,1.f);
-        auto text=surface.reduced(5).getSmallestIntegerContainer();
-        g.setFont(FontOptions(jlimit(7.f,13.f,surface.getHeight()*0.18f)).withStyle("Bold"));
-        g.setColour(Colour(hit ? 0xffffedc5 : 0xffd8ab65));
-        g.drawText(String(number).paddedLeft('0',2),text.removeFromTop(jlimit(10,text.getHeight(),int(surface.getHeight()*0.27f))),
-                   Justification::centredLeft);
-        g.setFont(FontOptions(jlimit(7.f,14.f,surface.getHeight()*0.19f)).withStyle("Bold"));
-        g.setColour(Colour(0xffffedcc));
-        g.drawFittedText(voice,text.reduced(1,0),Justification::centred,2);
-    }
-};
-
 class DrumGrid final : public Component, private Timer {
 public:
     explicit DrumGrid(Studio& owner) : studio(owner) {
@@ -852,7 +822,10 @@ public:
     explicit Editor(Studio& p) : AudioProcessorEditor(p), pedalView(p.pedalboard,true), studio(p), roll(p), drumGrid(p), chops(p.library) {
         setLookAndFeel(&look);
         addChildComponent(chops);
-        chops.publish = [this](const bgp::ChopBank& bank) { studio.publishChops(bank); };
+        chops.publish = [this](const bgp::ChopBank& bank) {
+            studio.publishChops(bank);
+            if (activeTab == 19) generate.setEnabled(chops.hasSample());
+        };
         chops.trigger = [this](int pad) { studio.chopTrigger.store(pad); };
         masthead = ImageCache::getFromMemory(HitmakerArtwork::hitmakermasthead_png,
                                              HitmakerArtwork::hitmakermasthead_pngSize);
@@ -1245,7 +1218,13 @@ public:
         roll.beforeEdit = [this] { checkpoint(); };
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
-        generate.onClick = [this] { generatePattern(1); };
+        generate.onClick = [this] {
+            if (activeTab != 19) {
+                generatePattern(1);
+                return;
+            }
+            if (chops.generateChops()) generate.hit();
+        };
         regenerate.onClick = [this] {
             const auto scope=scopeForTab();
             if (activeTab==4 || activeTab==5 || scope!=bgp::midiRoles) {
@@ -1713,7 +1692,9 @@ private:
         if (chopping) {
             chops.setTempo(tempo.getValue());
             chops.toFront(false);
-            generate.setEnabled(false);
+            generate.setButtonText("GENERATE CHOPS");
+            generate.setTooltip("Slice the loaded sample using the selected chopping mode.");
+            generate.setEnabled(chops.hasSample());
             regenerate.setEnabled(false);
             variation.setEnabled(false);
             status.setText("Sample Chops | Load a sample and play its slices from the pads",dontSendNotification);
@@ -1838,7 +1819,7 @@ private:
         generatePattern(1,roles[jlimit(0,2,sampleTarget.getSelectedId()-1)]);
     }
     const std::array<const char*,16> padNames{"Kick","Snare","Clap","Closed Hat","Open Hat","Cymbal","Low Tom","High Tom","Rim","Shaker","Congas","Bongo","Cowbell","Clave","Woodblock","808"};
-    std::array<DrumPad,16> pads;
+    std::array<bgp::DrumPad,16> pads;
     TextButton installLibrary{"Install Factory Sounds"}, installPrompt{"Install factory sounds?"},
                downloadLibrary{"Download Factory Kits"}, location{"Locate / Change"},
                rescan{"Rescan"}, verify{"Verify Selected"}, loadKit{"Load Kit"}, clearKit{"Built-in Drums"},

@@ -143,6 +143,22 @@ int main() {
     if (chops.count != 6 || chops.edges[1] != 8000 || chops.edges[6] != 48000) return 153;
     if (!click("SAMPLE CHOPS")) return 154;
     drag->filesDropped({aiff.getFullPathName()},500,600);
+    juce::ComboBox* chopCount = nullptr;
+    juce::TextButton* firstChop = nullptr;
+    juce::TextButton* fifthChop = nullptr;
+    for (auto* workspace : editor->getChildren())
+        if (workspace->isVisible())
+            for (auto* control : workspace->getChildren()) {
+                if (control->getName() == "Chop pad count") chopCount = dynamic_cast<juce::ComboBox*>(control);
+                if (auto* button = dynamic_cast<juce::TextButton*>(control)) {
+                    if (button->getButtonText() == "Pad 1 Slice") firstChop = button;
+                    if (button->getButtonText() == "Pad 5 Slice") fifthChop = button;
+                }
+            }
+    if (!chopCount || !firstChop || !fifthChop || !fifthChop->isEnabled()
+        || firstChop->getWidth() != firstChop->getHeight() || firstChop->getY() <= fifthChop->getY()) return 157;
+    chopCount->setSelectedId(4, juce::dontSendNotification);
+    if (!click("GENERATE CHOPS") || fifthChop->isEnabled()) return 158;
     midi.addEvent(juce::MidiMessage::noteOn(1, 36, juce::uint8(127)),83);
     plugin->processBlock(audio,midi);
     if (audio.getMagnitude(0,83) != 0 || audio.getSample(0,90) >= -0.01f) return 155;

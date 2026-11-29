@@ -1,5 +1,6 @@
 #pragma once
 #include "Library.h"
+#include "DrumPad.h"
 #include "SampleChops.h"
 
 namespace bgp {
@@ -14,6 +15,7 @@ public:
         method.setSelectedId(1);
         for (const int n : {4, 8, 12, 16}) count.addItem(String(n) + " pads", n);
         count.setSelectedId(16);
+        count.setName("Chop pad count");
         bpm.setRange(40, 240, 1);
         bpm.setValue(120);
         bpm.setTextValueSuffix(" BPM");
@@ -32,10 +34,17 @@ public:
         };
         for (int i = 0; i < 16; ++i) {
             auto& pad = pads[size_t(i)];
+            pad.number = i + 1;
             pad.onClick = [this, i] {
                 selected = i;
                 refresh();
                 trigger(i);
+                auto& hit = pads[size_t(i)];
+                hit.setToggleState(true, dontSendNotification);
+                Component::SafePointer<DrumPad> safe(&hit);
+                Timer::callAfterDelay(120, [safe] {
+                    if (safe != nullptr) safe->setToggleState(false, dontSendNotification);
+                });
             };
             addAndMakeVisible(pad);
         }
@@ -53,6 +62,12 @@ public:
         filename = file.getFileName();
         autoChop();
     }
+    bool hasSample() const { return !bank.source.mono.empty(); }
+    bool generateChops() {
+        if (!hasSample()) return false;
+        autoChop();
+        return true;
+    }
     void setTempo(double tempo) { if (bank.count == 0) bpm.setValue(tempo, juce::dontSendNotification); }
 
     void resized() override {
@@ -66,11 +81,14 @@ public:
         chop.setBounds(row.removeFromLeft(unit * 2).reduced(3));
         reverse.setBounds(row.reduced(3));
         status.setBounds(area.removeFromTop(26));
-        waveform = area.removeFromTop(area.getHeight() / 3).reduced(3);
-        area.removeFromTop(6);
+        const int pitch = std::min(area.getHeight() / 4, area.getWidth() / 8);
+        auto padArea = area.removeFromRight(pitch * 4 + 14).withTrimmedLeft(14);
+        waveform = area.reduced(3, 8);
         for (int i = 0; i < 16; ++i) {
-            const int w = area.getWidth() / 4, h = area.getHeight() / 4;
-            pads[size_t(i)].setBounds(area.getX() + i % 4 * w + 3, area.getY() + i / 4 * h + 3, w - 6, h - 6);
+            const int column = i % 4, rowFromBottom = i / 4;
+            const int x = padArea.getX() + column * pitch;
+            const int y = padArea.getY() + (3 - rowFromBottom) * pitch;
+            pads[size_t(i)].setBounds(juce::Rectangle<int>(x, y, pitch, pitch).reduced(std::max(2, pitch / 16)));
         }
     }
 
@@ -135,7 +153,7 @@ private:
     juce::String filename;
     juce::Rectangle<int> waveform;
     std::unique_ptr<juce::FileChooser> chooser;
-    std::array<juce::TextButton, 16> pads;
+    std::array<DrumPad, 16> pads;
     juce::TextButton browse{"Drop / Browse Sample"}, chop{"Auto Chop"};
     juce::ComboBox method, count;
     juce::Slider bpm;
@@ -159,8 +177,10 @@ private:
         reverse.setToggleState(selected >= 0 && bank.reverse[size_t(selected)], dontSendNotification);
         for (int i = 0; i < 16; ++i) {
             auto& pad = pads[size_t(i)];
-            pad.setButtonText(String(i+1) + (i >= bank.count ? "  Empty" : bank.reverse[size_t(i)] ? "  Reverse" : "  Slice"));
-            pad.setColour(TextButton::buttonColourId, Colour(i == selected ? 0xff961710 : 0xff29231d));
+            pad.voice = i >= bank.count ? "Empty" : bank.reverse[size_t(i)] ? "Reverse" : "Slice";
+            pad.setButtonText("Pad " + String(i + 1) + " " + pad.voice);
+            pad.selected = i == selected;
+            pad.repaint();
             pad.setEnabled(i < bank.count);
         }
         status.setText(bank.count ? filename + "   |   Drag red markers to trim   |   MIDI notes 36–51"
