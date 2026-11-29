@@ -1,0 +1,201 @@
+#pragma once
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <vector>
+
+namespace bgp {
+inline constexpr std::array<const char*,12> pedalNames{
+    "Valve Drive","Tone Shaper","Digital Grit","Pulse Tremolo","Twin Chorus","Tape Sway",
+    "Copper Echo","Plate Space","Backspin","Loop Cut","Grain Cloud","Half-Speed"
+};
+inline constexpr std::array<const char*,12> pedalControlNames{
+    "Drive","Cutoff","Crush","Rate","Depth","Drift","Time","Decay","Window","Length","Spread","Window"
+};
+
+class Pedalboard {
+public:
+    explicit Pedalboard(juce::AudioProcessor& owner) {
+        for (size_t i=0;i<pedalNames.size();++i) {
+            const auto key="pedal"+juce::String(int(i));
+            const juce::String name=pedalNames[i];
+            owner.addParameter(engage[i]=new juce::AudioParameterBool({key+"On",1},name+" Engage",false));
+            owner.addParameter(amount[i]=new juce::AudioParameterFloat({key+"Amount",1},name+" "+pedalControlNames[i],
+                juce::NormalisableRange<float>{0,1},0.45f));
+            owner.addParameter(mix[i]=new juce::AudioParameterFloat({key+"Mix",1},name+" Mix",
+                juce::NormalisableRange<float>{0,1},0.65f));
+        }
+    }
+
+    void prepare(double sampleRate) {
+        rate=sampleRate;
+        for (size_t i=0;i<state.size();++i) {
+            auto& slot=state[i];
+            slot={};
+            if (i>=4) slot.line.resize(size_t(rate*2)+4);
+        }
+    }
+
+    using Order=std::array<size_t,pedalNames.size()>;
+    Order order() const {
+        Order result;
+        const auto bits=packedOrder.load();
+        for (size_t i=0;i<result.size();++i) result[i]=size_t((bits>>(i*4))&15u);
+        return result;
+    }
+    void move(size_t from,size_t to) {
+        auto updated=order();
+        if (from>=updated.size() || to>=updated.size()) return;
+        const auto moved=updated[from];
+        if (from<to) std::move(updated.begin()+from+1,updated.begin()+to+1,updated.begin()+from);
+        if (from>to) std::move_backward(updated.begin()+to,updated.begin()+from,updated.begin()+from+1);
+        updated[to]=moved;
+        setOrder(updated);
+    }
+    void loadPreset(int index) {
+        constexpr std::array<std::array<int,4>,5> combinations{{
+            {{0,1,6,7}}, {{4,5,7,10}}, {{2,3,8,9}}, {{5,6,8,11}}, {{4,6,7,-1}}
+        }};
+        if (index<0 || index>=int(combinations.size())) return;
+        Order updated{};
+        size_t cursor=0;
+        for (const int pedal:combinations[size_t(index)])
+            if (pedal>=0) updated[cursor++]=size_t(pedal);
+        for (size_t i=0;i<engage.size();++i) {
+            const auto included=std::find(combinations[size_t(index)].begin(),combinations[size_t(index)].end(),int(i))
+                !=combinations[size_t(index)].end();
+            if (!included) updated[cursor++]=i;
+            engage[i]->setValueNotifyingHost(included ? 1.0f : 0.0f);
+            amount[i]->setValueNotifyingHost(included ? float(34+7*((i+size_t(index))%5))/100.0f : 0.45f);
+            mix[i]->setValueNotifyingHost(included ? float(32+6*((i+size_t(index))%5))/100.0f : 0.65f);
+        }
+        setOrder(updated);
+    }
+
+    void beginBlock() {
+        processingOrder=order();
+        for (size_t i=0;i<state.size();++i) {
+            auto& slot=state[i];
+            slot.active=engage[i]->get();
+            slot.amount=amount[i]->get();
+            slot.mix=slot.active ? mix[i]->get() : 0.0;
+            slot.step=6.283185307179586*(0.15+slot.amount*(i==3 ? 11.0 : 1.8))/rate;
+            slot.filter=1-std::exp(-6.283185307179586*(120+slot.amount*9500)/rate);
+        }
+    }
+
+    std::array<double,2> process(std::array<double,2> signal) {
+        constexpr double tau=6.283185307179586;
+        for (const auto i:processingOrder) {
+            auto& slot=state[i];
+            if (!slot.active || slot.mix==0) continue;
+            const auto dry=signal;
+            const auto a=slot.amount;
+            if (i==0) {
+                const auto drive=1+a*13;
+                for (auto& value:signal) value=std::tanh(value*drive)/std::sqrt(drive);
+            } else if (i==1) {
+                for (size_t c=0;c<2;++c) {
+                    slot.memory[c]+=slot.filter*(dry[c]-slot.memory[c]);
+                    signal[c]=slot.memory[c];
+                }
+            } else if (i==2) {
+                if (slot.counter++%unsigned(1+31*a)==0) {
+                    const auto steps=std::exp2(14-11*a);
+                    for (size_t c=0;c<2;++c) slot.memory[c]=std::round(dry[c]*steps)/steps;
+                }
+                signal=slot.memory;
+            } else if (i==3) {
+                const auto gain=0.5+0.5*std::sin(slot.phase);
+                for (auto& value:signal) value*=gain;
+            } else if (!slot.line.empty()) {
+                const auto index=slot.index;
+                const auto length=slot.line.size();
+                auto read=[&](double back,size_t c) {
+                    back=std::clamp(back,1.0,double(length-2));
+                    const auto offset=size_t(back);
+                    const auto fraction=back-double(offset);
+                    const auto first=(index+length-offset)%length;
+                    return slot.line[first][c]*(1-fraction)+slot.line[(first+length-1)%length][c]*fraction;
+                };
+                std::array<double,2> feedback{};
+                for (size_t c=0;c<2;++c) {
+                    if (i==4 || i==5) {
+                        const auto depth=i==4 ? 0.002+a*0.007 : 0.0004+a*0.003;
+                        signal[c]=read(rate*((i==4 ? 0.016 : 0.009)+depth*std::sin(slot.phase+c*1.2)),c);
+                        if (i==4) signal[c]=0.58*dry[c]+0.42*signal[c];
+                    } else if (i==6) {
+                        signal[c]=read(rate*(0.055+a*0.67)*(c==0 ? 1.0 : 1.13),c);
+                        feedback[c]=0.46*signal[c];
+                    } else if (i==7) {
+                        signal[c]=(read(rate*(0.029+c*0.006),c)+0.7*read(rate*(0.053+c*0.011),1-c)
+                            +0.55*read(rate*0.083,c))/2.25;
+                        feedback[c]=(0.22+0.57*a)*signal[c];
+                    } else {
+                        const auto window=unsigned(rate*(0.075+0.36*a));
+                        const auto pos=slot.counter%window;
+                        const auto fade=std::min({1.0,pos/(rate*0.006),(window-pos)/(rate*0.006)});
+                        const auto back=i==8 ? 2.0*pos+1 : i==9 ? double(window*(1+(slot.counter/window)%3))
+                            : i==10 ? window+pos*0.65+std::sin(slot.phase+c)*window*0.3
+                                    : window+pos*0.5;
+                        signal[c]=fade*read(back,c);
+                    }
+                    slot.line[index][c]=dry[c]+feedback[c];
+                }
+                slot.index=(index+1)%length;
+                if (i>=8) ++slot.counter;
+            }
+            slot.phase+=slot.step;
+            if (slot.phase>=tau) slot.phase-=tau;
+            for (size_t c=0;c<2;++c) signal[c]=dry[c]+slot.mix*(signal[c]-dry[c]);
+        }
+        return signal;
+    }
+
+    void save(juce::XmlElement& xml) const {
+        xml.setAttribute("pedalOrder",juce::String(juce::int64(packedOrder.load())));
+        for (size_t i=0;i<state.size();++i) {
+            for (const auto* parameter : std::array<const juce::RangedAudioParameter*,3>{engage[i],amount[i],mix[i]})
+                xml.setAttribute(parameter->getParameterID(),double(parameter->getValue()));
+        }
+    }
+    void restore(const juce::XmlElement& xml) {
+        constexpr auto defaultOrder=uint64_t{0xba9876543210};
+        const auto bits=uint64_t(xml.getStringAttribute("pedalOrder",juce::String(juce::int64(defaultOrder))).getLargeIntValue());
+        unsigned seen=0;
+        for (size_t i=0;i<state.size();++i) {
+            const auto pedal=(bits>>(i*4))&15u;
+            if (pedal<state.size()) seen|=1u<<pedal;
+        }
+        packedOrder.store(seen==0xfff ? bits : defaultOrder);
+        for (size_t i=0;i<state.size();++i) {
+            for (auto* parameter : std::array<juce::RangedAudioParameter*,3>{engage[i],amount[i],mix[i]}) {
+                const auto value=xml.getDoubleAttribute(parameter->getParameterID(),parameter->getDefaultValue());
+                parameter->setValueNotifyingHost(std::isfinite(value) ? float(std::clamp(value,0.0,1.0)) : parameter->getDefaultValue());
+            }
+        }
+    }
+
+    std::array<juce::AudioParameterBool*,12> engage{};
+    std::array<juce::AudioParameterFloat*,12> amount{}, mix{};
+private:
+    void setOrder(const Order& updated) {
+        uint64_t bits=0;
+        for (size_t i=0;i<updated.size();++i) bits|=uint64_t(updated[i])<<(i*4);
+        packedOrder.store(bits);
+    }
+    std::atomic<uint64_t> packedOrder{0xba9876543210};
+    Order processingOrder{};
+    struct Slot {
+        std::vector<std::array<double,2>> line;
+        std::array<double,2> memory{};
+        size_t index=0;
+        unsigned counter=0;
+        double phase=0, step=0, amount=0, mix=0, filter=0;
+        bool active=false;
+    };
+    std::array<Slot,12> state;
+    double rate=44100;
+};
+}

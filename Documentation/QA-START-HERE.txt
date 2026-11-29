@@ -52,7 +52,17 @@ QA tester bundle
    click Generate Full Beat, then click Play All.
    For the controls and workflow, see HITMAKER-Instruction-Sheet.pdf.
 
-6. TEST FEEDBACK
+6. PEDALBOARD
+   Click PEDALBOARD in Studio to open the full effects view. Engage pedals
+   individually and set their main knob and Mix. Use Previous 3 or Next 3
+   to browse. Drag a pedal by its title, or use the chain strip, to reorder
+   the effects. Choose Effect presets to load a combination.
+   To process external audio, insert HITMAKER Pedalboard on a DAW audio
+   track or mixer channel. It appears separately from the HITMAKER
+   instrument in the DAW. The Windows installer installs its VST3 and the
+   Mac installer installs VST3 and Audio Unit.
+
+7. TEST FEEDBACK
    Include the operating system, DAW and version (or standalone), and the
    steps that led to the issue. Include the plugin format and any error text.
 

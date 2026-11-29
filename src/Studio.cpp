@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "PedalboardView.h"
 #include "Library.h"
 #include "StudioLook.h"
 #include "HitmakerArtwork.h"
@@ -16,11 +17,16 @@ constexpr int maxNotes = 2048;
 class Studio final : public AudioProcessor {
 public:
     Studio() : AudioProcessor(BusesProperties().withOutput("Stereo", AudioChannelSet::stereo(), true)) {
-        addParameter(masterVolume = new AudioParameterFloat(
-            ParameterID{"masterVolume",1},"Master Volume",NormalisableRange<float>{-60.0f,6.0f,0.1f},0.0f));
         pattern = bgp::generate(settings);
         publish();
     }
+    AudioParameterFloat* const masterVolume=[this] {
+        auto* parameter=new AudioParameterFloat(
+            ParameterID{"masterVolume",1},"Master Volume",NormalisableRange<float>{-60.0f,6.0f,0.1f},0.0f);
+        addParameter(parameter);
+        return parameter;
+    }();
+    bgp::Pedalboard pedalboard{*this};
     bgp::Settings settings;
     bgp::Pattern pattern;
     std::atomic<bool> playing{false}, loop{true}, hostSync{false};
@@ -34,7 +40,6 @@ public:
         ++stopRevision;
     }
     std::atomic<int> cursor{-1}, previewPad{-1}, theoryPreview{-1};
-    AudioParameterFloat* masterVolume = nullptr;
     float masterGain() const noexcept { return Decibels::decibelsToGain(masterVolume->get()); }
     bgp::Library library;
     File libraryRoot, kitFolder;
@@ -67,7 +72,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.21; }
+    double getTailLengthSeconds() const override { return 8.0; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram(int) override {}
@@ -78,6 +83,7 @@ public:
     }
     void prepareToPlay(double sampleRate, int) override {
         rate = sampleRate;
+        pedalboard.prepare(sampleRate);
         (void) bgp::voice(bgp::melody, 60, 0, 0, 0);
         resetPlayback();
         keys = {};
@@ -169,6 +175,7 @@ public:
         auto event = midi.begin();
         const auto finish = midi.end();
         smoothedMaster.setTargetValue(masterGain());
+        pedalboard.beginBlock();
         auto* left = buffer.getWritePointer(0);
         auto* right = buffer.getWritePointer(1);
         for (int i = 0; i < buffer.getNumSamples(); ++i) {
@@ -240,6 +247,7 @@ public:
             const auto drumSignal=drumEffects.process(drumValue);
             value[0]+=drumSignal[0];
             value[1]+=drumSignal[1];
+            value=pedalboard.process(value);
             const auto master = smoothedMaster.getNextValue();
             left[i] = float(std::clamp(value[0] * master, -1.0, 1.0));
             right[i] = float(std::clamp(value[1] * master, -1.0, 1.0));
@@ -307,6 +315,7 @@ public:
             child->setAttribute("pitch", n.pitch); child->setAttribute("velocity", n.velocity);
             child->setAttribute("role", n.role);
         }
+        pedalboard.save(xml);
         copyXmlToBinary(xml, data);
     }
     void setStateInformation(const void* data, int size) override { restore(data, size); }
@@ -374,6 +383,7 @@ public:
         const double gainDb = xml->getDoubleAttribute("masterVolumeDb",0);
         if (std::isfinite(gainDb))
             masterVolume->setValueNotifyingHost(masterVolume->convertTo0to1(float(std::clamp(gainDb,-60.0,6.0))));
+        pedalboard.restore(*xml);
         settings = restored;
         pattern = std::move(notes);
         publishKit();
@@ -614,7 +624,7 @@ private:
 
 class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, private ListBoxModel {
 public:
-    explicit Editor(Studio& p) : AudioProcessorEditor(p), studio(p), roll(p) {
+    explicit Editor(Studio& p) : AudioProcessorEditor(p), pedalView(p.pedalboard,true), studio(p), roll(p) {
         setLookAndFeel(&look);
         masthead = ImageCache::getFromMemory(HitmakerArtwork::hitmakermasthead_png,
                                              HitmakerArtwork::hitmakermasthead_pngSize);
@@ -966,6 +976,8 @@ public:
         for (auto* button : std::initializer_list<TextButton*>{&save,&load,&midi,&wave})
             button->onClick = [this,button] { selectFile(button); };
         setResizable(true,true);
+        addChildComponent(pedalView);
+        pedalView.back.onClick=[this] { pedalView.setVisible(false); };
         setResizeLimits(800,500,3200,2000);
         setSize(1600,1000);
         selectTab(0,false);
@@ -975,7 +987,7 @@ public:
         setLookAndFeel(nullptr);
     }
     bool isInterestedInFileDrag(const StringArray& files) override {
-        return activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
+        return !pedalView.isVisible() && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
             && File(files[0]).hasFileExtension("wav;aif;aiff");
     }
     void fileDragEnter(const StringArray&,int,int) override {
@@ -1071,6 +1083,7 @@ public:
         }
     }
     void resized() override {
+        pedalView.setBounds(getLocalBounds());
         auto put = [this](Component& c,int x,int y,int w,int h) { c.setBounds(scaled({x,y,w,h})); };
         put(save,18,17,68,31); put(load,91,17,68,31);
         put(playTop,1125,94,52,29); put(stopTop,1182,94,52,29); put(loopTop,1320,94,65,29);
@@ -1211,12 +1224,13 @@ private:
     ComboBox chordMode, chordType;
     ListBox genreBrowser;
     bgp::StudioLook look;
-    const std::array<const char*,18> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
-        "DRUM MACHINE","DRUM GEN","PERCUSSION","MIDI / PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS","SYNTH"};
+    const std::array<const char*,19> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
+        "DRUM MACHINE","DRUM GEN","PERCUSSION","MIDI / PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS","SYNTH","PEDALBOARD"};
     const std::array<const char*,4> soundNames{"Warm Keys","Dark Keys","Vintage Organ","Wide Pad"};
     const std::array<const char*,10> parameterNames{"Complexity","Density","Swing","Groove","Humanize","Velocity",
         "Octave","Length","Variation","Random"};
-    std::array<TextButton,18> nav;
+    std::array<TextButton,19> nav;
+    bgp::PedalboardView pedalView;
     std::array<TextButton,4> presets;
     std::array<Slider,10> parameters;
     TextEditor search;
@@ -1323,6 +1337,11 @@ private:
     }
 
     void selectTab(int tab,bool stopOnChange=true) {
+        if (tab==18) {
+            pedalView.setVisible(true);
+            pedalView.toFront(false);
+            return;
+        }
         const bool changed=tab!=activeTab;
         activeTab=tab;
         if (changed && stopOnChange) stopPlayback();

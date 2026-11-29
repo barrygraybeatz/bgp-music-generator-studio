@@ -51,6 +51,7 @@ jobs:
             'BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe',
             "$products/Standalone/BGP_Music_Generator_Studio.exe",
             "$products/VST3/BGP_Music_Generator_Studio.vst3",
+            "build/HitmakerPedalboard_artefacts/Release/VST3/HITMAKER Pedalboard.vst3",
             'Documentation/Windows-validation.md',
             'build/windows-validation'
           ) -DestinationPath BGP_Music_Generator_Studio_Windows_Development.zip

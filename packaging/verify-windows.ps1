@@ -37,3 +37,14 @@ $exitCode = $LASTEXITCODE
 if ($exitCode -ne 0 -or !(Select-String -LiteralPath $validationLog -Pattern '^SUCCESS\s*$' -Quiet)) {
     throw "pluginval did not report success (exit code $exitCode)"
 }
+
+$pedals = 'HITMAKER Pedalboard'
+$pedalProducts = (Resolve-Path 'build/HitmakerPedalboard_artefacts/Release/VST3').Path
+$pedalBundle = Join-Path $env:CommonProgramFiles "VST3/$pedals.vst3"
+Assert-SameFile "$pedalProducts/$pedals.vst3/Contents/x86_64-win/$pedals.vst3" "$pedalBundle/Contents/x86_64-win/$pedals.vst3"
+$pedalLog = Join-Path $report 'pedalboard-pluginval.log'
+& $validator.FullName --strictness-level 5 --validate-in-process --validate $pedalBundle 2>&1 | Tee-Object -FilePath $pedalLog
+$exitCode = $LASTEXITCODE
+if ($exitCode -ne 0 -or !(Select-String -LiteralPath $pedalLog -Pattern '^SUCCESS\s*$' -Quiet)) {
+    throw "Pedalboard pluginval did not report success (exit code $exitCode)"
+}

@@ -33,3 +33,11 @@ The automated processor suite checks these routes against expected audio samples
 Native DAW testing is still required for the complete workflow. In FL Studio on Windows, verify plug-in scan, resizing, host transport, section audition, editor mouse interactions, MIDI drag into the piano roll, audio hardware output, full project recall and reopening, and file dialogs for sample import and both exports. Repeat the compatible workflow in an AU host on macOS. Flex now selects which tracks to replace. Type Beat applies a blend of two style profiles to the chosen genre. Scale & Theory shows scale tones and scale-degree triads, with clickable note audition. These workflows have automated checks. The advanced workspace features in the master specification still need implementation and native host verification. Drive and Tone on the two separate buses are the implemented effects. Other effects named in the master specification remain pending.
 
 The public release remains separate from this QA build.
+
+## Pedalboard
+
+The **Pedalboard** tab opens a full effects view and keeps the Studio source playing. Three stompboxes are shown at a time. Drag a title to another pedal or to a position in the chain strip. Chain slots run left to right. Click a slot or use **Previous 3** and **Next 3** to browse. Five effect presets set the chain order, engagement, amount, and mix. Pedal parameters can be automated and the chain is saved with the project.
+
+**HITMAKER Pedalboard** is also a separate mono/stereo audio insert with its own plugin identifier. Use it on a DAW audio track, instrument return, or mixer bus. The Studio tab processes the live stereo output. Studio's built-in WAV exporter currently omits the pedal chain. Use the DAW's bounce or render for the processed result.
+
+The references for the hardware-style controls and modular signal chain were [Guitar Rig 7 Pro](https://www.native-instruments.com/en/products/komplete/guitar/guitar-rig-7-pro/) and [Blue Cat Axiom](https://www.bluecataudio.com/Products/Product_Axiom/). The reverse, loop, granular, and half-speed pedals use short live buffers. Their timing controls are free-running.

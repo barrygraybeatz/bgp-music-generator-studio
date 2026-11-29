@@ -408,6 +408,18 @@ int main() {
     if (audio.getMagnitude(0,256)<0.001f
         || section(*type,bgp::allRoles)!=section(*arrangement(),bgp::allRoles)) return 97;
     std::cout << "Chord, melody and hybrid variations, Flex isolation, Type Beat blending and Theory audition passed\n";
+    if (!routeClick("HOME") || !routeClick("Play") || !routeClick("PEDALBOARD")) return 103;
+    routed->processBlock(audio,midi);
+    if (audio.getMagnitude(0,256)<0.001f) return 104;
+    bool returned=false;
+    for (auto* layer:routedEditor->getChildren())
+        if (layer->isVisible())
+            for (auto* child:layer->getChildren())
+                if (auto* button=dynamic_cast<juce::TextButton*>(child); button && button->getButtonText()=="Back to Studio") {
+                    button->onClick();
+                    returned=!layer->isVisible();
+                }
+    if (!returned) return 105;
     struct PlayHead final : juce::AudioPlayHead {
         PositionInfo position;
         juce::Optional<PositionInfo> getPosition() const override { return position; }

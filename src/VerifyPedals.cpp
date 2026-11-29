@@ -1,0 +1,103 @@
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <cmath>
+#include <iostream>
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
+
+int main() {
+    juce::ScopedJuceInitialiser_GUI desktop;
+    const std::unique_ptr<juce::AudioProcessor> plugin(createPluginFilter());
+    if (plugin->acceptsMidi() || plugin->getTotalNumInputChannels()!=2) return 1;
+    auto prepare=[&] { plugin->prepareToPlay(48000,512); };
+    juce::AudioBuffer<float> audio(2,512);
+    juce::MidiBuffer midi;
+    auto fill=[&](int block) {
+        for (int i=0;i<audio.getNumSamples();++i) {
+            const auto x=float(0.38*std::sin((block*512+i)*0.038));
+            audio.setSample(0,i,x);
+            audio.setSample(1,i,x*0.7f);
+        }
+    };
+    prepare();
+    fill(0);
+    const float first=audio.getSample(0,27);
+    plugin->processBlock(audio,midi);
+    if (audio.getSample(0,27)!=first) return 2;
+    const auto parameters=plugin->getParameters();
+    for (int pedal=0;pedal<12;++pedal) {
+        auto* enable=parameters[pedal*3];
+        enable->setValueNotifyingHost(1);
+        prepare();
+        double change=0;
+        for (int block=0;block<55;++block) {
+            fill(block);
+            const auto source=audio.getSample(0,99);
+            plugin->processBlock(audio,midi);
+            const auto result=audio.getSample(0,99);
+            if (!std::isfinite(result)) return 3;
+            change+=std::abs(result-source);
+        }
+        if (change<0.05) return 4;
+        juce::MemoryBlock state;
+        plugin->getStateInformation(state);
+        enable->setValueNotifyingHost(0);
+        plugin->setStateInformation(state.getData(),int(state.getSize()));
+        if (enable->getValue()!=1) return 5;
+        enable->setValueNotifyingHost(0);
+    }
+    std::unique_ptr<juce::AudioProcessorEditor> editor(plugin->createEditor());
+    auto* view=editor->getChildComponent(0);
+    juce::ComboBox* presets=nullptr;
+    int visibleKnobs=0;
+    for (auto* child:view->getChildren()) {
+        if (auto* box=dynamic_cast<juce::ComboBox*>(child)) presets=box;
+        if (child->isVisible() && dynamic_cast<juce::Slider*>(child)) ++visibleKnobs;
+    }
+    if (!presets || presets->getNumItems()!=5 || visibleKnobs!=6) return 8;
+    presets->setSelectedId(4,juce::sendNotificationSync);
+    if (parameters[5*3]->getValue()!=1 || parameters[6*3]->getValue()!=1
+        || parameters[8*3]->getValue()!=1 || parameters[11*3]->getValue()!=1
+        || parameters[1*3]->getValue()!=0) return 9;
+    juce::MemoryBlock chain;
+    plugin->getStateInformation(chain);
+    const auto xml=juce::AudioProcessor::getXmlFromBinary(chain.getData(),int(chain.getSize()));
+    if (!xml || (xml->getStringAttribute("pedalOrder").getLargeIntValue()&0xffff)!=0xb865) return 10;
+    if (const auto file=juce::SystemStats::getEnvironmentVariable("BGP_PEDAL_PREVIEW",{}); file.isNotEmpty()) {
+        juce::File destination(file);
+        if (destination.existsAsFile()) destination.deleteFile();
+        auto stream=destination.createOutputStream();
+        if (!stream || !juce::PNGImageFormat().writeImageToStream(
+            editor->createComponentSnapshot(editor->getLocalBounds()),*stream)) return 11;
+    }
+    const auto source=juce::Desktop::getInstance().getMainMouseSource();
+    const juce::Point<float> start{28.0f,81.0f};
+    const juce::Point<float> end{float(28+3*((view->getWidth()-32)/12)),81.0f};
+    const auto now=juce::Time::getCurrentTime();
+    const auto event=[&](juce::Point<float> pos,bool dragged) {
+        return juce::MouseEvent(source,pos,juce::ModifierKeys::leftButtonModifier,
+                               0,0,0,0,0,view,view,now,pos==start ? pos : start,now,1,dragged);
+    };
+    view->mouseDown(event(start,false));
+    view->mouseDrag(event(end,true));
+    view->mouseUp(event(end,true));
+    plugin->getStateInformation(chain);
+    const auto reordered=juce::AudioProcessor::getXmlFromBinary(chain.getData(),int(chain.getSize()));
+    if (!reordered || (reordered->getStringAttribute("pedalOrder").getLargeIntValue()&0xffff)!=0x5b86) return 13;
+    presets->setSelectedId(1,juce::sendNotificationSync);
+    plugin->setStateInformation(chain.getData(),int(chain.getSize()));
+    juce::MemoryBlock restored;
+    plugin->getStateInformation(restored);
+    if (chain!=restored) return 12;
+    for (int i=0;i<12;++i) parameters[i*3]->setValueNotifyingHost(0);
+    auto layout=plugin->getBusesLayout();
+    layout.inputBuses.set(0,juce::AudioChannelSet::mono());
+    layout.outputBuses.set(0,juce::AudioChannelSet::mono());
+    if (!plugin->setBusesLayout(layout)) return 6;
+    prepare();
+    juce::AudioBuffer<float> mono(1,64);
+    mono.clear();
+    mono.setSample(0,3,0.25f);
+    plugin->processBlock(mono,midi);
+    if (mono.getSample(0,3)!=0.25f) return 7;
+    std::cout << "Verified mono and stereo, transparent bypass, all twelve effects and state recall\n";
+}
