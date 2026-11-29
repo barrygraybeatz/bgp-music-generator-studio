@@ -1642,10 +1642,12 @@ private:
         generate.setEnabled(tab!=15 && (tab!=4 || scope!=0));
         regenerate.setEnabled(regenerate.isEnabled() && (tab!=4 || scope!=0));
         variation.setEnabled(generate.isEnabled());
-        generate.setButtonText(tab==4 ? "GENERATE FLEX" : tab==5 ? "GENERATE TYPE BEAT" : scope==bgp::roleBit(bgp::drums) ? "GENERATE DRUMS"
+        generate.setButtonText(tab==6 ? "GENERATE BASSLINE/808" : tab==4 ? "GENERATE FLEX" : tab==5 ? "GENERATE TYPE BEAT" : scope==bgp::roleBit(bgp::drums) ? "GENERATE DRUMS"
             : scope==bgp::roleBit(bgp::percussion) ? "GENERATE PERCUSSION"
             : scope==bgp::roleBit(bgp::synth) ? "GENERATE SYNTH"
             : scope==bgp::allRoles ? "GENERATE FULL BEAT" : "GENERATE MIDI");
+        generate.setTooltip(tab==6 ? "Generate a bassline in the selected key and scale."
+                                   : "The gloves clash when a new pattern is generated.");
         setWorkspace(tab==12 ? 1 : (tab==8 || tab==9) ? 2 : tab==13 ? 3 : tab==16 ? 4 : tab==17 ? 5 : tab==14 ? 6 : tab==15 ? 7 : 0);
     }
     unsigned generationMask() const {
