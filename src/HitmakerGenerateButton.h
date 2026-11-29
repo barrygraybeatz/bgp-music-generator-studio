@@ -9,7 +9,17 @@ public:
     }
 
     void setGlove(juce::Image image) {
-        glove=std::move(image);
+        rightFacingGlove=std::move(image);
+        leftFacingGlove={};
+        if (rightFacingGlove.isValid()) {
+            const auto w=rightFacingGlove.getWidth(), h=rightFacingGlove.getHeight();
+            leftFacingGlove=juce::Image(juce::Image::ARGB,w,h,true);
+            const juce::Image::BitmapData source(rightFacingGlove,juce::Image::BitmapData::readOnly);
+            const juce::Image::BitmapData mirrored(leftFacingGlove,juce::Image::BitmapData::writeOnly);
+            for (int y=0;y<h;++y)
+                for (int x=0;x<w;++x)
+                    mirrored.setPixelColour(w-1-x,y,source.getPixelColour(x,y));
+        }
         repaint();
     }
 
@@ -42,7 +52,7 @@ public:
         }
         const auto centre = area.getCentreX();
         const auto width = std::min(area.getHeight()*0.98f,area.getWidth()*0.35f);
-        const auto aspect = glove.isValid() ? float(glove.getHeight())/glove.getWidth() : 0.65f;
+        const auto aspect = rightFacingGlove.isValid() ? float(rightFacingGlove.getHeight())/rightFacingGlove.getWidth() : 0.65f;
         const auto height = std::min(area.getHeight()*0.65f,width*aspect);
         const auto gloveWidth = height/aspect;
         const auto y = area.getHeight()*0.37f;
@@ -53,8 +63,8 @@ public:
         const auto separation = gloveWidth*(0.64f-0.145f*travel);
         if (started >= 0 && elapsed >= impactTime && elapsed < impactTime + 105)
             drawImpact(g,{centre,y},gloveWidth*0.54f,float((elapsed-impactTime)/105));
-        drawGlove(g,{centre-separation-gloveWidth*0.5f,y-height*0.5f,gloveWidth,height},false);
-        drawGlove(g,{centre+separation-gloveWidth*0.5f,y-height*0.5f,gloveWidth,height},true);
+        drawGlove(g,rightFacingGlove,{centre-separation-gloveWidth*0.5f,y-height*0.5f,gloveWidth,height});
+        drawGlove(g,leftFacingGlove,{centre+separation-gloveWidth*0.5f,y-height*0.5f,gloveWidth,height});
         const auto label = area.withTrimmedTop(area.getHeight()*0.72f).reduced(7,3);
         g.setColour(Colour(0xfffff3d8));
         g.setFont(FontOptions(jlimit(10.0f,30.0f,area.getHeight()*0.25f)).withStyle("Bold"));
@@ -64,7 +74,7 @@ public:
 private:
     static constexpr double impactTime = 112.0, duration = 310.0;
     double started = -1;
-    juce::Image glove;
+    juce::Image rightFacingGlove,leftFacingGlove;
 
     void timerCallback() override {
         if (juce::Time::getMillisecondCounterHiRes()-started >= duration) {
@@ -74,17 +84,12 @@ private:
         repaint();
     }
 
-    void drawGlove(juce::Graphics& g,juce::Rectangle<float> box,bool mirrored) const {
-        if (!glove.isValid()) return;
+    static void drawGlove(juce::Graphics& g,const juce::Image& image,juce::Rectangle<float> box) {
+        if (!image.isValid()) return;
         juce::Graphics::ScopedSaveState state(g);
         g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
-        const auto scaleX = box.getWidth()/glove.getWidth();
-        const auto scaleY = box.getHeight()/glove.getHeight();
-        const auto transform = mirrored
-            ? juce::AffineTransform(-scaleX,0,box.getRight(),0,scaleY,box.getY())
-            : juce::AffineTransform(scaleX,0,box.getX(),0,scaleY,box.getY());
         g.setOpacity(1.0f);
-        g.drawImageTransformed(glove,transform);
+        g.drawImage(image,box);
     }
 
     static void drawImpact(juce::Graphics& g,juce::Point<float> centre,float size,float progress) {
