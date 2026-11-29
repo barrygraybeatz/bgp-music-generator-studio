@@ -94,6 +94,7 @@ bool valid(const Settings& s) {
         && s.muted <= allRoles && s.solo <= allRoles
         && s.synthSound >= 0 && s.synthSound < int(synthPresetNames.size()) && s.synthVariation>=0 && s.synthVariation<16 && s.drive >= 0 && s.drive <= 100
         && s.tone >= 0 && s.tone <= 100
+        && s.drumSound>=0 && s.drumSound<4
         && s.drumDrive >= 0 && s.drumDrive <= 100 && s.drumTone >= 0 && s.drumTone <= 100
         && std::all_of(s.gain.begin(),s.gain.end(),[](int n) { return n >= 0 && n <= 150; })
         && std::all_of(s.pan.begin(),s.pan.end(),[](int n) { return n >= -100 && n <= 100; });
@@ -127,6 +128,7 @@ Pattern generate(const Settings& s) {
     const auto& scale = scales[s.scale];
     auto degree = [&](int d) { return s.key + scale[d % scale.size()] + 12 * (d / scale.size()); };
     std::mt19937 rhythm(s.seed ^ 0x7e32f4a1u);
+    std::mt19937 drumRandom(s.seed ^ 0x327fa931u);
     std::mt19937 expression(s.seed ^ 0xe5e0b611u);
     auto note = [&](int role, int step, int length, int pitch, int velocity) {
         if (!(s.mask & (1u << role))) return;
@@ -162,8 +164,6 @@ Pattern generate(const Settings& s) {
                 note(counter, start + step, 2, 72 + degree(root + 2), 63);
             if (step == 0 || step == 8 || (step == 14 && s.density > 70))
                 note(bass, start + step, step == 14 ? 2 : 5, 24 + degree(root), 100);
-            if (genre.kick && step % 2 == 0)
-                note(drums, start + step, 1, 42, step % 4 ? 59 : 79);
         }
         if (s.synthSound>=firstSequencePreset && s.synthSound<initPreset) {
             const auto& sequence=sequences[s.synthSound-firstSequencePreset];
@@ -173,17 +173,31 @@ Pattern generate(const Settings& s) {
             for (int step : {0,4,8,12})
                 note(synth,start+step,3,60+degree(root+(step/4)%3*2),64);
         }
-        // Keep the genre's main hits and use seeded accents on unoccupied steps.
-        const int drumAccent=1+2*int(rhythm()%8);
+        const unsigned kick=genre.kick ? genre.kick : s.mask==roleBit(drums) ? 0x0101u : 0u;
+        const unsigned snare=genre.snare ? genre.snare : s.mask==roleBit(drums) ? 0x1000u : 0u;
+        const unsigned variant=(s.seed+unsigned(bar))%4;
+        if (kick || snare) {
+            constexpr std::array<unsigned,4> hats{0x5555,0x1515,0x5511,0x2525};
+            for (int step=0;step<16;++step)
+                if (hats[variant] & (1u<<step))
+                    note(drums,start+step,1,42,step%4==0 ? 76 : 60);
+            const int extra=variant==0 ? 3 : variant==1 ? 7 : variant==2 ? 11 : 15;
+            constexpr int added[]{46,39,36,45};
+            note(drums,start+extra,1,added[variant],variant==2 ? 85 : 76);
+            if (bar%4==3 && variant>=2)
+                note(drums,start+13,1,37,67);
+            const int ghost=1+2*int(drumRandom()%8);
+            if (s.density>=50 && ghost!=extra && ((kick | snare) & (1u<<ghost))==0)
+                note(drums,start+ghost,1,s.complexity>=66 ? 37 : 36,54+int(drumRandom()%22));
+        }
+        (void)rhythm(); // Preserve the percussion engine's seeded sequence.
         const int percussionAccent=1+2*int(rhythm()%8);
-        if (genre.kick && !((genre.kick | genre.snare) & (1u << drumAccent)))
-            note(drums,start+drumAccent,1,42,58);
         if (genre.percussion && !(genre.percussion & (1u << percussionAccent)))
             note(percussion,start+percussionAccent,1,64,58);
         for (int step = 0; step < 16; ++step) {
             const unsigned bit = 1u << step;
-            if (genre.kick & bit) note(drums, start + step, 1, 36, 107);
-            if (genre.snare & bit) note(drums, start + step, 1, 38, 100);
+            if (kick & bit) note(drums, start + step, 1, 36, 107);
+            if (snare & bit) note(drums, start + step, 1, 38, 100);
             if (genre.percussion & bit) note(percussion, start + step, 1, 64, 67 + step);
         }
     }
@@ -247,11 +261,16 @@ int genreSynthPreset(int genre) {
 double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre, int sound, int variation) {
     constexpr double tau = 6.283185307179586;
     if (rhythmic(role)) {
-        double decay = pitch == 36 ? 19 : 38;
-        double noise = std::sin(tau * 11683 * age + 7 * std::sin(tau * 1379 * age));
-        double oscillator = pitch == 36
-            ? std::sin(tau * (48 * age + 3 * (1 - std::exp(-54 * age))))
-            : 0.75 * noise + 0.25 * std::sin(tau * (pitch == 38 ? 183 : 361) * age);
+        const int tone=role==drums ? std::clamp(sound,0,3) : 0;
+        const bool kick=pitch==36 || pitch==35;
+        const bool hat=pitch==42 || pitch==46 || pitch==49;
+        constexpr double kickPitch[]{48,40,58,51}, decayScale[]{1,0.76,1.49,1.11};
+        const double decay=(kick ? 19 : pitch==46 ? 14 : pitch==39 ? 26 : 38)*decayScale[tone];
+        const double noise=std::sin(tau*(11683+tone*1159)*age+7*std::sin(tau*(1379+tone*139)*age));
+        const double noiseMix=hat ? 0.94 : pitch==45 ? 0.34 : pitch==39 ? 0.88 : 0.75;
+        const double oscillator=kick
+            ? std::sin(tau*(kickPitch[tone]*age+3*(1-std::exp(-54*age))))
+            : noiseMix*noise+(1-noiseMix)*std::sin(tau*(pitch==38 ? 183+tone*24 : pitch==45 ? 137 : 361)*age);
         return 0.19 * velocity * std::exp(-decay * age) * oscillator;
     }
     static const auto frequencies = [] {
@@ -466,7 +485,7 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     const double step = rate * 15.0 / s.tempo;
     int frames = int(step * s.bars * 16) + rate / 4;
     if (kit) for (auto n : pattern) if (rhythmic(n.role))
-        if (const auto* sample = kit->forNote(n.pitch))
+        if (const auto* sample = n.role==drums && s.drumSound!=0 ? nullptr : kit->forNote(n.pitch))
             frames = std::max(frames, int(n.step * step + sample->mono.size() * rate / sample->rate) + 1);
     std::vector<std::array<float,2>> audio(frames);
     auto mix = mixFor(s);
@@ -476,13 +495,13 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     for (auto n : pattern) {
         const int onset = int(n.step * step);
         const double held = n.length * step / rate;
-        const auto* pad = kit && rhythmic(n.role) ? kit->forNote(n.pitch) : nullptr;
+        const auto* pad = kit && rhythmic(n.role) && (n.role!=drums || s.drumSound==0) ? kit->forNote(n.pitch) : nullptr;
         const double duration = pad ? pad->mono.size() / pad->rate : held + 0.21;
         const int end = std::min(frames, onset + int(duration * rate) + 1);
         for (int i = onset; i < end; ++i) {
             double age = double(i - onset) / rate;
             double sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
-                                : voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre,n.role==synth ? s.synthSound : s.sound, s.synthVariation);
+                                : voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre,n.role==synth ? s.synthSound : n.role==drums ? s.drumSound : s.sound, s.synthVariation);
             for (int channel = 0; channel < 2; ++channel) {
                 if (s.effects && n.role == synth) synthAudio[i][channel] += sample*mix[n.role][channel];
                 else if (s.drumEffects && n.role == drums) drumAudio[i][channel] += sample*mix[n.role][channel];

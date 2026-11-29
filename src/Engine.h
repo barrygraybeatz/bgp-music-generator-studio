@@ -25,6 +25,7 @@ struct Settings {
     int primaryStyle=0, secondaryStyle=1, styleBlend=0;
     int synthSound = 0, synthVariation = 0, drive = 35, tone = 58;
     bool effects = false;
+    int drumSound=0;
     int drumDrive = 35, drumTone = 75;
     bool drumEffects = false;
     std::array<int, tracks> gain{100,100,100,100,100,100,75};

@@ -52,6 +52,12 @@ QA tester bundle
    click Generate Full Beat, then click Play All.
    For the controls and workflow, see HITMAKER-Instruction-Sheet.pdf.
 
+   On Drum Gen, choose a genre and click Generate Drums again for another
+   groove. Tap the eight-lane sequencer to toggle steps, browse bars with
+   the Bar control, and click Play to hear the loop. Use Drum Sound to switch
+   between the loaded kit and three built-in tones. Load Kit switches back
+   to the selected factory kit. Export or drag MIDI into your DAW.
+
 6. PEDALBOARD
    Click PEDALBOARD in Studio to open the full effects view. Engage pedals
    individually and set their main knob and Mix. Use Previous 3 or Next 3

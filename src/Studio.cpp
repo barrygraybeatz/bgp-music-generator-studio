@@ -193,7 +193,7 @@ public:
             if (run) {
                 while (first < activeCount) {
                     auto n = active[first];
-                    const auto* pad = activeKit && bgp::rhythmic(n.role) ? activeKit->forNote(n.pitch) : nullptr;
+                    const auto* pad = activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
                     const auto duration = pad ? pad->mono.size() / pad->rate : n.length * stepSize / rate + 0.21;
                     if (frame < int64_t(n.step * stepSize + duration * rate)) break;
                     ++first;
@@ -204,10 +204,10 @@ public:
                     double released = std::max(0.0, age - n.length * stepSize / rate);
                     if (age < 0) break;
                     if (!(scope & bgp::roleBit(n.role))) continue;
-                    const auto* pad = activeKit && bgp::rhythmic(n.role) ? activeKit->forNote(n.pitch) : nullptr;
+                    const auto* pad = activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
                     if ((pad || released < 0.21) && (mix[n.role][0] || mix[n.role][1])) {
                         auto sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
-                                          : bgp::voice(n.role,n.pitch,age,released,n.velocity / 127.0,activeSettings.genre,n.role==bgp::synth ? activeSettings.synthSound : activeSettings.sound,activeSettings.synthVariation);
+                                          : bgp::voice(n.role,n.pitch,age,released,n.velocity / 127.0,activeSettings.genre,n.role==bgp::synth ? activeSettings.synthSound : n.role==bgp::drums ? activeSettings.drumSound : activeSettings.sound,activeSettings.synthVariation);
                         auto& bus=n.role==bgp::synth ? synthValue : n.role==bgp::drums ? drumValue : value;
                         bus[0] += sample * mix[n.role][0];
                         bus[1] += sample * mix[n.role][1];
@@ -230,10 +230,10 @@ public:
                 if (!key.held && (key.release += 1 / rate) >= 0.0625) key.velocity = 0;
             }
             if (previewing >= 0) {
-                const auto* pad = activeKit ? &activeKit->pads[size_t(previewing)] : nullptr;
+                const auto* pad = activeKit && activeSettings.drumSound==0 ? &activeKit->pads[size_t(previewing)] : nullptr;
                 if (pad && pad->mono.empty()) pad = nullptr;
                 const double signal = pad ? 0.25 * pad->at(previewAge)
-                    : bgp::voice(bgp::drums,bgp::Kit::notes[size_t(previewing)],previewAge,0,1);
+                    : bgp::voice(bgp::drums,bgp::Kit::notes[size_t(previewing)],previewAge,0,1,0,activeSettings.drumSound);
                 drumValue[0] += signal;
                 drumValue[1] += signal;
                 previewAge += 1 / rate;
@@ -272,6 +272,7 @@ public:
         XmlElement xml("BGPProject");
         xml.setAttribute("version", 1);
         xml.setAttribute("hostSync", hostSync.load());
+        xml.setAttribute("drumSound",saved.drumSound);
         xml.setAttribute("masterVolumeDb",double(masterVolume->get()));
         xml.setAttribute("libraryRoot", root.getFullPathName());
         xml.setAttribute("kitFolder", folder.getFullPathName());
@@ -337,6 +338,7 @@ public:
         restored.drive=xml->getIntAttribute("synthDrive",35);
         restored.tone=xml->getIntAttribute("synthTone",58);
         restored.drumEffects=xml->getBoolAttribute("drumEffects",false);
+        restored.drumSound=xml->getIntAttribute("drumSound",0);
         restored.drumDrive=xml->getIntAttribute("drumDrive",35);
         restored.drumTone=xml->getIntAttribute("drumTone",75);
         restored.length = xml->getIntAttribute("length",100);
@@ -622,9 +624,73 @@ private:
     bool dragged = false;
 };
 
+class DrumGrid final : public Component, private Timer {
+public:
+    explicit DrumGrid(Studio& owner) : studio(owner) { startTimerHz(24); }
+    int bar=0;
+    std::function<void()> beforeEdit;
+    void paint(Graphics& g) override {
+        const auto area=getLocalBounds();
+        const int labelWidth=jlimit(58,106,getWidth()/7);
+        const auto cellWidth=float(area.getWidth()-labelWidth)/bgp::stepsPerBar;
+        const auto rowHeight=float(area.getHeight()-19)/float(pitches.size());
+        const auto position=studio.cursor.load();
+        std::array<std::array<bool,bgp::stepsPerBar>,pitches.size()> active{};
+        for (const auto& note:studio.pattern) {
+            if (note.role!=bgp::drums || note.step/bgp::stepsPerBar!=bar) continue;
+            const auto lane=std::find(pitches.begin(),pitches.end(),note.pitch);
+            if (lane!=pitches.end()) active[size_t(lane-pitches.begin())][size_t(note.step%bgp::stepsPerBar)]=true;
+        }
+        g.setFont(FontOptions(12).withStyle("Bold"));
+        for (int step=0;step<bgp::stepsPerBar;++step) {
+            g.setColour(Colour(step%4==0 ? 0xfff4ce79 : 0xff9a8688));
+            g.drawText(String(step+1),Rectangle<float>(labelWidth+step*cellWidth,0,cellWidth,17),Justification::centred);
+        }
+        for (size_t lane=0;lane<pitches.size();++lane) {
+            const float y=19+float(lane)*rowHeight;
+            g.setColour(Colour(0xffddc49b));
+            g.drawFittedText(laneNames[lane],Rectangle<float>(3,y,float(labelWidth-7),rowHeight).getSmallestIntegerContainer(),
+                             Justification::centredLeft,1);
+            for (int step=0;step<bgp::stepsPerBar;++step) {
+                const Rectangle<float> cell(labelWidth+step*cellWidth,y,cellWidth,rowHeight);
+                g.setColour(Colour(active[lane][size_t(step)] ? 0xffa64228 : step%4==0 ? 0xff322631 : 0xff211a22));
+                g.fillRoundedRectangle(cell.reduced(2),3);
+                if (position==bar*bgp::stepsPerBar+step) {
+                    g.setColour(Colour(0xffefd281));
+                    g.drawRoundedRectangle(cell.reduced(2),3,1.5f);
+                }
+            }
+        }
+    }
+    void mouseDown(const MouseEvent& event) override {
+        const int labelWidth=jlimit(58,106,getWidth()/7);
+        if (event.x<labelWidth || event.y<19 || !getLocalBounds().contains(event.getPosition())
+            || getWidth()<=labelWidth || getHeight()<=19 || bar>=studio.settings.bars) return;
+        const auto lane=size_t((event.y-19)*int(pitches.size())/(getHeight()-19));
+        const int step=bar*bgp::stepsPerBar+(event.x-labelWidth)*bgp::stepsPerBar/(getWidth()-labelWidth);
+        const int pitch=pitches[lane];
+        auto& notes=studio.pattern;
+        const auto matches=[&](const auto& note) {
+            return note.role==bgp::drums && note.step==step && note.pitch==pitch;
+        };
+        const bool exists=std::any_of(notes.begin(),notes.end(),matches);
+        if (!exists && notes.size()>=maxNotes) return;
+        if (beforeEdit) beforeEdit();
+        if (exists) notes.erase(std::remove_if(notes.begin(),notes.end(),matches),notes.end());
+        else notes.push_back({step,1,pitch,94,bgp::drums});
+        studio.publish();
+        repaint();
+    }
+private:
+    void timerCallback() override { if (isShowing()) repaint(); }
+    inline static constexpr std::array<int,8> pitches{36,38,39,42,46,45,37,49};
+    inline static constexpr std::array<const char*,8> laneNames{"Kick","Snare","Clap","Closed Hat","Open Hat","Tom","Rim","Cymbal"};
+    Studio& studio;
+};
+
 class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, private ListBoxModel {
 public:
-    explicit Editor(Studio& p) : AudioProcessorEditor(p), pedalView(p.pedalboard,true), studio(p), roll(p) {
+    explicit Editor(Studio& p) : AudioProcessorEditor(p), pedalView(p.pedalboard,true), studio(p), roll(p), drumGrid(p) {
         setLookAndFeel(&look);
         masthead = ImageCache::getFromMemory(HitmakerArtwork::hitmakermasthead_png,
                                              HitmakerArtwork::hitmakermasthead_pngSize);
@@ -798,14 +864,21 @@ public:
             String error;
             if (auto loaded = studio.library.readKit(item.directory,error)) {
                 studio.selectedKit = std::move(loaded);
+                studio.settings.drumSound=0;
+                drumSounds.setSelectedId(1,dontSendNotification);
+                studio.publish(false);
                 studio.kitFolder = item.directory;
                 studio.customSamples = {};
                 studio.publishKit();
                 libraryStatus.setText("Loaded " + item.name,dontSendNotification);
+                status.setText("Drum kit: "+item.name,dontSendNotification);
                 repaint();
             } else libraryStatus.setText(error,dontSendNotification);
         };
         clearKit.onClick = [this] {
+            studio.settings.drumSound=0;
+            drumSounds.setSelectedId(1,dontSendNotification);
+            studio.publish(false);
             studio.selectedKit.reset();
             studio.kitFolder = File{};
             studio.customSamples = {};
@@ -814,6 +887,29 @@ public:
             repaint();
         };
         samplePad.onChange = [this] { repaint(); };
+        addChildComponent(drumSounds);
+        addChildComponent(drumGrid);
+        drumGrid.setName("Drum Sequencer");
+        addChildComponent(drumBar);
+        drumBar.setName("Drum Grid Bar");
+        drumBar.setSliderStyle(Slider::IncDecButtons);
+        drumBar.setTextBoxStyle(Slider::TextBoxLeft,false,72,24);
+        drumBar.setTextValueSuffix(" / bar");
+        drumBar.onValueChange=[this] {
+            drumGrid.bar=int(drumBar.getValue())-1;
+            drumGrid.repaint();
+        };
+        drumGrid.beforeEdit=[this] { checkpoint(); };
+        drumSounds.setName("Drum Sound");
+        drumSounds.setTooltip("Choose a drum tone separately from Generate Drums.");
+        drumSounds.addItemList({"Loaded Kit / Stock","Deep & Warm","Tight & Bright","Punchy & Dry"},1);
+        drumSounds.onChange=[this] {
+            if (drumSounds.getSelectedId()==0) return;
+            checkpoint();
+            studio.settings.drumSound=drumSounds.getSelectedId()-1;
+            studio.publish(false);
+            status.setText("Drum sound: "+drumSounds.getText(),dontSendNotification);
+        };
         preview.onClick = [this] { triggerPad(samplePad.getSelectedId() - 1); };
         importSample.onClick = [this] { chooseSample(); };
         if (studio.libraryRoot==File{}) {
@@ -1037,6 +1133,10 @@ public:
             caption(g,"SECONDARY",{630,550,119,38},16);
             caption(g,"BLEND",{1009,550,112,38},16);
         }
+        if (workspace==8) {
+            caption(g,"DRUM SEQUENCER",{247,504,410,34},21,Justification::centredLeft);
+            caption(g,"BAR",{1252,508,67,29},14);
+        }
         if (workspace==7) {
             caption(g,"SCALE & THEORY",{244,514,1322,40},30);
             caption(g,key.getText()+" "+scale.getText()+"  •  Tap notes to audition",
@@ -1117,6 +1217,13 @@ public:
         put(playAll,1376,428,195,25);
         put(synthPatch,1016,506,172,32); put(synthRegen,1195,506,180,32);
         put(genreSynthPreset,1016,433,155,24);
+        put(drumSounds,1016,431,230,28);
+        put(drumBar,1320,508,245,29);
+        put(drumGrid,248,549,1324,330);
+        if (workspace==8) {
+            put(factoryKit,705,508,366,29);
+            put(loadKit,1078,508,144,29);
+        }
         put(effectEnable,265,570,250,38);
         put(effectDrive,265,650,150,134); put(effectTone,445,650,150,134);
         put(drumEffectEnable,792,570,250,38); put(auditionDrums,1060,570,167,38);
@@ -1373,7 +1480,7 @@ private:
             : scope==bgp::roleBit(bgp::percussion) ? "GENERATE PERCUSSION"
             : scope==bgp::roleBit(bgp::synth) ? "GENERATE SYNTH"
             : scope==bgp::allRoles ? "GENERATE FULL BEAT" : "GENERATE MIDI");
-        setWorkspace(tab==12 ? 1 : tab==8 ? 2 : tab==13 ? 3 : tab==16 ? 4 : tab==17 ? 5 : tab==14 ? 6 : tab==15 ? 7 : 0);
+        setWorkspace(tab==9 ? 8 : tab==12 ? 1 : tab==8 ? 2 : tab==13 ? 3 : tab==16 ? 4 : tab==17 ? 5 : tab==14 ? 6 : tab==15 ? 7 : 0);
     }
     unsigned generationMask() const {
         const unsigned masks[]{bgp::midiRoles,1,2,7,8,16,32};
@@ -1458,8 +1565,11 @@ private:
         const auto available=size_t(maxNotes)-fullPattern.size();
         fullPattern.insert(fullPattern.end(),generated.begin(),generated.begin()+std::min(available,generated.size()));
         studio.publish();
-        if (referenceRole>=0 || hasOtherParts || activeTab==5) syncSettings();
+        if (referenceRole>=0 || hasOtherParts || activeTab==5 || activeTab==9) syncSettings();
         generate.hit();
+        if (s.mask==bgp::roleBit(bgp::drums))
+            status.setText("New drum pattern • "+drumSounds.getText(),dontSendNotification);
+        drumGrid.repaint();
         roll.repaint();
         repaint();
     }
@@ -1495,7 +1605,8 @@ private:
                rescan{"Rescan"}, verify{"Verify Selected"}, loadKit{"Load Kit"}, clearKit{"Built-in Drums"},
                importSample{"Import WAV / AIFF"}, preview{"Preview Pad"};
     Label libraryTitle, libraryStatus;
-    ComboBox factoryKit, samplePad;
+    ComboBox factoryKit, samplePad, drumSounds;
+    Slider drumBar;
     std::vector<bgp::LibraryKit> kits;
     int workspace = 0;
     bool installingFactory=false;
@@ -1553,13 +1664,18 @@ private:
                 component->setVisible(page == 3);
         for (auto* component : std::initializer_list<Component*>{&libraryTitle,&libraryStatus,&samplePad,&preview})
             component->setVisible(page == 1 || page == 2);
-        for (auto* component : std::initializer_list<Component*>{&installLibrary,&downloadLibrary,&location,&rescan,&verify,&factoryKit,&loadKit,&clearKit})
+        for (auto* component : std::initializer_list<Component*>{&installLibrary,&downloadLibrary,&location,&rescan,&verify,&clearKit})
             component->setVisible(page == 1);
+        factoryKit.setVisible(page==1 || page==8);
+        loadKit.setVisible(page==1 || page==8);
         for (auto* component : std::initializer_list<Component*>{&synthPatch,&synthRegen,&genreSynthPreset})
             component->setVisible(page==5);
         for (auto* component : std::initializer_list<Component*>{&effectEnable,&effectDrive,&effectTone,
              &drumEffectEnable,&drumEffectDrive,&drumEffectTone,&auditionDrums})
             component->setVisible(page==6);
+        drumSounds.setVisible(activeTab==8 || activeTab==9);
+        drumGrid.setVisible(page==8);
+        drumBar.setVisible(page==8);
         importSample.setVisible(page == 2);
         for (auto& pad : pads) pad.setVisible(page == 2);
         installPrompt.setVisible(activeTab==0 && kits.empty());
@@ -1595,6 +1711,7 @@ private:
     void scanLibrary() {
         kits = studio.libraryRoot.isDirectory() ? bgp::Library::scan(studio.libraryRoot) : std::vector<bgp::LibraryKit>{};
         factoryKit.clear(dontSendNotification);
+        factoryKit.setTextWhenNothingSelected(kits.empty() ? "Install kits in Library" : "Choose a factory kit");
         int index = 1;
         int selected = 0;
         for (const auto& kit : kits) {
@@ -1697,6 +1814,9 @@ private:
             if (!studio.selectedKit) studio.selectedKit = std::make_unique<bgp::Kit>();
             studio.selectedKit->pads[size_t(pad)] = std::move(result);
             studio.customSamples[size_t(pad)] = file;
+            studio.settings.drumSound=0;
+            drumSounds.setSelectedId(1,dontSendNotification);
+            studio.publish(false);
             studio.publishKit();
             libraryStatus.setText("Imported " + file.getFileName(),dontSendNotification);
             repaint();
@@ -1741,6 +1861,11 @@ private:
         effectEnable.setToggleState(settings.effects,dontSendNotification);
         effectDrive.setValue(settings.drive,dontSendNotification);
         effectTone.setValue(settings.tone,dontSendNotification);
+        drumSounds.setSelectedId(settings.drumSound+1,dontSendNotification);
+        drumBar.setRange(1,settings.bars,1);
+        drumBar.setValue(jlimit(1,settings.bars,drumGrid.bar+1),dontSendNotification);
+        drumGrid.bar=int(drumBar.getValue())-1;
+        drumGrid.repaint();
         drumEffectEnable.setToggleState(settings.drumEffects,dontSendNotification);
         drumEffectDrive.setValue(settings.drumDrive,dontSendNotification);
         drumEffectTone.setValue(settings.drumTone,dontSendNotification);
@@ -1806,6 +1931,7 @@ private:
     }
     Studio& studio;
     Roll roll;
+    DrumGrid drumGrid;
     bgp::HitmakerGenerateButton generate;
     TextButton play{"Play"}, stop{"Stop"}, save{"Save"},
                load{"Load"}, wave{"EXPORT WAV"}, undo{"Undo"}, redo{"Redo"};

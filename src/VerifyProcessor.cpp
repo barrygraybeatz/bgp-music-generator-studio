@@ -389,6 +389,35 @@ int main() {
         return stream && juce::PNGImageFormat().writeImageToStream(
             routedEditor->createComponentSnapshot(routedEditor->getLocalBounds()),*stream);
     };
+    if (!routeClick("DRUM GEN")) return 109;
+    const auto drumMask=bgp::roleBit(bgp::drums);
+    const auto baselineDrums=arrangement();
+    auto previous=section(*baselineDrums,drumMask);
+    for (int i=0;i<5;++i) {
+        if (!routeClick("GENERATE DRUMS")) return 110;
+        const auto updated=arrangement();
+        const auto pattern=section(*updated,drumMask);
+        if (pattern.isEmpty() || pattern==previous
+            || section(*updated,bgp::allRoles & ~drumMask)!=section(*baselineDrums,bgp::allRoles & ~drumMask))
+            return 111;
+        previous=pattern;
+    }
+    juce::ComboBox* drumSound=nullptr;
+    juce::Component* drumGrid=nullptr;
+    for (auto* member:routedEditor->getChildren()) {
+        if (member->getName()=="Drum Sound") drumSound=dynamic_cast<juce::ComboBox*>(member);
+        if (member->getName()=="Drum Sequencer") drumGrid=member;
+    }
+    if (!drumSound || !drumGrid || !drumGrid->isVisible()) return 112;
+    drumSound->setSelectedId(2,juce::sendNotificationSync);
+    const auto soundChange=arrangement();
+    if (soundChange->getIntAttribute("drumSound")!=1 || section(*soundChange,drumMask)!=previous) return 113;
+    const auto time=juce::Time::getCurrentTime();
+    const juce::Point<float> cell{float(drumGrid->getWidth()-6),float(drumGrid->getHeight()-6)};
+    drumGrid->mouseDown(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),
+        cell,juce::ModifierKeys::leftButtonModifier,0,0,0,0,0,drumGrid,drumGrid,time,cell,time,1,false));
+    if (section(*arrangement(),drumMask)==previous || !routeClick("Undo")
+        || section(*arrangement(),drumMask)!=previous || !shot("drum-sequencer.png")) return 114;
     const char* generators[]{"CHORDS","MELODY","HYBRID"};
     const char* firstShots[]{"chords-first.png","melody-first.png","hybrid-first.png"};
     const char* secondShots[]{"chords-variation.png","melody-variation.png","hybrid-variation.png"};

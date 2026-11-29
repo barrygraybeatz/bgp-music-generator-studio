@@ -51,6 +51,14 @@ int main(int argc, char** argv) {
             || std::any_of(next.begin(), next.end(), [role](const auto& note) { return note.role != role; }))
             return 9;
     }
+    for (int tone=1;tone<4;++tone) {
+        double difference=0;
+        for (int i=1;i<512;++i) {
+            const double age=i/48000.0;
+            difference+=std::abs(voice(drums,36,age,0,0.8,0,tone)-voice(drums,36,age,0,0.8,0,0));
+        }
+        if (difference<1.0) return 17;
+    }
     std::cout << "Independent drum and percussion seed variation verified\n";
     std::array<int,synthCategoryNames.size()> categories{};
     for (int patch=0;patch<int(synthPresetNames.size());++patch) {
