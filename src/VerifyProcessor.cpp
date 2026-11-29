@@ -483,6 +483,21 @@ int main() {
         || section(*tripletPattern,bgp::roleBit(bgp::drums))==section(*revisedLane,bgp::roleBit(bgp::drums))
         || !routeClick("Undo")) return 134;
     if (!routeClick("DRUM MACHINE")) return 122;
+    const char* padLabels[]{"1  Kick","4  Closed Hat","13  Cowbell","16  808"};
+    std::array<juce::Rectangle<int>,4> corners;
+    int padCount=0;
+    for (auto* child:routedEditor->getChildren()) {
+        auto* pad=dynamic_cast<juce::TextButton*>(child);
+        if (!pad || !pad->isVisible() || !pad->getTooltip().startsWith("Play pad ")) continue;
+        ++padCount;
+        if (pad->getWidth()!=pad->getHeight()) return 135;
+        for (size_t i=0;i<corners.size();++i)
+            if (pad->getButtonText()==padLabels[i]) corners[i]=pad->getBounds();
+    }
+    if (padCount!=16 || corners[0].isEmpty() || corners[3].isEmpty()
+        || corners[0].getY()!=corners[1].getY() || corners[2].getY()!=corners[3].getY()
+        || corners[0].getX()!=corners[2].getX() || corners[1].getX()!=corners[3].getX()
+        || corners[0].getY()<=corners[2].getY() || corners[0].getX()>=corners[1].getX()) return 136;
     hatVoice->setSelectedId(3,juce::sendNotificationSync);
     hatRhythm->setSelectedId(6,juce::sendNotificationSync);
     if (!routeClick("Generate Hi-Hats") || !shot("drum-machine-triplets.png")) return 123;

@@ -629,6 +629,36 @@ private:
     bool dragged = false;
 };
 
+class DrumPad final : public TextButton {
+public:
+    int number=0;
+    String voice;
+    bool selected=false;
+    void paintButton(Graphics& g,bool hover,bool down) override {
+        const bool hit=down || getToggleState();
+        const auto shell=getLocalBounds().toFloat().reduced(1.5f);
+        const auto surface=shell.reduced(4.0f);
+        g.setColour(Colour(0xff09070a));
+        g.fillRoundedRectangle(shell,7);
+        g.setColour(Colour(hit ? 0xffffbf69 : selected ? 0xffbc985b : 0xff62504a));
+        g.drawRoundedRectangle(shell.reduced(0.5f),7,hit ? 2.5f : 1.f);
+        const auto top=Colour(hit ? 0xffd84a32 : hover ? 0xff584047 : 0xff373036);
+        const auto bottom=Colour(hit ? 0xff771d17 : 0xff211c24);
+        g.setGradientFill(ColourGradient(top,surface.getTopLeft(),bottom,surface.getBottomLeft(),false));
+        g.fillRoundedRectangle(surface,5);
+        g.setColour(Colour(hit ? 0xffffcc78 : 0xff867169));
+        g.drawRoundedRectangle(surface,5,1.f);
+        auto text=surface.reduced(5).getSmallestIntegerContainer();
+        g.setFont(FontOptions(jlimit(7.f,13.f,surface.getHeight()*0.18f)).withStyle("Bold"));
+        g.setColour(Colour(hit ? 0xffffedc5 : 0xffd8ab65));
+        g.drawText(String(number).paddedLeft('0',2),text.removeFromTop(jlimit(10,text.getHeight(),int(surface.getHeight()*0.27f))),
+                   Justification::centredLeft);
+        g.setFont(FontOptions(jlimit(7.f,14.f,surface.getHeight()*0.19f)).withStyle("Bold"));
+        g.setColour(Colour(0xffffedcc));
+        g.drawFittedText(voice,text.reduced(1,0),Justification::centred,2);
+    }
+};
+
 class DrumGrid final : public Component, private Timer {
 public:
     explicit DrumGrid(Studio& owner,bool hatsOnly=false) : studio(owner),hatsOnly(hatsOnly) {
@@ -889,8 +919,9 @@ public:
         for (int i = 0; i < 16; ++i) {
             auto& pad = pads[i];
             pad.setButtonText(String(i + 1) + "  " + padNames[i]);
-            pad.setColour(TextButton::buttonColourId,Colour(i==3 || i==4 ? 0xff53322e : 0xff292327));
-            pad.setColour(TextButton::buttonOnColourId,Colour(0xff790c09));
+            pad.number=i+1;
+            pad.voice=padNames[i];
+            pad.setTooltip("Play pad "+String(i+1)+" or drop a WAV / AIFF sample here.");
             pad.onClick = [this,i] { samplePad.setSelectedId(i + 1); triggerPad(i); };
             addChildComponent(pad);
             samplePad.addItem(padNames[i], i + 1);
@@ -945,7 +976,14 @@ public:
             libraryStatus.setText("Using built-in drum synthesis.",dontSendNotification);
             repaint();
         };
-        samplePad.onChange = [this] { repaint(); };
+        samplePad.onChange = [this] {
+            for (size_t i=0;i<pads.size();++i) {
+                pads[i].selected=samplePad.getSelectedId()==int(i)+1;
+                pads[i].repaint();
+            }
+            repaint();
+        };
+        pads.front().selected=true;
         addChildComponent(drumSounds);
         addChildComponent(drumGrid);
         addChildComponent(hatGrid);
@@ -1230,9 +1268,11 @@ public:
             caption(g,"BLEND",{1009,550,112,38},16);
         }
         if (workspace==2) {
-            panel(g,{243,616,595,267});
-            panel(g,{849,616,725,267});
-            caption(g,"HI-HAT SEQUENCER",{865,621,350,28},18,Justification::centredLeft);
+            panel(g,{243,509,371,374});
+            panel(g,{626,509,948,104});
+            panel(g,{626,620,948,263});
+            caption(g,"PAD BANK",{258,515,260,26},17,Justification::centredLeft);
+            caption(g,"HI-HAT SEQUENCER",{643,626,375,28},18,Justification::centredLeft);
             caption(g,"BAR",{1326,623,71,26},14);
         }
         if (workspace==8) {
@@ -1324,10 +1364,10 @@ public:
         put(drumBar,1320,508,245,29);
         put(drumGrid,248,549,1324,330);
         if (workspace==2) {
-            put(hatVoice,863,662,209,30);
-            put(hatRhythm,1082,662,219,30);
-            put(generateHats,1311,662,250,30);
-            put(hatGrid,864,705,696,162);
+            put(hatVoice,643,662,241,30);
+            put(hatRhythm,895,662,271,30);
+            put(generateHats,1177,662,383,30);
+            put(hatGrid,641,705,919,162);
             put(drumBar,1399,620,161,30);
         }
         if (workspace==8) {
@@ -1709,7 +1749,7 @@ private:
         generatePattern(1,roles[jlimit(0,2,sampleTarget.getSelectedId()-1)]);
     }
     const std::array<const char*,16> padNames{"Kick","Snare","Clap","Closed Hat","Open Hat","Cymbal","Low Tom","High Tom","Rim","Shaker","Congas","Bongo","Cowbell","Clave","Woodblock","808"};
-    std::array<TextButton,16> pads;
+    std::array<DrumPad,16> pads;
     TextButton installLibrary{"Install Factory Sounds"}, installPrompt{"Install factory sounds?"},
                downloadLibrary{"Download Factory Kits"}, location{"Locate / Change"},
                rescan{"Rescan"}, verify{"Verify Selected"}, loadKit{"Load Kit"}, clearKit{"Built-in Drums"},
@@ -1795,38 +1835,41 @@ private:
         importSample.setVisible(page == 2);
         for (auto& pad : pads) pad.setVisible(page == 2);
         installPrompt.setVisible(activeTab==0 && kits.empty());
-        libraryTitle.setText(page == 1 ? "Factory drum kits" : "Sixteen sample pads",dontSendNotification);
+        libraryTitle.setText(page == 1 ? "Factory drum kits" : "Pad sampler",dontSendNotification);
         resized();
         repaint();
     }
     void layoutLibrary(Rectangle<int> area) {
-        libraryTitle.setBounds(area.removeFromTop(36));
-        auto row = area.removeFromTop(36);
-        if (workspace == 1) {
-            installLibrary.setBounds(row.removeFromLeft(190).reduced(2));
-            downloadLibrary.setBounds(row.removeFromLeft(176).reduced(2));
-            for (auto* control : {&location,&rescan,&verify,&loadKit,&clearKit})
-                control->setBounds(row.removeFromLeft(128).reduced(2));
-            factoryKit.setBounds(area.removeFromTop(36).reduced(2));
-        } else {
-            importSample.setBounds(row.removeFromLeft(150).reduced(2));
+        if (workspace==2) {
+            libraryTitle.setBounds(scaled({641,514,349,24}));
+            importSample.setBounds(scaled({641,541,181,30}));
+            samplePad.setBounds(scaled({833,541,185,30}));
+            preview.setBounds(scaled({1029,541,104,30}));
+            libraryStatus.setBounds(scaled({1144,538,415,34}));
+            waveform=scaled({641,578,918,29});
+            const auto padsArea=scaled({253,547,351,329});
+            const int pitch=std::min(padsArea.getWidth(),padsArea.getHeight())/4;
+            const auto bank=padsArea.withSizeKeepingCentre(pitch*4,pitch*4);
+            const int gap=std::max(2,pitch/16);
+            for (int i=0;i<16;++i) {
+                const int x=bank.getX()+(i%4)*pitch;
+                const int y=bank.getY()+(3-i/4)*pitch;
+                pads[size_t(i)].setBounds(Rectangle<int>(x,y,pitch,pitch).reduced(gap));
+            }
+            return;
         }
-        if (workspace == 1) row = area.removeFromTop(36);
+        libraryTitle.setBounds(area.removeFromTop(36));
+        auto row=area.removeFromTop(36);
+        installLibrary.setBounds(row.removeFromLeft(190).reduced(2));
+        downloadLibrary.setBounds(row.removeFromLeft(176).reduced(2));
+        for (auto* control:{&location,&rescan,&verify,&loadKit,&clearKit})
+            control->setBounds(row.removeFromLeft(128).reduced(2));
+        factoryKit.setBounds(area.removeFromTop(36).reduced(2));
+        row=area.removeFromTop(36);
         samplePad.setBounds(row.removeFromLeft(130).reduced(2));
         preview.setBounds(row.removeFromLeft(90).reduced(2));
-        if (workspace==2) {
-            libraryStatus.setBounds(row.reduced(4));
-            waveform=scaled({244,580,1327,30});
-            auto padsArea=scaled({251,629,579,242});
-            for (int y=0;y<4;++y) {
-                auto padRow=padsArea.removeFromTop(padsArea.getHeight()/(4-y));
-                for (int x=0;x<4;++x)
-                    pads[y*4+x].setBounds(padRow.removeFromLeft(padRow.getWidth()/(4-x)).reduced(4));
-            }
-        } else {
-            libraryStatus.setBounds(area.removeFromTop(32));
-            waveform=area.removeFromTop(76).reduced(4);
-        }
+        libraryStatus.setBounds(area.removeFromTop(32));
+        waveform=area.removeFromTop(76).reduced(4);
     }
     void generateIndividualDrum(int pitch,const char* name,bgp::HatRhythm rhythm) {
         auto settings=studio.settings;

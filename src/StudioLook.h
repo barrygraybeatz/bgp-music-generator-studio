@@ -76,6 +76,12 @@ public:
         g.drawRoundedRectangle(box,radius,width);
     }
     void drawButtonText(juce::Graphics& g,juce::TextButton& button,bool highlighted,bool down) override {
+        if (button.getButtonText()=="GEN") {
+            g.setColour(juce::Colour(0xffffedcc));
+            g.setFont(juce::FontOptions(juce::jlimit(8.f,13.f,button.getHeight()*0.36f)).withStyle("Bold"));
+            g.drawFittedText("GEN",button.getLocalBounds().reduced(3),juce::Justification::centred,1);
+            return;
+        }
         if (button.getButtonText() != "GENERATE MIDI") {
             LookAndFeel_V4::drawButtonText(g,button,highlighted,down);
             return;
