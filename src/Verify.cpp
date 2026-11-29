@@ -92,17 +92,32 @@ int main(int argc, char** argv) {
         for (int v=0;v<4;++v) {
             const auto voice=HatVoice(v);
             std::set<std::set<int>> rhythms;
-            for (int r=0;r<5;++r) {
+            for (int r=0;r<=int(HatRhythm::triplets);++r) {
                 auto notes=generateHats(hats,voice,HatRhythm(r));
                 std::set<int> steps,pitches;
                 for (const auto& hit:notes) {
                     if (!valid(hats,hit) || hit.role!=drums || !matchesHatVoice(hit.pitch,voice)
-                        || !steps.insert(hit.step).second) return 22;
+                        || !steps.insert(hit.startTick()).second) return 22;
                     pitches.insert(hit.pitch);
                 }
                 if (pitches.size()!=size_t(v==3 ? 3 : 1) || !rhythms.insert(steps).second) return 23;
             }
         }
+    }
+    {
+        Settings kit;
+        kit.drumTriplets=true;
+        kit.swing=99;
+        kit.mask=roleBit(drums);
+        const auto pattern=generate(kit);
+        int hats=0,kicks=0,snares=0;
+        for (const auto& hit:pattern) {
+            if (!valid(kit,hit)) return 24;
+            if (hit.pitch==42 && hit.startTick()!=hats++*ticksPerTriplet) return 25;
+            if (hit.pitch==36) ++kicks;
+            if (hit.pitch==38) ++snares;
+        }
+        if (hats!=kit.bars*12 || kicks==0 || snares==0) return 26;
     }
     for (int tone=1;tone<4;++tone) {
         double difference=0;

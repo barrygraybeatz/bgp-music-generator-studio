@@ -68,6 +68,12 @@ QA tester bundle
    hat lane across the beat. Alternating Hats replaces all three hat lanes.
    Use the Bar selector and grid to edit individual steps.
 
+   In Drum Gen or Light Beat, turn on Triplet Hats before generating for
+   three evenly spaced hits per beat above the genre's kick and snare.
+   In Drum Machine, choose Eighth-note Triplets to regenerate only the
+   selected hi-hat lanes. Hat rows marked with a 3 use three cells per beat.
+   MIDI and WAV export preserve the off-grid timings.
+
 6. PEDALBOARD
    Click PEDALBOARD in Studio to open the full effects view. Engage pedals
    individually and set their main knob and Mix. Use Previous 3 or Next 3

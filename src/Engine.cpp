@@ -101,7 +101,9 @@ bool valid(const Settings& s) {
 }
 bool valid(const Settings& s, const Note& n) {
     return n.step >= 0 && n.step < s.bars * 16 && n.length > 0
-        && n.length <= s.bars * 16 - n.step && n.pitch >= 0 && n.pitch <= 127
+        && n.length <= s.bars * 16 - n.step && n.tickOffset>=0 && n.tickOffset<ticksPerStep
+        && (n.tickOffset==0 || (n.role==drums && n.endTick()<=s.bars*ticksPerBar))
+        && n.pitch >= 0 && n.pitch <= 127
         && n.velocity >= 1 && n.velocity <= 127 && n.role >= 0 && n.role < tracks;
 }
 namespace {
@@ -130,7 +132,7 @@ bool matchesHatVoice(int pitch,HatVoice voice) {
 }
 
 Pattern generateHats(const Settings& s,HatVoice voice,HatRhythm rhythm) {
-    if (!valid(s) || int(voice)<0 || int(voice)>3 || int(rhythm)<0 || int(rhythm)>4) return {};
+    if (!valid(s) || int(voice)<0 || int(voice)>3 || int(rhythm)<0 || int(rhythm)>int(HatRhythm::triplets)) return {};
     constexpr int pitches[]{42,46,44};
     constexpr unsigned masks[][4]{
         {0x5555,0x5555,0x5555,0x5555},
@@ -141,6 +143,16 @@ Pattern generateHats(const Settings& s,HatVoice voice,HatRhythm rhythm) {
     };
     Pattern result;
     result.reserve(size_t(s.bars*stepsPerBar));
+    if (rhythm==HatRhythm::triplets) {
+        for (int bar=0;bar<s.bars;++bar)
+            for (int hit=0;hit<12;++hit) {
+                const int tick=bar*ticksPerBar+hit*ticksPerTriplet;
+                const int kind=voice==HatVoice::alternating ? hit%3 : int(voice);
+                const int velocity=std::clamp((hit%3==0 ? 88 : hit%3==1 ? 58 : 70)*s.velocity/100,1,127);
+                result.push_back({tick/ticksPerStep,1,pitches[kind],velocity,drums,tick%ticksPerStep});
+            }
+        return result;
+    }
     for (int bar=0;bar<s.bars;++bar) {
         const auto pulse=masks[int(rhythm)][(s.seed+unsigned(bar))%4];
         int previous=-1, hit=0;
@@ -208,6 +220,11 @@ Pattern generate(const Settings& s) {
     const auto& progression = progressions[(genre.progression+ s.seed%16)%16];
     const int complexity=s.complexity<0 ? s.density : s.complexity;
     const int density=std::clamp(s.density+genre.melodyBias,0,100);
+    if (s.drumTriplets && (s.mask & roleBit(drums))
+        && (genre.kick || genre.snare || s.mask==roleBit(drums))) {
+        auto triplets=generateHats(s,HatVoice::closed,HatRhythm::triplets);
+        out.insert(out.end(),triplets.begin(),triplets.end());
+    }
     for (int bar = 0; bar < s.bars; ++bar) {
         const int start=bar*stepsPerBar;
         const unsigned phraseBar=(phrase+(bar%4==3 ? 3u : 0u))%8;
@@ -267,19 +284,24 @@ Pattern generate(const Settings& s) {
         }
         const unsigned kick=genre.kick ? genre.kick : s.mask==roleBit(drums) ? 0x0101u : 0u;
         const unsigned snare=genre.snare ? genre.snare : s.mask==roleBit(drums) ? 0x1000u : 0u;
-        const unsigned variant=(s.seed+unsigned(bar))%4;
+        const unsigned variant=(s.seed+(bar%4==3 ? 1u : 0u))%4;
         if (kick || snare) {
-            constexpr std::array<unsigned,4> hats{0x5555,0x1515,0x5511,0x2525};
-            for (int step=0;step<16;++step)
-                if (hats[variant] & (1u<<step))
-                    note(drums,start+step,1,42,step%4==0 ? 76 : 60);
-            const int extra=variant==0 ? 3 : variant==1 ? 7 : variant==2 ? 11 : 15;
-            constexpr int added[]{46,39,36,45};
-            note(drums,start+extra,1,added[variant],variant==2 ? 85 : 76);
+            if (!s.drumTriplets) {
+                constexpr std::array<unsigned,4> hats{0x5555,0x1515,0x5511,0x2525};
+                for (int step=0;step<stepsPerBar;++step)
+                    if (hats[variant] & (1u<<step))
+                        note(drums,start+step,1,42,step%4==0 ? 76 : 60);
+                if (bar%4==3 && (variant==0 || variant==2))
+                    note(drums,start+(variant==0 ? 11 : 15),1,46,71);
+            }
+            if (variant==1 && !(snare & 0x0080u))
+                note(drums,start+7,1,39,69);
+            if (variant==2 && !(kick & 0x0800u))
+                note(drums,start+11,1,36,85);
             if (bar%4==3 && variant>=2)
-                note(drums,start+13,1,37,67);
+                note(drums,start+13,1,variant==2 ? 37 : 45,67);
             const int ghost=1+2*int(drumRandom()%8);
-            if (s.density>=50 && ghost!=extra && ((kick | snare) & (1u<<ghost))==0)
+            if (s.density>=50 && bar%2==1 && ghost!=11 && ((kick | snare) & (1u<<ghost))==0)
                 note(drums,start+ghost,1,s.complexity>=66 ? 37 : 36,54+int(drumRandom()%22));
         }
         (void)rhythm(); // Preserve the percussion engine's seeded sequence.
@@ -531,7 +553,7 @@ bool exportMidi(const std::filesystem::path& path, const Settings& s, const Patt
     if (!validPattern(s, pattern)) return false;
     std::ofstream out(path, std::ios::binary);
     out.write("MThd", 4); writeInt(out, 6, 4, false);
-    writeInt(out, 1, 2, false); writeInt(out, tracks + 1, 2, false); writeInt(out, 480, 2, false);
+    writeInt(out, 1, 2, false); writeInt(out, tracks + 1, 2, false); writeInt(out,ticksPerQuarter,2,false);
     for (int role = -1; role < tracks; ++role) {
         std::ostringstream track;
         if (role == -1) {
@@ -540,8 +562,8 @@ bool exportMidi(const std::filesystem::path& path, const Settings& s, const Patt
         }
         std::vector<std::tuple<int, int, int>> events;
         for (auto n : pattern) if (n.role == role) {
-            events.emplace_back(n.step * 120, n.velocity, n.pitch);
-            events.emplace_back((n.step + n.length) * 120, 0, n.pitch);
+            events.emplace_back(n.startTick(), n.velocity, n.pitch);
+            events.emplace_back(n.endTick(), 0, n.pitch);
         }
         std::sort(events.begin(), events.end());
         int previous = 0;
@@ -551,7 +573,7 @@ bool exportMidi(const std::filesystem::path& path, const Settings& s, const Patt
             track.put(char(pitch)); track.put(char(velocity));
             previous = tick;
         }
-        vlq(track, s.bars * 1920 - previous);
+        vlq(track, s.bars*ticksPerBar - previous);
         track.write("\xff\x2f\0", 3);
         const auto bytes = track.str();
         out.write("MTrk", 4); writeInt(out, uint32_t(bytes.size()), 4, false);
@@ -578,14 +600,14 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     int frames = int(step * s.bars * 16) + rate / 4;
     if (kit) for (auto n : pattern) if (rhythmic(n.role))
         if (const auto* sample = n.role==drums && s.drumSound!=0 ? nullptr : kit->forNote(n.pitch))
-            frames = std::max(frames, int(n.step * step + sample->mono.size() * rate / sample->rate) + 1);
+            frames = std::max(frames, int(n.startTick()*step/ticksPerStep + sample->mono.size() * rate / sample->rate) + 1);
     std::vector<std::array<float,2>> audio(frames);
     auto mix = mixFor(s);
     std::vector<std::array<double,2>> synthAudio,drumAudio;
     if (s.effects) synthAudio.resize(frames);
     if (s.drumEffects) drumAudio.resize(frames);
     for (auto n : pattern) {
-        const int onset = int(n.step * step);
+        const int onset = int(n.startTick()*step/ticksPerStep);
         const double held = n.length * step / rate;
         const auto* pad = kit && rhythmic(n.role) && (n.role!=drums || s.drumSound==0) ? kit->forNote(n.pitch) : nullptr;
         const double duration = pad ? pad->mono.size() / pad->rate : held + 0.21;

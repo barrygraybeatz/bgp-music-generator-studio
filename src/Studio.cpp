@@ -39,7 +39,7 @@ public:
         theoryPreview.store(-1);
         ++stopRevision;
     }
-    std::atomic<int> cursor{-1}, previewPad{-1}, theoryPreview{-1};
+    std::atomic<int> cursor{-1}, cursorTick{-1}, previewPad{-1}, theoryPreview{-1};
     float masterGain() const noexcept { return Decibels::decibelsToGain(masterVolume->get()); }
     bgp::Library library;
     File libraryRoot, kitFolder;
@@ -63,7 +63,7 @@ public:
         snapshot = settings;
         count = std::min(int(pattern.size()), maxNotes);
         std::copy_n(pattern.begin(), count, pending.begin());
-        std::sort(pending.begin(), pending.begin() + count, [](auto a, auto b) { return a.step < b.step; });
+        std::sort(pending.begin(), pending.begin() + count, [](auto a, auto b) { return a.startTick()<b.startTick(); });
         ++revision;
         if (restart) ++patternRevision;
     }
@@ -195,12 +195,12 @@ public:
                     auto n = active[first];
                     const auto* pad = activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
                     const auto duration = pad ? pad->mono.size() / pad->rate : n.length * stepSize / rate + 0.21;
-                    if (frame < int64_t(n.step * stepSize + duration * rate)) break;
+                    if (frame < int64_t(n.startTick()*stepSize/bgp::ticksPerStep + duration * rate)) break;
                     ++first;
                 }
                 for (int j = first; j < activeCount; ++j) {
                     auto n = active[j];
-                    double age = ((frame - int64_t(n.step * stepSize)) / rate);
+                    double age = ((frame - int64_t(n.startTick()*stepSize/bgp::ticksPerStep)) / rate);
                     double released = std::max(0.0, age - n.length * stepSize / rate);
                     if (age < 0) break;
                     if (!(scope & bgp::roleBit(n.role))) continue;
@@ -253,6 +253,7 @@ public:
             right[i] = float(std::clamp(value[1] * master, -1.0, 1.0));
         }
         cursor.store(run ? int(frame / stepSize) : -1);
+        cursorTick.store(run ? int(frame*bgp::ticksPerStep/stepSize) : -1);
     }
 
     void getStateInformation(MemoryBlock& data) override {
@@ -273,6 +274,7 @@ public:
         xml.setAttribute("version", 1);
         xml.setAttribute("hostSync", hostSync.load());
         xml.setAttribute("drumSound",saved.drumSound);
+        xml.setAttribute("drumTriplets",saved.drumTriplets);
         xml.setAttribute("masterVolumeDb",double(masterVolume->get()));
         xml.setAttribute("libraryRoot", root.getFullPathName());
         xml.setAttribute("kitFolder", folder.getFullPathName());
@@ -315,6 +317,7 @@ public:
             child->setAttribute("step", n.step); child->setAttribute("length", n.length);
             child->setAttribute("pitch", n.pitch); child->setAttribute("velocity", n.velocity);
             child->setAttribute("role", n.role);
+            if (n.tickOffset!=0) child->setAttribute("tickOffset",n.tickOffset);
         }
         pedalboard.save(xml);
         copyXmlToBinary(xml, data);
@@ -338,6 +341,7 @@ public:
         restored.drive=xml->getIntAttribute("synthDrive",35);
         restored.tone=xml->getIntAttribute("synthTone",58);
         restored.drumEffects=xml->getBoolAttribute("drumEffects",false);
+        restored.drumTriplets=xml->getBoolAttribute("drumTriplets",false);
         restored.drumSound=xml->getIntAttribute("drumSound",0);
         restored.drumDrive=xml->getIntAttribute("drumDrive",35);
         restored.drumTone=xml->getIntAttribute("drumTone",75);
@@ -363,7 +367,7 @@ public:
         for (auto* child : xml->getChildIterator()) {
             bgp::Note n{child->getIntAttribute("step"), child->getIntAttribute("length"),
                         child->getIntAttribute("pitch"), child->getIntAttribute("velocity"),
-                        child->getIntAttribute("role")};
+                        child->getIntAttribute("role"),child->getIntAttribute("tickOffset",0)};
             if (!child->hasTagName("Note") || !bgp::valid(restored,n)) return false;
             notes.push_back(n);
         }
@@ -490,7 +494,7 @@ public:
         for (size_t i = 0; i < studio.pattern.size(); ++i) {
             const auto n = studio.pattern[i];
             if (!(shownRoles & bgp::roleBit(n.role))) continue;
-            const float x = area.getX()+n.step*step;
+            const float x = area.getX()+n.startTick()*step/bgp::ticksPerStep;
             const auto c = palette[size_t(n.role)];
             const int lane = getHeight()-area.getBottom()-3;
             const int velocity = std::max(1,n.velocity*lane/127);
@@ -629,33 +633,48 @@ public:
     explicit DrumGrid(Studio& owner,bool hatsOnly=false) : studio(owner),hatsOnly(hatsOnly) { startTimerHz(24); }
     int bar=0;
     std::function<void()> beforeEdit;
+    bool preferTriplets=false;
     void paint(Graphics& g) override {
-        const auto area=getLocalBounds();
         const int labelWidth=jlimit(58,106,getWidth()/7);
-        const auto cellWidth=float(area.getWidth()-labelWidth)/bgp::stepsPerBar;
-        const auto rowHeight=float(area.getHeight()-19)/float(laneCount());
-        const auto position=studio.cursor.load();
-        std::array<std::array<bool,bgp::stepsPerBar>,pitches.size()> active{};
-        for (const auto& note:studio.pattern) {
-            if (note.role!=bgp::drums || note.step/bgp::stepsPerBar!=bar) continue;
-            for (size_t lane=0;lane<laneCount();++lane)
-                if (note.pitch==pitchAt(lane)) active[lane][size_t(note.step%bgp::stepsPerBar)]=true;
-        }
+        const auto width=float(getWidth()-labelWidth);
+        const auto rowHeight=float(getHeight()-19)/float(laneCount());
+        const auto position=studio.cursorTick.load();
+        if (width<=0 || rowHeight<=0) return;
+        const int barStart=bar*bgp::ticksPerBar;
         g.setFont(FontOptions(12).withStyle("Bold"));
-        for (int step=0;step<bgp::stepsPerBar;++step) {
-            g.setColour(Colour(step%4==0 ? 0xfff4ce79 : 0xff9a8688));
-            g.drawText(String(step+1),Rectangle<float>(labelWidth+step*cellWidth,0,cellWidth,17),Justification::centred);
-        }
+        g.setColour(Colour(0xfff4ce79));
+        for (int beat=0;beat<4;++beat)
+            g.drawText(String(beat+1),Rectangle<float>(labelWidth+beat*width/4,0,width/4,17),Justification::centred);
         for (size_t lane=0;lane<laneCount();++lane) {
+            const auto pitch=pitchAt(lane);
+            const int resolution=laneResolution(pitch);
+            const int cells=bgp::ticksPerBar/resolution;
+            const int stepsPerBeat=bgp::ticksPerQuarter/resolution;
+            const auto cellWidth=width/float(cells);
+            std::array<bool,bgp::stepsPerBar> active{};
+            std::array<bool,bgp::stepsPerBar> offGrid{};
+            for (const auto& note:studio.pattern)
+                if (note.role==bgp::drums && note.pitch==pitch && note.step/bgp::stepsPerBar==bar) {
+                    const int tick=note.startTick()-barStart;
+                    auto& slots=(tick%resolution==0 ? active : offGrid);
+                    slots[size_t(tick/resolution)]=true;
+                }
             const float y=19+float(lane)*rowHeight;
             g.setColour(Colour(0xffddc49b));
-            g.drawFittedText(hatsOnly ? hatNames[lane] : laneNames[lane],Rectangle<float>(3,y,float(labelWidth-7),rowHeight).getSmallestIntegerContainer(),
+            const String label=hatsOnly ? hatNames[lane] : laneNames[lane];
+            g.drawFittedText(label+(stepsPerBeat==3 ? " ³" : ""),Rectangle<float>(3,y,float(labelWidth-7),rowHeight).getSmallestIntegerContainer(),
                              Justification::centredLeft,1);
-            for (int step=0;step<bgp::stepsPerBar;++step) {
+            for (int step=0;step<cells;++step) {
                 const Rectangle<float> cell(labelWidth+step*cellWidth,y,cellWidth,rowHeight);
-                g.setColour(Colour(active[lane][size_t(step)] ? (hatsOnly ? 0xffbb7040 : 0xffa64228) : step%4==0 ? 0xff322631 : 0xff211a22));
+                const auto index=size_t(step);
+                g.setColour(Colour(active[index] ? (hatsOnly ? 0xffbb7040 : 0xffa64228) : step%stepsPerBeat==0 ? 0xff322631 : 0xff211a22));
                 g.fillRoundedRectangle(cell.reduced(2),3);
-                if (position==bar*bgp::stepsPerBar+step) {
+                if (offGrid[index]) {
+                    g.setColour(Colour(0xffd5a75c));
+                    g.fillEllipse(cell.getRight()-9,cell.getY()+4,4,4);
+                }
+                if (position>=barStart && position<barStart+bgp::ticksPerBar
+                    && (position-barStart)/resolution==step) {
                     g.setColour(Colour(0xffefd281));
                     g.drawRoundedRectangle(cell.reduced(2),3,1.5f);
                 }
@@ -667,17 +686,20 @@ public:
         if (event.x<labelWidth || event.y<19 || !getLocalBounds().contains(event.getPosition())
             || getWidth()<=labelWidth || getHeight()<=19 || bar>=studio.settings.bars) return;
         const auto lane=size_t((event.y-19)*int(laneCount())/(getHeight()-19));
-        const int step=bar*bgp::stepsPerBar+(event.x-labelWidth)*bgp::stepsPerBar/(getWidth()-labelWidth);
         const int pitch=pitchAt(lane);
+        const int resolution=laneResolution(pitch);
+        const int cells=bgp::ticksPerBar/resolution;
+        const int cell=(event.x-labelWidth)*cells/(getWidth()-labelWidth);
+        const int tick=bar*bgp::ticksPerBar+cell*resolution;
         auto& notes=studio.pattern;
         const auto matches=[&](const auto& note) {
-            return note.role==bgp::drums && note.step==step && note.pitch==pitch;
+            return note.role==bgp::drums && note.startTick()==tick && note.pitch==pitch;
         };
         const bool exists=std::any_of(notes.begin(),notes.end(),matches);
         if (!exists && notes.size()>=maxNotes) return;
         if (beforeEdit) beforeEdit();
         if (exists) notes.erase(std::remove_if(notes.begin(),notes.end(),matches),notes.end());
-        else notes.push_back({step,1,pitch,94,bgp::drums});
+        else notes.push_back({tick/bgp::ticksPerStep,1,pitch,94,bgp::drums,tick%bgp::ticksPerStep});
         studio.publish();
         repaint();
     }
@@ -689,6 +711,13 @@ private:
     inline static constexpr std::array<const char*,3> hatNames{"Closed Hat","Open Hat","Pedal Hat"};
     size_t laneCount() const { return hatsOnly ? hatPitches.size() : pitches.size(); }
     int pitchAt(size_t lane) const { return hatsOnly ? hatPitches[lane] : pitches[lane]; }
+    int laneResolution(int pitch) const {
+        if (!bgp::matchesHatVoice(pitch,bgp::HatVoice::alternating)) return bgp::ticksPerStep;
+        const bool hasTriplets=std::any_of(studio.pattern.begin(),studio.pattern.end(),[&](const auto& hit) {
+            return hit.role==bgp::drums && hit.pitch==pitch && hit.step/bgp::stepsPerBar==bar && hit.tickOffset!=0;
+        });
+        return preferTriplets || hasTriplets ? bgp::ticksPerTriplet : bgp::ticksPerStep;
+    }
     Studio& studio;
     const bool hatsOnly;
 };
@@ -903,7 +932,20 @@ public:
         hatVoice.addItemList({"Closed Hats","Open Hats","Pedal Hats","Alternating Hats"},1);
         hatVoice.setSelectedId(1);
         hatRhythm.setName("Hi-hat Rhythm");
-        hatRhythm.addItemList({"Straight 8ths","Sixteenths","Offbeats","Syncopated","Rolls and Fills"},1);
+        hatRhythm.addItemList({"Straight 8ths","Sixteenths","Offbeats","Syncopated","Rolls and Fills","Eighth-note Triplets"},1);
+        hatRhythm.onChange=[this] {
+            hatGrid.preferTriplets=hatRhythm.getSelectedId()==int(bgp::HatRhythm::triplets)+1;
+            hatGrid.repaint();
+        };
+        addChildComponent(tripletHats);
+        tripletHats.setTooltip("Generate three evenly spaced hi-hat hits per beat. Kick and snare keep the selected genre groove.");
+        tripletHats.onClick=[this] {
+            checkpoint();
+            studio.settings.drumTriplets=tripletHats.getToggleState();
+            studio.publish(false);
+            drumGrid.preferTriplets=studio.settings.drumTriplets;
+            drumGrid.repaint();
+        };
         hatRhythm.setSelectedId(1);
         generateHats.onClick=[this] { generateHatLanes(); };
         hatGrid.beforeEdit=[this] { checkpoint(); };
@@ -1243,6 +1285,7 @@ public:
         put(synthPatch,1016,506,172,32); put(synthRegen,1195,506,180,32);
         put(genreSynthPreset,1016,433,155,24);
         put(drumSounds,1016,431,230,28);
+        put(tripletHats,1251,431,119,28);
         put(drumBar,1320,508,245,29);
         put(drumGrid,248,549,1324,330);
         if (workspace==2) {
@@ -1641,6 +1684,7 @@ private:
     Slider drumBar;
     ComboBox hatVoice,hatRhythm;
     TextButton generateHats{"Generate Hi-Hats"};
+    ToggleButton tripletHats{"Triplet Hats"};
     std::vector<bgp::LibraryKit> kits;
     int workspace = 0;
     bool installingFactory=false;
@@ -1708,6 +1752,7 @@ private:
              &drumEffectEnable,&drumEffectDrive,&drumEffectTone,&auditionDrums})
             component->setVisible(page==6);
         drumSounds.setVisible(activeTab==8 || activeTab==9);
+        tripletHats.setVisible(activeTab==7 || activeTab==9);
         drumGrid.setVisible(page==8);
         drumBar.setVisible(page==8 || page==2);
         for (auto* component:std::initializer_list<Component*>{&hatGrid,&hatVoice,&hatRhythm,&generateHats})
@@ -1929,6 +1974,8 @@ private:
         effectDrive.setValue(settings.drive,dontSendNotification);
         effectTone.setValue(settings.tone,dontSendNotification);
         drumSounds.setSelectedId(settings.drumSound+1,dontSendNotification);
+        tripletHats.setToggleState(settings.drumTriplets,dontSendNotification);
+        drumGrid.preferTriplets=settings.drumTriplets;
         drumBar.setRange(1,settings.bars,1);
         drumBar.setValue(jlimit(1,settings.bars,drumGrid.bar+1),dontSendNotification);
         drumGrid.bar=hatGrid.bar=int(drumBar.getValue())-1;

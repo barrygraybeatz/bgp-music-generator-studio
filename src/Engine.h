@@ -8,6 +8,10 @@
 namespace bgp {
 constexpr int tracks = 7;
 constexpr int stepsPerBar = 16;
+constexpr int ticksPerQuarter = 480;
+constexpr int ticksPerStep = ticksPerQuarter / 4;
+constexpr int ticksPerBar = ticksPerStep * stepsPerBar;
+constexpr int ticksPerTriplet = ticksPerQuarter / 3;
 enum Role { chords, melody, counter, bass, drums, percussion, synth };
 constexpr unsigned roleBit(int role) { return 1u << role; }
 constexpr unsigned midiRoles = roleBit(chords)|roleBit(melody)|roleBit(counter)|roleBit(bass);
@@ -15,6 +19,9 @@ constexpr unsigned allRoles = (1u << tracks)-1;
 constexpr bool rhythmic(int role) { return role == drums || role == percussion; }
 struct Note {
     int step, length, pitch, velocity, role;
+    int tickOffset=0;
+    int startTick() const { return step*ticksPerStep+tickOffset; }
+    int endTick() const { return startTick()+length*ticksPerStep; }
 };
 struct Settings {
     int key = 0, scale = 0, bars = 4, tempo = 96, density = 55, genre = 0;
@@ -27,7 +34,7 @@ struct Settings {
     bool effects = false;
     int drumSound=0;
     int drumDrive = 35, drumTone = 75;
-    bool drumEffects = false;
+    bool drumEffects = false, drumTriplets = false;
     std::array<int, tracks> gain{100,100,100,100,100,100,75};
     std::array<int, tracks> pan{};
     unsigned muted = 0, solo = 0;
@@ -73,7 +80,7 @@ int genreSynthPreset(int genre);
 bool valid(const Settings&);
 bool valid(const Settings&, const Note&);
 enum class HatVoice { closed, open, pedal, alternating };
-enum class HatRhythm { eighths, sixteenths, offbeats, syncopated, rolls };
+enum class HatRhythm { eighths, sixteenths, offbeats, syncopated, rolls, triplets };
 bool matchesHatVoice(int pitch,HatVoice);
 Pattern generateHats(const Settings&,HatVoice,HatRhythm);
 Pattern generate(const Settings&);

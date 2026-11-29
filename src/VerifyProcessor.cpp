@@ -446,6 +446,26 @@ int main() {
         if (child->getIntAttribute("role")==bgp::drums && child->getIntAttribute("pitch")==44)
             ++pedalHats;
     if (pedalHats<4 || rest(*beforeHat)!=rest(*afterHat)) return 118;
+    if (!routeClick("DRUM GEN") || !routeClick("Triplet Hats") || !routeClick("GENERATE DRUMS")
+        || !shot("drum-gen-triplets.png")) return 119;
+    const auto tripletPattern=arrangement();
+    int hats=0,kicks=0,snares=0;
+    for (auto* n:tripletPattern->getChildIterator()) {
+        if (n->getIntAttribute("role")!=bgp::drums) continue;
+        const auto pitch=n->getIntAttribute("pitch");
+        const auto tick=n->getIntAttribute("step")*bgp::ticksPerStep+n->getIntAttribute("tickOffset");
+        if (pitch==42 && tick!=hats++*bgp::ticksPerTriplet) return 120;
+        if (pitch==36) ++kicks;
+        if (pitch==38) ++snares;
+    }
+    if (hats!=tripletPattern->getIntAttribute("bars")*12 || kicks==0 || snares==0) return 121;
+    if (!routeClick("DRUM MACHINE")) return 122;
+    hatVoice->setSelectedId(3,juce::sendNotificationSync);
+    hatRhythm->setSelectedId(6,juce::sendNotificationSync);
+    if (!routeClick("Generate Hi-Hats") || !shot("drum-machine-triplets.png")) return 123;
+    const auto tripletHat=arrangement();
+    if (rest(*tripletPattern)!=rest(*tripletHat)) return 124;
+    if (!routeClick("DRUM GEN") || !routeClick("Triplet Hats")) return 125;
     const char* generators[]{"CHORDS","MELODY","HYBRID"};
     const char* firstShots[]{"chords-first.png","melody-first.png","hybrid-first.png"};
     const char* secondShots[]{"chords-variation.png","melody-variation.png","hybrid-variation.png"};
@@ -497,6 +517,43 @@ int main() {
                     returned=!layer->isVisible();
                 }
     if (!returned) return 105;
+    bgp::Settings timing;
+    timing.tempo=120;
+    const bgp::Pattern hits{{1,1,44,110,bgp::drums,40},{2,1,44,110,bgp::drums,80}};
+    const auto midiFile=directory.getChildFile("triplet-timing.mid");
+    if (!bgp::exportMidi(std::filesystem::u8path(midiFile.getFullPathName().toStdString()),timing,hits)) return 126;
+    juce::MidiFile contents;
+    juce::FileInputStream midiInput(midiFile);
+    if (!contents.readFrom(midiInput) || contents.getTimeFormat()!=480) return 127;
+    const auto* track=contents.getTrack(1+bgp::drums);
+    if (!track || track->getEventTime(0)!=160 || track->getEventTime(1)!=280
+        || track->getEventTime(2)!=320 || track->getEventTime(3)!=440) return 128;
+    if (!routeClick("DRUM GEN")) return 129;
+    auto isolated=arrangement();
+    isolated->deleteAllChildElements();
+    isolated->setAttribute("tempo",120);
+    isolated->setAttribute("hostSync",false);
+    isolated->setAttribute("drumSound",0);
+    isolated->setAttribute("kitFolder","");
+    isolated->setAttribute("muted",0);
+    isolated->setAttribute("solo",0);
+    auto* timed=isolated->createNewChildElement("Note");
+    timed->setAttribute("step",1);
+    timed->setAttribute("length",1);
+    timed->setAttribute("role",bgp::drums);
+    timed->setAttribute("pitch",44);
+    timed->setAttribute("velocity",110);
+    timed->setAttribute("tickOffset",40);
+    juce::AudioProcessor::copyXmlToBinary(*isolated,restored);
+    routed->setStateInformation(restored.getData(),int(restored.getSize()));
+    if (!routeClick("Play")) return 130;
+    for (int block=0;block<31;++block) {
+        routed->processBlock(audio,midi);
+        if (audio.getMagnitude(0,256)!=0.0f) return 131;
+    }
+    routed->processBlock(audio,midi);
+    if (audio.getMagnitude(0,64)!=0.0f || audio.getMagnitude(64,192)<0.001f) return 132;
+    std::cout << "Triplet hats verified in full drum generation, editing, MIDI export and sample timing\n";
     struct PlayHead final : juce::AudioPlayHead {
         PositionInfo position;
         juce::Optional<PositionInfo> getPosition() const override { return position; }
