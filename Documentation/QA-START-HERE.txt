@@ -57,7 +57,7 @@ QA tester bundle
    the existing notes. Use it when you want to keep their pitches.
 
    On Drum Gen, choose a genre and click Generate Drums again for another
-   groove. Tap the nine-lane sequencer to toggle steps, browse bars with
+   groove. Tap the nine-lane sequencer to toggle steps, browse up to four bars at a time with
    the Bar control, and click Play to hear the loop. Use Drum Sound to switch
    between the loaded kit and three built-in tones. Load Kit switches back
    to the selected factory kit. Export or drag MIDI into your DAW.
@@ -72,7 +72,9 @@ QA tester bundle
    three evenly spaced hits per beat above the genre's kick and snare.
    In Drum Machine, choose Eighth-note Triplets to regenerate only the
    selected hi-hat lanes. Hat rows marked with a 3 use three cells per beat.
-   MIDI and WAV export preserve the off-grid timings.
+   MIDI and WAV export preserve the off-grid timings. Click GEN beside
+   any drum lane to replace only that lane across the beat. Rolls and
+   Fills adds short sixteenth-note triplet bursts to the hat pattern.
 
 6. PEDALBOARD
    Click PEDALBOARD in Studio to open the full effects view. Engage pedals

@@ -413,7 +413,7 @@ int main() {
     const auto soundChange=arrangement();
     if (soundChange->getIntAttribute("drumSound")!=1 || section(*soundChange,drumMask)!=previous) return 113;
     const auto time=juce::Time::getCurrentTime();
-    const juce::Point<float> cell{float(drumGrid->getWidth()-6),float(drumGrid->getHeight()-6)};
+    const juce::Point<float> cell{float(drumGrid->getWidth()-65),float(drumGrid->getHeight()-6)};
     drumGrid->mouseDown(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),
         cell,juce::ModifierKeys::leftButtonModifier,0,0,0,0,0,drumGrid,drumGrid,time,cell,time,1,false));
     if (section(*arrangement(),drumMask)==previous || !routeClick("Undo")
@@ -459,13 +459,37 @@ int main() {
         if (pitch==38) ++snares;
     }
     if (hats!=tripletPattern->getIntAttribute("bars")*12 || kicks==0 || snares==0) return 121;
+    auto clickLane=[&](const char* name) {
+        for (auto* layer:routedEditor->getChildren())
+            if (layer->isVisible())
+                for (auto* child:layer->getChildren())
+                    if (auto* button=dynamic_cast<juce::TextButton*>(child);button && button->getName()==name) {
+                        button->onClick();
+                        return true;
+                    }
+        return false;
+    };
+    if (!clickLane("Generate Snare")) return 133;
+    const auto revisedLane=arrangement();
+    auto withoutSnare=[](const juce::XmlElement& state) {
+        juce::StringArray other;
+        for (auto* n:state.getChildIterator())
+            if (n->getIntAttribute("role")!=bgp::drums || n->getIntAttribute("pitch")!=38)
+                other.add(n->toString());
+        other.sort(false);
+        return other;
+    };
+    if (withoutSnare(*tripletPattern)!=withoutSnare(*revisedLane)
+        || section(*tripletPattern,bgp::roleBit(bgp::drums))==section(*revisedLane,bgp::roleBit(bgp::drums))
+        || !routeClick("Undo")) return 134;
     if (!routeClick("DRUM MACHINE")) return 122;
     hatVoice->setSelectedId(3,juce::sendNotificationSync);
     hatRhythm->setSelectedId(6,juce::sendNotificationSync);
     if (!routeClick("Generate Hi-Hats") || !shot("drum-machine-triplets.png")) return 123;
     const auto tripletHat=arrangement();
     if (rest(*tripletPattern)!=rest(*tripletHat)) return 124;
-    if (!routeClick("DRUM GEN") || !routeClick("Triplet Hats")) return 125;
+    if (!routeClick("DRUM GEN") || !routeClick("Triplet Hats")
+        || !clickLane("Generate Closed Hat") || !shot("drum-timeline-rolls.png")) return 125;
     const char* generators[]{"CHORDS","MELODY","HYBRID"};
     const char* firstShots[]{"chords-first.png","melody-first.png","hybrid-first.png"};
     const char* secondShots[]{"chords-variation.png","melody-variation.png","hybrid-variation.png"};
@@ -519,7 +543,7 @@ int main() {
     if (!returned) return 105;
     bgp::Settings timing;
     timing.tempo=120;
-    const bgp::Pattern hits{{1,1,44,110,bgp::drums,40},{2,1,44,110,bgp::drums,80}};
+    const bgp::Pattern hits{{1,1,44,110,bgp::drums,40},{2,1,44,110,bgp::drums,80,58},{3,1,44,110,bgp::drums,40,58}};
     const auto midiFile=directory.getChildFile("triplet-timing.mid");
     if (!bgp::exportMidi(std::filesystem::u8path(midiFile.getFullPathName().toStdString()),timing,hits)) return 126;
     juce::MidiFile contents;
@@ -527,7 +551,8 @@ int main() {
     if (!contents.readFrom(midiInput) || contents.getTimeFormat()!=480) return 127;
     const auto* track=contents.getTrack(1+bgp::drums);
     if (!track || track->getEventTime(0)!=160 || track->getEventTime(1)!=280
-        || track->getEventTime(2)!=320 || track->getEventTime(3)!=440) return 128;
+        || track->getEventTime(2)!=320 || track->getEventTime(3)!=378
+        || track->getEventTime(4)!=400 || track->getEventTime(5)!=458) return 128;
     if (!routeClick("DRUM GEN")) return 129;
     auto isolated=arrangement();
     isolated->deleteAllChildElements();

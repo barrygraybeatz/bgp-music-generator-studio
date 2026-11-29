@@ -102,7 +102,8 @@ bool valid(const Settings& s) {
 bool valid(const Settings& s, const Note& n) {
     return n.step >= 0 && n.step < s.bars * 16 && n.length > 0
         && n.length <= s.bars * 16 - n.step && n.tickOffset>=0 && n.tickOffset<ticksPerStep
-        && (n.tickOffset==0 || (n.role==drums && n.endTick()<=s.bars*ticksPerBar))
+        && n.gateTicks>=0 && n.gateTicks<=ticksPerStep
+        && ((n.tickOffset==0 && n.gateTicks==0) || (n.role==drums && n.endTick()<=s.bars*ticksPerBar))
         && n.pitch >= 0 && n.pitch <= 127
         && n.velocity >= 1 && n.velocity <= 127 && n.role >= 0 && n.role < tracks;
 }
@@ -151,6 +152,23 @@ Pattern generateHats(const Settings& s,HatVoice voice,HatRhythm rhythm) {
                 const int velocity=std::clamp((hit%3==0 ? 88 : hit%3==1 ? 58 : 70)*s.velocity/100,1,127);
                 result.push_back({tick/ticksPerStep,1,pitches[kind],velocity,drums,tick%ticksPerStep});
             }
+        return result;
+    }
+    if (rhythm==HatRhythm::rolls) {
+        const int rollBeat=int(s.seed%3)+1;
+        constexpr int spacing=ticksPerTriplet/2;
+        for (int bar=0;bar<s.bars;++bar) {
+            for (int beat=0;beat<4;++beat) {
+                const bool roll=beat==rollBeat || (bar%4==3 && beat==3);
+                const int hits=roll ? 6 : 2;
+                for (int hit=0;hit<hits;++hit) {
+                    const int tick=bar*ticksPerBar+beat*ticksPerQuarter+hit*(roll ? spacing : ticksPerQuarter/2);
+                    const auto kind=voice==HatVoice::alternating ? (hit==0 ? 0 : hit==hits-1 ? 1 : 2) : int(voice);
+                    const auto velocity=std::clamp((hit==0 ? 91 : hit%2==0 ? 68 : 53)*s.velocity/100,1,127);
+                    result.push_back({tick/ticksPerStep,1,pitches[kind],velocity,drums,tick%ticksPerStep,roll ? 58 : 100});
+                }
+            }
+        }
         return result;
     }
     for (int bar=0;bar<s.bars;++bar) {
@@ -316,6 +334,39 @@ Pattern generate(const Settings& s) {
         }
     }
     return out;
+}
+Pattern generateDrumLane(const Settings& s,int pitch,HatRhythm hatRhythm) {
+    if (!valid(s) || pitch<0 || pitch>127) return {};
+    for (const auto voice:{HatVoice::closed,HatVoice::open,HatVoice::pedal})
+        if (matchesHatVoice(pitch,voice)) return generateHats(s,voice,hatRhythm);
+    auto drumsOnly=s;
+    drumsOnly.mask=roleBit(drums);
+    auto pattern=generate(drumsOnly);
+    pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[pitch](const auto& hit) {
+        return hit.pitch!=pitch;
+    }),pattern.end());
+    if (!pattern.empty() && (pitch==36 || pitch==38)) {
+        constexpr int offbeats[]{3,7,11,15};
+        for (int bar=0;bar<s.bars;++bar) {
+            const int step=bar*stepsPerBar+offbeats[(s.seed+(bar%4==3 ? 1u : 0u))%4];
+            if (std::none_of(pattern.begin(),pattern.end(),[step](const auto& hit) { return hit.step==step; }))
+                pattern.push_back({step,1,pitch,std::clamp((pitch==36 ? 77 : 55)*s.velocity/100,1,127),drums});
+        }
+        return pattern;
+    }
+    // Sparse accents complement the anchored kick and snare patterns.
+    constexpr unsigned accents[]{0x1000,0x0040,0x4000,0x0800};
+    for (int bar=0;bar<s.bars;++bar) {
+        const unsigned variation=(s.seed+unsigned(pitch)+(bar%4==3 ? 1u : 0u))%4;
+        const unsigned rhythm=accents[variation] | (bar%4==3 ? 0x2000u : 0u);
+        for (int step=0;step<stepsPerBar;++step) {
+            if (!(rhythm & (1u<<step))) continue;
+            if (std::any_of(pattern.begin(),pattern.end(),[&](const auto& hit) { return hit.step==bar*stepsPerBar+step; }))
+                continue;
+            pattern.push_back({bar*stepsPerBar+step,1,pitch,std::clamp((step%4==0 ? 86 : 67)*s.velocity/100,1,127),drums});
+        }
+    }
+    return pattern;
 }
 bool rearrangeMidi(Pattern& pattern,int bars,unsigned mask) {
     const int duration=bars*stepsPerBar;
@@ -608,7 +659,7 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     if (s.drumEffects) drumAudio.resize(frames);
     for (auto n : pattern) {
         const int onset = int(n.startTick()*step/ticksPerStep);
-        const double held = n.length * step / rate;
+        const double held = n.durationTicks()*step/(ticksPerStep*rate);
         const auto* pad = kit && rhythmic(n.role) && (n.role!=drums || s.drumSound==0) ? kit->forNote(n.pitch) : nullptr;
         const double duration = pad ? pad->mono.size() / pad->rate : held + 0.21;
         const int end = std::min(frames, onset + int(duration * rate) + 1);

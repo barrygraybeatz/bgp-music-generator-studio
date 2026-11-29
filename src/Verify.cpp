@@ -119,6 +119,25 @@ int main(int argc, char** argv) {
         }
         if (hats!=kit.bars*12 || kicks==0 || snares==0) return 26;
     }
+    {
+        Settings kit;
+        const auto rolls=generateDrumLane(kit,42,HatRhythm::rolls);
+        bool faster=false;
+        for (size_t i=0;i<rolls.size();++i) {
+            if (!valid(kit,rolls[i]) || rolls[i].pitch!=42) return 27;
+            if (i && rolls[i].startTick()-rolls[i-1].startTick()==ticksPerTriplet/2) {
+                if (rolls[i-1].endTick()>rolls[i].startTick()) return 28;
+                faster=true;
+            }
+        }
+        if (!faster) return 29;
+        for (const auto pitch:{36,38,39,42,46,44,45,37,49}) {
+            const auto lane=generateDrumLane(kit,pitch,HatRhythm::rolls);
+            if (lane.empty() || std::any_of(lane.begin(),lane.end(),[&](auto n) {
+                return n.pitch!=pitch || n.role!=drums || !valid(kit,n);
+            })) return 30;
+        }
+    }
     for (int tone=1;tone<4;++tone) {
         double difference=0;
         for (int i=1;i<512;++i) {

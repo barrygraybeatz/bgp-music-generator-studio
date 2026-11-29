@@ -19,9 +19,10 @@ constexpr unsigned allRoles = (1u << tracks)-1;
 constexpr bool rhythmic(int role) { return role == drums || role == percussion; }
 struct Note {
     int step, length, pitch, velocity, role;
-    int tickOffset=0;
+    int tickOffset=0, gateTicks=0;
     int startTick() const { return step*ticksPerStep+tickOffset; }
-    int endTick() const { return startTick()+length*ticksPerStep; }
+    int durationTicks() const { return gateTicks>0 ? gateTicks : length*ticksPerStep; }
+    int endTick() const { return startTick()+durationTicks(); }
 };
 struct Settings {
     int key = 0, scale = 0, bars = 4, tempo = 96, density = 55, genre = 0;
@@ -83,6 +84,7 @@ enum class HatVoice { closed, open, pedal, alternating };
 enum class HatRhythm { eighths, sixteenths, offbeats, syncopated, rolls, triplets };
 bool matchesHatVoice(int pitch,HatVoice);
 Pattern generateHats(const Settings&,HatVoice,HatRhythm);
+Pattern generateDrumLane(const Settings&,int pitch,HatRhythm);
 Pattern generate(const Settings&);
 bool rearrangeMidi(Pattern&, int bars, unsigned mask=midiRoles);
 extern const std::array<const char*,10> styleNames;
