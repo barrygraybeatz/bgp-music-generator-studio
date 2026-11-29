@@ -57,10 +57,16 @@ QA tester bundle
    the existing notes. Use it when you want to keep their pitches.
 
    On Drum Gen, choose a genre and click Generate Drums again for another
-   groove. Tap the eight-lane sequencer to toggle steps, browse bars with
+   groove. Tap the nine-lane sequencer to toggle steps, browse bars with
    the Bar control, and click Play to hear the loop. Use Drum Sound to switch
    between the loaded kit and three built-in tones. Load Kit switches back
    to the selected factory kit. Export or drag MIDI into your DAW.
+
+   On Drum Machine, click one of the 16 pads to preview a sound. In the
+   Hi-Hat Sequencer, choose Closed, Open, Pedal, or Alternating Hats, then
+   pick a rhythm and click Generate Hi-Hats. This replaces only the chosen
+   hat lane across the beat. Alternating Hats replaces all three hat lanes.
+   Use the Bar selector and grid to edit individual steps.
 
 6. PEDALBOARD
    Click PEDALBOARD in Studio to open the full effects view. Engage pedals

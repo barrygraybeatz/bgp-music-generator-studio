@@ -86,6 +86,24 @@ int main(int argc, char** argv) {
             || std::any_of(next.begin(), next.end(), [role](const auto& note) { return note.role != role; }))
             return 9;
     }
+    {
+        Settings hats;
+        hats.swing=65;
+        for (int v=0;v<4;++v) {
+            const auto voice=HatVoice(v);
+            std::set<std::set<int>> rhythms;
+            for (int r=0;r<5;++r) {
+                auto notes=generateHats(hats,voice,HatRhythm(r));
+                std::set<int> steps,pitches;
+                for (const auto& hit:notes) {
+                    if (!valid(hats,hit) || hit.role!=drums || !matchesHatVoice(hit.pitch,voice)
+                        || !steps.insert(hit.step).second) return 22;
+                    pitches.insert(hit.pitch);
+                }
+                if (pitches.size()!=size_t(v==3 ? 3 : 1) || !rhythms.insert(steps).second) return 23;
+            }
+        }
+    }
     for (int tone=1;tone<4;++tone) {
         double difference=0;
         for (int i=1;i<512;++i) {

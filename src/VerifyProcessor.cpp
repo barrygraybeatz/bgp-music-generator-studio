@@ -418,6 +418,34 @@ int main() {
         cell,juce::ModifierKeys::leftButtonModifier,0,0,0,0,0,drumGrid,drumGrid,time,cell,time,1,false));
     if (section(*arrangement(),drumMask)==previous || !routeClick("Undo")
         || section(*arrangement(),drumMask)!=previous || !shot("drum-sequencer.png")) return 114;
+    if (!routeClick("DRUM MACHINE")) return 115;
+    juce::ComboBox* hatVoice=nullptr;
+    juce::ComboBox* hatRhythm=nullptr;
+    for (auto* control:routedEditor->getChildren()) {
+        if (control->getName()=="Hi-hat Type") hatVoice=dynamic_cast<juce::ComboBox*>(control);
+        if (control->getName()=="Hi-hat Rhythm") hatRhythm=dynamic_cast<juce::ComboBox*>(control);
+    }
+    if (!hatVoice || !hatRhythm || !hatVoice->isVisible() || !hatRhythm->isVisible()) return 116;
+    hatVoice->setSelectedId(3,juce::dontSendNotification);
+    hatRhythm->setSelectedId(4,juce::dontSendNotification);
+    const auto beforeHat=arrangement();
+    if (!routeClick("Generate Hi-Hats") || !shot("drum-machine-hats.png")) return 117;
+    const auto afterHat=arrangement();
+    int pedalHats=0;
+    auto rest=[&](const juce::XmlElement& file) {
+        juce::StringArray unaffected;
+        for (auto* child:file.getChildIterator()) {
+            if (child->getIntAttribute("role")==bgp::drums && child->getIntAttribute("pitch")==44)
+                continue;
+            unaffected.add(child->toString());
+        }
+        unaffected.sort(false);
+        return unaffected;
+    };
+    for (auto* child:afterHat->getChildIterator())
+        if (child->getIntAttribute("role")==bgp::drums && child->getIntAttribute("pitch")==44)
+            ++pedalHats;
+    if (pedalHats<4 || rest(*beforeHat)!=rest(*afterHat)) return 118;
     const char* generators[]{"CHORDS","MELODY","HYBRID"};
     const char* firstShots[]{"chords-first.png","melody-first.png","hybrid-first.png"};
     const char* secondShots[]{"chords-variation.png","melody-variation.png","hybrid-variation.png"};

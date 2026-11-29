@@ -626,34 +626,34 @@ private:
 
 class DrumGrid final : public Component, private Timer {
 public:
-    explicit DrumGrid(Studio& owner) : studio(owner) { startTimerHz(24); }
+    explicit DrumGrid(Studio& owner,bool hatsOnly=false) : studio(owner),hatsOnly(hatsOnly) { startTimerHz(24); }
     int bar=0;
     std::function<void()> beforeEdit;
     void paint(Graphics& g) override {
         const auto area=getLocalBounds();
         const int labelWidth=jlimit(58,106,getWidth()/7);
         const auto cellWidth=float(area.getWidth()-labelWidth)/bgp::stepsPerBar;
-        const auto rowHeight=float(area.getHeight()-19)/float(pitches.size());
+        const auto rowHeight=float(area.getHeight()-19)/float(laneCount());
         const auto position=studio.cursor.load();
         std::array<std::array<bool,bgp::stepsPerBar>,pitches.size()> active{};
         for (const auto& note:studio.pattern) {
             if (note.role!=bgp::drums || note.step/bgp::stepsPerBar!=bar) continue;
-            const auto lane=std::find(pitches.begin(),pitches.end(),note.pitch);
-            if (lane!=pitches.end()) active[size_t(lane-pitches.begin())][size_t(note.step%bgp::stepsPerBar)]=true;
+            for (size_t lane=0;lane<laneCount();++lane)
+                if (note.pitch==pitchAt(lane)) active[lane][size_t(note.step%bgp::stepsPerBar)]=true;
         }
         g.setFont(FontOptions(12).withStyle("Bold"));
         for (int step=0;step<bgp::stepsPerBar;++step) {
             g.setColour(Colour(step%4==0 ? 0xfff4ce79 : 0xff9a8688));
             g.drawText(String(step+1),Rectangle<float>(labelWidth+step*cellWidth,0,cellWidth,17),Justification::centred);
         }
-        for (size_t lane=0;lane<pitches.size();++lane) {
+        for (size_t lane=0;lane<laneCount();++lane) {
             const float y=19+float(lane)*rowHeight;
             g.setColour(Colour(0xffddc49b));
-            g.drawFittedText(laneNames[lane],Rectangle<float>(3,y,float(labelWidth-7),rowHeight).getSmallestIntegerContainer(),
+            g.drawFittedText(hatsOnly ? hatNames[lane] : laneNames[lane],Rectangle<float>(3,y,float(labelWidth-7),rowHeight).getSmallestIntegerContainer(),
                              Justification::centredLeft,1);
             for (int step=0;step<bgp::stepsPerBar;++step) {
                 const Rectangle<float> cell(labelWidth+step*cellWidth,y,cellWidth,rowHeight);
-                g.setColour(Colour(active[lane][size_t(step)] ? 0xffa64228 : step%4==0 ? 0xff322631 : 0xff211a22));
+                g.setColour(Colour(active[lane][size_t(step)] ? (hatsOnly ? 0xffbb7040 : 0xffa64228) : step%4==0 ? 0xff322631 : 0xff211a22));
                 g.fillRoundedRectangle(cell.reduced(2),3);
                 if (position==bar*bgp::stepsPerBar+step) {
                     g.setColour(Colour(0xffefd281));
@@ -666,9 +666,9 @@ public:
         const int labelWidth=jlimit(58,106,getWidth()/7);
         if (event.x<labelWidth || event.y<19 || !getLocalBounds().contains(event.getPosition())
             || getWidth()<=labelWidth || getHeight()<=19 || bar>=studio.settings.bars) return;
-        const auto lane=size_t((event.y-19)*int(pitches.size())/(getHeight()-19));
+        const auto lane=size_t((event.y-19)*int(laneCount())/(getHeight()-19));
         const int step=bar*bgp::stepsPerBar+(event.x-labelWidth)*bgp::stepsPerBar/(getWidth()-labelWidth);
-        const int pitch=pitches[lane];
+        const int pitch=pitchAt(lane);
         auto& notes=studio.pattern;
         const auto matches=[&](const auto& note) {
             return note.role==bgp::drums && note.step==step && note.pitch==pitch;
@@ -683,14 +683,19 @@ public:
     }
 private:
     void timerCallback() override { if (isShowing()) repaint(); }
-    inline static constexpr std::array<int,8> pitches{36,38,39,42,46,45,37,49};
-    inline static constexpr std::array<const char*,8> laneNames{"Kick","Snare","Clap","Closed Hat","Open Hat","Tom","Rim","Cymbal"};
+    inline static constexpr std::array<int,9> pitches{36,38,39,42,46,44,45,37,49};
+    inline static constexpr std::array<const char*,9> laneNames{"Kick","Snare","Clap","Closed Hat","Open Hat","Pedal Hat","Tom","Rim","Cymbal"};
+    inline static constexpr std::array<int,3> hatPitches{42,46,44};
+    inline static constexpr std::array<const char*,3> hatNames{"Closed Hat","Open Hat","Pedal Hat"};
+    size_t laneCount() const { return hatsOnly ? hatPitches.size() : pitches.size(); }
+    int pitchAt(size_t lane) const { return hatsOnly ? hatPitches[lane] : pitches[lane]; }
     Studio& studio;
+    const bool hatsOnly;
 };
 
 class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, private ListBoxModel {
 public:
-    explicit Editor(Studio& p) : AudioProcessorEditor(p), pedalView(p.pedalboard,true), studio(p), roll(p), drumGrid(p) {
+    explicit Editor(Studio& p) : AudioProcessorEditor(p), pedalView(p.pedalboard,true), studio(p), roll(p), drumGrid(p), hatGrid(p,true) {
         setLookAndFeel(&look);
         masthead = ImageCache::getFromMemory(HitmakerArtwork::hitmakermasthead_png,
                                              HitmakerArtwork::hitmakermasthead_pngSize);
@@ -830,7 +835,7 @@ public:
         for (int i = 0; i < 16; ++i) {
             auto& pad = pads[i];
             pad.setButtonText(String(i + 1) + "  " + padNames[i]);
-            pad.setColour(TextButton::buttonColourId,Colour(0xff222222));
+            pad.setColour(TextButton::buttonColourId,Colour(i==3 || i==4 ? 0xff53322e : 0xff292327));
             pad.setColour(TextButton::buttonOnColourId,Colour(0xff790c09));
             pad.onClick = [this,i] { samplePad.setSelectedId(i + 1); triggerPad(i); };
             addChildComponent(pad);
@@ -889,6 +894,19 @@ public:
         samplePad.onChange = [this] { repaint(); };
         addChildComponent(drumSounds);
         addChildComponent(drumGrid);
+        addChildComponent(hatGrid);
+        hatGrid.setName("Hi-hat Sequencer");
+        addChildComponent(hatVoice);
+        addChildComponent(hatRhythm);
+        addChildComponent(generateHats);
+        hatVoice.setName("Hi-hat Type");
+        hatVoice.addItemList({"Closed Hats","Open Hats","Pedal Hats","Alternating Hats"},1);
+        hatVoice.setSelectedId(1);
+        hatRhythm.setName("Hi-hat Rhythm");
+        hatRhythm.addItemList({"Straight 8ths","Sixteenths","Offbeats","Syncopated","Rolls and Fills"},1);
+        hatRhythm.setSelectedId(1);
+        generateHats.onClick=[this] { generateHatLanes(); };
+        hatGrid.beforeEdit=[this] { checkpoint(); };
         drumGrid.setName("Drum Sequencer");
         addChildComponent(drumBar);
         drumBar.setName("Drum Grid Bar");
@@ -896,7 +914,8 @@ public:
         drumBar.setTextBoxStyle(Slider::TextBoxLeft,false,72,24);
         drumBar.setTextValueSuffix(" / bar");
         drumBar.onValueChange=[this] {
-            drumGrid.bar=int(drumBar.getValue())-1;
+            drumGrid.bar=hatGrid.bar=int(drumBar.getValue())-1;
+            hatGrid.repaint();
             drumGrid.repaint();
         };
         drumGrid.beforeEdit=[this] { checkpoint(); };
@@ -1133,6 +1152,12 @@ public:
             caption(g,"SECONDARY",{630,550,119,38},16);
             caption(g,"BLEND",{1009,550,112,38},16);
         }
+        if (workspace==2) {
+            panel(g,{243,616,595,267});
+            panel(g,{849,616,725,267});
+            caption(g,"HI-HAT SEQUENCER",{865,621,350,28},18,Justification::centredLeft);
+            caption(g,"BAR",{1326,623,71,26},14);
+        }
         if (workspace==8) {
             caption(g,"DRUM SEQUENCER",{247,504,410,34},21,Justification::centredLeft);
             caption(g,"BAR",{1252,508,67,29},14);
@@ -1220,6 +1245,13 @@ public:
         put(drumSounds,1016,431,230,28);
         put(drumBar,1320,508,245,29);
         put(drumGrid,248,549,1324,330);
+        if (workspace==2) {
+            put(hatVoice,863,662,209,30);
+            put(hatRhythm,1082,662,219,30);
+            put(generateHats,1311,662,250,30);
+            put(hatGrid,864,705,696,162);
+            put(drumBar,1399,620,161,30);
+        }
         if (workspace==8) {
             put(factoryKit,705,508,366,29);
             put(loadKit,1078,508,144,29);
@@ -1607,6 +1639,8 @@ private:
     Label libraryTitle, libraryStatus;
     ComboBox factoryKit, samplePad, drumSounds;
     Slider drumBar;
+    ComboBox hatVoice,hatRhythm;
+    TextButton generateHats{"Generate Hi-Hats"};
     std::vector<bgp::LibraryKit> kits;
     int workspace = 0;
     bool installingFactory=false;
@@ -1675,7 +1709,9 @@ private:
             component->setVisible(page==6);
         drumSounds.setVisible(activeTab==8 || activeTab==9);
         drumGrid.setVisible(page==8);
-        drumBar.setVisible(page==8);
+        drumBar.setVisible(page==8 || page==2);
+        for (auto* component:std::initializer_list<Component*>{&hatGrid,&hatVoice,&hatRhythm,&generateHats})
+            component->setVisible(page==2);
         importSample.setVisible(page == 2);
         for (auto& pad : pads) pad.setVisible(page == 2);
         installPrompt.setVisible(activeTab==0 && kits.empty());
@@ -1698,15 +1734,46 @@ private:
         if (workspace == 1) row = area.removeFromTop(36);
         samplePad.setBounds(row.removeFromLeft(130).reduced(2));
         preview.setBounds(row.removeFromLeft(90).reduced(2));
-        libraryStatus.setBounds(area.removeFromTop(32));
-        waveform = area.removeFromTop(76).reduced(4);
-        if (workspace == 2) {
-            for (int y = 0; y < 4; ++y) {
-                auto padRow = area.removeFromTop(area.getHeight() / (4 - y));
-                for (int x = 0; x < 4; ++x)
-                    pads[y * 4 + x].setBounds(padRow.removeFromLeft(padRow.getWidth() / (4 - x)).reduced(5));
+        if (workspace==2) {
+            libraryStatus.setBounds(row.reduced(4));
+            waveform=scaled({244,580,1327,30});
+            auto padsArea=scaled({251,629,579,242});
+            for (int y=0;y<4;++y) {
+                auto padRow=padsArea.removeFromTop(padsArea.getHeight()/(4-y));
+                for (int x=0;x<4;++x)
+                    pads[y*4+x].setBounds(padRow.removeFromLeft(padRow.getWidth()/(4-x)).reduced(4));
             }
+        } else {
+            libraryStatus.setBounds(area.removeFromTop(32));
+            waveform=area.removeFromTop(76).reduced(4);
         }
+    }
+    void generateHatLanes() {
+        if (hatVoice.getSelectedId()==0 || hatRhythm.getSelectedId()==0) return;
+        const auto voice=bgp::HatVoice(hatVoice.getSelectedId()-1);
+        const auto rhythm=bgp::HatRhythm(hatRhythm.getSelectedId()-1);
+        auto settings=studio.settings;
+        settings.seed++;
+        settings.swing=int(parameters[2].getValue());
+        settings.velocity=int(parameters[5].getValue());
+        auto hats=bgp::generateHats(settings,voice,rhythm);
+        auto& pattern=studio.pattern;
+        const auto isTarget=[&](const auto& note) {
+            return note.role==bgp::drums && bgp::matchesHatVoice(note.pitch,voice);
+        };
+        const auto kept=std::count_if(pattern.begin(),pattern.end(),[&](const auto& note) { return !isTarget(note); });
+        if (size_t(kept)+hats.size()>maxNotes) {
+            status.setText("Not enough room for the complete hi-hat pattern.",dontSendNotification);
+            return;
+        }
+        checkpoint();
+        studio.settings.seed=settings.seed;
+        studio.settings.swing=settings.swing;
+        pattern.erase(std::remove_if(pattern.begin(),pattern.end(),isTarget),pattern.end());
+        pattern.insert(pattern.end(),hats.begin(),hats.end());
+        studio.publish();
+        hatGrid.repaint();
+        status.setText(hatVoice.getText()+" • "+hatRhythm.getText(),dontSendNotification);
     }
     void scanLibrary() {
         kits = studio.libraryRoot.isDirectory() ? bgp::Library::scan(studio.libraryRoot) : std::vector<bgp::LibraryKit>{};
@@ -1864,7 +1931,8 @@ private:
         drumSounds.setSelectedId(settings.drumSound+1,dontSendNotification);
         drumBar.setRange(1,settings.bars,1);
         drumBar.setValue(jlimit(1,settings.bars,drumGrid.bar+1),dontSendNotification);
-        drumGrid.bar=int(drumBar.getValue())-1;
+        drumGrid.bar=hatGrid.bar=int(drumBar.getValue())-1;
+        hatGrid.repaint();
         drumGrid.repaint();
         drumEffectEnable.setToggleState(settings.drumEffects,dontSendNotification);
         drumEffectDrive.setValue(settings.drumDrive,dontSendNotification);
@@ -1931,7 +1999,7 @@ private:
     }
     Studio& studio;
     Roll roll;
-    DrumGrid drumGrid;
+    DrumGrid drumGrid,hatGrid;
     bgp::HitmakerGenerateButton generate;
     TextButton play{"Play"}, stop{"Stop"}, save{"Save"},
                load{"Load"}, wave{"EXPORT WAV"}, undo{"Undo"}, redo{"Redo"};

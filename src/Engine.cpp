@@ -121,6 +121,46 @@ constexpr Sequence sequences[]{
     {{0,3,5,8,11,13},{0,2,4,7,4,2},6,1},
 };
 }
+bool matchesHatVoice(int pitch,HatVoice voice) {
+    constexpr int pitches[]{42,46,44};
+    if (voice==HatVoice::alternating)
+        return std::find(std::begin(pitches),std::end(pitches),pitch)!=std::end(pitches);
+    const auto index=int(voice);
+    return index>=0 && index<int(std::size(pitches)) && pitch==pitches[index];
+}
+
+Pattern generateHats(const Settings& s,HatVoice voice,HatRhythm rhythm) {
+    if (!valid(s) || int(voice)<0 || int(voice)>3 || int(rhythm)<0 || int(rhythm)>4) return {};
+    constexpr int pitches[]{42,46,44};
+    constexpr unsigned masks[][4]{
+        {0x5555,0x5555,0x5555,0x5555},
+        {0xffff,0xffff,0xffff,0xffff},
+        {0x4444,0x4444,0x4444,0x4444},
+        {0x4951,0x5251,0x4529,0x54a1},
+        {0xe555,0x5755,0x55d5,0x55f1}
+    };
+    Pattern result;
+    result.reserve(size_t(s.bars*stepsPerBar));
+    for (int bar=0;bar<s.bars;++bar) {
+        const auto pulse=masks[int(rhythm)][(s.seed+unsigned(bar))%4];
+        int previous=-1, hit=0;
+        for (int step=0;step<stepsPerBar;++step) {
+            if (!(pulse & (1u<<step))) continue;
+            const auto shifted=step+(s.swing>=50 && step%4==2 && !(pulse & (1u<<(step+1))) ? 1 : 0);
+            auto kind=int(voice);
+            if (voice==HatVoice::alternating)
+                kind=hit%4==3 ? 1 : hit%4==1 ? 2 : 0;
+            const int pitch=pitches[kind];
+            const int accent=(step%4==0 ? 88 : step%2==0 ? 72 : 54);
+            const int velocity=std::clamp((accent+(previous>=0 && step-previous==1 ? -6 : 0))*s.velocity/100,1,127);
+            result.push_back({bar*stepsPerBar+shifted,1,pitch,velocity,drums});
+            previous=step;
+            ++hit;
+        }
+    }
+    return result;
+}
+
 Pattern generate(const Settings& s) {
     Pattern out;
     if (!valid(s)) return out;
@@ -315,14 +355,14 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
     if (rhythmic(role)) {
         const int tone=role==drums ? std::clamp(sound,0,3) : 0;
         const bool kick=pitch==36 || pitch==35;
-        const bool hat=pitch==42 || pitch==46 || pitch==49;
+        const bool hat=pitch==42 || pitch==44 || pitch==46 || pitch==49;
         constexpr double kickPitch[]{48,40,58,51}, decayScale[]{1,0.76,1.49,1.11};
-        const double decay=(kick ? 19 : pitch==46 ? 14 : pitch==39 ? 26 : 38)*decayScale[tone];
+        const double decay=(kick ? 19 : pitch==46 ? 14 : pitch==44 ? 64 : pitch==39 ? 26 : 38)*decayScale[tone];
         const double noise=std::sin(tau*(11683+tone*1159)*age+7*std::sin(tau*(1379+tone*139)*age));
         const double noiseMix=hat ? 0.94 : pitch==45 ? 0.34 : pitch==39 ? 0.88 : 0.75;
         const double oscillator=kick
             ? std::sin(tau*(kickPitch[tone]*age+3*(1-std::exp(-54*age))))
-            : noiseMix*noise+(1-noiseMix)*std::sin(tau*(pitch==38 ? 183+tone*24 : pitch==45 ? 137 : 361)*age);
+            : noiseMix*noise+(1-noiseMix)*std::sin(tau*(pitch==38 ? 183+tone*24 : pitch==45 ? 137 : pitch==44 ? 680 : 361)*age);
         return 0.19 * velocity * std::exp(-decay * age) * oscillator;
     }
     static const auto frequencies = [] {
