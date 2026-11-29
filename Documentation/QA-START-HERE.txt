@@ -62,8 +62,10 @@ QA tester bundle
    between the loaded kit and three built-in tones. Load Kit switches back
    to the selected factory kit. Export or drag MIDI into your DAW.
 
-   The Drum Machine has a 4×4 pad bank numbered from the lower left.
-   Click a pad to preview it, or drop a WAV or AIFF onto it. In the
+   Drum Machine and Drum Gen open the same pad bank and step sequencer.
+   Click a pad to preview it and reveal its lane. Drop a WAV or AIFF on
+   that pad so its sequencer notes play the new sample. Use the bank
+   selector to see Pads 01-08, Pads 09-16, or the hi-hat lanes. In the
    Hi-Hat Sequencer, choose Closed, Open, Pedal, or Alternating Hats, then
    pick a rhythm and click Generate Hi-Hats. This replaces only the chosen
    hat lane across the beat. Alternating Hats replaces all three hat lanes.

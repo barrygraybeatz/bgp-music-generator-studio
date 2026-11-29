@@ -107,6 +107,21 @@ int main() {
     if (!click("1  Kick")) return 21;
     plugin->processBlock(audio, midi);
     if (std::abs(audio.getSample(0,0) + 0.13f) > 0.001f) return 22;
+    plugin->getStateInformation(state);
+    auto droppedKit=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!droppedKit || droppedKit->getStringAttribute("sample0")!=aiff.getFullPathName()) return 137;
+    droppedKit->deleteAllChildElements();
+    auto* droppedHit=droppedKit->createNewChildElement("Note");
+    droppedHit->setAttribute("step",0);
+    droppedHit->setAttribute("length",1);
+    droppedHit->setAttribute("pitch",36);
+    droppedHit->setAttribute("velocity",127);
+    droppedHit->setAttribute("role",bgp::drums);
+    juce::AudioProcessor::copyXmlToBinary(*droppedKit,restored);
+    plugin->setStateInformation(restored.getData(),int(restored.getSize()));
+    if (!click("Play")) return 138;
+    plugin->processBlock(audio,midi);
+    if (std::abs(audio.getSample(0,0)+0.13f/std::sqrt(2.f))>0.001f || !click("Stop")) return 139;
     const auto rendered = directory.getChildFile("render.wav");
     bgp::Settings settings;
     settings.tempo = 120;
@@ -503,8 +518,13 @@ int main() {
     if (!routeClick("Generate Hi-Hats") || !shot("drum-machine-triplets.png")) return 123;
     const auto tripletHat=arrangement();
     if (rest(*tripletPattern)!=rest(*tripletHat)) return 124;
-    if (!routeClick("DRUM GEN") || !routeClick("Triplet Hats")
-        || !clickLane("Generate Closed Hat") || !shot("drum-timeline-rolls.png")) return 125;
+    if (!routeClick("DRUM GEN") || !routeClick("Triplet Hats")) return 125;
+    juce::ComboBox* laneBank=nullptr;
+    for (auto* member:routedEditor->getChildren())
+        if (member->getName()=="Drum Lane Bank") laneBank=dynamic_cast<juce::ComboBox*>(member);
+    if (!laneBank || !routeClick("16  808") || laneBank->getSelectedId()!=2
+        || !clickLane("Generate 808") || !routeClick("1  Kick") || laneBank->getSelectedId()!=1
+        || !clickLane("Generate Closed Hat") || !shot("drum-timeline-rolls.png")) return 140;
     const char* generators[]{"CHORDS","MELODY","HYBRID"};
     const char* firstShots[]{"chords-first.png","melody-first.png","hybrid-first.png"};
     const char* secondShots[]{"chords-variation.png","melody-variation.png","hybrid-variation.png"};
