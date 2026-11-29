@@ -5,6 +5,8 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <set>
+#include <tuple>
 
 int main(int argc, char** argv) {
     using namespace bgp;
@@ -36,6 +38,39 @@ int main(int argc, char** argv) {
         if (pattern.empty() || !std::all_of(pattern.begin(), pattern.end(),
                 [&](auto note) { return valid(profile, note); })) return 6;
     }
+    using MusicalPattern=std::set<std::tuple<int,int,int>>;
+    for (int genre=0;genre<int(genreNames.size());++genre) {
+        Settings s;
+        s.genre=genre;
+        s.scale=genre%int(scales.size());
+        s.key=genre%12;
+        s.swing=65;
+        s.randomness=0;
+        s.humanize=0;
+        s.mask=midiRoles;
+        std::array<std::set<MusicalPattern>,4> heard;
+        for (s.seed=1;s.seed<=16;++s.seed) {
+            std::array<MusicalPattern,4> parts;
+            std::array<int,4> handoff{};
+            for (const auto& n : generate(s)) {
+                if (!valid(s,n)) return 18;
+                const auto& scale=scales[s.scale];
+                if (std::find(scale.begin(),scale.end(),(n.pitch+12-s.key)%12)==scale.end()) return 19;
+                if (n.role==melody || n.role==bass) {
+                    if (n.step<handoff[size_t(n.role)]) return 20;
+                    handoff[size_t(n.role)]=n.step+n.length;
+                }
+                parts[size_t(n.role)].insert({n.step,n.pitch,n.length});
+            }
+            for (size_t role=0;role<parts.size();++role) {
+                if (parts[role].empty() || !heard[role].insert(parts[role]).second) {
+                    std::cerr << "Repeated phrase for genre " << genre << ", role " << role << ", seed " << s.seed << '\n';
+                    return 21;
+                }
+            }
+        }
+    }
+    std::cout << "16 musically distinct phrases per MIDI part across all 40 genres verified\n";
     for (const int role : {drums, percussion}) {
         Settings part;
         part.mask = roleBit(role);

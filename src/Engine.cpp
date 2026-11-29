@@ -126,14 +126,17 @@ Pattern generate(const Settings& s) {
     if (!valid(s)) return out;
     std::mt19937 random(s.seed);
     const auto& scale = scales[s.scale];
-    auto degree = [&](int d) { return s.key + scale[d % scale.size()] + 12 * (d / scale.size()); };
+    const int scaleSize=int(scale.size());
+    auto degree = [&](int d) { return s.key + scale[size_t(d%scaleSize)] + 12*(d/scaleSize); };
     std::mt19937 rhythm(s.seed ^ 0x7e32f4a1u);
     std::mt19937 drumRandom(s.seed ^ 0x327fa931u);
     std::mt19937 expression(s.seed ^ 0xe5e0b611u);
+    const auto shiftedStep=[&](int role,int step) {
+        return step+(role!=chords && step%4==2 && s.swing>=50 ? 1 : 0);
+    };
     auto note = [&](int role, int step, int length, int pitch, int velocity) {
-        if (!(s.mask & (1u << role))) return;
-        const int lastStep = (step / 16 + 1)*16-1;
-        if (role != chords && step % 4 == 2 && s.swing >= 50) step = std::min(step+1,lastStep);
+        const int lastStep = (step / stepsPerBar + 1)*stepsPerBar-1;
+        step=shiftedStep(role,step);
         if (!rhythmic(role)) {
             pitch = std::clamp(pitch + 12*(s.octave-4),0,127);
             length = std::max(1,length*s.length/100);
@@ -142,28 +145,77 @@ Pattern generate(const Settings& s) {
         }
         const int spread = s.humanize/5;
         if (spread) velocity += int(expression() % (2*spread+1))-spread;
+        if (!(s.mask & roleBit(role))) return;
         out.push_back({step,std::min(length,lastStep-step+1),pitch,
                        std::clamp(velocity*s.velocity/100,1,127),role});
     };
-    const int progressions[][4] = {{0,3,4,0},{0,5,3,4},{0,4,5,3},{0,2,3,4}};
+    // Pair harmonic phrases with independent rhythmic motifs so changing a seed
+    // can change roots, voicings and timing even with humanization turned off.
+    constexpr int progressions[][4]{
+        {0,3,4,0},{0,5,3,4},{0,4,5,3},{0,2,3,4},
+        {0,2,5,4},{0,3,1,4},{0,5,1,3},{0,6,3,4},
+        {0,4,1,5},{0,5,2,4},{0,1,4,0},{0,6,5,6},
+        {0,2,4,5},{0,3,5,1},{0,4,6,3},{0,1,5,4}
+    };
+    constexpr unsigned melodyRhythms[]{0x4141,0x2444,0x5082,0x8901,0x2922,0x4224,0x9408,0x4841};
+    constexpr int melodicContours[][4]{{0,2,4,2},{4,2,0,2},{0,4,2,6},{2,0,4,0},
+                                        {4,6,2,0},{2,4,6,4},{0,0,2,4},{2,6,4,2}};
+    constexpr int chordStarts[]{0,0,1,2,0,0,3,0};
+    constexpr int chordGates[]{15,10,12,8,13,7,12,11};
+    constexpr unsigned bassRhythms[]{0x0101,0x1041,0x0411,0x1201,0x4401,0x0021,0x0841,0x4101};
     const auto& genre = genres[s.genre];
-    const auto& progression = progressions[(genre.progression + s.seed % 4) % 4];
+    const unsigned phrase=(s.seed+3*(s.seed/16))%8;
+    const auto& progression = progressions[(genre.progression+ s.seed%16)%16];
+    const int complexity=s.complexity<0 ? s.density : s.complexity;
+    const int density=std::clamp(s.density+genre.melodyBias,0,100);
     for (int bar = 0; bar < s.bars; ++bar) {
-        const int start = bar * 16;
-        const int root = progression[bar % 4];
-        for (int tone = 0; tone < ((s.complexity < 0 ? s.density : s.complexity) >= 66 ? 4 : 3); ++tone)
-            note(chords, start, 15, 48 + degree(root + tone * 2), 70 + tone * 3);
-        for (int step = 0; step < 16; step += genre.subdivision) {
-            const auto choice = random();
-            if (step == 0 || int(choice % 100) < s.density + genre.melodyBias) {
-                const int offset = s.randomness && int(expression()%100)<s.randomness
-                    ? int(expression()%scale.size()) : 2*int(choice%3);
-                note(melody,start+step,std::min(genre.subdivision,16-step),60+degree(root+offset),77+choice%23);
-            }
-            if (step == 6 || (step == 14 && s.density > 50))
-                note(counter, start + step, 2, 72 + degree(root + 2), 63);
-            if (step == 0 || step == 8 || (step == 14 && s.density > 70))
-                note(bass, start + step, step == 14 ? 2 : 5, 24 + degree(root), 100);
+        const int start=bar*stepsPerBar;
+        const unsigned phraseBar=(phrase+(bar%4==3 ? 3u : 0u))%8;
+        const int root=progression[bar%4];
+        const int inversion=int((phrase+unsigned(bar/2))%3);
+        for (int tone=0;tone<(complexity>=66 ? 4 : 3);++tone) {
+            const int pitch=48+degree(root+tone*2)+(tone<inversion ? 12 : 0);
+            note(chords,start+chordStarts[phraseBar],chordGates[phraseBar],pitch,70+tone*3);
+            if (complexity>=74 && (phraseBar==1 || phraseBar==5))
+                note(chords,start+12,3,pitch,64+tone*3);
+        }
+        unsigned melodyMask=melodyRhythms[phraseBar];
+        if (density>=68) melodyMask|=melodyRhythms[(phraseBar+3)%8];
+        const auto& contour=melodicContours[(phrase+unsigned(bar%2)*3)%8];
+        int event=0;
+        Note pending{-1,0,0,0,melody};
+        const auto emitMelody=[&](int next) {
+            if (pending.step<0) return;
+            const int available=next-shiftedStep(melody,pending.step);
+            note(melody,pending.step,std::min(pending.length,available),pending.pitch,pending.velocity);
+        };
+        const int pulseChance=density<30 ? 0 : (density-30)/3;
+        for (int step=0;step<stepsPerBar;++step) {
+            const auto choice=random();
+            const bool accent=(melodyMask & (1u<<step))!=0;
+            if (!accent && (step%genre.subdivision!=0 || int(choice%100)>=pulseChance)) continue;
+            const int position=shiftedStep(melody,start+step);
+            if (pending.step>=0 && shiftedStep(melody,pending.step)==position) continue;
+            emitMelody(position);
+            int offset=contour[event++%4];
+            if (!accent || (s.randomness>0 && int(choice%100)<s.randomness))
+                offset+=int((choice>>8)%3);
+            const int gate=1+int((choice>>16)%unsigned(accent ? 5 : 2));
+            pending={start+step,gate,60+degree(root+offset),accent ? 83+int(choice%12) : 66+int(choice%12),melody};
+        }
+        emitMelody(start+stepsPerBar);
+        const int answer=(phraseBar%2==0 ? 6 : 7)+int(phraseBar%3);
+        note(counter,start+answer,2+int(phraseBar%2),72+degree(root+contour[2]),64);
+        if (density>50)
+            note(counter,start+14,2,72+degree(root+contour[3]),59);
+        for (int step=0;step<stepsPerBar;++step) {
+            if (!(bassRhythms[phraseBar] & (1u<<step))) continue;
+            const int movement=step==0 ? 0 : step>=12 ? (phraseBar%2==0 ? 2 : 4) : int(phraseBar%3);
+            int next=step+1;
+            while (next<stepsPerBar && !(bassRhythms[phraseBar] & (1u<<next))) ++next;
+            const int available=shiftedStep(bass,start+next)-shiftedStep(bass,start+step);
+            const int gate=(step==0 ? 5 : 2)+int(phraseBar%3);
+            note(bass,start+step,std::min(gate,available),24+degree(root+movement),step==0 ? 100 : 84);
         }
         if (s.synthSound>=firstSequencePreset && s.synthSound<initPreset) {
             const auto& sequence=sequences[s.synthSound-firstSequencePreset];

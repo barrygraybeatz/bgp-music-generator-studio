@@ -52,6 +52,10 @@ QA tester bundle
    click Generate Full Beat, then click Play All.
    For the controls and workflow, see HITMAKER-Instruction-Sheet.pdf.
 
+   Generate MIDI and Variation create different progressions, voicings and
+   rhythmic phrases within your selected key and scale. Regen MIDI rearranges
+   the existing notes. Use it when you want to keep their pitches.
+
    On Drum Gen, choose a genre and click Generate Drums again for another
    groove. Tap the eight-lane sequencer to toggle steps, browse bars with
    the Bar control, and click Play to hear the loop. Use Drum Sound to switch
