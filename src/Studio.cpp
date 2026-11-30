@@ -1407,7 +1407,7 @@ public:
         addChildComponent(mixerViewport);
         addChildComponent(masterStrip);
         addChildComponent(addMixerChannel);
-        for (auto* control : std::initializer_list<Component*>{&arpSource,&arpDirection,&arpRate,&generateArp}) addChildComponent(control);
+        for (auto* control : std::initializer_list<Component*>{&arpSource,&arpDirection,&arpRate,&midiGenerator}) addChildComponent(control);
         arpSource.setName("Arp source");
         arpSource.addItemList({"From Chords","From Scratch"},1);
         arpSource.setSelectedId(1,dontSendNotification);
@@ -1417,7 +1417,10 @@ public:
         arpRate.addItemList({"1/8","1/16","1/8 Triplets"},1);
         arpRate.setSelectedId(2,dontSendNotification);
         arpRate.setName("Arp rate");
-        generateArp.onClick=[this] { generateMidiArp(); };
+        midiGenerator.setName("MIDI generator");
+        midiGenerator.addItemList({"Arpeggio", "MIDI Pattern"}, 1);
+        midiGenerator.setSelectedId(1, dontSendNotification);
+        midiGenerator.onChange = [this] { updateMidiGeneratorButton(); };
         mixerViewport.setViewedComponent(&mixerBank,false);
         mixerViewport.setScrollBarsShown(false,true);
         addMixerChannel.onClick=[this] {
@@ -1537,6 +1540,10 @@ public:
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
         generate.onClick = [this] {
+            if (activeTab == 11 && midiGenerator.getSelectedId() == 1) {
+                generateMidiArp();
+                return;
+            }
             if (activeTab == soundPromptTab) {
                 buildPromptSound();
                 return;
@@ -1774,7 +1781,7 @@ public:
         arrangeTabs({17,14,18,19,granularTab,8,9,10,13,12,15,16},264);
         put(chordMode,370,470,188,28);
         put(chordType,701,470,208,28);
-        put(generateArp,242,470,190,28);
+        put(midiGenerator,242,470,190,28);
         put(arpSource,442,470,148,28);
         put(arpDirection,600,470,134,28);
         put(arpRate,744,470,134,28);
@@ -2108,7 +2115,7 @@ private:
         undo.setVisible(!allTogether);
         redo.setVisible(!allTogether);
         chordMode.setVisible(usesChordOptions(tab));
-        for (auto* control : std::initializer_list<Component*>{&arpSource,&arpDirection,&arpRate,&generateArp})
+        for (auto* control : std::initializer_list<Component*>{&arpSource,&arpDirection,&arpRate,&midiGenerator})
             control->setVisible(tab==11);
         chordType.setVisible(usesChordOptions(tab));
         for (auto& control : parameters) control.setVisible(usesGenerationOptions(tab));
@@ -2136,6 +2143,7 @@ private:
             : scope==bgp::allRoles ? "GENERATE FULL BEAT" : "GENERATE MIDI");
         generate.setTooltip(tab==6 ? "Generate a bassline in the selected key and scale."
                                    : "The gloves clash when a new pattern is generated.");
+        if (tab == 11) updateMidiGeneratorButton();
         setWorkspace(tab==soundPromptTab ? 8 : tab==12 ? 1 : (tab==8 || tab==9) ? 2 : tab==13 ? 3 : tab==16 ? 4 : tab==17 ? 5 : tab==14 ? 6 : tab==15 ? 7 : 0);
         const bool chopping = tab == 19;
         studio.chopWorkspace.store(chopping);
@@ -2209,6 +2217,14 @@ private:
         }
         repaint();
     }
+    void updateMidiGeneratorButton() {
+        if (activeTab != 11) return;
+        const auto arp = midiGenerator.getSelectedId() == 1;
+        generate.setButtonText(arp ? "GENERATE ARP" : "GENERATE MIDI");
+        generate.setTooltip(arp ? "Generate an arpeggio using the selected source, direction and rate."
+                                : "Generate a MIDI pattern.");
+        for (auto* option : {&arpSource, &arpDirection, &arpRate}) option->setEnabled(arp);
+    }
     void generateMidiArp() {
         auto chords=studio.pattern;
         const bool fresh=arpSource.getSelectedId()==2 ||
@@ -2230,6 +2246,7 @@ private:
         if (pattern.size()<size_t(maxNotes))
             pattern.insert(pattern.end(),arpeggio.begin(),arpeggio.begin()+std::min(arpeggio.size(),size_t(maxNotes)-pattern.size()));
         studio.publish();
+        generate.hit();
         status.setText("Arpeggio generated on the Melody lane",dontSendNotification);
         roll.repaint();
     }
@@ -2656,8 +2673,8 @@ private:
     Viewport mixerViewport;
     std::array<bgp::MixerStrip,Studio::mixerTracks> mixer;
     bgp::MixerStrip masterStrip;
-    TextButton addMixerChannel{"Add Channel"},generateArp{"Generate Arp"};
-    ComboBox arpSource,arpDirection,arpRate;
+    TextButton addMixerChannel{"Add Channel"};
+    ComboBox midiGenerator,arpSource,arpDirection,arpRate;
     std::unique_ptr<SliderParameterAttachment> mixerMasterAttachment;
     struct Edit { bgp::Settings settings; bgp::Pattern pattern; };
     std::vector<Edit> history, future;

@@ -923,7 +923,7 @@ int main() {
     for (auto* control : editor->getChildren())
         if (control->getName()=="Arp source")
             if (auto* source=dynamic_cast<juce::ComboBox*>(control)) source->setSelectedId(2,juce::dontSendNotification);
-    if (!click("Generate Arp")) return 209;
+    if (!click("GENERATE ARP")) return 209;
     plugin->getStateInformation(state);
     patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
     if (!patch) return 210;
