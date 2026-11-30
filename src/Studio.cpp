@@ -20,7 +20,16 @@ constexpr int maxNotes = 2048;
 
 class Studio final : public AudioProcessor {
 public:
-    Studio() : AudioProcessor(BusesProperties().withOutput("Stereo", AudioChannelSet::stereo(), true)) {
+    static constexpr int padOutputs=16;
+    static BusesProperties outputs() {
+        BusesProperties buses;
+        buses.addBus(false,"Stereo",AudioChannelSet::stereo());
+        for (int i=1;i<=padOutputs;++i)
+            buses.addBus(false,"Pad Out "+String(i),AudioChannelSet::stereo(),false);
+        return buses;
+    }
+
+    Studio() : AudioProcessor(outputs()) {
         pattern = bgp::generate(settings);
         publish();
     }
@@ -107,7 +116,10 @@ public:
     const String getProgramName(int) override { return {}; }
     void changeProgramName(int, const String&) override {}
     bool isBusesLayoutSupported(const BusesLayout& layout) const override {
-        return layout.getMainOutputChannelSet() == AudioChannelSet::stereo();
+        if (layout.getMainOutputChannelSet()!=AudioChannelSet::stereo()) return false;
+        for (const auto& output : layout.outputBuses)
+            if (!output.isDisabled() && output!=AudioChannelSet::stereo()) return false;
+        return true;
     }
     void prepareToPlay(double sampleRate, int) override {
         rate = sampleRate;
@@ -119,6 +131,7 @@ public:
         synthRack.prepare(rate);
         synthEffects.reset();
         drumEffects.reset();
+        for (auto& aux : auxDrumEffects) aux.reset();
         smoothedMaster.reset(rate,0.02);
         smoothedMaster.setCurrentAndTargetValue(masterGain());
     }
@@ -170,6 +183,7 @@ public:
             synthRack.reset();
             synthEffects.reset();
             drumEffects.reset();
+            for (auto& aux : auxDrumEffects) aux.reset();
             resetPlayback();
             lastScope=scope;
             lastStop=stopped;
@@ -247,6 +261,19 @@ public:
             else releaseGranularKey(int(pitch));
         }
         const bool renderGranular = granularPlaying.load() && activeGranular;
+        std::array<std::array<float*,2>,padOutputs+1> output{};
+        for (int bus=1;bus<getBusCount(false);++bus) {
+            if (getChannelCountOfBus(false,bus)!=2) continue;
+            const auto firstChannel=getChannelIndexInProcessBlockBuffer(false,bus,0);
+            if (firstChannel+1>=buffer.getNumChannels()) continue;
+            for (int c=0;c<2;++c) {
+                buffer.clear(firstChannel+c,0,buffer.getNumSamples());
+                output[bus][c]=buffer.getWritePointer(firstChannel+c);
+            }
+        }
+        std::array<int,128> drumRoute{};
+        for (size_t pad=0;pad<bgp::Kit::notes.size();++pad)
+            drumRoute[bgp::Kit::notes[pad]]=activeSettings.drumOutput[pad];
         auto* left = buffer.getWritePointer(0);
         auto* right = buffer.getWritePointer(1);
         for (int i = 0; i < buffer.getNumSamples(); ++i) {
@@ -268,6 +295,10 @@ public:
                 }
             }
             std::array<double, 2> value{}, synthValue{}, drumValue{};
+            std::array<std::array<double,2>,padOutputs+1> padDrums{}, padChops{};
+            const auto drumBus=[&](int bus) -> std::array<double,2>& {
+                return output[bus][0] ? padDrums[bus] : drumValue;
+            };
             if (run) {
                 while (first < activeCount) {
                     auto n = active[first];
@@ -286,7 +317,7 @@ public:
                     if ((pad || released < voiceTail(n.role,0.21)) && (mix[n.role][0] || mix[n.role][1])) {
                         auto sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
                                           : bgp::voice(n.role,n.pitch,age,released,n.velocity / 127.0,activeSettings.genre,n.role==bgp::synth ? activeSettings.synthSound : n.role==bgp::drums ? activeSettings.drumSound : activeSettings.sound,activeSettings.synthVariation,&activeSettings.synthPatch,rate);
-                        auto& bus=n.role==bgp::synth ? synthValue : n.role==bgp::drums ? drumValue : value;
+                        auto& bus=n.role==bgp::synth ? synthValue : n.role==bgp::drums ? drumBus(drumRoute[n.pitch]) : value;
                         bus[0] += sample * mix[n.role][0];
                         bus[1] += sample * mix[n.role][1];
                     }
@@ -312,8 +343,9 @@ public:
                 if (pad && pad->mono.empty()) pad = nullptr;
                 const double signal = pad ? 0.25 * pad->at(previewAge)
                     : bgp::voice(bgp::drums,bgp::Kit::notes[size_t(previewing)],previewAge,0,1,0,activeSettings.drumSound);
-                drumValue[0] += signal;
-                drumValue[1] += signal;
+                auto& bus=drumBus(activeSettings.drumOutput[size_t(previewing)]);
+                bus[0]+=signal;
+                bus[1]+=signal;
                 previewAge += 1 / rate;
                 if (previewAge >= (pad ? pad->mono.size() / pad->rate : 0.35)) previewing = -1;
             }
@@ -337,8 +369,10 @@ public:
             }
             if (chopPad >= 0) {
                 const auto signal = activeChops->at(chopPad, chopAge) * chopVelocity * 0.8f;
-                value[0] += signal;
-                value[1] += signal;
+                const auto destination=activeSettings.chopOutput[size_t(chopPad)];
+                auto& bus=output[destination][0] ? padChops[destination] : value;
+                bus[0]+=signal;
+                bus[1]+=signal;
                 chopAge += 1 / rate;
                 const auto pad = size_t(chopPad);
                 if (chopAge * activeChops->source.rate >= double(activeChops->edges[pad+1] - activeChops->edges[pad]))
@@ -354,6 +388,12 @@ public:
             value[1]+=drumSignal[1];
             value=pedalboard.process(value);
             const auto master = smoothedMaster.getNextValue();
+            for (int bus=1;bus<=padOutputs;++bus) {
+                if (!output[bus][0]) continue;
+                const auto drums=auxDrumEffects[bus-1].process(padDrums[bus]);
+                for (size_t c=0;c<2;++c)
+                    output[bus][c][i]=float(std::clamp((drums[c]+padChops[bus][c])*master,-1.0,1.0));
+            }
             left[i] = float(std::clamp(value[0] * master, -1.0, 1.0));
             right[i] = float(std::clamp(value[1] * master, -1.0, 1.0));
         }
@@ -379,6 +419,10 @@ public:
         xml.setAttribute("version", 1);
         xml.setAttribute("hostSync", hostSync.load());
         xml.setAttribute("drumSound",saved.drumSound);
+        for (int pad=0;pad<16;++pad) {
+            xml.setAttribute("drumOut"+String(pad),saved.drumOutput[pad]);
+            xml.setAttribute("chopOut"+String(pad),saved.chopOutput[pad]);
+        }
         xml.setAttribute("drumTriplets",saved.drumTriplets);
         xml.setAttribute("masterVolumeDb",double(masterVolume->get()));
         xml.setAttribute("libraryRoot", root.getFullPathName());
@@ -470,6 +514,10 @@ public:
         restored.drumEffects=xml->getBoolAttribute("drumEffects",false);
         restored.drumTriplets=xml->getBoolAttribute("drumTriplets",false);
         restored.drumSound=xml->getIntAttribute("drumSound",0);
+        for (int pad=0;pad<16;++pad) {
+            restored.drumOutput[pad]=jlimit(0,padOutputs,xml->getIntAttribute("drumOut"+String(pad)));
+            restored.chopOutput[pad]=jlimit(0,padOutputs,xml->getIntAttribute("chopOut"+String(pad)));
+        }
         restored.drumDrive=xml->getIntAttribute("drumDrive",35);
         restored.drumTone=xml->getIntAttribute("drumTone",75);
         restored.length = xml->getIntAttribute("length",100);
@@ -575,11 +623,14 @@ private:
     uint64_t revision = 0, applied = 0, patternRevision = 0, appliedPattern = 0;
     bgp::Mix mix{};
     bgp::ChannelEffects synthEffects,drumEffects;
+    std::array<bgp::ChannelEffects,padOutputs> auxDrumEffects;
     bgp::SynthRack synthRack;
     void configureEffects() {
         synthEffects.configure(activeSettings.effects,activeSettings.drive,activeSettings.tone,rate);
         synthRack.configure(activeSettings.synthRack);
         drumEffects.configure(activeSettings.drumEffects,activeSettings.drumDrive,activeSettings.drumTone,rate);
+        for (auto& aux : auxDrumEffects)
+            aux.configure(activeSettings.drumEffects,activeSettings.drumDrive,activeSettings.drumTone,rate);
     }
     unsigned lastScope=bgp::midiRoles, lastStop=0;
     SmoothedValue<float> smoothedMaster{1.0f};
@@ -938,6 +989,16 @@ public:
     explicit Editor(Studio& p) : AudioProcessorEditor(p), pedalView(p.pedalboard,true), studio(p), roll(p), drumGrid(p), chops(p.library) {
         setLookAndFeel(&look);
         addChildComponent(chops);
+        addChildComponent(drumOutput);
+        for (auto* menu : {&drumOutput,&chops.output}) {
+            menu->setName(menu==&drumOutput ? "Drum pad output" : "Chop pad output");
+            menu->addItem("Out: Main",1);
+            for (int i=1;i<=Studio::padOutputs;++i) menu->addItem("Pad Out "+String(i),i+1);
+        }
+        chops.selectedPadChanged=[this] { syncPadOutput(); };
+        chops.output.onChange=[this] { setPadOutput(true); };
+        drumOutput.onChange=[this] { setPadOutput(false); };
+        syncPadOutput();
         addChildComponent(granularView);
         granularView.play = [this](const bgp::GranularStack& patch) {
             studio.publishGranular(patch,true);
@@ -1185,6 +1246,7 @@ public:
         };
         samplePad.onChange = [this] {
             const int selected=samplePad.getSelectedId()-1;
+            syncPadOutput();
             if (isPositiveAndBelow(selected,int(pads.size()))) {
                 changeDrumLaneBank(1+selected/8);
                 drumGrid.selectPad(selected);
@@ -2073,7 +2135,26 @@ private:
                rescan{"Rescan"}, verify{"Verify Selected"}, loadKit{"Load Kit"}, clearKit{"Built-in Drums"},
                importSample{"Import WAV / AIFF"}, preview{"Preview Pad"};
     Label libraryTitle, libraryStatus;
-    ComboBox factoryKit, samplePad, drumSounds;
+    ComboBox factoryKit, samplePad, drumSounds, drumOutput;
+    void syncPadOutput() {
+        const int drum=samplePad.getSelectedId()-1;
+        const int chop=chops.selectedPad();
+        drumOutput.setEnabled(drum>=0);
+        chops.output.setEnabled(chop>=0);
+        drumOutput.setSelectedId(drum>=0 ? studio.settings.drumOutput[drum]+1 : 1,dontSendNotification);
+        chops.output.setSelectedId(chop>=0 ? studio.settings.chopOutput[chop]+1 : 1,dontSendNotification);
+    }
+    void setPadOutput(bool chopping) {
+        const int pad=chopping ? chops.selectedPad() : samplePad.getSelectedId()-1;
+        if (pad<0 || pad>=16) return;
+        const int selected=(chopping ? chops.output : drumOutput).getSelectedId();
+        if (selected==0) return;
+        auto& routes=chopping ? studio.settings.chopOutput : studio.settings.drumOutput;
+        if (routes[pad]==selected-1) return;
+        checkpoint();
+        routes[pad]=selected-1;
+        studio.publish(false);
+    }
     Slider drumBar;
     ComboBox hatVoice,hatRhythm,drumLaneBank;
     TextButton generateHats{"Generate Hi-Hats"};
@@ -2162,6 +2243,8 @@ private:
         for (auto* component:std::initializer_list<Component*>{&drumLaneBank,&hatVoice,&hatRhythm,&generateHats})
             component->setVisible(page==2);
         importSample.setVisible(page == 2);
+        drumOutput.setVisible(page==2);
+        syncPadOutput();
         for (auto& pad : pads) pad.setVisible(page == 2);
         installPrompt.setVisible(activeTab==0 && kits.empty());
         libraryTitle.setText(page == 1 ? "Factory drum kits" : "Pad sampler",dontSendNotification);
@@ -2176,7 +2259,8 @@ private:
             importSample.setBounds(scaled({641,541,181,30}));
             samplePad.setBounds(scaled({833,541,185,30}));
             preview.setBounds(scaled({1029,541,104,30}));
-            libraryStatus.setBounds(scaled({1144,538,415,34}));
+            libraryStatus.setBounds(scaled({1144,538,214,34}));
+            drumOutput.setBounds(scaled({1370,541,189,30}));
             waveform=scaled({641,578,918,29});
             const auto padsArea=scaled({253,547,351,329});
             const int pitch=std::min(padsArea.getWidth(),padsArea.getHeight())/4;
@@ -2415,6 +2499,7 @@ private:
         updateTheory();
         synthPatch.setSelectedId(settings.synthSound+1,dontSendNotification);
         synthDesigner.sync(settings.synthPatch);
+        syncPadOutput();
         synthRackView.sync(settings.synthRack);
         effectEnable.setToggleState(settings.effects,dontSendNotification);
         effectDrive.setValue(settings.drive,dontSendNotification);

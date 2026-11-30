@@ -6,9 +6,12 @@
 namespace bgp {
 class SampleChopsView : public juce::Component {
 public:
+    juce::ComboBox output;
+    std::function<void()> selectedPadChanged;
+    int selectedPad() const { return selected; }
     explicit SampleChopsView(Library& files) : library(files) {
         using namespace juce;
-        for (auto* control : std::initializer_list<Component*>{&browse, &method, &count, &bpm, &chop, &reverse, &status})
+        for (auto* control : std::initializer_list<Component*>{&browse, &method, &count, &bpm, &chop, &reverse, &status, &output})
             addAndMakeVisible(*control);
         method.addItemList({"Even slices", "Transient slices", "Quarter-note grid", "Eighth-note grid",
                             "Sixteenth-note grid", "Eighth-note triplets"}, 1);
@@ -37,6 +40,7 @@ public:
             pad.number = i + 1;
             pad.onClick = [this, i] {
                 selected = i;
+                if (selectedPadChanged) selectedPadChanged();
                 refresh();
                 trigger(i);
                 auto& hit = pads[size_t(i)];
@@ -80,7 +84,9 @@ public:
         bpm.setBounds(row.removeFromLeft(unit * 2).reduced(3));
         chop.setBounds(row.removeFromLeft(unit * 2).reduced(3));
         reverse.setBounds(row.reduced(3));
-        status.setBounds(area.removeFromTop(26));
+        auto info=area.removeFromTop(26);
+        output.setBounds(info.removeFromRight(info.getWidth()/4).reduced(3,0));
+        status.setBounds(info);
         const int pitch = std::min(area.getHeight() / 4, area.getWidth() / 8);
         auto padArea = area.removeFromLeft(pitch * 4 + 14).withTrimmedRight(14);
         waveform = area.reduced(3, 8);
@@ -167,6 +173,7 @@ private:
     void autoChop() {
         bank.slice(ChopMode(method.getSelectedId()-1), count.getSelectedId(), bpm.getValue());
         selected = -1;
+        if (selectedPadChanged) selectedPadChanged();
         publish(bank);
         refresh();
     }

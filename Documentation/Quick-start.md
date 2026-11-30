@@ -33,3 +33,7 @@ The Granular workspace has three layers: **Phrase**, **Melody**, and **Texture**
 Use the **Granular** on-screen keyboard or send MIDI notes to play the current layers as a pitched instrument. MIDI note 60 plays the source pitch. Play up to eight notes together, with a short fade after releasing a key. **Generate Texture** still auditions the complete eight-second texture.
 
 In **Synth**, open **FX Rack** to shape the synth track with distortion, chorus, phaser, flanger, delay, reverb, EQ, and compression. Select an effect to adjust Amount and Wet / Dry. A mix of 0% bypasses the effect. Use Move Earlier or Move Later to change processing order. The rack saves with the project and processes the synth track during WAV export.
+
+## Route pads to DAW mixer tracks
+
+Select a pad in **Drum Machine**, **Drum Gen**, or **Sample Chops**. Choose **Main** or **Pad Out 1–16** from the pad output menu. Enable the matching HITMAKER stereo output in your DAW and route that output to the mixer track you want. Assign multiple pads to the same output to group them. Assign separate outputs to process each pad independently. If an output is unavailable or disabled, its pads play through Main. Routing assignments save with the project.

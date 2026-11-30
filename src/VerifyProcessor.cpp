@@ -831,6 +831,38 @@ int main() {
     patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
     if (!patch || patch->getIntAttribute("synthFxWet0")!=75 ||
         patch->getIntAttribute("synthFxOrder0")!=7 || patch->getIntAttribute("synthFxOrder7")!=0) return 183;
+    auto routedLayout=plugin->getBusesLayout();
+    if (routedLayout.outputBuses.size()!=17) return 184;
+    routedLayout.outputBuses.set(1,juce::AudioChannelSet::stereo());
+    routedLayout.outputBuses.set(2,juce::AudioChannelSet::stereo());
+    if (!plugin->setBusesLayout(routedLayout)) return 185;
+    plugin->getStateInformation(state);
+    patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!patch) return 186;
+    patch->setAttribute("drumOut0",1);
+    patch->setAttribute("chopOut0",2);
+    juce::AudioProcessor::copyXmlToBinary(*patch,restored);
+    plugin->setStateInformation(restored.getData(),int(restored.getSize()));
+    juce::AudioBuffer<float> routedAudio(6,256);
+    if (!click("DRUM MACHINE") || !click("1  Kick")) return 187;
+    plugin->processBlock(routedAudio,midi);
+    if (routedAudio.getMagnitude(0,0,256)>0.00001f ||
+        routedAudio.getMagnitude(2,0,256)<0.001f ||
+        routedAudio.getMagnitude(4,0,256)>0.00001f) return 188;
+    if (!click("SAMPLE CHOPS")) return 189;
+    drag->filesDropped({aiff.getFullPathName()},500,600);
+    midi.addEvent(juce::MidiMessage::noteOn(1,36,juce::uint8(127)),0);
+    plugin->processBlock(routedAudio,midi);
+    if (routedAudio.getMagnitude(0,0,256)>0.00001f ||
+        routedAudio.getMagnitude(2,0,256)>0.00001f ||
+        routedAudio.getMagnitude(4,0,256)<0.001f) return 190;
+    routedLayout.outputBuses.set(2,juce::AudioChannelSet::disabled());
+    if (!plugin->setBusesLayout(routedLayout)) return 191;
+    midi.clear();
+    midi.addEvent(juce::MidiMessage::noteOn(1,36,juce::uint8(127)),0);
+    plugin->processBlock(routedAudio,midi);
+    if (routedAudio.getMagnitude(0,0,256)<0.001f) return 192;
+    midi.clear();
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";

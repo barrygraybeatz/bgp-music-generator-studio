@@ -38,6 +38,7 @@ struct Settings {
     SynthRackSettings synthRack;
     bool effects = false;
     int drumSound=0;
+    std::array<int,16> drumOutput{}, chopOutput{};
     int drumDrive = 35, drumTone = 75;
     bool drumEffects = false, drumTriplets = false;
     std::array<int, tracks> gain{100,100,100,100,100,100,75};
