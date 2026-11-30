@@ -1,3 +1,4 @@
+#include "MixerStrip.h"
 #include "Library.h"
 #include "Engine.h"
 #include "SoundPrompt.h"
@@ -910,9 +911,24 @@ int main() {
         return result;
     };
     if (stripCount()!=16 || !click("Add Channel") || stripCount()!=17) return 206;
+    bgp::MixerStrip* firstStrip=nullptr;
+    for (auto* control : console->getViewedComponent()->getChildren())
+        if (auto* strip=dynamic_cast<bgp::MixerStrip*>(control);
+            strip && strip->name.getText()=="Chords") firstStrip=strip;
+    if (!firstStrip || !firstStrip->route.isVisible()) return 212;
+    firstStrip->route.setToggleState(true,juce::dontSendNotification);
+    firstStrip->route.onClick();
+    firstStrip->pan.setValue(-100,juce::sendNotificationSync);
+    firstStrip->inserts[0].itemDropped({juce::var("mixer-effect:1"),nullptr,{}});
+    bool passive=false;
+    for (auto* control : editor->getChildren())
+        if (auto* button=dynamic_cast<juce::TextButton*>(control);
+            button && button->getButtonText()=="MIX THAT HIT") passive=!button->isEnabled();
+    if (!passive || firstStrip->inserts[0].getButtonText()!="Distortion") return 213;
     plugin->getStateInformation(state);
     patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
     if (!patch || patch->getIntAttribute("mixerPadChannels")!=10) return 207;
+    if (patch->getIntAttribute("mixer0_insert0")!=1 || !patch->getBoolAttribute("mixer0_group")) return 214;
     bgp::Settings arpSettings;
     const bgp::Pattern chord{{0,16,60,99,bgp::chords},{0,16,64,99,bgp::chords},{0,16,67,99,bgp::chords}};
     const auto arp=bgp::makeArpeggio(arpSettings,chord,bgp::ArpDirection::bounce,bgp::ticksPerTriplet);
@@ -932,6 +948,30 @@ int main() {
         if (note->getIntAttribute("role")==bgp::melody && note->getIntAttribute("gateTicks")>0) hasArp=true;
     if (!hasArp) return 211;
     plugin->setStateInformation(state.getData(),int(state.getSize()));
+    auto testMixer=[&](bool routed,bool muted,bool distorted) {
+        std::unique_ptr<juce::AudioProcessor> test(createPluginFilter());
+        test->prepareToPlay(48000,256);
+        juce::MemoryBlock mixerState;
+        test->getStateInformation(mixerState);
+        auto config=juce::AudioProcessor::getXmlFromBinary(mixerState.getData(),int(mixerState.getSize()));
+        config->setAttribute("groupMute",muted);
+        config->setAttribute("groupPan",-100);
+        config->setAttribute("mixer1_group",routed);
+        config->setAttribute("mixer1_insert0",distorted ? 1 : 0);
+        juce::AudioProcessor::copyXmlToBinary(*config,mixerState);
+        test->setStateInformation(mixerState.getData(),int(mixerState.getSize()));
+        juce::AudioBuffer<float> rendered(2,256);
+        juce::MidiBuffer input;
+        input.addEvent(juce::MidiMessage::noteOn(1,60,juce::uint8(105)),0);
+        test->processBlock(rendered,input);
+        return std::array<float,2>{rendered.getMagnitude(0,0,256),rendered.getMagnitude(1,0,256)};
+    };
+    const auto dry=testMixer(false,false,false);
+    const auto groupedSignal=testMixer(true,false,false);
+    const auto muted=testMixer(true,true,false);
+    const auto wet=testMixer(true,false,true);
+    if (dry[1]<0.001f || groupedSignal[0]<0.001f || groupedSignal[1]!=0 || muted[0]!=0 ||
+        muted[1]!=0 || std::abs(wet[0]-groupedSignal[0])<0.001f) return 215;
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";

@@ -20,9 +20,10 @@ public:
     using Stereo=std::array<double,2>;
     void prepare(double rate) {
         sampleRate=rate;
-        for (const int effect : {SynthRackSettings::chorus,SynthRackSettings::flanger,
-                                 SynthRackSettings::delay,SynthRackSettings::reverb})
-            slots[effect].line.resize(size_t(rate)+2);
+        slots[SynthRackSettings::chorus].line.resize(size_t(rate*0.026)+3);
+        slots[SynthRackSettings::flanger].line.resize(size_t(rate*0.007)+3);
+        slots[SynthRackSettings::delay].line.resize(size_t(rate*0.63)+3);
+        slots[SynthRackSettings::reverb].line.resize(size_t(rate*0.084)+3);
         reset();
     }
     void reset() {

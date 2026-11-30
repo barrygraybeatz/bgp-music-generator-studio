@@ -702,57 +702,99 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     if (kit) for (auto n : pattern) if (rhythmic(n.role))
         if (const auto* sample = n.role==drums && s.drumSound!=0 ? nullptr : kit->forNote(n.pitch))
             frames = std::max(frames, int(n.startTick()*step/ticksPerStep + sample->mono.size() * rate / sample->rate) + 1);
-    std::vector<std::array<float,2>> audio(frames);
-    auto mix = mixFor(s);
+    const auto mix=mixFor(s);
     const bool rackEnabled=s.synthRack.enabled();
-    SynthRack rack;
-    if (rackEnabled) { rack.prepare(rate); rack.configure(s.synthRack); }
-    std::vector<std::array<double,2>> synthAudio,drumAudio;
-    if (s.effects || rackEnabled) synthAudio.resize(frames);
-    if (s.drumEffects) drumAudio.resize(frames);
-    for (auto n : pattern) {
-        std::array<double,2> busLevel{1,1};
-        if (n.role==drums) {
-            const auto padIndex=std::find(Kit::notes.begin(),Kit::notes.end(),n.pitch);
-            if (padIndex!=Kit::notes.end()) {
-                const auto route=s.drumOutput[size_t(padIndex-Kit::notes.begin())];
-                if (route>0) busLevel=padOutputBalance(s,route-1);
-            }
-        }
-        const int onset = int(n.startTick()*step/ticksPerStep);
-        const double held = n.durationTicks()*step/(ticksPerStep*rate);
-        const auto* pad = kit && rhythmic(n.role) && (n.role!=drums || s.drumSound==0) ? kit->forNote(n.pitch) : nullptr;
-        const double duration = pad ? pad->mono.size() / pad->rate : held + (!rhythmic(n.role) && s.synthPatch.enabled ? s.synthPatch.tail() : 0.21);
-        const int end = std::min(frames, onset + int(duration * rate) + 1);
-        for (int i = onset; i < end; ++i) {
-            double age = double(i - onset) / rate;
-            double sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
-                                : renderVoice(s,n.role,n.pitch,age,std::max(0.0,age-held),n.velocity/127.0,rate);
-            for (int channel = 0; channel < 2; ++channel) {
-                if ((s.effects || rackEnabled) && n.role == synth) synthAudio[i][channel] += sample*mix[n.role][channel]*busLevel[channel];
-                else if (s.drumEffects && n.role == drums) drumAudio[i][channel] += sample*mix[n.role][channel]*busLevel[channel];
-                else audio[i][channel] += float(sample*mix[n.role][channel]*busLevel[channel]);
-            }
+    SynthRack synthRack;
+    if (rackEnabled) { synthRack.prepare(rate); synthRack.configure(s.synthRack); }
+    std::array<MixerRack,masterChannel+1> inserts;
+    for (int channel=0;channel<=masterChannel;++channel) {
+        const auto& config=s.channelFx[channel];
+        if (std::any_of(config.inserts.begin(),config.inserts.end(),[](int id) { return id>0; })) {
+            inserts[channel].prepare(rate);
+            inserts[channel].configure(config);
         }
     }
+    struct RenderNote {
+        Note note;
+        int start,end,channel;
+        double held;
+        const Sample* sample;
+    };
+    std::vector<RenderNote> ordered;
+    ordered.reserve(pattern.size());
+    for (auto note : pattern) {
+        int channel=note.role;
+        if (note.role==drums) {
+            const auto pad=std::find(Kit::notes.begin(),Kit::notes.end(),note.pitch);
+            if (pad!=Kit::notes.end()) {
+                const auto route=s.drumOutput[size_t(pad-Kit::notes.begin())];
+                if (route>0 && route<=padChannels) channel=tracks+route-1;
+            }
+        }
+        const auto* sample=kit && rhythmic(note.role) && (note.role!=drums || s.drumSound==0) ? kit->forNote(note.pitch) : nullptr;
+        const int start=int(note.startTick()*step/ticksPerStep);
+        const double held=note.durationTicks()*step/(ticksPerStep*rate);
+        const double duration=sample ? sample->mono.size()/sample->rate
+            : held+(!rhythmic(note.role) && s.synthPatch.enabled ? s.synthPatch.tail() : 0.21);
+        ordered.push_back({note,start,start+int(duration*rate)+1,channel,held,sample});
+    }
+    std::stable_sort(ordered.begin(),ordered.end(),[](const auto& a,const auto& b) { return a.start<b.start; });
+    if (std::any_of(s.channelFx.begin(),s.channelFx.end(),[](const auto& channel) {
+        return std::find_if(channel.inserts.begin(),channel.inserts.end(),[](int id) {
+            return id==SynthRackSettings::delay+1 || id==SynthRackSettings::reverb+1;
+        })!=channel.inserts.end();
+    })) frames+=rate*2;
     std::ofstream out(path, std::ios::binary);
     out.write("RIFF",4); writeInt(out, 36 + frames * 4, 4, true); out.write("WAVEfmt ",8);
     writeInt(out,16,4,true); writeInt(out,1,2,true); writeInt(out,2,2,true);
     writeInt(out,rate,4,true); writeInt(out,rate*4,4,true);
     writeInt(out,4,2,true); writeInt(out,16,2,true);
     out.write("data",4); writeInt(out,frames*4,4,true);
-    ChannelEffects synthEffects,drumEffects;
+    ChannelEffects synthEffects;
+    std::array<ChannelEffects,padChannels+1> drumEffects;
     synthEffects.configure(s.effects,s.drive,s.tone,rate);
-    drumEffects.configure(s.drumEffects,s.drumDrive,s.drumTone,rate);
-    for (size_t i=0;i<audio.size();++i) {
-        auto synthSignal=s.effects || rackEnabled ? synthEffects.process(synthAudio[i]) : std::array<double,2>{};
-        if (rackEnabled) synthSignal=rack.process(synthSignal);
-        const auto drumSignal=s.drumEffects ? drumEffects.process(drumAudio[i]) : std::array<double,2>{};
-        for (size_t channel=0;channel<2;++channel) {
-            const auto sample=audio[i][channel]+float(synthSignal[channel]+drumSignal[channel]);
-            const int level = int(std::clamp(sample * masterGain, -1.0f, 1.0f) * 32767);
-            writeInt(out,uint16_t(level),2,true);
+    for (auto& effect : drumEffects) effect.configure(s.drumEffects,s.drumDrive,s.drumTone,rate);
+    std::array<MixerRack::Stereo,padChannels> padBalances{};
+    for (int pad=0;pad<padChannels;++pad) padBalances[pad]=padOutputBalance(s,pad);
+    const auto groupMix=groupBalance(s);
+    std::vector<const RenderNote*> sounding;
+    sounding.reserve(ordered.size());
+    size_t next=0;
+    for (int frame=0;frame<frames;++frame) {
+        while (next<ordered.size() && ordered[next].start<=frame) sounding.push_back(&ordered[next++]);
+        std::array<MixerRack::Stereo,groupChannel> channels{};
+        for (auto it=sounding.begin();it!=sounding.end();) {
+            const auto& event=**it;
+            if (event.end<=frame) {
+                *it=sounding.back();
+                sounding.pop_back();
+                continue;
+            }
+            const auto& note=event.note;
+            const double age=double(frame-event.start)/rate;
+            const double sample=event.sample ? 0.25*event.sample->at(age)*note.velocity/127.0
+                : renderVoice(s,note.role,note.pitch,age,std::max(0.0,age-event.held),note.velocity/127.0,rate);
+            for (size_t c=0;c<2;++c) channels[event.channel][c]+=sample*mix[note.role][c];
+            ++it;
         }
+        channels[synth]=synthRack.process(synthEffects.process(channels[synth]));
+        channels[drums]=drumEffects[0].process(channels[drums]);
+        for (int pad=0;pad<padChannels;++pad) {
+            auto& signal=channels[tracks+pad];
+            signal=drumEffects[pad+1].process(signal);
+            for (size_t c=0;c<2;++c) signal[c]*=padBalances[pad][c];
+        }
+        MixerRack::Stereo master{},group{};
+        for (int channel=0;channel<groupChannel;++channel) {
+            const auto signal=inserts[channel].process(channels[channel]);
+            auto& output=s.channelFx[channel].group ? group : master;
+            for (size_t c=0;c<2;++c) output[c]+=signal[c];
+        }
+        group=inserts[groupChannel].process(group);
+        for (size_t c=0;c<2;++c) master[c]+=group[c]*groupMix[c];
+        master=inserts[masterChannel].process(master);
+        for (auto sample : master)
+            writeInt(out,uint16_t(int(std::clamp(sample*masterGain,-1.0,1.0)*32767)),2,true);
     }
     out.close();
     return bool(out);

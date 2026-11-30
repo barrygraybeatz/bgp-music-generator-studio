@@ -1,6 +1,6 @@
 #pragma once
 #include "SynthPatch.h"
-#include "SynthRack.h"
+#include "MixerRack.h"
 #include "Sampler.h"
 #include <array>
 #include <cstdint>
@@ -9,6 +9,9 @@
 
 namespace bgp {
 constexpr int tracks = 7;
+constexpr int padChannels=16;
+constexpr int groupChannel=tracks+padChannels;
+constexpr int masterChannel=groupChannel+1;
 constexpr int stepsPerBar = 16;
 constexpr int ticksPerQuarter = 480;
 constexpr int ticksPerStep = ticksPerQuarter / 4;
@@ -48,12 +51,20 @@ struct Settings {
     std::array<int,16> padPan{};
     unsigned padMute=0,padSolo=0;
     int mixerPadChannels=9;
+    std::array<MixerChannelSettings,masterChannel+1> channelFx{};
+    int groupGain=100,groupPan=0;
+    bool groupMute=false;
     int drumDrive = 35, drumTone = 75;
     bool drumEffects = false, drumTriplets = false;
     std::array<int, tracks> gain{100,100,100,100,100,100,75};
     std::array<int, tracks> pan{};
     unsigned muted = 0, solo = 0;
 };
+inline std::array<double,2> groupBalance(const Settings& s) {
+    const double gain=s.groupMute ? 0.0 : s.groupGain*0.01;
+    const double pan=s.groupPan*0.01;
+    return {gain*(1.0-std::max(0.0,pan)),gain*(1.0+std::min(0.0,pan))};
+}
 inline std::array<double,2> padOutputBalance(const Settings& s,int index) {
     const unsigned bit=1u<<index;
     if ((s.padMute&bit) || (s.padSolo && !(s.padSolo&bit))) return {};

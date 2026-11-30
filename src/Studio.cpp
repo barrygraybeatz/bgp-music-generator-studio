@@ -24,7 +24,7 @@ class Studio final : public AudioProcessor {
 public:
     static constexpr int padOutputs=16;
     static constexpr int mixerTracks=bgp::tracks+padOutputs;
-    std::array<std::atomic<float>,mixerTracks+1> mixerPeaks{};
+    std::array<std::atomic<float>,bgp::masterChannel+1> mixerPeaks{};
     static BusesProperties outputs() {
         BusesProperties buses;
         buses.addBus(false,"Stereo",AudioChannelSet::stereo());
@@ -133,6 +133,7 @@ public:
         keys = {};
         configureEffects();
         synthRack.prepare(rate);
+        for (auto& rack : mixerRacks) rack.prepare(rate);
         synthEffects.reset();
         drumEffects.reset();
         for (auto& aux : auxDrumEffects) aux.reset();
@@ -185,6 +186,7 @@ public:
             keys={};
             previewing=-1;
             synthRack.reset();
+            for (auto& rack : mixerRacks) rack.reset();
             synthEffects.reset();
             drumEffects.reset();
             for (auto& aux : auxDrumEffects) aux.reset();
@@ -277,8 +279,9 @@ public:
         }
         std::array<int,128> drumRoute{};
         std::array<std::array<double,2>,padOutputs> padBalance{};
-        std::array<float,mixerTracks+1> blockPeaks{};
+        std::array<float,bgp::masterChannel+1> blockPeaks{};
         for (int i=0;i<padOutputs;++i) padBalance[i]=bgp::padOutputBalance(activeSettings,i);
+        const auto groupMix=bgp::groupBalance(activeSettings);
         const auto meter=[&](int channel,double a,double b) {
             blockPeaks[channel]=std::max(blockPeaks[channel],float(std::max(std::abs(a),std::abs(b))));
         };
@@ -304,10 +307,11 @@ public:
                     if (kind == 176 && (m.data[1] == 120 || m.data[1] == 123)) keys = {};
                 }
             }
-            std::array<double, 2> value{}, synthValue{}, drumValue{};
+            bgp::MixerRack::Stereo value{}, group{};
+            std::array<bgp::MixerRack::Stereo,bgp::tracks> roles{};
             std::array<std::array<double,2>,padOutputs+1> padDrums{}, padChops{};
             const auto drumBus=[&](int bus) -> std::array<double,2>& {
-                return bus ? padDrums[bus] : drumValue;
+                return bus ? padDrums[bus] : roles[bgp::drums];
             };
             if (run) {
                 while (first < activeCount) {
@@ -327,10 +331,9 @@ public:
                     if ((pad || released < voiceTail(n.role,0.21)) && (mix[n.role][0] || mix[n.role][1])) {
                         auto sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
                                           : bgp::renderVoice(activeSettings,n.role,n.pitch,age,released,n.velocity/127.0,rate);
-                        auto& bus=n.role==bgp::synth ? synthValue : n.role==bgp::drums ? drumBus(drumRoute[n.pitch]) : value;
+                        auto& bus=n.role==bgp::drums ? drumBus(drumRoute[n.pitch]) : roles[n.role];
                         bus[0] += sample * mix[n.role][0];
                         bus[1] += sample * mix[n.role][1];
-                        meter(n.role,sample*mix[n.role][0],sample*mix[n.role][1]);
                     }
                 }
                 if (++frame >= total) {
@@ -342,10 +345,9 @@ public:
                 auto& key = keys[pitch];
                 if (key.velocity == 0) continue;
                 auto sample = bgp::renderVoice(activeSettings,keyboardRole,pitch,key.age,key.release,key.velocity,rate);
-                auto& bus=keyboardRole==bgp::synth ? synthValue : value;
+                auto& bus=roles[keyboardRole];
                 bus[0] += sample * mix[keyboardRole][0];
                 bus[1] += sample * mix[keyboardRole][1];
-                meter(keyboardRole,sample*mix[keyboardRole][0],sample*mix[keyboardRole][1]);
                 key.age += 1 / rate;
                 if (!key.held && (key.release += 1 / rate) >= voiceTail(keyboardRole,0.0625)) key.velocity = 0;
             }
@@ -355,9 +357,8 @@ public:
                 const double signal = pad ? 0.25 * pad->at(previewAge)
                     : bgp::voice(bgp::drums,bgp::Kit::notes[size_t(previewing)],previewAge,0,1,0,activeSettings.drumSound);
                 auto& bus=drumBus(activeSettings.drumOutput[size_t(previewing)]);
-                bus[0]+=signal;
-                bus[1]+=signal;
-                meter(bgp::drums,signal,signal);
+                bus[0]+=signal*mix[bgp::drums][0]*std::sqrt(2.0);
+                bus[1]+=signal*mix[bgp::drums][1]*std::sqrt(2.0);
                 previewAge += 1 / rate;
                 if (previewAge >= (pad ? pad->mono.size() / pad->rate : 0.35)) previewing = -1;
             }
@@ -390,27 +391,36 @@ public:
                 if (chopAge * activeChops->source.rate >= double(activeChops->edges[pad+1] - activeChops->edges[pad]))
                     chopPad = -1;
             }
-            if (scope & bgp::roleBit(bgp::synth)) {
-                const auto wet=synthRack.process(synthEffects.process(synthValue));
-                value[0]+=wet[0];
-                value[1]+=wet[1];
-            }
-            const auto drumSignal=drumEffects.process(drumValue);
-            value[0]+=drumSignal[0];
-            value[1]+=drumSignal[1];
+            if (scope & bgp::roleBit(bgp::synth))
+                roles[bgp::synth]=synthRack.process(synthEffects.process(roles[bgp::synth]));
+            roles[bgp::drums]=drumEffects.process(roles[bgp::drums]);
             const auto master = smoothedMaster.getNextValue();
-            for (int bus=1;bus<=padOutputs;++bus) {
-                const auto drums=auxDrumEffects[bus-1].process(padDrums[bus]);
-                std::array<double,2> signal{};
+            const auto send=[&](int channel,bgp::MixerRack::Stereo signal,int outputBus) {
+                signal=mixerRacks[channel].process(signal);
+                meter(channel,signal[0],signal[1]);
                 for (size_t c=0;c<2;++c) {
-                    signal[c]=(drums[c]+padChops[bus][c])*padBalance[bus-1][c];
-                    if (output[bus][c]) output[bus][c][i]=float(std::clamp(signal[c]*master,-1.0,1.0));
+                    if (activeSettings.channelFx[channel].group) group[c]+=signal[c];
+                    else if (outputBus && output[outputBus][c])
+                        output[outputBus][c][i]=float(std::clamp(signal[c]*master,-1.0,1.0));
                     else value[c]+=signal[c];
                 }
-                meter(bgp::tracks+bus-1,signal[0],signal[1]);
+            };
+            for (int role=0;role<bgp::tracks;++role) send(role,roles[role],0);
+            for (int bus=1;bus<=padOutputs;++bus) {
+                const auto drums=auxDrumEffects[bus-1].process(padDrums[bus]);
+                bgp::MixerRack::Stereo signal{};
+                for (size_t c=0;c<2;++c)
+                    signal[c]=(drums[c]+padChops[bus][c])*padBalance[bus-1][c];
+                send(bgp::tracks+bus-1,signal,bus);
             }
-            value=pedalboard.process(value);
-            meter(mixerTracks,value[0]*master,value[1]*master);
+            group=mixerRacks[bgp::groupChannel].process(group);
+            for (size_t c=0;c<2;++c) {
+                group[c]*=groupMix[c];
+                value[c]+=group[c];
+            }
+            meter(bgp::groupChannel,group[0],group[1]);
+            value=mixerRacks[bgp::masterChannel].process(pedalboard.process(value));
+            meter(bgp::masterChannel,value[0]*master,value[1]*master);
             left[i] = float(std::clamp(value[0] * master, -1.0, 1.0));
             right[i] = float(std::clamp(value[1] * master, -1.0, 1.0));
         }
@@ -439,6 +449,15 @@ public:
         xml.setAttribute("hostSync", hostSync.load());
         xml.setAttribute("drumSound",saved.drumSound);
         xml.setAttribute("mixerPadChannels",saved.mixerPadChannels);
+        xml.setAttribute("groupGain",saved.groupGain);
+        xml.setAttribute("groupPan",saved.groupPan);
+        xml.setAttribute("groupMute",saved.groupMute);
+        for (int channel=0;channel<=bgp::masterChannel;++channel) {
+            const auto prefix="mixer"+String(channel)+"_";
+            xml.setAttribute(prefix+"group",saved.channelFx[channel].group);
+            for (int slot=0;slot<bgp::MixerChannelSettings::slots;++slot)
+                xml.setAttribute(prefix+"insert"+String(slot),saved.channelFx[channel].inserts[slot]);
+        }
         xml.setAttribute("padMixerMute",int(saved.padMute));
         xml.setAttribute("padMixerSolo",int(saved.padSolo));
         for (int pad=0;pad<16;++pad) {
@@ -550,6 +569,16 @@ public:
         restored.drumTriplets=xml->getBoolAttribute("drumTriplets",false);
         restored.drumSound=xml->getIntAttribute("drumSound",0);
         restored.mixerPadChannels=jlimit(9,padOutputs,xml->getIntAttribute("mixerPadChannels",9));
+        restored.groupGain=jlimit(0,150,xml->getIntAttribute("groupGain",100));
+        restored.groupPan=jlimit(-100,100,xml->getIntAttribute("groupPan"));
+        restored.groupMute=xml->getBoolAttribute("groupMute");
+        for (int channel=0;channel<=bgp::masterChannel;++channel) {
+            const auto prefix="mixer"+String(channel)+"_";
+            auto& target=restored.channelFx[channel];
+            target.group=channel<bgp::groupChannel && xml->getBoolAttribute(prefix+"group");
+            for (int slot=0;slot<bgp::MixerChannelSettings::slots;++slot)
+                target.inserts[slot]=jlimit(0,int(bgp::SynthRackSettings::size),xml->getIntAttribute(prefix+"insert"+String(slot)));
+        }
         restored.padMute=unsigned(xml->getIntAttribute("padMixerMute",0))&65535u;
         restored.padSolo=unsigned(xml->getIntAttribute("padMixerSolo",0))&65535u;
         for (int pad=0;pad<16;++pad) {
@@ -665,7 +694,10 @@ private:
     bgp::ChannelEffects synthEffects,drumEffects;
     std::array<bgp::ChannelEffects,padOutputs> auxDrumEffects;
     bgp::SynthRack synthRack;
+    std::array<bgp::MixerRack,bgp::masterChannel+1> mixerRacks;
     void configureEffects() {
+        for (int channel=0;channel<=bgp::masterChannel;++channel)
+            mixerRacks[channel].configure(activeSettings.channelFx[channel]);
         synthEffects.configure(activeSettings.effects,activeSettings.drive,activeSettings.tone,rate);
         synthRack.configure(activeSettings.synthRack);
         drumEffects.configure(activeSettings.drumEffects,activeSettings.drumDrive,activeSettings.drumTone,rate);
@@ -1026,7 +1058,7 @@ private:
     std::array<TextButton,8> laneButtons;
 };
 
-class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, private ListBoxModel, private MidiKeyboardStateListener {
+class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, public DragAndDropContainer, private ListBoxModel, private MidiKeyboardStateListener {
 public:
     explicit Editor(Studio& p) : AudioProcessorEditor(p), pedalView(p.pedalboard,true), studio(p), roll(p), drumGrid(p), chops(p.library) {
         setLookAndFeel(&look);
@@ -1406,6 +1438,14 @@ public:
         const char* trackNames[]{"Chords","Melody","Counter","Bass","Drums","Percussion","Synth"};
         addChildComponent(mixerViewport);
         addChildComponent(masterStrip);
+        addChildComponent(groupStrip);
+        for (int effect=0;effect<bgp::SynthRackSettings::size;++effect) {
+            auto& tile=mixerEffects[effect];
+            addChildComponent(tile);
+            tile.effect=effect+1;
+            tile.setButtonText(bgp::SynthRackSettings::names[effect]);
+            tile.setTooltip("Drag this effect to an insert slot.");
+        }
         addChildComponent(addMixerChannel);
         for (auto* control : std::initializer_list<Component*>{&arpSource,&arpDirection,&arpRate,&midiGenerator}) addChildComponent(control);
         arpSource.setName("Arp source");
@@ -1442,6 +1482,8 @@ public:
             strip.pan.setRange(-100,100,1);
             strip.pan.setName("Pan");
             if (i>=bgp::tracks) strip.solo.setTooltip("Solo among Pad Out channels");
+            strip.accent=Colour(i<bgp::tracks ? 0xffd4a047 : 0xff8da6be);
+            setupMixerInserts(strip,i);
             auto update=[this,i] {
                 const auto& controls=mixer[i];
                 auto& s=studio.settings;
@@ -1454,19 +1496,46 @@ public:
                 auto& solo=pad ? s.padSolo : s.solo;
                 muted=(muted & ~bit) | (controls.mute.getToggleState() ? bit : 0);
                 solo=(solo & ~bit) | (controls.solo.getToggleState() ? bit : 0);
+                s.channelFx[i].group=controls.route.getToggleState();
                 studio.publish(false);
             };
             strip.gain.onValueChange=update;
             strip.pan.onValueChange=update;
             strip.mute.onClick=update;
             strip.solo.onClick=update;
+            strip.route.onClick=update;
         }
+        groupStrip.name.setText("GROUP",dontSendNotification);
+        groupStrip.accent=Colour(0xffef8c38);
+        groupStrip.gain.setRange(0,150,1);
+        groupStrip.gain.setTextValueSuffix("%");
+        groupStrip.pan.setRange(-100,100,1);
+        groupStrip.route.setVisible(false);
+        groupStrip.solo.setVisible(false);
+        groupStrip.meter=&studio.mixerPeaks[bgp::groupChannel];
+        auto updateGroup=[this] {
+            studio.settings.groupGain=int(groupStrip.gain.getValue());
+            studio.settings.groupPan=int(groupStrip.pan.getValue());
+            studio.settings.groupMute=groupStrip.mute.getToggleState();
+            studio.publish(false);
+        };
+        groupStrip.gain.onValueChange=updateGroup;
+        groupStrip.pan.onValueChange=updateGroup;
+        groupStrip.mute.onClick=updateGroup;
+        setupMixerInserts(groupStrip,bgp::groupChannel);
         masterStrip.name.setText("MASTER",dontSendNotification);
+        masterStrip.gain.setLookAndFeel(nullptr);
+        masterStrip.gain.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
+        masterStrip.route.setVisible(false);
+        masterStrip.accent=Colour(0xffffca69);
+        setupMixerInserts(masterStrip,bgp::masterChannel);
         masterStrip.gain.setTextValueSuffix(" dB");
+        masterStrip.gain.setName("Master Volume");
+        masterStrip.gain.setTooltip("Master Volume");
         masterStrip.pan.setVisible(false);
         masterStrip.mute.setVisible(false);
         masterStrip.solo.setVisible(false);
-        masterStrip.meter=&studio.mixerPeaks[Studio::mixerTracks];
+        masterStrip.meter=&studio.mixerPeaks[bgp::masterChannel];
         mixerMasterAttachment=std::make_unique<SliderParameterAttachment>(*studio.masterVolume,masterStrip.gain);
         master.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
         master.setTextBoxStyle(Slider::NoTextBox,false,0,0);
@@ -1540,6 +1609,7 @@ public:
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
         generate.onClick = [this] {
+            if (activeTab==13) return;
             if (activeTab == 11 && midiGenerator.getSelectedId() == 1) {
                 generateMidiArp();
                 return;
@@ -1710,7 +1780,15 @@ public:
         } else if (workspace == 0) {
             caption(g,activeTab==allTogetherTab ? "ALL TOGETHER" : activeTab==7 ? "ARRANGEMENT" : "PIANO ROLL",{242,503,161,34},17);
         } else if (workspace == 3) {
-            caption(g,"MIXER",{243,503,1330,35},22);
+            caption(g,"MIX CONSOLE",{246,503,245,35},22,Justification::centredLeft);
+            caption(g,"3 inserts per channel",{493,503,566,35},15,Justification::centredLeft);
+            panel(g,{244,318,340,120});
+            caption(g,"SIGNAL FLOW",{258,331,312,32},19);
+            caption(g,"CHANNEL  >  GROUP  >  MASTER",{254,375,320,30},14);
+            caption(g,"Enable GROUP on the channels you want to mix together.",{256,404,316,24},12);
+            panel(g,{1360,504,215,375});
+            caption(g,"EFFECTS",{1366,510,202,34},20);
+            caption(g,"Drag to an insert",{1367,544,200,25},14);
         } else if (workspace == 4) {
             caption(g,"PROJECT SETTINGS",{243,503,1330,35},22);
         } else if (workspace == 5) {
@@ -1836,14 +1914,44 @@ public:
         if (workspace==3) layoutMixer();
     }
 
+    void setupMixerInserts(bgp::MixerStrip& strip,int channel) {
+        auto* const target=&strip;
+        for (int slot=0;slot<int(strip.inserts.size());++slot) {
+            auto& insert=strip.inserts[slot];
+            insert.assign=[this,target,channel,slot](int id) {
+                if (id<0 || id>bgp::SynthRackSettings::size) return;
+                auto& settings=studio.settings.channelFx[channel];
+                if (settings.inserts[slot]==id) return;
+                checkpoint();
+                if (id) for (auto& other : settings.inserts) if (other==id) other=0;
+                settings.inserts[slot]=id;
+                target->showInserts(settings);
+                studio.publish(false);
+            };
+            insert.onClick=[button=&insert] {
+                PopupMenu menu;
+                menu.addItem(1,"Clear insert");
+                for (int effect=0;effect<bgp::SynthRackSettings::size;++effect)
+                    menu.addItem(effect+2,bgp::SynthRackSettings::names[effect]);
+                Component::SafePointer<bgp::MixerInsert> safe(button);
+                menu.showMenuAsync(PopupMenu::Options().withTargetComponent(button),
+                    [safe](int id) { if (safe && id) safe->assign(id-1); });
+            };
+        }
+        strip.showInserts(studio.settings.channelFx[channel]);
+    }
+
     void layoutMixer() {
-        auto area=scaled({240,548,1338,326});
-        masterStrip.setBounds(area.removeFromRight(std::max(50,area.getWidth()/15)).reduced(2,0));
+        auto area=scaled({240,545,1113,329});
+        masterStrip.setBounds(area.removeFromRight(scaled({0,0,104,1}).getWidth()).reduced(2,0));
+        groupStrip.setBounds(area.removeFromRight(scaled({0,0,89,1}).getWidth()).reduced(2,0));
         mixerViewport.setBounds(area);
-        addMixerChannel.setBounds(scaled({1350,507,214,31}));
+        addMixerChannel.setBounds(scaled({1132,507,214,31}));
+        for (int effect=0;effect<bgp::SynthRackSettings::size;++effect)
+            mixerEffects[effect].setBounds(scaled({1371,577+effect*34,192,29}));
         addMixerChannel.setEnabled(studio.settings.mixerPadChannels<Studio::padOutputs);
         const int count=bgp::tracks+studio.settings.mixerPadChannels;
-        const int stripWidth=std::max(44,area.getWidth()/16);
+        const int stripWidth=std::max(48,area.getWidth()/16);
         const int contentWidth=count*stripWidth;
         mixerBank.setSize(contentWidth,std::max(40,area.getHeight()-(contentWidth>area.getWidth() ? mixerViewport.getScrollBarThickness() : 0)));
         for (int i=0;i<Studio::mixerTracks;++i) {
@@ -2040,6 +2148,7 @@ private:
     }
 
     unsigned playbackScope() const {
+        if (activeTab==13) return studio.audition.load();
         return activeTab==5 || activeTab==7 ? bgp::midiRoles : scopeForTab();
     }
 
@@ -2101,7 +2210,7 @@ private:
         }
         const bool changed=tab!=activeTab;
         activeTab=tab;
-        if (changed && stopOnChange) stopPlayback();
+        if (changed && stopOnChange && tab!=13) stopPlayback();
         for (int i=0;i<int(nav.size());++i)
             nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==(tab==soundPromptTab ? 17 : activeTab) ? 0xff790c09 : 0xff171717));
         const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0,0,0,0,0,0};
@@ -2134,7 +2243,7 @@ private:
             : scope==bgp::roleBit(bgp::percussion) ? "REGEN PERCUSSION" : "REGEN MIDI");
         variation.setVisible(!wholeBeat && !allTogether);
         variation.setButtonText("VARIATION");
-        generate.setEnabled(tab!=15 && (tab!=4 || scope!=0));
+        generate.setEnabled(tab!=13 && tab!=15 && (tab!=4 || scope!=0));
         regenerate.setEnabled(regenerate.isEnabled() && (tab!=4 || scope!=0));
         variation.setEnabled(generate.isEnabled());
         generate.setButtonText(tab==6 ? "GENERATE BASSLINE/808" : tab==4 ? "GENERATE FLEX" : tab==5 ? "GENERATE TYPE BEAT" : scope==bgp::roleBit(bgp::drums) ? "GENERATE DRUMS"
@@ -2144,6 +2253,12 @@ private:
         generate.setTooltip(tab==6 ? "Generate a bassline in the selected key and scale."
                                    : "The gloves clash when a new pattern is generated.");
         if (tab == 11) updateMidiGeneratorButton();
+        if (tab == 13) {
+            generate.setButtonText("MIX THAT HIT");
+            generate.setTooltip("Mixer workspace");
+            regenerate.setVisible(false);
+            variation.setVisible(false);
+        }
         setWorkspace(tab==soundPromptTab ? 8 : tab==12 ? 1 : (tab==8 || tab==9) ? 2 : tab==13 ? 3 : tab==16 ? 4 : tab==17 ? 5 : tab==14 ? 6 : tab==15 ? 7 : 0);
         const bool chopping = tab == 19;
         studio.chopWorkspace.store(chopping);
@@ -2430,8 +2545,9 @@ private:
         promptResult.setVisible(page==8);
         synthKeyboard.setVisible(page==8 || synthDesigner.isVisible() || synthRackView.isVisible());
         if (!synthKeyboard.isVisible()) synthKeys.allNotesOff(0);
-        for (auto* component : std::initializer_list<Component*>{&mixerViewport,&masterStrip,&addMixerChannel})
+        for (auto* component : std::initializer_list<Component*>{&mixerViewport,&masterStrip,&groupStrip,&addMixerChannel})
             component->setVisible(page==3);
+        for (auto& tile : mixerEffects) tile.setVisible(page==3);
         for (auto* component : std::initializer_list<Component*>{&libraryTitle,&libraryStatus,&samplePad,&preview})
             component->setVisible(page == 1 || page == 2);
         for (auto* component : std::initializer_list<Component*>{&installLibrary,&downloadLibrary,&location,&rescan,&verify,&clearKit})
@@ -2672,7 +2788,8 @@ private:
     Component mixerBank;
     Viewport mixerViewport;
     std::array<bgp::MixerStrip,Studio::mixerTracks> mixer;
-    bgp::MixerStrip masterStrip;
+    bgp::MixerStrip masterStrip,groupStrip;
+    std::array<bgp::MixerEffectTile,bgp::SynthRackSettings::size> mixerEffects;
     TextButton addMixerChannel{"Add Channel"};
     ComboBox midiGenerator,arpSource,arpDirection,arpRate;
     std::unique_ptr<SliderParameterAttachment> mixerMasterAttachment;
@@ -2744,7 +2861,14 @@ private:
             strip.pan.setValue(pad ? settings.padPan[channel] : settings.pan[channel],dontSendNotification);
             strip.mute.setToggleState((pad ? settings.padMute : settings.muted)&bit,dontSendNotification);
             strip.solo.setToggleState((pad ? settings.padSolo : settings.solo)&bit,dontSendNotification);
+            strip.route.setToggleState(settings.channelFx[i].group,dontSendNotification);
+            strip.showInserts(settings.channelFx[i]);
         }
+        groupStrip.gain.setValue(settings.groupGain,dontSendNotification);
+        groupStrip.pan.setValue(settings.groupPan,dontSendNotification);
+        groupStrip.mute.setToggleState(settings.groupMute,dontSendNotification);
+        groupStrip.showInserts(settings.channelFx[bgp::groupChannel]);
+        masterStrip.showInserts(settings.channelFx[bgp::masterChannel]);
         if (workspace==3) layoutMixer();
     }
     bgp::Pattern exportedPattern() const {

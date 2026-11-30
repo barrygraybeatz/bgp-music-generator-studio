@@ -1,18 +1,52 @@
 #pragma once
 #include "StudioLook.h"
+#include "MixerRack.h"
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <atomic>
 
 namespace bgp {
+class MixerInsert : public juce::TextButton, public juce::DragAndDropTarget {
+public:
+    std::function<void(int)> assign;
+    bool isInterestedInDragSource(const SourceDetails& source) override {
+        return source.description.toString().startsWith("mixer-effect:");
+    }
+    void itemDropped(const SourceDetails& source) override {
+        if (isInterestedInDragSource(source) && assign)
+            assign(source.description.toString().fromFirstOccurrenceOf(":",false,false).getIntValue());
+    }
+};
+
+class MixerEffectTile : public juce::TextButton {
+public:
+    int effect=0;
+    void mouseDrag(const juce::MouseEvent& event) override {
+        if (!event.mouseWasDraggedSinceMouseDown()) return;
+        if (auto* drag=juce::DragAndDropContainer::findParentDragContainerFor(this);
+            drag && !drag->isDragAndDropActive())
+            drag->startDragging("mixer-effect:"+juce::String(effect),this);
+    }
+};
+
 class MixerStrip : public juce::Component, private juce::Timer {
 public:
     juce::Label name;
     juce::Slider gain,pan;
-    juce::TextButton mute{"M"},solo{"S"};
+    juce::TextButton mute{"M"},solo{"S"},route{"GROUP"};
+    std::array<MixerInsert,MixerChannelSettings::slots> inserts;
+    juce::Colour accent{0xffd7a14f};
+    void showInserts(const MixerChannelSettings& settings) {
+        for (size_t slot=0;slot<inserts.size();++slot) {
+            const int id=settings.inserts[slot];
+            inserts[slot].setButtonText(id ? SynthRackSettings::names[id-1] : "+ FX");
+            inserts[slot].setColour(juce::TextButton::buttonColourId,juce::Colour(id ? 0xff49221c : 0xff111016));
+        }
+    }
     const std::atomic<float>* meter=nullptr;
 
     MixerStrip() {
         using namespace juce;
-        for (auto* c : std::initializer_list<Component*>{&name,&gain,&pan,&mute,&solo}) addAndMakeVisible(*c);
+        for (auto* c : std::initializer_list<Component*>{&name,&gain,&pan,&mute,&solo,&route}) addAndMakeVisible(*c);
         name.setJustificationType(Justification::centred);
         name.setColour(Label::textColourId,Colour(0xfff3d39c));
         name.setFont(FontOptions(12).withStyle("Bold"));
@@ -23,7 +57,20 @@ public:
         gain.setColour(Slider::trackColourId,Colour(0xffb58b43));
         gain.setColour(Slider::thumbColourId,Colour(0xffe8ca98));
         pan.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
-        pan.setTextBoxStyle(Slider::NoTextBox,false,0,0);
+        pan.setTextBoxStyle(Slider::TextBoxBelow,false,48,16);
+        pan.textFromValueFunction=[](double value) {
+            return value==0 ? String("PAN C") : (value<0 ? "L " : "R ")+String(int(std::abs(value)));
+        };
+        pan.valueFromTextFunction=[](const String& text) {
+            const auto x=text.retainCharacters("0123456789").getIntValue();
+            return double(text.trimStart().startsWithIgnoreCase("L") || text.trimStart().startsWith("-") ? -x : x);
+        };
+        route.setClickingTogglesState(true);
+        route.setTooltip("Send this channel to the Group bus instead of its direct output.");
+        for (auto& insert : inserts) {
+            addAndMakeVisible(insert);
+            insert.setTooltip("Drop an effect here, or click to choose or remove one.");
+        }
         pan.setDoubleClickReturnValue(true,0);
         mute.setClickingTogglesState(true);
         solo.setClickingTogglesState(true);
@@ -38,21 +85,27 @@ public:
     void parentHierarchyChanged() override { visibilityChanged(); }
     void resized() override {
         auto area=getLocalBounds().reduced(4,5);
-        name.setBounds(area.removeFromTop(25));
-        if (pan.isVisible()) pan.setBounds(area.removeFromTop(std::min(54,area.getHeight()/4)).reduced(4,0));
-        auto buttons=area.removeFromBottom(26);
-        mute.setBounds(buttons.removeFromLeft(buttons.getWidth()/2).reduced(1));
-        solo.setBounds(buttons.reduced(1));
-        level=area.removeFromRight(std::max(6,area.getWidth()/5)).reduced(1,14);
+        name.setBounds(area.removeFromTop(23));
+        for (auto& insert : inserts) insert.setBounds(area.removeFromTop(21).reduced(1,1));
+        if (pan.isVisible()) pan.setBounds(area.removeFromTop(63).reduced(3,0));
+        if (route.isVisible()) route.setBounds(area.removeFromBottom(26).reduced(1));
+        if (mute.isVisible() || solo.isVisible()) {
+            auto buttons=area.removeFromBottom(24);
+            mute.setBounds(buttons.removeFromLeft(solo.isVisible() ? buttons.getWidth()/2 : buttons.getWidth()).reduced(1));
+            solo.setBounds(buttons.reduced(1));
+        }
+        level=area.removeFromRight(std::max(10,area.getWidth()/5)).reduced(1,9);
         gain.setBounds(area);
     }
     void paint(juce::Graphics& g) override {
         using namespace juce;
-        const auto face=getLocalBounds().toFloat().reduced(1);
-        g.setGradientFill(ColourGradient(Colour(0xff302824),face.getTopLeft(),Colour(0xff100d0e),face.getBottomLeft(),false));
+        auto face=getLocalBounds().toFloat().reduced(1);
+        g.setGradientFill(ColourGradient(Colour(0xff322c36),face.getTopLeft(),Colour(0xff0b0a10),face.getBottomLeft(),false));
         g.fillRoundedRectangle(face,5);
         g.setColour(Colour(0x907c5d39));
         g.drawRoundedRectangle(face.reduced(0.5f),5,1);
+        g.setColour(accent);
+        g.fillRoundedRectangle(face.removeFromTop(3).reduced(5,0),1.5f);
         g.setColour(Colour(0xff050505));
         g.fillRoundedRectangle(level.toFloat(),2);
         const int bars=22;
