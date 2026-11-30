@@ -41,3 +41,5 @@ Select a pad in **Drum Machine**, **Drum Gen**, or **Sample Chops**. Choose **Ma
 Use **Light Beat** or **Type Beat** to generate an arrangement. Their Play buttons preview the melodic MIDI parts. To hear all arranged tracks together, open **All Together** and press **Play All**. Use the section shortcuts to jump back to an editor.
 
 The **Pedal Rack** on the right shows the nine pedals outside the three large slots. Drag a miniature pedal onto a large pedal to swap their positions in the chain. The displaced pedal goes back to the rack. Pedal settings travel with each pedal.
+
+**Roll FX Chain** engages three pedals and gives them new settings. Use **Compare Dry** to hear the signal before the pedalboard, then switch back to hear the processed chain. The comparison leaves the pedal settings and chain order in place.

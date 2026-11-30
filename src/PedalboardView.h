@@ -11,8 +11,18 @@ public:
         addAndMakeVisible(previous);
         addAndMakeVisible(next);
         addAndMakeVisible(presets);
+        addAndMakeVisible(roll);
+        addAndMakeVisible(compare);
+        roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff8a1b12));
+        roll.onClick=[this] { this->board.rollChain(random); showPage(0); };
+        compare.setToggleState(board.isDryComparison(),juce::dontSendNotification);
+        compare.onClick=[this] {
+            this->board.setDryComparison(compare.getToggleState());
+            updateComparisonText();
+        };
+        updateComparisonText();
         presets.setTextWhenNothingSelected("Effect presets");
-        presets.addItemList({"Copper Room","Slow Atmosphere","Broken Signal","Reverse Tape","Clean Space"},1);
+        presets.addItemList({"Copper Room","Slow Atmosphere","Broken Signal","Reverse Tape","Clean Space","Pulse Echo","Warm Tape Room","Shimmer Bed","Broken Loop"},1);
         presets.onChange=[this] {
             this->board.loadPreset(presets.getSelectedId()-1);
             presets.setSelectedId(0,juce::dontSendNotification);
@@ -185,6 +195,8 @@ public:
 
     void resized() override {
         back.setBounds(17,13,120,30);
+        roll.setBounds(getWidth()/2-152,getHeight()-42,145,30);
+        compare.setBounds(getWidth()/2+7,getHeight()-42,145,30);
         presets.setBounds(getWidth()-176,13,159,29);
         previous.setBounds(20,getHeight()-39,104,25);
         next.setBounds(getWidth()-124,getHeight()-39,104,25);
@@ -222,6 +234,9 @@ private:
         }
     }
     Pedalboard::Order displayedOrder{};
+    void updateComparisonText() {
+        compare.setButtonText(compare.getToggleState() ? "Listening: Dry" : "Compare Dry");
+    }
     void showPage(int requested) {
         page=std::clamp(requested,0,3);
         previous.setEnabled(page>0);
@@ -593,6 +608,9 @@ private:
     bool inStudio;
     juce::TextButton previous{"Previous 3"}, next{"Next 3"};
     juce::ComboBox presets;
+    juce::TextButton roll{"Roll FX Chain"};
+    juce::ToggleButton compare;
+    juce::Random random;
     int page=0, dragSlot=-1, targetSlot=-1;
     bool dragFromRack=false, dragging=false;
     juce::Point<int> dragPoint;

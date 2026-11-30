@@ -30,6 +30,8 @@ public:
 
     void prepare(double sampleRate) {
         rate=sampleRate;
+        comparison.reset(rate,0.015);
+        comparison.setCurrentAndTargetValue(dryComparison.load() ? 0.0 : 1.0);
         for (size_t i=0;i<state.size();++i) {
             auto& slot=state[i];
             slot={};
@@ -60,8 +62,8 @@ public:
         setOrder(updated);
     }
     void loadPreset(int index) {
-        constexpr std::array<std::array<int,4>,5> combinations{{
-            {{0,1,6,7}}, {{4,5,7,10}}, {{2,3,8,9}}, {{5,6,8,11}}, {{4,6,7,-1}}
+        constexpr std::array<std::array<int,4>,9> combinations{{
+            {{0,1,6,7}}, {{4,5,7,10}}, {{2,3,8,9}}, {{5,6,8,11}}, {{4,6,7,-1}}, {{1,3,6,-1}}, {{0,5,7,-1}}, {{1,4,10,7}}, {{2,9,11,-1}}
         }};
         if (index<0 || index>=int(combinations.size())) return;
         Order updated{};
@@ -79,8 +81,34 @@ public:
         setOrder(updated);
     }
 
+    void rollChain(juce::Random& random) {
+        const auto previous=order();
+        const std::array<size_t,3> picks{
+            size_t(random.nextInt(3)),size_t(3+random.nextInt(3)),size_t(6+random.nextInt(6))};
+        auto chosen=picks;
+        if (std::equal(chosen.begin(),chosen.end(),previous.begin()))
+            chosen.back()=6+(chosen.back()-6+1)%6;
+        Order updated{};
+        std::copy(chosen.begin(),chosen.end(),updated.begin());
+        size_t next=chosen.size();
+        for (const auto pedal : previous) {
+            const bool selected=std::find(chosen.begin(),chosen.end(),pedal)!=chosen.end();
+            engage[pedal]->setValueNotifyingHost(selected ? 1.0f : 0.0f);
+            if (!selected) {
+                updated[next++]=pedal;
+                continue;
+            }
+            amount[pedal]->setValueNotifyingHost(0.27f+0.44f*random.nextFloat());
+            mix[pedal]->setValueNotifyingHost(0.24f+0.28f*random.nextFloat());
+        }
+        setOrder(updated);
+    }
+    void setDryComparison(bool enabled) { dryComparison.store(enabled); }
+    bool isDryComparison() const { return dryComparison.load(); }
+
     void beginBlock() {
         processingOrder=order();
+        comparison.setTargetValue(dryComparison.load() ? 0.0 : 1.0);
         for (size_t i=0;i<state.size();++i) {
             auto& slot=state[i];
             slot.active=engage[i]->get();
@@ -92,6 +120,7 @@ public:
     }
 
     std::array<double,2> process(std::array<double,2> signal) {
+        const auto input=signal;
         constexpr double tau=6.283185307179586;
         for (const auto i:processingOrder) {
             auto& slot=state[i];
@@ -156,6 +185,9 @@ public:
             if (slot.phase>=tau) slot.phase-=tau;
             for (size_t c=0;c<2;++c) signal[c]=dry[c]+slot.mix*(signal[c]-dry[c]);
         }
+        const auto wet=comparison.getNextValue();
+        for (size_t channel=0;channel<signal.size();++channel)
+            signal[channel]=input[channel]+wet*(signal[channel]-input[channel]);
         return signal;
     }
 
@@ -203,5 +235,7 @@ private:
     };
     std::array<Slot,12> state;
     double rate=44100;
+    std::atomic<bool> dryComparison{false};
+    juce::SmoothedValue<double> comparison{1.0};
 };
 }

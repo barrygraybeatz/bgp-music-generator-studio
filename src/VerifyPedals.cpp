@@ -53,7 +53,7 @@ int main() {
         if (auto* box=dynamic_cast<juce::ComboBox*>(child)) presets=box;
         if (child->isVisible() && dynamic_cast<juce::Slider*>(child)) ++visibleKnobs;
     }
-    if (!presets || presets->getNumItems()!=5 || visibleKnobs!=6) return 8;
+    if (!presets || presets->getNumItems()!=9 || visibleKnobs!=6) return 8;
     presets->setSelectedId(4,juce::sendNotificationSync);
     if (parameters[5*3]->getValue()!=1 || parameters[6*3]->getValue()!=1
         || parameters[8*3]->getValue()!=1 || parameters[11*3]->getValue()!=1
@@ -99,6 +99,37 @@ int main() {
     const auto swapped=juce::AudioProcessor::getXmlFromBinary(restored.getData(),int(restored.getSize()));
     const auto expected=(packed & ~juce::int64(0xf00f)) | ((packed & 15)<<12) | ((packed>>12)&15);
     if (!swapped || swapped->getStringAttribute("pedalOrder").getLargeIntValue()!=expected) return 14;
+    juce::Button* rollButton=nullptr;
+    juce::ToggleButton* dryButton=nullptr;
+    for (auto* control : view->getChildren()) {
+        if (auto* b=dynamic_cast<juce::Button*>(control); b && b->getButtonText()=="Roll FX Chain") rollButton=b;
+        if (auto* b=dynamic_cast<juce::ToggleButton*>(control); b && b->getButtonText()=="Compare Dry") dryButton=b;
+    }
+    if (!rollButton || !dryButton) return 15;
+    rollButton->onClick();
+    plugin->getStateInformation(restored);
+    const auto rolled=juce::AudioProcessor::getXmlFromBinary(restored.getData(),int(restored.getSize()));
+    if (!rolled) return 16;
+    const auto rolledOrder=rolled->getStringAttribute("pedalOrder").getLargeIntValue();
+    unsigned seen=0;
+    unsigned engaged=0;
+    for (int i=0;i<12;++i) {
+        const int pedal=int((rolledOrder>>(4*i))&15);
+        if (pedal>=12 || (seen & (1u<<pedal))) return 17;
+        seen|=1u<<pedal;
+        engaged+=parameters[pedal*3]->getValue()>0.5f ? 1u : 0u;
+        if (i<3 && !parameters[pedal*3]->getValue()) return 18;
+    }
+    if (engaged!=3) return 19;
+    dryButton->setToggleState(true,juce::dontSendNotification);
+    dryButton->onClick();
+    for (int i=0;i<3;++i) { fill(i); plugin->processBlock(audio,midi); }
+    const auto dryExpected=float(0.38*std::sin((2*512+27)*0.038));
+    if (std::abs(audio.getSample(0,27)-dryExpected)>0.00001) return 20;
+    dryButton->setToggleState(false,juce::dontSendNotification);
+    dryButton->onClick();
+    for (int i=0;i<3;++i) { fill(i); plugin->processBlock(audio,midi); }
+    if (std::abs(audio.getSample(0,27)-dryExpected)<0.00001) return 21;
     for (int i=0;i<12;++i) parameters[i*3]->setValueNotifyingHost(0);
     auto layout=plugin->getBusesLayout();
     layout.inputBuses.set(0,juce::AudioChannelSet::mono());
