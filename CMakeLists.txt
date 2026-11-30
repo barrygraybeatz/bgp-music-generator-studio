@@ -40,6 +40,8 @@ if(BGP_DESKTOP)
   endif()
   juce_add_plugin(HitmakerPedalboard COMPANY_NAME "B-G-P" PLUGIN_MANUFACTURER_CODE BgpS PLUGIN_CODE HmFx
     PRODUCT_NAME "HITMAKER Pedalboard" IS_SYNTH FALSE VST3_CATEGORIES Fx
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "HITMAKER Pedalboard uses your audio input to process live sound."
     FORMATS ${pedal_formats})
   target_sources(HitmakerPedalboard PRIVATE src/PedalPlugin.cpp)
   target_compile_definitions(HitmakerPedalboard PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
