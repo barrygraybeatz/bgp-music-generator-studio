@@ -20,6 +20,6 @@ This development build contains synthesized tones and percussion only. See Miles
 
 Open **Synth** to play the current instrument using the on-screen keyboard or an external MIDI controller. The standalone app provides the same workspace. Choose a factory patch from the preset menu, or enable **Use custom patch** to play your own sound and use it for generated chords, melody, counter melody, bass, and synth notes.
 
-Choose a waveform for each oscillator and shape the blend, detune, and cutoff. Adjust the attack, decay, sustain, and release to set how a note starts and fades. Set the LFO rate and depth, then choose **Amplitude** for tremolo or **Cutoff** for a moving tone. The custom patch is saved in the project. Choosing a factory synth preset switches playback back to the factory sound.
+Choose waveforms for oscillators A, B, and C. Set the A/B blend, B detune, C blend and detune, and the shared cutoff. Adjust the attack, decay, sustain, and release to set how a note starts and fades. Each of the three LFOs has its own rate, depth, and target. Choose **Amplitude** for tremolo or **Cutoff** for a moving tone. Set the depth to zero to turn off an LFO. The custom patch is saved in the project. Choosing a factory synth preset switches playback back to the factory sound.
 
 **Generate Synth** creates notes on the synth track. **Regenerate Sound** varies the sound without rearranging the notes. Use **Piano Roll** to switch to note editing.

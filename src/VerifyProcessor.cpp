@@ -724,7 +724,20 @@ int main() {
         std::abs(generated-bgp::voice(bgp::melody,69,0.115,0,1))<0.0001) return 162;
     sharedPatch.values[bgp::SynthPatch::lfoDepth] = 100;
     if (std::abs(generated-bgp::voice(bgp::melody,69,0.115,0,1,0,0,0,&sharedPatch,48000))<0.0001) return 163;
-    std::cout << "Custom synth MIDI playback, patch restoration, shared generator voice, and LFO verified\n";
+    const auto renderPatch = [](const bgp::SynthPatch& settings) {
+        return settings.render(440,0.115,0,1,48000);
+    };
+    sharedPatch.values[bgp::SynthPatch::lfoDepth] = 0;
+    const auto originalSound = renderPatch(sharedPatch);
+    for (const auto control : {bgp::SynthPatch::levelC,bgp::SynthPatch::lfoDepth2,bgp::SynthPatch::lfoDepth3}) {
+        auto changed = sharedPatch;
+        changed.values[control] = 100;
+        if (std::abs(renderPatch(changed)-originalSound)<0.0001) return 164;
+    }
+    if (patch->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::levelC),-1)!=0 ||
+        patch->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::lfoDepth2),-1)!=0 ||
+        patch->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::lfoDepth3),-1)!=0) return 165;
+    std::cout << "Custom synth playback, patch restoration, third oscillator and all three LFOs verified\n";
 
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";

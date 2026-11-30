@@ -16,32 +16,29 @@ public:
         };
         constexpr std::array<const char*, SynthPatch::size> names{
             "Wave A", "Wave B", "A/B Blend", "B Detune", "Cutoff", "Attack", "Decay",
-            "Sustain", "Release", "Rate", "Depth", "Destination"};
-        for (const int index : {SynthPatch::waveA, SynthPatch::waveB, SynthPatch::lfoTarget}) {
-            auto& menu = menus[index == SynthPatch::waveA ? 0 : index == SynthPatch::waveB ? 1 : 2];
-            menu.setName(names[index]);
-            menu.addItemList(index == SynthPatch::lfoTarget ? StringArray{"Amplitude", "Cutoff"}
-                                                            : StringArray{"Sine", "Saw", "Triangle", "Square"}, 1);
-            menu.onChange = [this, index, box = &menu] {
-                patch.values[index] = box->getSelectedId() - 1;
-                notify();
-            };
-            addAndMakeVisible(menu);
+            "Sustain", "Release", "Rate", "Depth", "Destination", "Wave C", "C Blend",
+            "C Detune", "Rate", "Depth", "Destination", "Rate", "Depth", "Destination"};
+        for (size_t slot=0;slot<SynthPatch::waveControls.size();++slot) {
+            configureMenu(waveMenus[slot],SynthPatch::waveControls[slot],names[SynthPatch::waveControls[slot]],
+                          {"Sine","Saw","Triangle","Square"});
+            configureMenu(lfoMenus[slot],SynthPatch::targetControls[slot],"LFO "+String(int(slot)+1)+" Destination",
+                          {"Amplitude","Cutoff"});
         }
         for (const int index : {SynthPatch::blend, SynthPatch::detune, SynthPatch::cutoff, SynthPatch::attack,
-                               SynthPatch::decay, SynthPatch::sustain, SynthPatch::release,
-                               SynthPatch::lfoRate, SynthPatch::lfoDepth}) {
+                               SynthPatch::decay, SynthPatch::sustain, SynthPatch::release, SynthPatch::levelC,
+                               SynthPatch::detuneC, SynthPatch::lfoRate, SynthPatch::lfoDepth, SynthPatch::lfoRate2,
+                               SynthPatch::lfoDepth2, SynthPatch::lfoRate3, SynthPatch::lfoDepth3}) {
             auto& knob = knobs[index];
             knob.setName(names[index]);
             knob.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
             knob.setTextBoxStyle(Slider::TextBoxBelow,false,64,18);
             knob.setRange(SynthPatch::minimum[index],SynthPatch::maximum[index],1);
             knob.setDoubleClickReturnValue(true,SynthPatch::defaults[index]);
-            if (index == SynthPatch::lfoRate) {
+            if (index == SynthPatch::lfoRate || index == SynthPatch::lfoRate2 || index == SynthPatch::lfoRate3) {
                 knob.textFromValueFunction = [](double v) { return String(v * 0.1,1) + " Hz"; };
                 knob.valueFromTextFunction = [](const String& t) { return t.getDoubleValue() * 10; };
             } else {
-                knob.setTextValueSuffix(index == SynthPatch::detune ? " ct" :
+                knob.setTextValueSuffix((index == SynthPatch::detune || index == SynthPatch::detuneC) ? " ct" :
                     index == SynthPatch::attack || index == SynthPatch::decay || index == SynthPatch::release ? " ms" : "%");
             }
             knob.onValueChange = [this,index] {
@@ -60,9 +57,10 @@ public:
         using namespace juce;
         patch = settings;
         enable.setToggleState(patch.enabled,dontSendNotification);
-        menus[0].setSelectedId(patch.values[SynthPatch::waveA]+1,dontSendNotification);
-        menus[1].setSelectedId(patch.values[SynthPatch::waveB]+1,dontSendNotification);
-        menus[2].setSelectedId(patch.values[SynthPatch::lfoTarget]+1,dontSendNotification);
+        for (size_t i=0;i<waveMenus.size();++i) {
+            waveMenus[i].setSelectedId(patch.values[SynthPatch::waveControls[i]]+1,dontSendNotification);
+            lfoMenus[i].setSelectedId(patch.values[SynthPatch::targetControls[i]]+1,dontSendNotification);
+        }
         for (size_t i=0;i<knobs.size();++i)
             if (knobs[i].isVisible()) knobs[i].setValue(patch.values[i],dontSendNotification);
         repaint();
@@ -71,8 +69,8 @@ public:
     void resized() override {
         auto body = getLocalBounds().reduced(10);
         enable.setBounds(body.removeFromTop(26));
-        const int osc = body.getWidth() * 48 / 100;
-        const int env = body.getWidth() * 28 / 100;
+        const int osc = body.getWidth() * 41 / 100;
+        const int env = body.getWidth() * 22 / 100;
         panels[0] = body.removeFromLeft(osc).reduced(4);
         panels[1] = body.removeFromLeft(env).reduced(4);
         panels[2] = body.reduced(4);
@@ -81,29 +79,35 @@ public:
         auto modulation = panels[2].reduced(8);
         for (auto* block : {&oscillators,&envelope,&modulation}) block->removeFromTop(22);
         auto menuRow = oscillators.removeFromTop(25);
-        menus[0].setBounds(menuRow.removeFromLeft(menuRow.getWidth()/2).reduced(2,0));
-        menus[1].setBounds(menuRow.reduced(2,0));
         auto shapes = oscillators.removeFromTop(oscillators.getHeight()*55/100);
-        graphs[0] = shapes.removeFromLeft(shapes.getWidth()/2).reduced(2,5);
-        graphs[1] = shapes.reduced(2,5);
-        placeKnobs(oscillators,{SynthPatch::blend,SynthPatch::detune,SynthPatch::cutoff});
-        graphs[2] = envelope.removeFromTop(envelope.getHeight()*58/100).reduced(3,5);
+        for (int i=0;i<3;++i) {
+            waveMenus[i].setBounds(menuRow.removeFromLeft(menuRow.getWidth()/(3-i)).reduced(2,0));
+            graphs[i] = shapes.removeFromLeft(shapes.getWidth()/(3-i)).reduced(2,5);
+        }
+        placeKnobs(oscillators,{SynthPatch::blend,SynthPatch::detune,SynthPatch::levelC,SynthPatch::detuneC,SynthPatch::cutoff});
+        graphs[3] = envelope.removeFromTop(envelope.getHeight()*58/100).reduced(3,5);
         placeKnobs(envelope,{SynthPatch::attack,SynthPatch::decay,SynthPatch::sustain,SynthPatch::release});
-        menus[2].setBounds(modulation.removeFromTop(25));
-        graphs[3] = modulation.removeFromTop(modulation.getHeight()*55/100).reduced(3,5);
-        placeKnobs(modulation,{SynthPatch::lfoRate,SynthPatch::lfoDepth});
+        for (int i=0;i<3;++i) {
+            auto column = modulation.removeFromLeft(modulation.getWidth()/(3-i)).reduced(3,0);
+            lfoHeaders[i] = column.removeFromTop(17);
+            lfoMenus[i].setBounds(column.removeFromTop(25));
+            graphs[i+4] = column.removeFromTop(column.getHeight()*48/100).reduced(0,5);
+            placeKnobs(column,{SynthPatch::rateControls[i],SynthPatch::depthControls[i]});
+        }
     }
 
     void paint(juce::Graphics& g) override {
         using namespace juce;
         g.fillAll(Colour(0xff100d0c));
-        const char* titles[]{"OSCILLATORS A / B","AMPLITUDE ENVELOPE","LFO"};
+        const char* titles[]{"OSCILLATORS A / B / C","AMPLITUDE ENVELOPE","MODULATION"};
         for (size_t i=0; i<panels.size(); ++i) {
             StudioLook::strokeGold(g,panels[i].toFloat(),5,1);
             g.setColour(Colour(0xffffd691));
             g.setFont(FontOptions(15.f).withStyle("Bold"));
             g.drawFittedText(titles[i],panels[i].withHeight(23).reduced(8,0),Justification::centredLeft,1);
         }
+        for (size_t i=0;i<lfoHeaders.size();++i)
+            g.drawFittedText("LFO "+String(int(i)+1),lfoHeaders[i],Justification::centred,1);
         for (size_t i=0; i<graphs.size(); ++i) {
             const auto bounds = graphs[i].toFloat();
             g.setColour(Colour(0xff060506));
@@ -116,8 +120,8 @@ public:
             for (int x=0;x<=128;++x) {
                 const auto t=x/128.0;
                 double v;
-                if (i < 2) v = SynthPatch::wave(patch.values[i], t*SynthPatch::tau, 12);
-                else if (i == 3) v = std::sin(t*SynthPatch::tau) * patch.values[SynthPatch::lfoDepth]/100.0;
+                if (i < 3) v = SynthPatch::wave(patch.values[SynthPatch::waveControls[i]], t*SynthPatch::tau, 12);
+                else if (i >= 4) v = std::sin(t*SynthPatch::tau) * patch.values[SynthPatch::depthControls[i-4]]/100.0;
                 else {
                     const double a = patch.values[SynthPatch::attack]/2500.0 + 0.02;
                     const double d = patch.values[SynthPatch::decay]/4000.0 + 0.02;
@@ -131,7 +135,7 @@ public:
                 const auto yy = bounds.getCentreY()-float(v)*bounds.getHeight()*0.42f;
                 if (x==0) trace.startNewSubPath(xx,yy); else trace.lineTo(xx,yy);
             }
-            g.setColour(Colour(i==3 ? 0xffff633e : 0xffffbd53));
+            g.setColour(Colour(i>=4 ? 0xffff633e : 0xffffbd53));
             g.strokePath(trace,PathStrokeType(1.7f));
         }
     }
@@ -139,11 +143,22 @@ public:
 private:
     SynthPatch patch;
     juce::ToggleButton enable{"Use custom patch for playing and generation"};
-    std::array<juce::ComboBox,3> menus;
+    std::array<juce::ComboBox,3> waveMenus, lfoMenus;
     std::array<juce::Slider,SynthPatch::size> knobs;
     std::array<juce::Label,SynthPatch::size> labels;
     std::array<juce::Rectangle<int>,3> panels;
-    std::array<juce::Rectangle<int>,4> graphs;
+    std::array<juce::Rectangle<int>,7> graphs;
+    std::array<juce::Rectangle<int>,3> lfoHeaders;
+
+    void configureMenu(juce::ComboBox& menu, int index, const juce::String& name, const juce::StringArray& options) {
+        menu.setName(name);
+        menu.addItemList(options,1);
+        menu.onChange = [this,index,box=&menu] {
+            patch.values[index] = std::max(0,box->getSelectedId()-1);
+            notify();
+        };
+        addAndMakeVisible(menu);
+    }
 
     void notify() {
         if (onEdit) onEdit(patch);
@@ -154,6 +169,7 @@ private:
         for (const auto index : ids) {
             auto cell = row.removeFromLeft(width);
             labels[index].setBounds(cell.removeFromTop(17));
+            knobs[index].setTextBoxStyle(juce::Slider::TextBoxBelow,false,std::min(64,cell.getWidth()),18);
             knobs[index].setBounds(cell);
         }
     }
