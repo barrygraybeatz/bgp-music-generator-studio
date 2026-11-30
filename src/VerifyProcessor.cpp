@@ -766,6 +766,14 @@ int main() {
     if (std::abs(phase[0]-phase[1])<0.0001 ||
         std::abs(phase[0]-frozen[0])<0.0001 ||
         texture.at(bgp::GranularTexture::duration)[0]!=0) return 170;
+    bgp::GranularStack stack;
+    stack.layers[0]=texture;
+    stack.layers[1]=texture;
+    stack.layers[1].pitch=12;
+    stack.muted[1]=true;
+    const auto mixed=stack.at(0.226);
+    if (std::abs(mixed[0]-frozen[0]/3)>0.000001 ||
+        std::abs(stack.at(0.226,1)[0]-frozen[0])<0.0001) return 175;
     if (!click("GRANULAR") || !click("GENERATE TEXTURE")) return 171;
     midi.clear();
     for (int i=0;i<20;++i) plugin->processBlock(audio,midi);

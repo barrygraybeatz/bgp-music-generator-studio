@@ -27,3 +27,5 @@ Choose waveforms for oscillators A, B, and C. Set the A/B blend, B detune, C ble
 ## Granular
 
 Open **Granular** and click **Ambient Cloud**, **Phase Motion**, or **Frame Maker** to generate and audition an eight-second texture. Start with the built-in source or drop in a WAV or AIFF file up to ten seconds long. Click or drag on the waveform to choose a frame. Frame Maker stays near that point in the sample. Use grain size, scatter, and pitch to shape the next take, then click **Generate Texture** for a new variation. **Export Texture WAV** saves the texture as a stereo 24-bit WAV. Use it as an audio clip or load it back into HITMAKER. The source and controls are kept in the open editor session.
+
+The Granular workspace has three layers: **Phrase**, **Melody**, and **Texture**. Select a layer to load its source and edit its settings. **Lock Reroll** keeps that layer when you generate another variation, and **Mute Layer** removes it from the mix. **Export Layer WAV** writes the selected layer separately.

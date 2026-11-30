@@ -55,8 +55,8 @@ public:
     std::atomic<int> chopTrigger{-1};
 
     std::atomic<bool> granularPlaying{false};
-    void previewGranular(const bgp::GranularTexture& texture) {
-        auto next = std::make_unique<bgp::GranularTexture>(texture);
+    void previewGranular(const bgp::GranularStack& texture) {
+        auto next = std::make_unique<bgp::GranularStack>(texture);
         stopAudition(0);
         const SpinLock::ScopedLockType guard(exchange);
         pendingGranular.swap(next);
@@ -484,7 +484,7 @@ private:
     SpinLock exchange;
     std::unique_ptr<bgp::Kit> pendingKit, activeKit;
     std::unique_ptr<bgp::ChopBank> pendingChops, activeChops;
-    std::unique_ptr<bgp::GranularTexture> pendingGranular, activeGranular;
+    std::unique_ptr<bgp::GranularStack> pendingGranular, activeGranular;
     uint64_t granularRevision=0, appliedGranular=0;
     double granularAge=0;
     uint64_t chopRevision = 0, appliedChops = 0;
@@ -872,7 +872,7 @@ public:
         setLookAndFeel(&look);
         addChildComponent(chops);
         addChildComponent(granularView);
-        granularView.play = [this](const bgp::GranularTexture& patch) {
+        granularView.play = [this](const bgp::GranularStack& patch) {
             studio.previewGranular(patch);
             hostSync.setToggleState(false,dontSendNotification);
             generate.hit();
@@ -1324,7 +1324,7 @@ public:
         };
         variation.onClick = [this] { generatePattern(2 + uint32_t(parameters[8].getValue())); };
         play.onClick = [this] {
-            if (activeTab==granularTab) granularView.generate();
+            if (activeTab==granularTab) granularView.preview();
             else startPlayback(scopeForTab());
         };
         playAll.onClick = [this] { startPlayback(bgp::allRoles); };
