@@ -63,8 +63,6 @@ public:
         g.drawText(inStudio ? "Studio output  /  Drag pedals to reorder the signal chain"
                             : "DAW audio input  /  Drag pedals to reorder the signal chain",
             title.removeFromTop(29),Justification::centred);
-        constexpr uint32_t colors[]{0xff883e24,0xff255b59,0xff603879,0xff806124,0xff304d7f,0xff714350,
-            0xff86552f,0xff355c70,0xff75304e,0xff2a5d43,0xff484182,0xff834331};
         constexpr const char* types[]{"OVERDRIVE","TONE FILTER","BIT CRUSHER","TREMOLO","CHORUS","TAPE MODULATION",
             "STEREO DELAY","REVERB","REVERSE","BUFFER REPEAT","GRANULAR","HALF SPEED"};
         const auto order=board.order();
@@ -133,29 +131,60 @@ public:
             controlLabel(card.drive,pedalControlNames[i]);
             controlLabel(card.mix,"Mix");
         }
-        if (dragSlot>=0 && targetSlot>=0) {
+        const auto rack=rackBounds();
+        g.setColour(Colour(0xff171219));
+        g.fillRoundedRectangle(rack.toFloat(),8);
+        StudioLook::strokeGold(g,rack.toFloat().reduced(0.5f),8,1);
+        g.setColour(Colour(0xfff5d991));
+        g.setFont(FontOptions(14).withStyle("Bold"));
+        g.drawFittedText("PEDAL RACK",rack.reduced(8,2).removeFromTop(24),Justification::centred,1);
+        for (size_t thumbnail=0;thumbnail<9;++thumbnail) {
+            const auto slot=rackSlot(thumbnail);
+            drawThumbnail(g,rackCell(thumbnail),order[slot]);
+        }
+        if (dragging && targetSlot>=0) {
+            const auto target=isDisplayed(targetSlot) ? box(size_t(targetSlot%3)) : rail(size_t(targetSlot));
             g.setColour(Colour(0xffffdf99));
-            g.drawRoundedRectangle(rail(size_t(targetSlot)).toFloat(),4,2);
+            g.drawRoundedRectangle(target.toFloat().expanded(3),6,2);
+        }
+        if (dragging && dragSlot>=0) {
+            const auto image=Rectangle<int>(88,112).withCentre(dragPoint+Point<int>(20,18));
+            Graphics::ScopedSaveState state(g);
+            g.beginTransparencyLayer(0.82f);
+            drawThumbnail(g,image,order[size_t(dragSlot)]);
+            g.endTransparencyLayer();
         }
     }
 
     void mouseDown(const juce::MouseEvent& event) override {
         dragSlot=slotAt(event.getPosition());
         targetSlot=dragSlot;
+        dragFromRack=rackBounds().contains(event.getPosition());
+        dragging=false;
         if (dragSlot>=0 && event.y<110) showPage(dragSlot/3);
     }
     void mouseDrag(const juce::MouseEvent& event) override {
         if (dragSlot<0) return;
         targetSlot=slotAt(event.getPosition());
+        dragPoint=event.getPosition();
+        dragging=true;
         repaint();
     }
     void mouseUp(const juce::MouseEvent& event) override {
         const auto slot=slotAt(event.getPosition());
         if (event.mouseWasDraggedSinceMouseDown() && dragSlot>=0 && slot>=0) {
-            board.move(size_t(dragSlot),size_t(slot));
-            showPage(slot/3);
+            if (dragFromRack || rackBounds().contains(event.getPosition())) {
+                if (isDisplayed(dragSlot)!=isDisplayed(slot)) {
+                    board.swapSlots(size_t(dragSlot),size_t(slot));
+                    resized();
+                }
+            } else {
+                board.move(size_t(dragSlot),size_t(slot));
+                showPage(slot/3);
+            }
         }
         dragSlot=targetSlot=-1;
+        dragging=false;
         repaint();
     }
 
@@ -211,18 +240,64 @@ private:
         return {16+int(i)*width,72,width-2,27};
     }
     juce::Rectangle<int> box(size_t i) const {
-        const int cell=(getWidth()-54)/3;
+        const int cell=(rackBounds().getX()-44)/3;
         const int height=std::max(210,std::min({getHeight()-header-68,int(cell*1.42f),620}));
         const int width=std::min(cell-30,int(height*0.59f));
         const int y=header+std::max(8,(getHeight()-header-58-height)/2);
         return {27+int(i)*cell+(cell-width)/2,y,width,height};
     }
+    bool isDisplayed(int slot) const { return slot/3==page; }
+    juce::Rectangle<int> rackBounds() const {
+        const int width=std::clamp(getWidth()*24/100,180,350);
+        return {getWidth()-width-19,header+7,width,getHeight()-header-64};
+    }
+    size_t rackSlot(size_t thumbnail) const {
+        return thumbnail<size_t(page)*3 ? thumbnail : thumbnail+3;
+    }
+    juce::Rectangle<int> rackCell(size_t thumbnail) const {
+        const auto area=rackBounds().withTrimmedTop(29).reduced(6);
+        const int w=area.getWidth()/3,h=area.getHeight()/3;
+        return {area.getX()+int(thumbnail%3)*w,area.getY()+int(thumbnail/3)*h,w,h};
+    }
     int slotAt(juce::Point<int> point) const {
+        for (size_t i=0;i<9;++i)
+            if (rackCell(i).contains(point)) return int(rackSlot(i));
         for (size_t i=0;i<cards.size();++i)
             if (rail(i).contains(point)) return int(i);
         for (size_t i=0;i<3;++i)
             if (box(i).contains(point)) return page*3+int(i);
         return -1;
+    }
+    inline static constexpr uint32_t colors[]{0xff883e24,0xff255b59,0xff603879,0xff806124,0xff304d7f,0xff714350,
+            0xff86552f,0xff355c70,0xff75304e,0xff2a5d43,0xff484182,0xff834331};
+    void drawThumbnail(juce::Graphics& g,juce::Rectangle<int> cell,size_t pedal) const {
+        using namespace juce;
+        auto available=cell.reduced(6,3);
+        const auto label=available.removeFromBottom(16);
+        const float h=float(std::min(available.getHeight()-5,99));
+        const float w=std::min(float(available.getWidth()-8),0.64f*h);
+        const auto face=available.toFloat().withSizeKeepingCentre(w,h);
+        const auto base=Colour(colors[pedal]);
+        g.setColour(base.darker(1.3f));
+        g.fillRoundedRectangle(face.translated(-3,-4),4);
+        g.setGradientFill(ColourGradient(base.brighter(0.42f),face.getTopLeft(),base.darker(0.42f),face.getBottomRight(),false));
+        g.fillRoundedRectangle(face,4);
+        g.setColour(Colour(0xa6e6bd87));
+        g.drawRoundedRectangle(face.reduced(0.5f),4,0.7f);
+        drawBadge(g,face.withHeight(h*0.15f).translated(0,h*0.10f).reduced(w*0.27f,0),pedal);
+        const float knob=w*0.19f;
+        for (const float offset : {-0.20f,0.20f}) {
+            const auto cap=Rectangle<float>(knob,knob).withCentre({face.getCentreX()+w*offset,face.getY()+h*0.53f});
+            g.setColour(Colour(0xac171013));
+            g.fillEllipse(cap.translated(0,1.2f));
+            steel(g,cap);
+        }
+        steel(g,Rectangle<float>(knob*0.74f,knob*0.74f).withCentre({face.getCentreX(),face.getY()+h*0.79f}));
+        g.setColour(Colour(board.engage[pedal]->get() ? 0xffffb267 : 0xff4f3130));
+        g.fillEllipse(face.getCentreX()+w*0.16f,face.getY()+h*0.78f,3,3);
+        g.setColour(Colour(0xffffeaca));
+        g.setFont(FontOptions(11));
+        g.drawFittedText(pedalNames[pedal],label,Justification::centred,1);
     }
     static void drawEnclosure(juce::Graphics& g,juce::Rectangle<float> face,juce::Colour base) {
         using namespace juce;
@@ -413,6 +488,8 @@ private:
     juce::TextButton previous{"Previous 3"}, next{"Next 3"};
     juce::ComboBox presets;
     int page=0, dragSlot=-1, targetSlot=-1;
+    bool dragFromRack=false, dragging=false;
+    juce::Point<int> dragPoint;
     StudioLook look;
     HardwareLook hardwareLook;
     std::array<Card,12> cards;

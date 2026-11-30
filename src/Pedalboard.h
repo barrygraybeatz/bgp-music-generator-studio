@@ -53,6 +53,12 @@ public:
         updated[to]=moved;
         setOrder(updated);
     }
+    void swapSlots(size_t first,size_t second) {
+        auto updated=order();
+        if (first>=updated.size() || second>=updated.size() || first==second) return;
+        std::swap(updated[first],updated[second]);
+        setOrder(updated);
+    }
     void loadPreset(int index) {
         constexpr std::array<std::array<int,4>,5> combinations{{
             {{0,1,6,7}}, {{4,5,7,10}}, {{2,3,8,9}}, {{5,6,8,11}}, {{4,6,7,-1}}

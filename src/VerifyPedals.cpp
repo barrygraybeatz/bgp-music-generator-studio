@@ -88,6 +88,17 @@ int main() {
     juce::MemoryBlock restored;
     plugin->getStateInformation(restored);
     if (chain!=restored) return 12;
+    const auto packed=reordered->getStringAttribute("pedalOrder").getLargeIntValue();
+    const int rackWidth=std::clamp(view->getWidth()*24/100,180,350);
+    const juce::Point<float> thumbnail{float(view->getWidth()-rackWidth+1),165.0f};
+    const juce::Point<float> visiblePedal{150.0f,190.0f};
+    view->mouseDown(event(thumbnail,false));
+    view->mouseDrag(event(visiblePedal,true));
+    view->mouseUp(event(visiblePedal,true));
+    plugin->getStateInformation(restored);
+    const auto swapped=juce::AudioProcessor::getXmlFromBinary(restored.getData(),int(restored.getSize()));
+    const auto expected=(packed & ~juce::int64(0xf00f)) | ((packed & 15)<<12) | ((packed>>12)&15);
+    if (!swapped || swapped->getStringAttribute("pedalOrder").getLargeIntValue()!=expected) return 14;
     for (int i=0;i<12;++i) parameters[i*3]->setValueNotifyingHost(0);
     auto layout=plugin->getBusesLayout();
     layout.inputBuses.set(0,juce::AudioChannelSet::mono());

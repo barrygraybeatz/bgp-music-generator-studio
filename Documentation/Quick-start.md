@@ -39,3 +39,5 @@ In **Synth**, open **FX Rack** to shape the synth track with distortion, chorus,
 Select a pad in **Drum Machine**, **Drum Gen**, or **Sample Chops**. Choose **Main** or **Pad Out 1–16** from the pad output menu. Enable the matching HITMAKER stereo output in your DAW and route that output to the mixer track you want. Assign multiple pads to the same output to group them. Assign separate outputs to process each pad independently. If an output is unavailable or disabled, its pads play through Main. Routing assignments save with the project.
 
 Use **Light Beat** or **Type Beat** to generate an arrangement. Their Play buttons preview the melodic MIDI parts. To hear all arranged tracks together, open **All Together** and press **Play All**. Use the section shortcuts to jump back to an editor.
+
+The **Pedal Rack** on the right shows the nine pedals outside the three large slots. Drag a miniature pedal onto a large pedal to swap their positions in the chain. The displaced pedal goes back to the rack. Pedal settings travel with each pedal.
