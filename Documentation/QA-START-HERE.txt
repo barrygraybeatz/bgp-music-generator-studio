@@ -49,7 +49,7 @@ QA tester bundle
    Click Genre Preset for a suggested patch from your genre.
    On Home, choose a patch in Sound, click
    Generate MIDI, and click Play. To hear all tracks, open Light Beat,
-   click Generate Full Beat, then click Play All.
+   click Generate Full Beat, then open All Together and click Play All.
    For the controls and workflow, see HITMAKER-Instruction-Sheet.pdf.
 
    Generate MIDI and Variation create different progressions, voicings and

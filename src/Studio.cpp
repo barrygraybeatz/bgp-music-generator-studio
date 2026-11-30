@@ -1057,7 +1057,8 @@ public:
                  &quantize,&snap,&grid,&sampleDrop,&sampleTempo,&sampleTarget,&sampleGenerate})
             addAndMakeVisible(component);
         for (auto* control : {&chordMode,&chordType}) addAndMakeVisible(*control);
-        addAndMakeVisible(playAll);
+        addChildComponent(playAll);
+        playAll.setColour(TextButton::buttonColourId,Colour(0xff98140f));
         const int sectionTabs[]{11,9,10,17};
         for (size_t i=0;i<beatSections.size();++i) {
             addChildComponent(beatSections[i]);
@@ -1422,7 +1423,7 @@ public:
         hostSync.setVisible(!JUCEApplicationBase::isStandaloneApp());
         hostSync.onClick = [this] {
             const bool enabled=hostSync.getToggleState();
-            studio.stopAudition(scopeForTab());
+            studio.stopAudition(playbackScope());
             studio.hostSync.store(enabled);
         };
         midi.setTooltip("Click to save MIDI, or drag it into your DAW");
@@ -1471,7 +1472,7 @@ public:
         variation.onClick = [this] { generatePattern(2 + uint32_t(parameters[8].getValue())); };
         play.onClick = [this] {
             if (activeTab==granularTab) granularView.preview();
-            else startPlayback(scopeForTab());
+            else startPlayback(playbackScope());
         };
         playAll.onClick = [this] { startPlayback(bgp::allRoles); };
         stop.onClick = [this] { stopPlayback(); };
@@ -1602,7 +1603,7 @@ public:
                 caption(g,triads.joinIntoString("    |    "),{260,776,1290,58},20);
             }
         } else if (workspace == 0) {
-            caption(g,activeTab==7 ? "ARRANGEMENT" : "PIANO ROLL",{242,503,161,34},17);
+            caption(g,activeTab==allTogetherTab ? "ALL TOGETHER" : activeTab==7 ? "ARRANGEMENT" : "PIANO ROLL",{242,503,161,34},17);
         } else if (workspace == 3) {
             caption(g,"MIXER",{243,503,1330,35},22);
         } else if (workspace == 4) {
@@ -1653,7 +1654,7 @@ public:
             int x=242, remainingWidth=1334;
             int remainingWeight=0;
             const auto weight=[](int tab) {
-                return tab==11 || tab==15 ? 15 : tab==8 || tab==19 ? 13 : 10;
+                return tab==11 || tab==15 || tab==allTogetherTab ? 15 : tab==8 || tab==19 ? 13 : 10;
             };
             for (const int tab : tabs) remainingWeight+=weight(tab);
             for (const int tab : tabs) {
@@ -1664,7 +1665,7 @@ public:
                 remainingWeight-=weight(tab);
             }
         };
-        arrangeTabs({0,11,1,2,3,4,5,6,7},237);
+        arrangeTabs({0,11,1,2,3,4,5,6,7,allTogetherTab},237);
         arrangeTabs({17,14,18,19,granularTab,8,9,10,13,12,15,16},264);
         put(chordMode,370,470,188,28);
         put(chordType,701,470,208,28);
@@ -1680,7 +1681,7 @@ public:
         put(regenerate,1190,315,177,54); put(variation,1376,315,195,54);
         put(play,1018,384,83,41); put(stop,1110,384,83,41); put(loop,1202,384,81,41);
         put(midi,1292,384,139,41); put(wave,1440,384,131,41);
-        put(playAll,1376,428,195,25);
+        put(playAll,595,327,410,102);
         put(synthPatch,1016,506,172,32); put(synthRegen,1195,506,180,32);
         put(genreSynthPreset,1016,433,155,24);
         put(drumSounds,1016,431,230,28);
@@ -1808,13 +1809,13 @@ private:
     bool updatingBrowser=false;
     ListBox genreBrowser;
     bgp::StudioLook look;
-    static constexpr int granularTab = 20;
-    const std::array<const char*,21> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
-        "DRUM MACHINE","DRUM GEN","PERCUSSION","MIDI / PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS","SYNTH","PEDALBOARD","SAMPLE CHOPS","GRANULAR"};
+    static constexpr int granularTab = 20, allTogetherTab = 21;
+    const std::array<const char*,22> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
+        "DRUM MACHINE","DRUM GEN","PERCUSSION","MIDI / PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS","SYNTH","PEDALBOARD","SAMPLE CHOPS","GRANULAR","ALL TOGETHER"};
     const std::array<const char*,4> soundNames{"Warm Keys","Dark Keys","Vintage Organ","Wide Pad"};
     const std::array<const char*,10> parameterNames{"Complexity","Density","Swing","Groove","Humanize","Velocity",
         "Octave","Length","Variation","Random"};
-    std::array<TextButton,21> nav;
+    std::array<TextButton,22> nav;
     bgp::PedalboardView pedalView;
     std::array<TextButton,4> presets;
     std::array<Slider,10> parameters;
@@ -1907,13 +1908,17 @@ private:
     unsigned scopeForTab() const {
         switch (activeTab) {
             case 4: return studio.settings.flexMask;
-            case 5: case 7: return bgp::allRoles;
+            case 5: case 7: case allTogetherTab: return bgp::allRoles;
             case 8: case 9: return bgp::roleBit(bgp::drums);
             case 10: return bgp::roleBit(bgp::percussion);
             case 19: case granularTab: return 0;
             case 14: case 17: return bgp::roleBit(bgp::synth);
             default: return bgp::midiRoles;
         }
+    }
+
+    unsigned playbackScope() const {
+        return activeTab==5 || activeTab==7 ? bgp::midiRoles : scopeForTab();
     }
 
     void startPlayback(unsigned scope) {
@@ -1927,7 +1932,7 @@ private:
     }
 
     void stopPlayback() {
-        studio.stopAudition(scopeForTab());
+        studio.stopAudition(playbackScope());
         hostSync.setToggleState(false,dontSendNotification);
         status.setText("Stopped",dontSendNotification);
     }
@@ -1973,16 +1978,22 @@ private:
         if (changed && stopOnChange) stopPlayback();
         for (int i=0;i<int(nav.size());++i)
             nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==activeTab ? 0xff790c09 : 0xff171717));
-        const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0,0,0,0};
+        const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0,0,0,0,0};
         if (modes[tab]) mode.setSelectedId(modes[tab],dontSendNotification);
         const auto scope=scopeForTab();
         const bool wholeBeat=tab==7;
+        const bool allTogether=tab==allTogetherTab;
+        playAll.setVisible(allTogether);
+        generate.setVisible(!allTogether);
+        regenerate.setVisible(!allTogether);
+        undo.setVisible(!allTogether);
+        redo.setVisible(!allTogether);
         chordMode.setVisible(usesChordOptions(tab));
         chordType.setVisible(usesChordOptions(tab));
         for (auto& control : parameters) control.setVisible(usesGenerationOptions(tab));
         roll.shownRoles=(tab==1 || tab==2 || tab==3 || tab==6) ? generationMask() : scope;
-        roll.readOnly=wholeBeat;
-        for (auto& button : beatSections) button.setVisible(wholeBeat);
+        roll.readOnly=wholeBeat || allTogether;
+        for (auto& button : beatSections) button.setVisible(wholeBeat || allTogether);
         for (auto* control : std::initializer_list<Component*>{&sampleDrop,&sampleTempo,&sampleTarget,&sampleGenerate})
             control->setVisible(usesReferenceSample(tab));
         roll.editRole=scope==bgp::roleBit(bgp::drums) ? bgp::drums
@@ -1993,7 +2004,7 @@ private:
         regenerate.setButtonText(tab==4 ? "REGEN FLEX" : tab==5 ? "REGEN TYPE BEAT" : wholeBeat ? "REGEN FULL BEAT"
             : scope==bgp::roleBit(bgp::drums) ? "REGEN DRUMS"
             : scope==bgp::roleBit(bgp::percussion) ? "REGEN PERCUSSION" : "REGEN MIDI");
-        variation.setVisible(!wholeBeat);
+        variation.setVisible(!wholeBeat && !allTogether);
         variation.setButtonText("VARIATION");
         generate.setEnabled(tab!=15 && (tab!=4 || scope!=0));
         regenerate.setEnabled(regenerate.isEnabled() && (tab!=4 || scope!=0));
@@ -2234,7 +2245,7 @@ private:
             component->setVisible(activeTab==5);
         for (auto& note : theoryKeys) note.setVisible(page==7);
         for (auto* component : std::initializer_list<Component*>{&roll,&draw,&select,&erase,&quantize,&snap,&grid})
-            component->setVisible((page==0 && activeTab!=7) || (page==5 && synthRollToggle.getToggleState()));
+            component->setVisible((page==0 && activeTab!=7 && activeTab!=allTogetherTab) || (page==5 && synthRollToggle.getToggleState()));
 
         roll.setVisible(page==0 || (page==5 && synthRollToggle.getToggleState()));
         synthDesigner.setVisible(page==5 && !synthRollToggle.getToggleState() && !synthFxToggle.getToggleState());

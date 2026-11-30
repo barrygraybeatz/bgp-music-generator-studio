@@ -313,7 +313,10 @@ int main() {
         routed->processBlock(audio,midi);
         if (!matches(masks[i])) return 49;
     }
-    if (!routeClick("Stop") || !routeClick("Play All")) return 50;
+    if (!routeClick("Stop") || routeClick("Play All") || !routeClick("LIGHT BEAT") || routeClick("Play All")
+        || !routeClick("Play")) return 50;
+    routed->processBlock(audio,midi);
+    if (!matches(bgp::midiRoles) || !routeClick("ALL TOGETHER") || !routeClick("Play All")) return 195;
     routed->processBlock(audio,midi);
     if (!matches(bgp::allRoles)) return 51;
     if (!routeClick("EFFECTS") || !routeClick("Enable Synth Effects") || !routeClick("Play")) return 52;
