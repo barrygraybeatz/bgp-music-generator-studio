@@ -47,3 +47,9 @@ The **Pedal Rack** on the right shows the nine pedals outside the three large sl
 ## Sound Prompt
 
 Open **Synth**, select **Sound Prompt**, enter a description such as **trap flute sound with bells**, and press **Generate Sound** or Enter. HITMAKER interprets supported instrument names and tone words locally, then blends up to two built-in sounds. Play the keyboard or use the Synth track to hear the patch in your arrangement. The patch settings save with the project.
+
+## Mixer and MIDI arps
+
+The **Mixer** opens with 16 strips (seven instrument tracks and nine Pad Out channels) plus a fixed Master strip. Click **Add Channel** to reveal more Pad Out strips, up to Pad Out 16. Use the horizontal scrollbar when more strips are visible. Pad Out faders set level and balance before the signal goes to the DAW output or falls back to Main. Each Pad Out solo applies within the Pad Out bank. Channel settings and the channel count are saved in the project.
+
+In **MIDI / Piano Roll**, choose **From Chords** to arpeggiate the existing progression or **From Scratch** to create a new one in the selected key and scale. Set the direction and timing, then click **Generate Arp**. It replaces the Melody lane with editable arp notes while keeping the other lanes.

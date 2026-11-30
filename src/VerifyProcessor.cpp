@@ -899,6 +899,39 @@ int main() {
     patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
     if (!patch || patch->getIntAttribute("promptFirst")!=requested.first ||
         patch->getIntAttribute("promptSecond")!=requested.second) return 203;
+    if (!click("MIXER")) return 204;
+    juce::Viewport* console=nullptr;
+    for (auto* control : editor->getChildren())
+        if (auto* viewport=dynamic_cast<juce::Viewport*>(control); viewport && viewport->isVisible()) console=viewport;
+    if (!console || !console->getViewedComponent()) return 205;
+    const auto stripCount=[&] {
+        int result=0;
+        for (auto* strip : console->getViewedComponent()->getChildren()) if (strip->isVisible()) ++result;
+        return result;
+    };
+    if (stripCount()!=16 || !click("Add Channel") || stripCount()!=17) return 206;
+    plugin->getStateInformation(state);
+    patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!patch || patch->getIntAttribute("mixerPadChannels")!=10) return 207;
+    bgp::Settings arpSettings;
+    const bgp::Pattern chord{{0,16,60,99,bgp::chords},{0,16,64,99,bgp::chords},{0,16,67,99,bgp::chords}};
+    const auto arp=bgp::makeArpeggio(arpSettings,chord,bgp::ArpDirection::bounce,bgp::ticksPerTriplet);
+    if (arp.size()!=12 || !std::all_of(arp.begin(),arp.end(),[&](auto note) { return bgp::valid(arpSettings,note); }) || arp[0].pitch!=60 ||
+        arp[1].pitch!=64 || arp[2].pitch!=67 || arp[3].pitch!=64 ||
+        arp[1].startTick()!=bgp::ticksPerTriplet) return 208;
+    if (!click("MIDI / PIANO ROLL")) return 209;
+    for (auto* control : editor->getChildren())
+        if (control->getName()=="Arp source")
+            if (auto* source=dynamic_cast<juce::ComboBox*>(control)) source->setSelectedId(2,juce::dontSendNotification);
+    if (!click("Generate Arp")) return 209;
+    plugin->getStateInformation(state);
+    patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!patch) return 210;
+    bool hasArp=false;
+    for (auto* note : patch->getChildIterator())
+        if (note->getIntAttribute("role")==bgp::melody && note->getIntAttribute("gateTicks")>0) hasArp=true;
+    if (!hasArp) return 211;
+    plugin->setStateInformation(state.getData(),int(state.getSize()));
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";

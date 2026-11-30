@@ -102,8 +102,9 @@ bool valid(const Settings& s) {
 bool valid(const Settings& s, const Note& n) {
     return n.step >= 0 && n.step < s.bars * 16 && n.length > 0
         && n.length <= s.bars * 16 - n.step && n.tickOffset>=0 && n.tickOffset<ticksPerStep
-        && n.gateTicks>=0 && n.gateTicks<=ticksPerStep
-        && ((n.tickOffset==0 && n.gateTicks==0) || (n.role==drums && n.endTick()<=s.bars*ticksPerBar))
+        && n.gateTicks>=0 && n.gateTicks<=(n.role==melody ? ticksPerQuarter : ticksPerStep)
+        && ((n.tickOffset==0 && n.gateTicks==0) ||
+            ((n.role==drums || n.role==melody) && n.endTick()<=s.bars*ticksPerBar))
         && n.pitch >= 0 && n.pitch <= 127
         && n.velocity >= 1 && n.velocity <= 127 && n.role >= 0 && n.role < tracks;
 }
@@ -646,6 +647,40 @@ Mix mixFor(const Settings& s) {
     }
     return result;
 }
+Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDirection direction,int spacingTicks) {
+    if (!valid(settings) || spacingTicks<1) return {};
+    Pattern result;
+    const int total=settings.bars*stepsPerBar*ticksPerStep;
+    std::vector<int> tones;
+    int index=0;
+    for (int tick=0;tick<total;tick+=spacingTicks) {
+        std::vector<int> next;
+        for (const auto& note : progression)
+            if (note.role==chords && note.startTick()<=tick && tick<note.endTick())
+                next.push_back(note.pitch<60 ? note.pitch+12 : note.pitch);
+        std::sort(next.begin(),next.end());
+        next.erase(std::unique(next.begin(),next.end()),next.end());
+        if (next!=tones) {
+            tones=std::move(next);
+            index=0;
+        }
+        if (tones.empty()) continue;
+        const int count=int(tones.size());
+        int position=index%count;
+        if (direction==ArpDirection::down) position=count-1-position;
+        else if (direction==ArpDirection::bounce && count>1) {
+            position=index%(2*count-2);
+            if (position>=count) position=2*count-2-position;
+        }
+        const auto gate=std::max(1,std::min(total-tick,spacingTicks*3/4));
+        const auto velocity=std::clamp(((index%count==0 ? 99 : 82)*settings.velocity)/100,1,127);
+        result.push_back({tick/ticksPerStep,(tick%ticksPerStep+gate+ticksPerStep-1)/ticksPerStep,tones[size_t(position)],velocity,
+                          melody,tick%ticksPerStep,gate});
+        ++index;
+    }
+    return result;
+}
+
 double renderVoice(const Settings& s,int role,int pitch,double age,double release,double velocity,double rate) {
     const auto& patch=s.promptPatch;
     if (role==synth && patch.active()) {
@@ -676,6 +711,14 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     if (s.effects || rackEnabled) synthAudio.resize(frames);
     if (s.drumEffects) drumAudio.resize(frames);
     for (auto n : pattern) {
+        std::array<double,2> busLevel{1,1};
+        if (n.role==drums) {
+            const auto padIndex=std::find(Kit::notes.begin(),Kit::notes.end(),n.pitch);
+            if (padIndex!=Kit::notes.end()) {
+                const auto route=s.drumOutput[size_t(padIndex-Kit::notes.begin())];
+                if (route>0) busLevel=padOutputBalance(s,route-1);
+            }
+        }
         const int onset = int(n.startTick()*step/ticksPerStep);
         const double held = n.durationTicks()*step/(ticksPerStep*rate);
         const auto* pad = kit && rhythmic(n.role) && (n.role!=drums || s.drumSound==0) ? kit->forNote(n.pitch) : nullptr;
@@ -686,9 +729,9 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
             double sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
                                 : renderVoice(s,n.role,n.pitch,age,std::max(0.0,age-held),n.velocity/127.0,rate);
             for (int channel = 0; channel < 2; ++channel) {
-                if ((s.effects || rackEnabled) && n.role == synth) synthAudio[i][channel] += sample*mix[n.role][channel];
-                else if (s.drumEffects && n.role == drums) drumAudio[i][channel] += sample*mix[n.role][channel];
-                else audio[i][channel] += float(sample*mix[n.role][channel]);
+                if ((s.effects || rackEnabled) && n.role == synth) synthAudio[i][channel] += sample*mix[n.role][channel]*busLevel[channel];
+                else if (s.drumEffects && n.role == drums) drumAudio[i][channel] += sample*mix[n.role][channel]*busLevel[channel];
+                else audio[i][channel] += float(sample*mix[n.role][channel]*busLevel[channel]);
             }
         }
     }

@@ -44,13 +44,25 @@ struct Settings {
     bool effects = false;
     int drumSound=0;
     std::array<int,16> drumOutput{}, chopOutput{};
+    std::array<int,16> padGain{100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100};
+    std::array<int,16> padPan{};
+    unsigned padMute=0,padSolo=0;
+    int mixerPadChannels=9;
     int drumDrive = 35, drumTone = 75;
     bool drumEffects = false, drumTriplets = false;
     std::array<int, tracks> gain{100,100,100,100,100,100,75};
     std::array<int, tracks> pan{};
     unsigned muted = 0, solo = 0;
 };
+inline std::array<double,2> padOutputBalance(const Settings& s,int index) {
+    const unsigned bit=1u<<index;
+    if ((s.padMute&bit) || (s.padSolo && !(s.padSolo&bit))) return {};
+    const double level=s.padGain[index]*0.01,pan=s.padPan[index]*0.01;
+    return {level*(1.0-std::max(0.0,pan)),level*(1.0+std::min(0.0,pan))};
+}
 using Pattern = std::vector<Note>;
+enum class ArpDirection { up, down, bounce };
+Pattern makeArpeggio(const Settings&,const Pattern&,ArpDirection,int spacingTicks);
 extern const std::array<const char*, 28> scaleNames;
 extern const std::array<std::vector<int>, 28> scales;
 extern const std::array<const char*, 40> genreNames;
