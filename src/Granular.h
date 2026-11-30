@@ -12,13 +12,13 @@ struct GranularTexture {
     unsigned seed = 1;
     static constexpr double duration = 8.0;
 
-    std::array<double,2> at(double time) const noexcept {
+    std::array<double,2> at(double time, int transpose=0) const noexcept {
         if (time < 0 || time >= duration || source.mono.empty()) return {};
         const double hop = grain / 4;
         const auto latest = int(time / hop);
         const double length = source.mono.size() / source.rate;
         const double fade = std::min({1.0,time*12,(duration-time)*10});
-        const double speed = std::exp2(pitch / 12);
+        const double speed = std::exp2((pitch + transpose) / 12);
         std::array<double,2> result{};
         for (int i=std::max(0,latest-3);i<=latest;++i) {
             const double position = (time-i*hop)/grain;
@@ -42,12 +42,12 @@ struct GranularTexture {
 struct GranularStack {
     std::array<GranularTexture,3> layers;
     std::array<bool,3> muted{}, locked{};
-    std::array<double,2> at(double time, int stem=-1) const noexcept {
-        if (stem>=0) return layers[size_t(stem)].at(time);
+    std::array<double,2> at(double time, int stem=-1, int transpose=0) const noexcept {
+        if (stem>=0) return layers[size_t(stem)].at(time,transpose);
         std::array<double,2> mix{};
         for (size_t i=0;i<layers.size();++i) {
             if (muted[i]) continue;
-            const auto voice=layers[i].at(time);
+            const auto voice=layers[i].at(time,transpose);
             for (size_t c=0;c<mix.size();++c) mix[c]+=voice[c]*0.3333333333333333;
         }
         return mix;

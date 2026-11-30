@@ -5,14 +5,20 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 namespace bgp {
-class GranularView final : public juce::Component {
+class GranularView final : public juce::Component, private juce::MidiKeyboardStateListener, private juce::Timer {
 public:
     std::function<void(const GranularStack&)> play;
     std::function<void()> stop;
+    std::function<void(const GranularStack&)> prepareKeys;
+    std::function<void(int,int)> key;
     explicit GranularView(Library& library) : library(library) {
         using namespace juce;
         for (auto* c : std::initializer_list<Component*>{&browse,&ambient,&phase,&freeze,&silence,&save,&stem,&mute,&lock,&status})
             addAndMakeVisible(*c);
+        addAndMakeVisible(keyboard);
+        keyboard.setAvailableRange(36,84);
+        keyboard.setWantsKeyboardFocus(true);
+        keyState.addListener(this);
         browse.onClick = [this] {
             chooser = std::make_unique<FileChooser>("Load a granular source",File{},"*.wav;*.aif;*.aiff");
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
@@ -46,7 +52,7 @@ public:
             knobs[i].setName(names[i]);
             knobs[i].setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
             knobs[i].setTextBoxStyle(Slider::TextBoxBelow,false,62,19);
-            knobs[i].onValueChange = [this] { repaint(); };
+            knobs[i].onValueChange = [this] { repaint(); startTimer(65); };
             addAndMakeVisible(knobs[i]);
         }
         knobs[0].setRange(0,100,1);
@@ -83,6 +89,15 @@ public:
         syncLayer();
     }
 
+    ~GranularView() override { keyState.removeListener(this); }
+    void keyboardActive(bool active) {
+        if (active) syncKeyboardSound();
+        else {
+            stopTimer();
+            keyState.allNotesOff(0);
+        }
+    }
+
     void load(const juce::File& file) {
         juce::String problem;
         if (!library.readSample(file,texture().source,problem)) {
@@ -93,9 +108,11 @@ public:
         sourceNames[selected]=file.getFileName();
         showSource();
         repaint();
+        syncKeyboardSound();
     }
 
     void generate() {
+        stopTimer();
         updateTexture();
         for (size_t i=0;i<stack.layers.size();++i) {
             if (stack.locked[i] || stack.muted[i]) continue;
@@ -113,6 +130,9 @@ public:
 
     void resized() override {
         auto area=getLocalBounds().reduced(14);
+        keyboard.setBounds(area.removeFromBottom(std::clamp(area.getHeight()*14/100,29,64)));
+        keyboard.setKeyWidth(std::max(12.0f,keyboard.getWidth()/29.0f));
+        area.removeFromBottom(4);
         auto layerRow=area.removeFromTop(35);
         const auto width=layerRow.getWidth()/5;
         for (auto& button : layerButtons)
@@ -164,6 +184,21 @@ public:
 
 private:
     Library& library;
+    juce::MidiKeyboardState keyState;
+    juce::MidiKeyboardComponent keyboard{keyState,juce::MidiKeyboardComponent::horizontalKeyboard};
+    void handleNoteOn(juce::MidiKeyboardState*,int,int note,float velocity) override {
+        if (isTimerRunning()) syncKeyboardSound();
+        if (key) key(note,std::clamp(juce::roundToInt(velocity*127),1,127));
+    }
+    void handleNoteOff(juce::MidiKeyboardState*,int,int note,float) override {
+        if (key) key(note,0);
+    }
+    void timerCallback() override { syncKeyboardSound(); }
+    void syncKeyboardSound() {
+        stopTimer();
+        updateTexture();
+        if (prepareKeys) prepareKeys(stack);
+    }
     GranularStack stack;
     size_t selected=0;
     juce::Random random;
@@ -173,7 +208,7 @@ private:
     juce::ToggleButton mute{"Mute Layer"}, lock{"Lock Reroll"};
     juce::TextButton stem{"Export Layer WAV"};
     GranularTexture& texture() { return stack.layers[selected]; }
-    void audition() { updateTexture(); play(stack); }
+    void audition() { stopTimer(); updateTexture(); play(stack); }
     void syncLayer() {
         using namespace juce;
         const auto& layer=texture();
@@ -210,9 +245,9 @@ private:
     void applyMode(int mode) {
         using namespace juce;
         texture().mode=mode;
-        knobs[1].setValue(mode==0 ? 180 : mode==1 ? 65 : 115);
-        knobs[2].setValue(mode==0 ? 66 : mode==1 ? 23 : 1);
-        knobs[3].setValue(mode==0 ? -5 : 0);
+        knobs[1].setValue(mode==0 ? 180 : mode==1 ? 65 : 115,dontSendNotification);
+        knobs[2].setValue(mode==0 ? 66 : mode==1 ? 23 : 1,dontSendNotification);
+        knobs[3].setValue(mode==0 ? -5 : 0,dontSendNotification);
         int i=0;
         for (auto* button : {&ambient,&phase,&freeze})
             button->setColour(TextButton::buttonColourId,Colour(i++==mode ? 0xff790c09 : 0xff171717));

@@ -54,14 +54,16 @@ public:
     std::atomic<bool> chopWorkspace{false};
     std::atomic<int> chopTrigger{-1};
 
-    std::atomic<bool> granularPlaying{false};
-    void previewGranular(const bgp::GranularStack& texture) {
+    std::atomic<bool> granularPlaying{false}, granularKeyboardEnabled{false};
+    std::array<std::atomic<int>,128> granularUiKeys{};
+    void publishGranular(const bgp::GranularStack& texture, bool preview) {
         auto next = std::make_unique<bgp::GranularStack>(texture);
-        stopAudition(0);
+        if (preview) stopAudition(0);
         const SpinLock::ScopedLockType guard(exchange);
         pendingGranular.swap(next);
+        pendingGranularPreview=preview;
         ++granularRevision;
-        granularPlaying.store(true);
+        if (preview) granularPlaying.store(true);
     }
 
     void publishChops(const bgp::ChopBank& bank) {
@@ -137,7 +139,7 @@ public:
                 if (appliedGranular != granularRevision) {
                     activeGranular.swap(pendingGranular);
                     appliedGranular = granularRevision;
-                    granularAge = 0;
+                    if (pendingGranularPreview) granularAge = 0;
                 }
             }
             if (guard.isLocked() && appliedKit != kitRevision) {
@@ -231,6 +233,16 @@ public:
         const auto finish = midi.end();
         smoothedMaster.setTargetValue(masterGain());
         pedalboard.beginBlock();
+        const bool granularKeys = granularKeyboardEnabled.load();
+        if (!granularKeys || granularStop!=stopped) granularVoices={};
+        granularStop=stopped;
+        for (size_t pitch=0;granularKeys && activeGranular && pitch<granularUiKeys.size();++pitch) {
+            const int velocity=granularUiKeys[pitch].load();
+            if (velocity==lastGranularUiKeys[pitch]) continue;
+            lastGranularUiKeys[pitch]=velocity;
+            if (velocity) startGranularKey(int(pitch),velocity);
+            else releaseGranularKey(int(pitch));
+        }
         const bool renderGranular = granularPlaying.load() && activeGranular;
         auto* left = buffer.getWritePointer(0);
         auto* right = buffer.getWritePointer(1);
@@ -240,6 +252,11 @@ public:
                 if (m.numBytes >= 3) {
                     int kind = m.data[0] & 240;
                     int pitch = m.data[1] & 127;
+                    if (granularKeys && activeGranular) {
+                        if (kind==144 && m.data[2]) startGranularKey(pitch,m.data[2]);
+                        else if (kind==128 || kind==144) releaseGranularKey(pitch);
+                        else if (kind==176 && (pitch==120 || pitch==123)) granularVoices={};
+                    }
                     if (chopMode && kind == 144 && m.data[2])
                         startChop(pitch - 36, m.data[2] / 127.0f);
                     if (externalKeys && kind == 144 && m.data[2]) keys[pitch] = {0, 0, m.data[2] / 127.0, true};
@@ -297,11 +314,23 @@ public:
                 previewAge += 1 / rate;
                 if (previewAge >= (pad ? pad->mono.size() / pad->rate : 0.35)) previewing = -1;
             }
-            if (renderGranular && granularAge < bgp::GranularTexture::duration) {
+            if (renderGranular && granularPlaying.load(std::memory_order_relaxed) && granularAge < bgp::GranularTexture::duration) {
                 const auto grain = activeGranular->at(granularAge);
                 value[0] += grain[0];
                 value[1] += grain[1];
                 granularAge += 1 / rate;
+            }
+            if (granularKeys && activeGranular) {
+                for (auto& voice : granularVoices) {
+                    if (!voice.velocity) continue;
+                    const auto signal=activeGranular->at(voice.age,-1,voice.pitch-60);
+                    const double gain=0.38*voice.velocity/127.0*std::max(0.0,1.0-voice.release/0.24);
+                    value[0]+=signal[0]*gain;
+                    value[1]+=signal[1]*gain;
+                    voice.age+=1/rate;
+                    if (!voice.held) voice.release+=1/rate;
+                    if (voice.age>=bgp::GranularTexture::duration || voice.release>=0.24) voice={};
+                }
             }
             if (chopPad >= 0) {
                 const auto signal = activeChops->at(chopPad, chopAge) * chopVelocity * 0.8f;
@@ -487,6 +516,25 @@ private:
     std::unique_ptr<bgp::GranularStack> pendingGranular, activeGranular;
     uint64_t granularRevision=0, appliedGranular=0;
     double granularAge=0;
+    bool pendingGranularPreview=false;
+    struct GranularVoice { int pitch=0, velocity=0; double age=0, release=0; bool held=false; };
+    std::array<GranularVoice,8> granularVoices{};
+    std::array<int,128> lastGranularUiKeys{};
+    unsigned granularStop=0;
+
+    void startGranularKey(int pitch,int velocity) {
+        granularPlaying.store(false);
+        auto slot=std::find_if(granularVoices.begin(),granularVoices.end(),[pitch](const auto& v) { return v.velocity && v.pitch==pitch; });
+        if (slot==granularVoices.end())
+            slot=std::find_if(granularVoices.begin(),granularVoices.end(),[](const auto& v) { return !v.velocity; });
+        if (slot==granularVoices.end())
+            slot=std::max_element(granularVoices.begin(),granularVoices.end(),[](const auto& a,const auto& b) { return a.age<b.age; });
+        *slot={pitch,velocity,0,0,true};
+    }
+    void releaseGranularKey(int pitch) {
+        for (auto& voice : granularVoices)
+            if (voice.velocity && voice.pitch==pitch) voice.held=false;
+    }
     uint64_t chopRevision = 0, appliedChops = 0;
     unsigned chopStop = 0;
     int chopPad = -1;
@@ -873,12 +921,16 @@ public:
         addChildComponent(chops);
         addChildComponent(granularView);
         granularView.play = [this](const bgp::GranularStack& patch) {
-            studio.previewGranular(patch);
+            studio.publishGranular(patch,true);
             hostSync.setToggleState(false,dontSendNotification);
             generate.hit();
             status.setText("Playing granular texture",dontSendNotification);
         };
         granularView.stop = [this] { stopPlayback(); };
+        granularView.prepareKeys = [this](const bgp::GranularStack& patch) { studio.publishGranular(patch,false); };
+        granularView.key = [this](int note,int velocity) {
+            studio.granularUiKeys[size_t(note)].store(velocity);
+        };
         addChildComponent(synthDesigner);
         addChildComponent(synthRollToggle);
         addChildComponent(synthKeyboard);
@@ -1348,7 +1400,13 @@ public:
             };
         setResizable(true,true);
         addChildComponent(pedalView);
-        pedalView.back.onClick=[this] { pedalView.setVisible(false); };
+        pedalView.back.onClick=[this] {
+            pedalView.setVisible(false);
+            if (activeTab==granularTab) {
+                granularView.keyboardActive(true);
+                studio.granularKeyboardEnabled.store(true);
+            }
+        };
         setResizeLimits(800,500,3200,2000);
         setSize(1600,1000);
         selectTab(0,false);
@@ -1358,6 +1416,8 @@ public:
         synthKeys.removeListener(this);
         studio.chopWorkspace.store(false);
         studio.granularPlaying.store(false);
+        studio.granularKeyboardEnabled.store(false);
+        granularView.keyboardActive(false);
         genreBrowser.setModel(nullptr);
         setLookAndFeel(nullptr);
     }
@@ -1785,7 +1845,11 @@ private:
 
     void selectTab(int tab,bool stopOnChange=true) {
         if (tab==18) {
-            if (activeTab==granularTab) stopPlayback();
+            if (activeTab==granularTab) {
+                stopPlayback();
+                studio.granularKeyboardEnabled.store(false);
+                granularView.keyboardActive(false);
+            }
             pedalView.setVisible(true);
             pedalView.toFront(false);
             return;
@@ -1828,6 +1892,8 @@ private:
         studio.chopWorkspace.store(chopping);
         chops.setVisible(chopping);
         granularView.setVisible(tab==granularTab);
+        granularView.keyboardActive(tab==granularTab);
+        studio.granularKeyboardEnabled.store(tab==granularTab);
         midi.setEnabled(tab!=granularTab);
         if (tab==granularTab) {
             granularView.toFront(false);

@@ -781,6 +781,26 @@ int main() {
     if (!click("Stop")) return 173;
     plugin->processBlock(audio,midi);
     if (audio.getMagnitude(0,256)!=0) return 174;
+    bool hasGranularKeyboard=false;
+    for (auto* workspace : editor->getChildren())
+        if (workspace->isVisible())
+            for (auto* child : workspace->getChildren())
+                hasGranularKeyboard |= dynamic_cast<juce::MidiKeyboardComponent*>(child)!=nullptr;
+    if (!hasGranularKeyboard ||
+        std::abs(stack.at(0.226,-1,12)[0]-mixed[0])<0.0001) return 176;
+    midi.addEvent(juce::MidiMessage::noteOn(1,60,juce::uint8(112)),32);
+    midi.addEvent(juce::MidiMessage::noteOn(1,67,juce::uint8(112)),64);
+    plugin->processBlock(audio,midi);
+    if (audio.getMagnitude(0,32)!=0) return 177;
+    midi.clear();
+    for (int i=0;i<16;++i) plugin->processBlock(audio,midi);
+    if (audio.getMagnitude(0,256)<0.001f) return 178;
+    midi.addEvent(juce::MidiMessage::noteOff(1,60),0);
+    midi.addEvent(juce::MidiMessage::noteOff(1,67),0);
+    plugin->processBlock(audio,midi);
+    midi.clear();
+    for (int i=0;i<60;++i) plugin->processBlock(audio,midi);
+    if (audio.getMagnitude(0,256)!=0) return 179;
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";
