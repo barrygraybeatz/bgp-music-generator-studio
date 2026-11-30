@@ -1156,7 +1156,7 @@ public:
         for (auto* name : bgp::genreNames) genre.addItem(name, genre.getNumItems() + 1);
         genre.onChange = [this] {
             tempo.setValue(bgp::genreTempo(genre.getSelectedId()-1));
-            genreBrowser.selectRow(genre.getSelectedId()-1,dontSendNotification);
+            refreshBrowserSelection();
             if ((scopeForTab() & bgp::midiRoles) && !soundLock.getToggleState())
                 sound.setSelectedId(bgp::genreSound(genre.getSelectedId()-1)+1);
             repaint();
@@ -1357,11 +1357,11 @@ public:
             panel(g,{12+i*226.0f,145,220,60});
             caption(g,captions[i],{25+i*226,147,190,22},16,Justification::centredLeft);
         }
-        caption(g,"GENRE BROWSER",{23,217,188,30},20);
+        caption(g,activeTab==17 ? "SYNTH PRESETS" : "GENRE BROWSER",{23,217,188,30},20);
         caption(g,"MIDI GENERATION MODE",{244,216,365,24},17,Justification::centredLeft);
         caption(g,"CHORD MODE",{1134,216,204,24},17,Justification::centredLeft);
         caption(g,"CHORD TYPE",{1351,216,221,24},17,Justification::centredLeft);
-        caption(g,"SOUNDS",{23,678,188,29},17);
+        if (activeTab!=17) caption(g,"SOUNDS",{23,678,188,29},17);
         caption(g,"PARAMETERS",{244,304,350,19},15,Justification::centredLeft);
         caption(g,"MASTER",{1490,95,94,22},14);
         caption(g,"4 / 4",{1252,94,66,23},15);
@@ -1450,8 +1450,9 @@ public:
         put(chordMode,1134,245,202,39);
         put(chordType,1350,245,222,39);
         genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*0.024f)));
-        put(genreBrowser,22,248,191,418);
-        put(search,22,707,191,30); put(browserLibrary,22,743,191,28);
+        const bool synthBrowser=activeTab==17;
+        put(genreBrowser,22,synthBrowser ? 287 : 248,191,synthBrowser ? 593 : 418);
+        put(search,22,synthBrowser ? 248 : 707,191,30); put(browserLibrary,22,743,191,28);
         updatePresets();
         for (int i=0;i<int(parameters.size());++i)
             put(parameters[size_t(i)],240+i%5*70,343+i/5*65,69,48);
@@ -1510,7 +1511,7 @@ public:
         }
     }
 private:
-    int getNumRows() override { return int(bgp::genreNames.size()); }
+    int getNumRows() override { return activeTab==17 ? int(synthBrowserRows.size()) : int(bgp::genreNames.size()); }
     void paintListBoxItem(int row,Graphics& g,int width,int height,bool selected) override {
         if (!isPositiveAndBelow(row,getNumRows())) return;
         if (selected) {
@@ -1522,10 +1523,15 @@ private:
         g.drawLine(8,height*0.35f,14,height*0.35f,2);
         g.setColour(Colour(0xfff7f2ed));
         g.setFont(FontOptions(float(std::min(17,height-4))));
-        g.drawFittedText(bgp::genreNames[size_t(row)],26,0,width-29,height,Justification::centredLeft,1);
+        g.drawFittedText(activeTab==17 ? bgp::synthPresetNames[size_t(synthBrowserRows[size_t(row)])] : bgp::genreNames[size_t(row)],26,0,width-29,height,Justification::centredLeft,1);
     }
     void selectedRowsChanged(int row) override {
-        if (isPositiveAndBelow(row,getNumRows())) genre.setSelectedId(row+1);
+        if (updatingBrowser || !isPositiveAndBelow(row,getNumRows())) return;
+        if (activeTab==17) changeSynth(synthBrowserRows[size_t(row)]);
+        else genre.setSelectedId(row+1);
+    }
+    void listBoxItemClicked(int row,const MouseEvent&) override {
+        if (activeTab==17 && isPositiveAndBelow(row,getNumRows())) changeSynth(synthBrowserRows[size_t(row)]);
     }
     void drawHeader(Graphics& g) {
         Graphics::ScopedSaveState headerState(g);
@@ -1579,6 +1585,8 @@ private:
     }
     Image masthead;
     ComboBox chordMode, chordType;
+    std::vector<int> synthBrowserRows;
+    bool updatingBrowser=false;
     ListBox genreBrowser;
     bgp::StudioLook look;
     const std::array<const char*,20> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
@@ -1640,15 +1648,41 @@ private:
             control->setColour(TextButton::buttonColourId,Colour(index++==selected ? 0xff790c09 : 0xff171717));
     }
     void updatePresets() {
+        const bool synthBrowser=activeTab==17;
+        browserLibrary.setVisible(!synthBrowser);
+        search.setTextToShowWhenEmpty(synthBrowser ? "Search presets..." : "Search sounds...",Colour(0xffada6a0));
+        if (synthBrowser) {
+            synthBrowserRows.clear();
+            const auto filter=search.getText().trim();
+            for (int i=0;i<int(bgp::synthPresetNames.size());++i)
+                if (String(bgp::synthPresetNames[size_t(i)]).containsIgnoreCase(filter) ||
+                    String(bgp::synthCategoryNames[size_t(bgp::synthPresetCategory(i))]).containsIgnoreCase(filter))
+                    synthBrowserRows.push_back(i);
+        }
+        refreshBrowserSelection(true);
         int row=0;
         for (int i=0;i<int(presets.size());++i) {
             auto& button=presets[size_t(i)];
-            const bool match=button.getButtonText().containsIgnoreCase(search.getText());
+            const bool match=!synthBrowser && button.getButtonText().containsIgnoreCase(search.getText());
             button.setVisible(match);
             if (match) button.setBounds(scaled({22,777+row++*26,191,24}));
             button.setColour(TextButton::buttonColourId,Colour(sound.getSelectedId()==i+1 ? 0xff790c09 : 0xff171717));
         }
         repaint();
+    }
+    void refreshBrowserSelection(bool refreshContent=false) {
+        const ScopedValueSetter<bool> guard(updatingBrowser,true);
+        if (refreshContent) {
+            genreBrowser.setName(activeTab==17 ? "Synth preset browser" : "Genre browser");
+            genreBrowser.updateContent();
+        }
+        if (activeTab==17) {
+            const auto found=std::find(synthBrowserRows.begin(),synthBrowserRows.end(),studio.settings.synthSound);
+            if (found==synthBrowserRows.end()) genreBrowser.deselectAllRows();
+            else genreBrowser.selectRow(int(found-synthBrowserRows.begin()));
+        } else {
+            genreBrowser.selectRow(genre.getSelectedId()-1);
+        }
     }
     unsigned scopeForTab() const {
         switch (activeTab) {
@@ -1687,6 +1721,7 @@ private:
         synthDesigner.sync(studio.settings.synthPatch);
         studio.publish(false);
         synthPatch.setSelectedId(patch+1,dontSendNotification);
+        refreshBrowserSelection();
         showSynthSound();
     }
     void showSynthSound() {
@@ -2203,7 +2238,7 @@ private:
     void syncSettings() {
         hostSync.setToggleState(studio.hostSync.load(),dontSendNotification);
         genre.setSelectedId(studio.settings.genre + 1,dontSendNotification);
-        genreBrowser.selectRow(studio.settings.genre,dontSendNotification);
+        refreshBrowserSelection();
         key.setSelectedId(studio.settings.key + 1,dontSendNotification);
         scale.setSelectedId(studio.settings.scale + 1,dontSendNotification);
 

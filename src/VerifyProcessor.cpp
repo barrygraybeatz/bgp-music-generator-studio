@@ -739,6 +739,20 @@ int main() {
         patch->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::lfoDepth3),-1)!=0) return 165;
     std::cout << "Custom synth playback, patch restoration, third oscillator and all three LFOs verified\n";
 
+    const auto browserByName = [&](const juce::String& name) -> juce::ListBox* {
+        for (auto* child : editor->getChildren())
+            if (child->getName()==name) return dynamic_cast<juce::ListBox*>(child);
+        return nullptr;
+    };
+    if (!click("SYNTH")) return 166;
+    auto* presets = browserByName("Synth preset browser");
+    if (!presets || presets->getModel()->getNumRows()!=int(bgp::synthPresetNames.size())) return 167;
+    presets->selectRow(7);
+    plugin->getStateInformation(state);
+    patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!patch || patch->getIntAttribute("synthSound")!=7) return 168;
+    if (!click("HOME") || !browserByName("Genre browser") ||
+        browserByName("Genre browser")->getModel()->getNumRows()!=int(bgp::genreNames.size())) return 169;
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";
