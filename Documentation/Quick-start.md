@@ -43,3 +43,7 @@ Use **Light Beat** or **Type Beat** to generate an arrangement. Their Play butto
 The **Pedal Rack** on the right shows the nine pedals outside the three large slots. Drag a miniature pedal onto a large pedal to swap their positions in the chain. The displaced pedal goes back to the rack. Pedal settings travel with each pedal.
 
 **Roll FX Chain** engages three pedals and gives them new settings. Use **Compare Dry** to hear the signal before the pedalboard, then switch back to hear the processed chain. The comparison leaves the pedal settings and chain order in place.
+
+## Sound Prompt
+
+Open **Sound Prompt**, enter a description such as **trap flute sound with bells**, and press **Generate Sound** or Enter. HITMAKER interprets supported instrument names and tone words locally, then blends up to two built-in sounds. Play the keyboard or use the Synth track to hear the patch in your arrangement. The patch settings save with the project.

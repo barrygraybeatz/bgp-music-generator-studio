@@ -9,6 +9,7 @@
 #include "SynthDesigner.h"
 #include "SynthRackView.h"
 #include "GranularView.h"
+#include "SoundPrompt.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <algorithm>
 #include <atomic>
@@ -193,7 +194,7 @@ public:
         chopStop = stopped;
         if (chopMode && requestedChop >= 0) startChop(requestedChop, 1.0f);
         const auto voiceTail = [this](int role, double fallback) {
-            return activeSettings.synthPatch.enabled && !bgp::rhythmic(role)
+            return activeSettings.synthPatch.enabled && !bgp::rhythmic(role) && !(role==bgp::synth && activeSettings.promptPatch.active())
                 ? activeSettings.synthPatch.tail() : fallback;
         };
         const bool externalKeys= !chopMode && (scope & (bgp::midiRoles|bgp::roleBit(bgp::synth)))!=0;
@@ -316,7 +317,7 @@ public:
                     const auto* pad = activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
                     if ((pad || released < voiceTail(n.role,0.21)) && (mix[n.role][0] || mix[n.role][1])) {
                         auto sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
-                                          : bgp::voice(n.role,n.pitch,age,released,n.velocity / 127.0,activeSettings.genre,n.role==bgp::synth ? activeSettings.synthSound : n.role==bgp::drums ? activeSettings.drumSound : activeSettings.sound,activeSettings.synthVariation,&activeSettings.synthPatch,rate);
+                                          : bgp::renderVoice(activeSettings,n.role,n.pitch,age,released,n.velocity/127.0,rate);
                         auto& bus=n.role==bgp::synth ? synthValue : n.role==bgp::drums ? drumBus(drumRoute[n.pitch]) : value;
                         bus[0] += sample * mix[n.role][0];
                         bus[1] += sample * mix[n.role][1];
@@ -330,8 +331,7 @@ public:
             for (int pitch = 0; pitch < 128; ++pitch) {
                 auto& key = keys[pitch];
                 if (key.velocity == 0) continue;
-                auto sample = bgp::voice(keyboardRole,pitch,key.age,key.release,key.velocity,activeSettings.genre,
-                                         keyboardRole==bgp::synth ? activeSettings.synthSound : activeSettings.sound,activeSettings.synthVariation,&activeSettings.synthPatch,rate);
+                auto sample = bgp::renderVoice(activeSettings,keyboardRole,pitch,key.age,key.release,key.velocity,rate);
                 auto& bus=keyboardRole==bgp::synth ? synthValue : value;
                 bus[0] += sample * mix[keyboardRole][0];
                 bus[1] += sample * mix[keyboardRole][1];
@@ -438,6 +438,10 @@ public:
         xml.setAttribute("swing", saved.swing);
         xml.setAttribute("sound", saved.sound);
         xml.setAttribute("synthSound",saved.synthSound);
+        xml.setAttribute("promptFirst",saved.promptPatch.first);
+        xml.setAttribute("promptSecond",saved.promptPatch.second);
+        xml.setAttribute("promptBlend",saved.promptPatch.blend);
+        xml.setAttribute("promptVariation",saved.promptPatch.variation);
         xml.setAttribute("synthVariation",saved.synthVariation);
         xml.setAttribute("customSynthEnabled",saved.synthPatch.enabled);
         for (int i=0;i<bgp::SynthPatch::size;++i)
@@ -494,6 +498,13 @@ public:
         restored.swing = xml->getIntAttribute("swing",0);
         restored.sound = xml->getIntAttribute("sound",-1);
         restored.synthSound=xml->getIntAttribute("synthSound",0);
+        const auto promptIndex=[&](const char* name) {
+            const int preset=xml->getIntAttribute(name,-1);
+            return isPositiveAndBelow(preset,int(bgp::synthPresetNames.size())) ? preset : -1;
+        };
+        restored.promptPatch={promptIndex("promptFirst"),promptIndex("promptSecond"),
+            jlimit(0,100,xml->getIntAttribute("promptBlend",30)),
+            jlimit(0,15,xml->getIntAttribute("promptVariation",0))};
         restored.synthVariation=xml->getIntAttribute("synthVariation",0);
         restored.synthPatch.enabled=xml->getBoolAttribute("customSynthEnabled",false);
         for (int i=0;i<bgp::SynthPatch::size;++i)
@@ -1012,6 +1023,13 @@ public:
             studio.granularUiKeys[size_t(note)].store(velocity);
         };
         addChildComponent(synthDesigner);
+        addChildComponent(soundDescription);
+        addChildComponent(promptResult);
+        soundDescription.setName("Sound description");
+        soundDescription.setTextToShowWhenEmpty("Try: trap flute sound with bells",Colour(0xffada6a0));
+        soundDescription.onReturnKey=[this] { buildPromptSound(); };
+        promptResult.setColour(Label::textColourId,Colour(0xfff4d697));
+        promptResult.setText("Describe a sound, then press Generate Sound.",dontSendNotification);
         addChildComponent(synthRollToggle);
         addChildComponent(synthFxToggle);
         addChildComponent(synthRackView);
@@ -1034,6 +1052,7 @@ public:
         };
         synthDesigner.onEdit = [this](const bgp::SynthPatch& patch) {
             studio.settings.synthPatch = patch;
+            if (patch.enabled) studio.settings.promptPatch={};
             studio.publish(false);
         };
         chops.publish = [this](const bgp::ChopBank& bank) {
@@ -1079,6 +1098,12 @@ public:
         synthPatch.onChange=[this] { changeSynth(synthPatch.getSelectedId()-1); };
         synthRegen.onClick=[this] {
             checkpoint();
+            if (studio.settings.promptPatch.active()) {
+                auto& variation=studio.settings.promptPatch.variation;
+                variation=(variation+1)%16;
+                studio.publish(false);
+                return;
+            }
             if (studio.settings.synthPatch.enabled) {
                 auto& patch = studio.settings.synthPatch;
                 patch.values[bgp::SynthPatch::waveB] = (patch.values[bgp::SynthPatch::waveB] + 1) % 4;
@@ -1443,6 +1468,10 @@ public:
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
         generate.onClick = [this] {
+            if (activeTab == soundPromptTab) {
+                buildPromptSound();
+                return;
+            }
             if (activeTab == granularTab) {
                 granularView.generate();
                 return;
@@ -1610,6 +1639,8 @@ public:
             caption(g,"PROJECT SETTINGS",{243,503,1330,35},22);
         } else if (workspace == 5) {
             caption(g,synthRollToggle.getToggleState() ? "SYNTH PIANO ROLL" : synthFxToggle.getToggleState() ? "SYNTH EFFECTS" : "SYNTH DESIGNER",{242,503,161,34},17);
+        } else if (workspace == 8) {
+            caption(g,"SOUND PROMPT",{244,510,1308,38},24,Justification::centredLeft);
         } else if (workspace == 6) {
             caption(g,"SYNTH EFFECTS",{245,507,560,32},21,Justification::centredLeft);
             caption(g,"Drive",{265,614,150,33},17);
@@ -1639,6 +1670,8 @@ public:
         synthRackView.setBounds(synthDesigner.getBounds());
         synthFxToggle.setBounds(scaled({1300,431,74,28}));
         synthKeyboard.setBounds(scaled({247, 830, 1324, 53}));
+        soundDescription.setBounds(scaled({248,566,1310,55}));
+        promptResult.setBounds(scaled({248,641,1310,60}));
         synthKeyboard.setKeyWidth(std::max(14.0f,synthKeyboard.getWidth()/29.0f));
         synthRollToggle.setBounds(scaled({1175, 431, 124, 28}));
         auto put = [this](Component& c,int x,int y,int w,int h) { c.setBounds(scaled({x,y,w,h})); };
@@ -1654,7 +1687,7 @@ public:
             int x=242, remainingWidth=1334;
             int remainingWeight=0;
             const auto weight=[](int tab) {
-                return tab==11 || tab==15 || tab==allTogetherTab ? 15 : tab==8 || tab==19 ? 13 : 10;
+                return tab==11 || tab==15 || tab==allTogetherTab || tab==soundPromptTab ? 15 : tab==8 || tab==19 ? 13 : 10;
             };
             for (const int tab : tabs) remainingWeight+=weight(tab);
             for (const int tab : tabs) {
@@ -1666,7 +1699,7 @@ public:
             }
         };
         arrangeTabs({0,11,1,2,3,4,5,6,7,allTogetherTab},237);
-        arrangeTabs({17,14,18,19,granularTab,8,9,10,13,12,15,16},264);
+        arrangeTabs({17,soundPromptTab,14,18,19,granularTab,8,9,10,13,12,15,16},264);
         put(chordMode,370,470,188,28);
         put(chordType,701,470,208,28);
         genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*0.024f)));
@@ -1809,13 +1842,13 @@ private:
     bool updatingBrowser=false;
     ListBox genreBrowser;
     bgp::StudioLook look;
-    static constexpr int granularTab = 20, allTogetherTab = 21;
-    const std::array<const char*,22> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
-        "DRUM MACHINE","DRUM GEN","PERCUSSION","MIDI / PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS","SYNTH","PEDALBOARD","SAMPLE CHOPS","GRANULAR","ALL TOGETHER"};
+    static constexpr int granularTab = 20, allTogetherTab = 21, soundPromptTab = 22;
+    const std::array<const char*,23> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
+        "DRUM MACHINE","DRUM GEN","PERCUSSION","MIDI / PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS","SYNTH","PEDALBOARD","SAMPLE CHOPS","GRANULAR","ALL TOGETHER","SOUND PROMPT"};
     const std::array<const char*,4> soundNames{"Warm Keys","Dark Keys","Vintage Organ","Wide Pad"};
     const std::array<const char*,10> parameterNames{"Complexity","Density","Swing","Groove","Humanize","Velocity",
         "Octave","Length","Variation","Random"};
-    std::array<TextButton,22> nav;
+    std::array<TextButton,23> nav;
     bgp::PedalboardView pedalView;
     std::array<TextButton,4> presets;
     std::array<Slider,10> parameters;
@@ -1912,7 +1945,7 @@ private:
             case 8: case 9: return bgp::roleBit(bgp::drums);
             case 10: return bgp::roleBit(bgp::percussion);
             case 19: case granularTab: return 0;
-            case 14: case 17: return bgp::roleBit(bgp::synth);
+            case 14: case 17: case soundPromptTab: return bgp::roleBit(bgp::synth);
             default: return bgp::midiRoles;
         }
     }
@@ -1938,10 +1971,11 @@ private:
     }
 
     void changeSynth(int patch) {
-        if (!isPositiveAndBelow(patch,int(bgp::synthPresetNames.size())) || (patch==studio.settings.synthSound && studio.settings.synthVariation==0 && !studio.settings.synthPatch.enabled)) return;
+        if (!isPositiveAndBelow(patch,int(bgp::synthPresetNames.size())) || (patch==studio.settings.synthSound && studio.settings.synthVariation==0 && !studio.settings.synthPatch.enabled && !studio.settings.promptPatch.active())) return;
         checkpoint();
         studio.settings.synthSound=patch;
         studio.settings.synthVariation=0;
+        studio.settings.promptPatch={};
         studio.settings.synthPatch.enabled=false;
         synthDesigner.sync(studio.settings.synthPatch);
         studio.publish(false);
@@ -1978,7 +2012,7 @@ private:
         if (changed && stopOnChange) stopPlayback();
         for (int i=0;i<int(nav.size());++i)
             nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==activeTab ? 0xff790c09 : 0xff171717));
-        const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0,0,0,0,0};
+        const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0,0,0,0,0,0};
         if (modes[tab]) mode.setSelectedId(modes[tab],dontSendNotification);
         const auto scope=scopeForTab();
         const bool wholeBeat=tab==7;
@@ -2015,7 +2049,7 @@ private:
             : scope==bgp::allRoles ? "GENERATE FULL BEAT" : "GENERATE MIDI");
         generate.setTooltip(tab==6 ? "Generate a bassline in the selected key and scale."
                                    : "The gloves clash when a new pattern is generated.");
-        setWorkspace(tab==12 ? 1 : (tab==8 || tab==9) ? 2 : tab==13 ? 3 : tab==16 ? 4 : tab==17 ? 5 : tab==14 ? 6 : tab==15 ? 7 : 0);
+        setWorkspace(tab==soundPromptTab ? 8 : tab==12 ? 1 : (tab==8 || tab==9) ? 2 : tab==13 ? 3 : tab==16 ? 4 : tab==17 ? 5 : tab==14 ? 6 : tab==15 ? 7 : 0);
         const bool chopping = tab == 19;
         studio.chopWorkspace.store(chopping);
         chops.setVisible(chopping);
@@ -2023,6 +2057,13 @@ private:
         granularView.keyboardActive(tab==granularTab);
         studio.granularKeyboardEnabled.store(tab==granularTab);
         midi.setEnabled(tab!=granularTab);
+        if (tab==soundPromptTab) {
+            generate.setButtonText("GENERATE SOUND");
+            generate.setTooltip("Build a playable synth patch from the description.");
+            regenerate.setEnabled(false);
+            variation.setEnabled(false);
+            showPromptPatch();
+        }
         if (tab==granularTab) {
             granularView.toFront(false);
             generate.setButtonText("GENERATE TEXTURE");
@@ -2252,7 +2293,9 @@ private:
         synthFxToggle.setVisible(page==5);
         synthRackView.setVisible(page==5 && synthFxToggle.getToggleState());
         synthRollToggle.setVisible(page==5);
-        synthKeyboard.setVisible(synthDesigner.isVisible() || synthRackView.isVisible());
+        soundDescription.setVisible(page==8);
+        promptResult.setVisible(page==8);
+        synthKeyboard.setVisible(page==8 || synthDesigner.isVisible() || synthRackView.isVisible());
         if (!synthKeyboard.isVisible()) synthKeys.allNotesOff(0);
         for (auto& strip : mixer)
             for (auto* component : std::initializer_list<Component*>{&strip.name,&strip.gain,&strip.pan,&strip.mute,&strip.solo})
@@ -2531,6 +2574,7 @@ private:
         updateTheory();
         synthPatch.setSelectedId(settings.synthSound+1,dontSendNotification);
         synthDesigner.sync(settings.synthPatch);
+        showPromptPatch();
         syncPadOutput();
         synthRackView.sync(settings.synthRack);
         effectEnable.setToggleState(settings.effects,dontSendNotification);
@@ -2612,6 +2656,35 @@ private:
     bgp::SampleChopsView chops;
     bgp::GranularView granularView{studio.library};
     bgp::SynthDesigner synthDesigner;
+    TextEditor soundDescription;
+    Label promptResult;
+
+    void buildPromptSound() {
+        const auto parsed=bgp::interpretSoundPrompt(soundDescription.getText());
+        if (!parsed.active()) {
+            promptResult.setText("Try an instrument such as flute, bells, piano, bass, or strings.",dontSendNotification);
+            return;
+        }
+        checkpoint();
+        studio.settings.promptPatch=parsed;
+        studio.settings.synthPatch.enabled=false;
+        synthDesigner.sync(studio.settings.synthPatch);
+        studio.publish(false);
+        studio.audition.store(bgp::roleBit(bgp::synth));
+        studio.theoryPreview.store(60);
+        generate.hit();
+        showPromptPatch();
+    }
+    void showPromptPatch() {
+        const auto& patch=studio.settings.promptPatch;
+        if (!patch.active()) {
+            promptResult.setText("Describe a sound, then press Generate Sound.",dontSendNotification);
+            return;
+        }
+        String label=bgp::synthPresetNames[size_t(patch.first)];
+        if (patch.second>=0) label+=" + "+String(bgp::synthPresetNames[size_t(patch.second)]);
+        promptResult.setText(label+"  |  Play the keyboard or use the Synth track.",dontSendNotification);
+    }
     ToggleButton synthRollToggle{"Piano Roll"},synthFxToggle{"FX Rack"};
     bgp::SynthRackView synthRackView;
     MidiKeyboardState synthKeys;

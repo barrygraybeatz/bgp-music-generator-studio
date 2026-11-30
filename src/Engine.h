@@ -26,6 +26,10 @@ struct Note {
     int durationTicks() const { return gateTicks>0 ? gateTicks : length*ticksPerStep; }
     int endTick() const { return startTick()+durationTicks(); }
 };
+struct PromptPatch {
+    int first=-1,second=-1,blend=30,variation=0;
+    bool active() const { return first>=0; }
+};
 struct Settings {
     int key = 0, scale = 0, bars = 4, tempo = 96, density = 55, genre = 0;
     int complexity = -1, octave = 4, velocity = 100, length = 100, sound = -1;
@@ -35,6 +39,7 @@ struct Settings {
     int primaryStyle=0, secondaryStyle=1, styleBlend=0;
     int synthSound = 0, synthVariation = 0, drive = 35, tone = 58;
     SynthPatch synthPatch;
+    PromptPatch promptPatch;
     SynthRackSettings synthRack;
     bool effects = false;
     int drumSound=0;
@@ -110,4 +115,5 @@ Mix mixFor(const Settings&);
 bool exportMidi(const std::filesystem::path&, const Settings&, const Pattern&);
 bool exportWave(const std::filesystem::path&, const Settings&, const Pattern&, const Kit* = nullptr, float masterGain = 1.0f);
 double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre = 0, int sound = -1, int variation = 0, const SynthPatch* designer = nullptr, double sampleRate = 44100);
+double renderVoice(const Settings& settings,int role,int pitch,double age,double release,double velocity,double rate);
 }

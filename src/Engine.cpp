@@ -646,6 +646,18 @@ Mix mixFor(const Settings& s) {
     }
     return result;
 }
+double renderVoice(const Settings& s,int role,int pitch,double age,double release,double velocity,double rate) {
+    const auto& patch=s.promptPatch;
+    if (role==synth && patch.active()) {
+        const auto first=voice(role,pitch,age,release,velocity,s.genre,patch.first,patch.variation);
+        if (patch.second<0) return first;
+        const auto second=voice(role,pitch,age,release,velocity,s.genre,patch.second,patch.variation);
+        return first+(second-first)*(patch.blend*0.01);
+    }
+    const int preset=role==synth ? s.synthSound : role==drums ? s.drumSound : s.sound;
+    return voice(role,pitch,age,release,velocity,s.genre,preset,s.synthVariation,&s.synthPatch,rate);
+}
+
 bool exportWave(const std::filesystem::path& path, const Settings& s, const Pattern& pattern, const Kit* kit, float masterGain) {
     if (!validPattern(s, pattern)) return false;
     constexpr int rate = 44100;
@@ -672,7 +684,7 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
         for (int i = onset; i < end; ++i) {
             double age = double(i - onset) / rate;
             double sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
-                                : voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre,n.role==synth ? s.synthSound : n.role==drums ? s.drumSound : s.sound, s.synthVariation, &s.synthPatch, rate);
+                                : renderVoice(s,n.role,n.pitch,age,std::max(0.0,age-held),n.velocity/127.0,rate);
             for (int channel = 0; channel < 2; ++channel) {
                 if ((s.effects || rackEnabled) && n.role == synth) synthAudio[i][channel] += sample*mix[n.role][channel];
                 else if (s.drumEffects && n.role == drums) drumAudio[i][channel] += sample*mix[n.role][channel];

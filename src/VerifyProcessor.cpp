@@ -1,5 +1,6 @@
 #include "Library.h"
 #include "Engine.h"
+#include "SoundPrompt.h"
 #include "SampleChops.h"
 #include "Granular.h"
 #include <cmath>
@@ -880,6 +881,23 @@ int main() {
     plugin->processBlock(routedAudio,midi);
     if (routedAudio.getMagnitude(0,0,256)<0.001f) return 192;
     midi.clear();
+    const auto requested=bgp::interpretSoundPrompt("Trap flute sound with bells!");
+    if (!requested.active() || requested.second<0 ||
+        juce::String(bgp::synthPresetNames[requested.first])!="Breathy Flute" ||
+        juce::String(bgp::synthPresetNames[requested.second])!="Glass Bell" ||
+        bgp::interpretSoundPrompt("xyzzy").active()) return 196;
+    if (!click("SOUND PROMPT")) return 197;
+    for (auto* control : editor->getChildren())
+        if (control->getName()=="Sound description")
+            if (auto* description=dynamic_cast<juce::TextEditor*>(control))
+                description->setText("Trap flute sound with bells",false);
+    if (!click("GENERATE SOUND")) return 198;
+    plugin->processBlock(routedAudio,midi);
+    if (routedAudio.getMagnitude(0,0,256)<0.0001f) return 199;
+    plugin->getStateInformation(state);
+    patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!patch || patch->getIntAttribute("promptFirst")!=requested.first ||
+        patch->getIntAttribute("promptSecond")!=requested.second) return 203;
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";
