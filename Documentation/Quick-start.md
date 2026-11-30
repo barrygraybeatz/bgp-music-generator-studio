@@ -46,4 +46,4 @@ The **Pedal Rack** on the right shows the nine pedals outside the three large sl
 
 ## Sound Prompt
 
-Open **Sound Prompt**, enter a description such as **trap flute sound with bells**, and press **Generate Sound** or Enter. HITMAKER interprets supported instrument names and tone words locally, then blends up to two built-in sounds. Play the keyboard or use the Synth track to hear the patch in your arrangement. The patch settings save with the project.
+Open **Synth**, select **Sound Prompt**, enter a description such as **trap flute sound with bells**, and press **Generate Sound** or Enter. HITMAKER interprets supported instrument names and tone words locally, then blends up to two built-in sounds. Play the keyboard or use the Synth track to hear the patch in your arrangement. The patch settings save with the project.

@@ -1024,6 +1024,10 @@ public:
         };
         addChildComponent(synthDesigner);
         addChildComponent(soundDescription);
+        addChildComponent(synthDesignPage);
+        addChildComponent(synthPromptPage);
+        synthDesignPage.onClick=[this] { selectTab(17); };
+        synthPromptPage.onClick=[this] { selectTab(soundPromptTab); };
         addChildComponent(promptResult);
         soundDescription.setName("Sound description");
         soundDescription.setTextToShowWhenEmpty("Try: trap flute sound with bells",Colour(0xffada6a0));
@@ -1591,7 +1595,7 @@ public:
             panel(g,{12+i*226.0f,145,220,60});
             caption(g,captions[i],{25+i*226,147,190,22},16,Justification::centredLeft);
         }
-        caption(g,activeTab==17 ? "SYNTH PRESETS" : "GENRE BROWSER",{23,217,188,30},20);
+        caption(g,isSynthWorkspace() ? "SYNTH PRESETS" : "GENRE BROWSER",{23,217,188,30},20);
         caption(g,"WORKSPACES",{244,216,365,20},15,Justification::centredLeft);
         if (usesChordOptions(activeTab)) {
             caption(g,"CHORD MODE",{248,466,126,36},15,Justification::centredLeft);
@@ -1640,7 +1644,7 @@ public:
         } else if (workspace == 5) {
             caption(g,synthRollToggle.getToggleState() ? "SYNTH PIANO ROLL" : synthFxToggle.getToggleState() ? "SYNTH EFFECTS" : "SYNTH DESIGNER",{242,503,161,34},17);
         } else if (workspace == 8) {
-            caption(g,"SOUND PROMPT",{244,510,1308,38},24,Justification::centredLeft);
+            caption(g,"SOUND PROMPT",{244,506,177,32},17,Justification::centredLeft);
         } else if (workspace == 6) {
             caption(g,"SYNTH EFFECTS",{245,507,560,32},21,Justification::centredLeft);
             caption(g,"Drive",{265,614,150,33},17);
@@ -1670,8 +1674,10 @@ public:
         synthRackView.setBounds(synthDesigner.getBounds());
         synthFxToggle.setBounds(scaled({1300,431,74,28}));
         synthKeyboard.setBounds(scaled({247, 830, 1324, 53}));
-        soundDescription.setBounds(scaled({248,566,1310,55}));
-        promptResult.setBounds(scaled({248,641,1310,60}));
+        soundDescription.setBounds(scaled({248,566,620,36}));
+        synthDesignPage.setBounds(scaled({244,470,149,28}));
+        synthPromptPage.setBounds(scaled({400,470,159,28}));
+        promptResult.setBounds(scaled({248,615,950,34}));
         synthKeyboard.setKeyWidth(std::max(14.0f,synthKeyboard.getWidth()/29.0f));
         synthRollToggle.setBounds(scaled({1175, 431, 124, 28}));
         auto put = [this](Component& c,int x,int y,int w,int h) { c.setBounds(scaled({x,y,w,h})); };
@@ -1687,7 +1693,7 @@ public:
             int x=242, remainingWidth=1334;
             int remainingWeight=0;
             const auto weight=[](int tab) {
-                return tab==11 || tab==15 || tab==allTogetherTab || tab==soundPromptTab ? 15 : tab==8 || tab==19 ? 13 : 10;
+                return tab==11 || tab==15 || tab==allTogetherTab ? 15 : tab==8 || tab==19 ? 13 : 10;
             };
             for (const int tab : tabs) remainingWeight+=weight(tab);
             for (const int tab : tabs) {
@@ -1699,11 +1705,11 @@ public:
             }
         };
         arrangeTabs({0,11,1,2,3,4,5,6,7,allTogetherTab},237);
-        arrangeTabs({17,soundPromptTab,14,18,19,granularTab,8,9,10,13,12,15,16},264);
+        arrangeTabs({17,14,18,19,granularTab,8,9,10,13,12,15,16},264);
         put(chordMode,370,470,188,28);
         put(chordType,701,470,208,28);
         genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*0.024f)));
-        const bool synthBrowser=activeTab==17;
+        const bool synthBrowser=isSynthWorkspace();
         put(genreBrowser,22,synthBrowser ? 287 : 248,191,synthBrowser ? 593 : 418);
         put(search,22,synthBrowser ? 248 : 707,191,30); put(browserLibrary,22,743,191,28);
         updatePresets();
@@ -1764,7 +1770,7 @@ public:
         }
     }
 private:
-    int getNumRows() override { return activeTab==17 ? int(synthBrowserRows.size()) : int(bgp::genreNames.size()); }
+    int getNumRows() override { return isSynthWorkspace() ? int(synthBrowserRows.size()) : int(bgp::genreNames.size()); }
     void paintListBoxItem(int row,Graphics& g,int width,int height,bool selected) override {
         if (!isPositiveAndBelow(row,getNumRows())) return;
         if (selected) {
@@ -1776,15 +1782,15 @@ private:
         g.drawLine(8,height*0.35f,14,height*0.35f,2);
         g.setColour(Colour(0xfff7f2ed));
         g.setFont(FontOptions(float(std::min(17,height-4))));
-        g.drawFittedText(activeTab==17 ? bgp::synthPresetNames[size_t(synthBrowserRows[size_t(row)])] : bgp::genreNames[size_t(row)],26,0,width-29,height,Justification::centredLeft,1);
+        g.drawFittedText(isSynthWorkspace() ? bgp::synthPresetNames[size_t(synthBrowserRows[size_t(row)])] : bgp::genreNames[size_t(row)],26,0,width-29,height,Justification::centredLeft,1);
     }
     void selectedRowsChanged(int row) override {
         if (updatingBrowser || !isPositiveAndBelow(row,getNumRows())) return;
-        if (activeTab==17) changeSynth(synthBrowserRows[size_t(row)]);
+        if (isSynthWorkspace()) changeSynth(synthBrowserRows[size_t(row)]);
         else genre.setSelectedId(row+1);
     }
     void listBoxItemClicked(int row,const MouseEvent&) override {
-        if (activeTab==17 && isPositiveAndBelow(row,getNumRows())) changeSynth(synthBrowserRows[size_t(row)]);
+        if (isSynthWorkspace() && isPositiveAndBelow(row,getNumRows())) changeSynth(synthBrowserRows[size_t(row)]);
     }
     void drawHeader(Graphics& g) {
         Graphics::ScopedSaveState headerState(g);
@@ -1843,12 +1849,12 @@ private:
     ListBox genreBrowser;
     bgp::StudioLook look;
     static constexpr int granularTab = 20, allTogetherTab = 21, soundPromptTab = 22;
-    const std::array<const char*,23> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
-        "DRUM MACHINE","DRUM GEN","PERCUSSION","MIDI / PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS","SYNTH","PEDALBOARD","SAMPLE CHOPS","GRANULAR","ALL TOGETHER","SOUND PROMPT"};
+    const std::array<const char*,22> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
+        "DRUM MACHINE","DRUM GEN","PERCUSSION","MIDI / PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS","SYNTH","PEDALBOARD","SAMPLE CHOPS","GRANULAR","ALL TOGETHER"};
     const std::array<const char*,4> soundNames{"Warm Keys","Dark Keys","Vintage Organ","Wide Pad"};
     const std::array<const char*,10> parameterNames{"Complexity","Density","Swing","Groove","Humanize","Velocity",
         "Octave","Length","Variation","Random"};
-    std::array<TextButton,23> nav;
+    std::array<TextButton,22> nav;
     bgp::PedalboardView pedalView;
     std::array<TextButton,4> presets;
     std::array<Slider,10> parameters;
@@ -1902,7 +1908,7 @@ private:
             control->setColour(TextButton::buttonColourId,Colour(index++==selected ? 0xff790c09 : 0xff171717));
     }
     void updatePresets() {
-        const bool synthBrowser=activeTab==17;
+        const bool synthBrowser=isSynthWorkspace();
         browserLibrary.setVisible(!synthBrowser);
         search.setTextToShowWhenEmpty(synthBrowser ? "Search presets..." : "Search sounds...",Colour(0xffada6a0));
         if (synthBrowser) {
@@ -1927,10 +1933,10 @@ private:
     void refreshBrowserSelection(bool refreshContent=false) {
         const ScopedValueSetter<bool> guard(updatingBrowser,true);
         if (refreshContent) {
-            genreBrowser.setName(activeTab==17 ? "Synth preset browser" : "Genre browser");
+            genreBrowser.setName(isSynthWorkspace() ? "Synth preset browser" : "Genre browser");
             genreBrowser.updateContent();
         }
-        if (activeTab==17) {
+        if (isSynthWorkspace()) {
             const auto found=std::find(synthBrowserRows.begin(),synthBrowserRows.end(),studio.settings.synthSound);
             if (found==synthBrowserRows.end()) genreBrowser.deselectAllRows();
             else genreBrowser.selectRow(int(found-synthBrowserRows.begin()));
@@ -1981,6 +1987,7 @@ private:
         studio.publish(false);
         synthPatch.setSelectedId(patch+1,dontSendNotification);
         refreshBrowserSelection();
+        showPromptPatch();
         showSynthSound();
     }
     void showSynthSound() {
@@ -1989,6 +1996,8 @@ private:
         status.setText(s.synthVariation==0 ? label : label+" / Variation "+String(s.synthVariation),
                        dontSendNotification);
     }
+
+    bool isSynthWorkspace() const { return activeTab==17 || activeTab==soundPromptTab; }
 
     static bool usesChordOptions(int tab) {
         return tab==0 || tab==1 || tab==3 || tab==4 || tab==5 || tab==7;
@@ -2011,7 +2020,7 @@ private:
         activeTab=tab;
         if (changed && stopOnChange) stopPlayback();
         for (int i=0;i<int(nav.size());++i)
-            nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==activeTab ? 0xff790c09 : 0xff171717));
+            nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==(tab==soundPromptTab ? 17 : activeTab) ? 0xff790c09 : 0xff171717));
         const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0,0,0,0,0,0};
         if (modes[tab]) mode.setSelectedId(modes[tab],dontSendNotification);
         const auto scope=scopeForTab();
@@ -2293,6 +2302,10 @@ private:
         synthFxToggle.setVisible(page==5);
         synthRackView.setVisible(page==5 && synthFxToggle.getToggleState());
         synthRollToggle.setVisible(page==5);
+        synthDesignPage.setVisible(page==5 || page==8);
+        synthPromptPage.setVisible(page==5 || page==8);
+        synthDesignPage.setColour(TextButton::buttonColourId,Colour(page==5 ? 0xff790c09 : 0xff171717));
+        synthPromptPage.setColour(TextButton::buttonColourId,Colour(page==8 ? 0xff790c09 : 0xff171717));
         soundDescription.setVisible(page==8);
         promptResult.setVisible(page==8);
         synthKeyboard.setVisible(page==8 || synthDesigner.isVisible() || synthRackView.isVisible());
@@ -2656,6 +2669,7 @@ private:
     bgp::SampleChopsView chops;
     bgp::GranularView granularView{studio.library};
     bgp::SynthDesigner synthDesigner;
+    TextButton synthDesignPage{"Designer"},synthPromptPage{"Sound Prompt"};
     TextEditor soundDescription;
     Label promptResult;
 

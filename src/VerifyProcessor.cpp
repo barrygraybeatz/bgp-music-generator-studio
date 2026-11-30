@@ -886,11 +886,12 @@ int main() {
         juce::String(bgp::synthPresetNames[requested.first])!="Breathy Flute" ||
         juce::String(bgp::synthPresetNames[requested.second])!="Glass Bell" ||
         bgp::interpretSoundPrompt("xyzzy").active()) return 196;
-    if (!click("SOUND PROMPT")) return 197;
+    if (!click("SYNTH") || !click("Sound Prompt")) return 197;
     for (auto* control : editor->getChildren())
         if (control->getName()=="Sound description")
             if (auto* description=dynamic_cast<juce::TextEditor*>(control))
-                description->setText("Trap flute sound with bells",false);
+                if (description->isVisible() && description->getWidth()<editor->getWidth()/2)
+                    description->setText("Trap flute sound with bells",false);
     if (!click("GENERATE SOUND")) return 198;
     plugin->processBlock(routedAudio,midi);
     if (routedAudio.getMagnitude(0,0,256)<0.0001f) return 199;
