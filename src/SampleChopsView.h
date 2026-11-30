@@ -82,7 +82,7 @@ public:
         reverse.setBounds(row.reduced(3));
         status.setBounds(area.removeFromTop(26));
         const int pitch = std::min(area.getHeight() / 4, area.getWidth() / 8);
-        auto padArea = area.removeFromRight(pitch * 4 + 14).withTrimmedLeft(14);
+        auto padArea = area.removeFromLeft(pitch * 4 + 14).withTrimmedRight(14);
         waveform = area.reduced(3, 8);
         for (int i = 0; i < 16; ++i) {
             const int column = i % 4, rowFromBottom = i / 4;
