@@ -79,26 +79,23 @@ public:
             const auto bounds=box(slot);
             const auto face=bounds.toFloat();
             const auto base=Colour(colors[i]);
+            const auto radius=enclosureRadius(face);
             for (int depth=15;depth>0;--depth) {
                 g.setColour(Colours::black.withAlpha(0.075f));
-                g.fillRoundedRectangle(face.translated(5,depth).expanded(depth*0.38f),14);
+                g.fillRoundedRectangle(face.translated(5,depth).expanded(depth*0.38f),radius);
             }
             drawEnclosure(g,face,base);
             ColourGradient enamel(base.brighter(0.48f),face.getTopLeft(),base.darker(0.57f),face.getBottomRight(),false);
             enamel.addColour(0.22,base.brighter(0.18f));
             enamel.addColour(0.61,base);
             g.setGradientFill(enamel);
-            g.fillRoundedRectangle(face,14);
-            paintFinish(g,face,14,i);
-            g.setColour(Colour(0x967e6247));
-            g.drawRoundedRectangle(face.reduced(1),13,1.6f);
-            g.setColour(Colours::white.withAlpha(0.21f));
-            g.drawLine(face.getX()+16,face.getY()+4,face.getRight()-15,face.getY()+4,1.3f);
-            g.drawLine(face.getX()+4,face.getY()+17,face.getX()+4,face.getBottom()-17,1.0f);
-            for (int y=int(face.getY())+13;y<face.getBottom()-12;y+=2) {
-                g.setColour(Colours::white.withAlpha(float((y*17)%11)*0.0018f));
-                g.drawHorizontalLine(y,face.getX()+11,face.getRight()-11);
-            }
+            g.fillRoundedRectangle(face,radius);
+            paintFinish(g,face,radius,i);
+            ColourGradient rim(Colour(0xc2ffddb3),face.getTopLeft(),Colour(0xa0261317),
+                               face.getBottomRight(),false);
+            rim.addColour(0.58,Colour(0x278e674e));
+            g.setGradientFill(rim);
+            g.drawRoundedRectangle(face.reduced(1.1f),radius-1,2.1f);
             const float shoulder=face.getY()+face.getHeight()*0.29f;
             for (const auto x : {face.getX()-7,face.getRight()-3}) {
                 const Rectangle<float> jack{x,shoulder,10,19};
@@ -107,8 +104,9 @@ public:
                 g.setGradientFill(ColourGradient(Colour(0xff958b81),jack.getTopLeft(),Colour(0xff2a2527),jack.getBottomLeft(),false));
                 g.fillRoundedRectangle(jack.reduced(1),2);
             }
-            for (float x : {face.getX()+14,face.getRight()-14})
-                for (float y : {face.getY()+15,face.getBottom()-15}) drawScrew(g,x,y);
+            const auto screwInset=std::max(13.f,radius*0.60f);
+            for (float x : {face.getX()+screwInset,face.getRight()-screwInset})
+                for (float y : {face.getY()+screwInset,face.getBottom()-screwInset}) drawScrew(g,x,y);
             drawFaceArt(g,face,i);
             paintWear(g,face,i);
             auto name=bounds.withTrimmedTop(int(face.getHeight()*0.135f)).reduced(14,0)
@@ -280,14 +278,14 @@ private:
         const float w=std::min(float(available.getWidth()-8),0.64f*h);
         const auto face=available.toFloat().withSizeKeepingCentre(w,h);
         const auto base=Colour(colors[pedal]);
-        g.setColour(base.darker(1.3f));
-        g.fillRoundedRectangle(face.translated(-3,-4),4);
+        const auto radius=enclosureRadius(face);
+        drawEnclosure(g,face,base);
         g.setGradientFill(ColourGradient(base.brighter(0.42f),face.getTopLeft(),base.darker(0.42f),face.getBottomRight(),false));
-        g.fillRoundedRectangle(face,4);
-        paintFinish(g,face,4,pedal);
+        g.fillRoundedRectangle(face,radius);
+        paintFinish(g,face,radius,pedal);
         drawFaceArt(g,face,pedal);
         g.setColour(Colour(0xa6e6bd87));
-        g.drawRoundedRectangle(face.reduced(0.5f),4,0.7f);
+        g.drawRoundedRectangle(face.reduced(0.5f),radius-0.5f,0.7f);
         drawBadge(g,face.withHeight(h*0.15f).translated(0,h*0.10f).reduced(w*0.27f,0),pedal);
         const float knob=w*0.19f;
         for (const float offset : {-0.20f,0.20f}) {
@@ -303,38 +301,28 @@ private:
         g.setFont(FontOptions(11));
         g.drawFittedText(pedalNames[pedal],label,Justification::centred,1);
     }
+    static float enclosureRadius(juce::Rectangle<float> face) {
+        return std::clamp(face.getWidth()*0.16f,5.f,52.f);
+    }
+
     static void drawEnclosure(juce::Graphics& g,juce::Rectangle<float> face,juce::Colour base) {
         using namespace juce;
-        const float depth=std::clamp(face.getWidth()*0.105f,14.f,32.f);
-        const Point<float> vanishing{-depth,-depth*0.70f};
-        const auto rear=face.translated(vanishing.x,vanishing.y);
-        const auto corner=[&](Rectangle<float> box,int index) {
-            switch (index) {
-                case 0: return box.getTopLeft()+Point<float>(12,3);
-                case 1: return box.getTopRight()+Point<float>(-12,3);
-                case 2: return box.getBottomLeft()+Point<float>(9,-11);
-                default: return box.getTopLeft()+Point<float>(3,14);
+        const float depth=std::clamp(face.getWidth()*0.105f,3.f,32.f);
+        const auto radius=enclosureRadius(face);
+        const int layers=std::max(3,int(std::ceil(depth*1.6f)));
+        for (int layer=layers;layer>=1;--layer) {
+            const float offset=depth*layer/layers;
+            const auto casing=face.translated(-offset,-offset*0.70f);
+            ColourGradient lighting(base.darker(0.36f),casing.getTopLeft(),
+                                     base.darker(2.0f),casing.getBottomLeft(),false);
+            lighting.addColour(0.13,base.darker(0.69f));
+            g.setGradientFill(lighting);
+            g.fillRoundedRectangle(casing,radius);
+            if (layer==layers) {
+                g.setColour(base.brighter(0.42f).withAlpha(0.72f));
+                g.drawRoundedRectangle(casing.reduced(0.7f),radius-0.6f,1.2f);
             }
-        };
-        g.setColour(Colour(0xd1070609));
-        g.fillRoundedRectangle(rear,14);
-        auto facet=[&](std::initializer_list<Point<float>> points,Colour light,Colour dark) {
-            Path shape;
-            auto point=points.begin();
-            shape.startNewSubPath(*point++);
-            for (;point!=points.end();++point) shape.lineTo(*point);
-            shape.closeSubPath();
-            g.setGradientFill(ColourGradient(light,rear.getTopLeft(),dark,face.getBottomRight(),false));
-            g.fillPath(shape);
-        };
-        facet({corner(rear,0),corner(rear,1),corner(face,1),corner(face,0),corner(face,3),corner(rear,3)},
-              base.brighter(0.62f),base.brighter(0.13f));
-        facet({corner(rear,3),corner(face,3),corner(face,2),corner(rear,2)},
-              base.darker(0.38f),base.darker(1.9f));
-        g.setColour(Colour(0x83f0c595));
-        g.drawLine({corner(rear,0),corner(rear,1)},1.4f);
-        g.setColour(Colour(0x661a1013));
-        g.drawLine({corner(rear,3),corner(rear,2)},2.0f);
+        }
     }
     static void drawFaceArt(juce::Graphics& g,juce::Rectangle<float> face,size_t pedal) {
         using namespace juce;
