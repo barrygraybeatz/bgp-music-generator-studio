@@ -29,6 +29,13 @@ public:
         setColour(ListBox::backgroundColourId,Colour(0xff0c0c0c));
         setColour(ScrollBar::thumbColourId,Colour(0xffb98336));
     }
+    void setAccent(juce::Colour colour) {
+        accent=colour;
+        setColour(juce::ScrollBar::thumbColourId,accent);
+        setColour(juce::Slider::thumbColourId,accent);
+        setColour(juce::PopupMenu::highlightedBackgroundColourId,accent.darker(1.0f));
+    }
+    juce::Colour accent{0xfff0321c};
     const juce::Colour ink{0xfff1eee9}, edge{0xff9b732c};
     void drawButtonBackground(juce::Graphics& g, juce::Button& button, const juce::Colour& colour,
                               bool highlighted, bool down) override {
@@ -41,15 +48,15 @@ public:
         Graphics::ScopedSaveState state(g);
         g.setOpacity(opacity);
         if (active) {
-            g.setColour(Colour(0x95ff2c0c));
+            g.setColour(accent.withAlpha(0.58f));
             g.drawRoundedRectangle(box.expanded(0.7f),radius,main ? 7.0f : 2.5f);
         }
-        ColourGradient face(active ? Colour(highlighted ? 0xfffb3d25 : 0xfff0321c) : Colour(0xff444240),
-                            0,box.getY(),active ? Colour(0xff5a0604) : Colour(0xff111010),
+        ColourGradient face(active ? (highlighted ? accent.brighter(0.2f) : accent) : Colour(0xff444240),
+                            0,box.getY(),active ? accent.darker(2.0f) : Colour(0xff111010),
                             0,box.getBottom(),false);
-        face.addColour(0.42,active ? Colour(0xffc0180c) : Colour(0xff22201f));
-        face.addColour(0.54,active ? Colour(0xff560604) : Colour(0xff080808));
-        if (down) g.setColour(active ? Colour(0xff670704) : Colour(0xff111111));
+        face.addColour(0.42,active ? accent.darker(0.5f) : Colour(0xff22201f));
+        face.addColour(0.54,active ? accent.darker(2.0f) : Colour(0xff080808));
+        if (down) g.setColour(active ? accent.darker(1.5f) : Colour(0xff111111));
         else g.setGradientFill(face);
         g.fillRoundedRectangle(box,radius);
         strokeGold(g,box,radius,main ? 3.8f : 1.15f);
@@ -59,7 +66,7 @@ public:
             g.setColour(Colour(0xffe74b22));
             g.drawRoundedRectangle(box.reduced(7),radius-7,1);
         } else if (active) {
-            g.setColour(Colour(0xfff34c36));
+            g.setColour(accent.brighter(0.15f));
             g.drawRoundedRectangle(box.reduced(2),radius-1,0.85f);
         }
     }
@@ -111,9 +118,9 @@ public:
         const auto root = centre.getPointOnCircumference(d*0.15f,angle);
         Path light;
         light.addCentredArc(centre.x,centre.y,d*0.46f,d*0.46f,0,start,angle,true);
-        g.setColour(Colour(0xffff3516));
+        g.setColour(accent);
         g.strokePath(light,PathStrokeType(std::max(1.2f,d*0.04f)));
-        g.setColour(Colour(0xffff3e22));
+        g.setColour(accent.brighter(0.15f));
         g.drawLine(Line<float>(root,tip),2);
     }
 };

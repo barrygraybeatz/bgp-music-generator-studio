@@ -12,4 +12,13 @@ pedals="$(dirname "$(dirname "$products")")/HitmakerPedalboard_artefacts/Release
 ditto "$pedals/Standalone/HITMAKER Pedalboard.app" "$root/Applications/HITMAKER Pedalboard.app"
 ditto "$pedals/VST3/HITMAKER Pedalboard.vst3" "$root/Library/Audio/Plug-Ins/VST3/HITMAKER Pedalboard.vst3"
 ditto "$pedals/AU/HITMAKER Pedalboard.component" "$root/Library/Audio/Plug-Ins/Components/HITMAKER Pedalboard.component"
+for module in Midi Chords Arp Bass Drums Sampler Synth; do
+  bundle="$(dirname "$(dirname "$products")")/Hitmaker${module}_artefacts/Release"
+  for plugin in "$bundle/VST3/"*.vst3; do
+    ditto "$plugin" "$root/Library/Audio/Plug-Ins/VST3/${plugin##*/}"
+  done
+  for plugin in "$bundle/AU/"*.component; do
+    ditto "$plugin" "$root/Library/Audio/Plug-Ins/Components/${plugin##*/}"
+  done
+done
 pkgbuild --root "$root" --identifier com.bgp.musicgeneratorstudio --version 1.0.0 --install-location / "$output"

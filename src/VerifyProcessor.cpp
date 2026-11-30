@@ -1,3 +1,4 @@
+#include "SuiteLink.h"
 #include "MixerStrip.h"
 #include "Library.h"
 #include "Engine.h"
@@ -8,6 +9,7 @@
 #include <iostream>
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
+juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name);
 
 int main() {
     juce::ScopedJuceInitialiser_GUI init;
@@ -972,6 +974,40 @@ int main() {
     const auto wet=testMixer(true,false,true);
     if (dry[1]<0.001f || groupedSignal[0]<0.001f || groupedSignal[1]!=0 || muted[0]!=0 ||
         muted[1]!=0 || std::abs(wet[0]-groupedSignal[0])<0.001f) return 215;
+    {
+        std::unique_ptr<juce::AudioProcessor> chords(createHitmakerStudio(1,"HITMAKER Chords"));
+        std::unique_ptr<juce::AudioProcessor> synth(createHitmakerStudio(17,"HITMAKER Synthesizer"));
+        std::unique_ptr<juce::AudioProcessorEditor> chordEditor(chords->createEditor());
+        chords->prepareToPlay(48000,256);
+        synth->prepareToPlay(48000,256);
+        for (auto* control : chordEditor->getChildren())
+            if (auto* button=dynamic_cast<juce::Button*>(control); button && button->getButtonText()=="Play")
+                button->onClick();
+        juce::AudioBuffer<float> signal(2,256);
+        juce::MidiBuffer output;
+        chords->processBlock(signal,output);
+        if (!chords->producesMidi() || output.isEmpty() || signal.getMagnitude(0,0,256)!=0) return 216;
+        synth->processBlock(signal,output);
+        if (signal.getMagnitude(0,0,256)<0.001f) return 217;
+        output.clear();
+        for (auto* control : chordEditor->getChildren())
+            if (auto* button=dynamic_cast<juce::Button*>(control); button && button->getButtonText()=="Stop")
+                button->onClick();
+        chords->processBlock(signal,output);
+        if (output.isEmpty()) return 218;
+        bgp::Settings harmony;
+        harmony.key=5;
+        harmony.tempo=124;
+        bgp::Pattern notes{{0,16,53,96,bgp::chords},{0,16,57,96,bgp::chords}};
+        const auto group="Test-"+juce::Uuid().toString();
+        if (!bgp::SuiteLink::send(group,harmony,notes)) return 219;
+        const auto context=bgp::SuiteLink::receive(group);
+        bgp::SuiteLink::location(group).deleteFile();
+        if (!context || context->settings.key!=5 || context->settings.tempo!=124 || context->chords.size()!=2) return 220;
+        bgp::Pattern bass{{0,4,36,96,bgp::bass}};
+        bgp::fitBassToChords(bass,context->chords);
+        if (bass.front().pitch!=41) return 221;
+    }
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";

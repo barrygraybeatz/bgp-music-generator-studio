@@ -45,7 +45,7 @@ struct Settings {
     PromptPatch promptPatch;
     SynthRackSettings synthRack;
     bool effects = false;
-    int drumSound=0;
+    int drumSound=0, bassVoicing=-1;
     std::array<int,16> drumOutput{}, chopOutput{};
     std::array<int,16> padGain{100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100};
     std::array<int,16> padPan{};
@@ -72,6 +72,7 @@ inline std::array<double,2> padOutputBalance(const Settings& s,int index) {
     return {level*(1.0-std::max(0.0,pan)),level*(1.0+std::min(0.0,pan))};
 }
 using Pattern = std::vector<Note>;
+void fitBassToChords(Pattern& bass,const Pattern& chords);
 enum class ArpDirection { up, down, bounce };
 Pattern makeArpeggio(const Settings&,const Pattern&,ArpDirection,int spacingTicks);
 extern const std::array<const char*, 28> scaleNames;

@@ -48,3 +48,26 @@ $exitCode = $LASTEXITCODE
 if ($exitCode -ne 0 -or !(Select-String -LiteralPath $pedalLog -Pattern '^SUCCESS\s*$' -Quiet)) {
     throw "Pedalboard pluginval did not report success (exit code $exitCode)"
 }
+
+Assert-SameFile 'build/HitmakerPedalboard_artefacts/Release/Standalone/HITMAKER Pedalboard.exe' "$installDir/HITMAKER Pedalboard.exe"
+$modules = @{
+    Midi = 'MIDI Generator'
+    Chords = 'Chords'
+    Arp = 'Arp'
+    Bass = 'Bassline 808'
+    Drums = 'Drum Machine'
+    Sampler = 'Sampler'
+    Synth = 'Synthesizer'
+}
+foreach ($module in $modules.GetEnumerator()) {
+    $file = "HITMAKER $($module.Value).vst3"
+    $source = "build/Hitmaker$($module.Key)_artefacts/Release/VST3/$file"
+    $installed = Join-Path $env:CommonProgramFiles "VST3/$file"
+    Assert-SameFile "$source/Contents/x86_64-win/$file" "$installed/Contents/x86_64-win/$file"
+    Assert-SameFile "$source/Contents/Resources/moduleinfo.json" "$installed/Contents/Resources/moduleinfo.json"
+    $log = Join-Path $report "suite-$($module.Key)-pluginval.log"
+    & $validator.FullName --strictness-level 5 --validate-in-process --validate $installed 2>&1 | Tee-Object -FilePath $log
+    if ($LASTEXITCODE -ne 0 -or !(Select-String -LiteralPath $log -Pattern '^SUCCESS\s*$' -Quiet)) {
+        throw "pluginval failed for $file"
+    }
+}

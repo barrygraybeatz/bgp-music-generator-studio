@@ -1,5 +1,6 @@
 #include "Engine.h"
 #include "PedalboardView.h"
+#include "SuiteLink.h"
 #include "Library.h"
 #include "StudioLook.h"
 #include "HitmakerArtwork.h"
@@ -25,25 +26,36 @@ public:
     static constexpr int padOutputs=16;
     static constexpr int mixerTracks=bgp::tracks+padOutputs;
     std::array<std::atomic<float>,bgp::masterChannel+1> mixerPeaks{};
-    static BusesProperties outputs() {
+    static BusesProperties outputs(int workspace) {
         BusesProperties buses;
         buses.addBus(false,"Stereo",AudioChannelSet::stereo());
-        for (int i=1;i<=padOutputs;++i)
+        for (int i=1;i<=padOutputs && (workspace<0 || workspace==8 || workspace==19);++i)
             buses.addBus(false,"Pad Out "+String(i),AudioChannelSet::stereo(),false);
         return buses;
     }
 
-    Studio() : AudioProcessor(outputs()) {
+    Studio(int tab,const char* name) : AudioProcessor(outputs(tab)), workspace(tab), productName(name) {
+        if (workspace<0) pedalboard=std::make_unique<bgp::Pedalboard>(*this);
+        if (workspace==1) settings.mask=bgp::roleBit(bgp::chords);
+        if (workspace==6) { settings.mask=bgp::roleBit(bgp::bass); settings.bassVoicing=0; }
+        if (workspace==8) settings.mask=bgp::roleBit(bgp::drums);
+        if (workspace==11) settings.mask=bgp::roleBit(bgp::melody);
+        if (workspace==17) settings.mask=bgp::roleBit(bgp::synth);
+        if (workspace==19) settings.mask=0;
+        audition.store(workspace<0 ? bgp::midiRoles : settings.mask);
         pattern = bgp::generate(settings);
         publish();
     }
+    const int workspace;
+    const String productName;
+    std::atomic<int> linkGroup{1};
     AudioParameterFloat* const masterVolume=[this] {
         auto* parameter=new AudioParameterFloat(
             ParameterID{"masterVolume",1},"Master Volume",NormalisableRange<float>{-60.0f,6.0f,0.1f},0.0f);
         addParameter(parameter);
         return parameter;
     }();
-    bgp::Pedalboard pedalboard{*this};
+    std::unique_ptr<bgp::Pedalboard> pedalboard;
     bgp::Settings settings;
     bgp::Pattern pattern;
     std::atomic<bool> playing{false}, loop{true}, hostSync{false};
@@ -109,9 +121,9 @@ public:
         if (restart) ++patternRevision;
     }
 
-    const String getName() const override { return "HITMAKER MIDI Generator Studio"; }
+    const String getName() const override { return productName; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
+    bool producesMidi() const override { return workspace==1 || workspace==2; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 8.0; }
     int getNumPrograms() override { return 1; }
@@ -127,13 +139,14 @@ public:
     }
     void prepareToPlay(double sampleRate, int) override {
         rate = sampleRate;
-        pedalboard.prepare(sampleRate);
+        if (producesMidi()) { generatedMidi.ensureSize(maxNotes*48); midiGates.fill(0); }
+        if (pedalboard) pedalboard->prepare(sampleRate);
         (void) bgp::voice(bgp::melody, 60, 0, 0, 0);
         resetPlayback();
         keys = {};
         configureEffects();
-        synthRack.prepare(rate);
-        for (auto& rack : mixerRacks) rack.prepare(rate);
+        if (workspace<0 || workspace==17) synthRack.prepare(rate);
+        if (workspace<0) for (auto& rack : mixerRacks) rack.prepare(rate);
         synthEffects.reset();
         drumEffects.reset();
         for (auto& aux : auxDrumEffects) aux.reset();
@@ -203,7 +216,8 @@ public:
                 ? activeSettings.synthPatch.tail() : fallback;
         };
         const bool externalKeys= !chopMode && (scope & (bgp::midiRoles|bgp::roleBit(bgp::synth)))!=0;
-        const int keyboardRole=scope==bgp::roleBit(bgp::synth) ? bgp::synth : bgp::melody;
+        const int keyboardRole=workspace==6 ? bgp::bass : workspace==1 ? bgp::chords
+            : scope==bgp::roleBit(bgp::synth) ? bgp::synth : bgp::melody;
         for (size_t pitch=0;pitch<synthAuditionKeys.size();++pitch) {
             const auto event=synthAuditionKeys[pitch].load();
             if (event==lastSynthKey[pitch]) continue;
@@ -251,11 +265,15 @@ public:
         if (isPositiveAndBelow(theoryNote,128)) {
             keys[theoryNote]={0,0,0.8,false};
         }
+        if (producesMidi()) {
+            renderMidi(buffer,midi,run,hostDriven,scope,stepSize,total);
+            return;
+        }
         if (!run) resetPlayback();
         auto event = midi.begin();
         const auto finish = midi.end();
         smoothedMaster.setTargetValue(masterGain());
-        pedalboard.beginBlock();
+        if (pedalboard) pedalboard->beginBlock();
         const bool granularKeys = granularKeyboardEnabled.load();
         if (!granularKeys || granularStop!=stopped) granularVoices={};
         granularStop=stopped;
@@ -280,7 +298,8 @@ public:
         std::array<int,128> drumRoute{};
         std::array<std::array<double,2>,padOutputs> padBalance{};
         std::array<float,bgp::masterChannel+1> blockPeaks{};
-        for (int i=0;i<padOutputs;++i) padBalance[i]=bgp::padOutputBalance(activeSettings,i);
+        const auto usesPads=workspace<0 || workspace==8 || workspace==19;
+        if (usesPads) for (int i=0;i<padOutputs;++i) padBalance[i]=bgp::padOutputBalance(activeSettings,i);
         const auto groupMix=bgp::groupBalance(activeSettings);
         const auto meter=[&](int channel,double a,double b) {
             blockPeaks[channel]=std::max(blockPeaks[channel],float(std::max(std::abs(a),std::abs(b))));
@@ -396,30 +415,32 @@ public:
             roles[bgp::drums]=drumEffects.process(roles[bgp::drums]);
             const auto master = smoothedMaster.getNextValue();
             const auto send=[&](int channel,bgp::MixerRack::Stereo signal,int outputBus) {
-                signal=mixerRacks[channel].process(signal);
+                if (!pedalboard) {
+                    if (!outputBus) { value[0]+=signal[0]; value[1]+=signal[1]; return; }
+                } else signal=mixerRacks[channel].process(signal);
                 meter(channel,signal[0],signal[1]);
                 for (size_t c=0;c<2;++c) {
-                    if (activeSettings.channelFx[channel].group) group[c]+=signal[c];
+                    if (pedalboard && activeSettings.channelFx[channel].group) group[c]+=signal[c];
                     else if (outputBus && output[outputBus][c])
                         output[outputBus][c][i]=float(std::clamp(signal[c]*master,-1.0,1.0));
                     else value[c]+=signal[c];
                 }
             };
             for (int role=0;role<bgp::tracks;++role) send(role,roles[role],0);
-            for (int bus=1;bus<=padOutputs;++bus) {
+            for (int bus=1;usesPads && bus<=padOutputs;++bus) {
                 const auto drums=auxDrumEffects[bus-1].process(padDrums[bus]);
                 bgp::MixerRack::Stereo signal{};
                 for (size_t c=0;c<2;++c)
                     signal[c]=(drums[c]+padChops[bus][c])*padBalance[bus-1][c];
                 send(bgp::tracks+bus-1,signal,bus);
             }
-            group=mixerRacks[bgp::groupChannel].process(group);
+            if (pedalboard) group=mixerRacks[bgp::groupChannel].process(group);
             for (size_t c=0;c<2;++c) {
                 group[c]*=groupMix[c];
                 value[c]+=group[c];
             }
             meter(bgp::groupChannel,group[0],group[1]);
-            value=mixerRacks[bgp::masterChannel].process(pedalboard.process(value));
+            if (pedalboard) value=mixerRacks[bgp::masterChannel].process(pedalboard->process(value));
             meter(bgp::masterChannel,value[0]*master,value[1]*master);
             left[i] = float(std::clamp(value[0] * master, -1.0, 1.0));
             right[i] = float(std::clamp(value[1] * master, -1.0, 1.0));
@@ -448,6 +469,7 @@ public:
         xml.setAttribute("version", 1);
         xml.setAttribute("hostSync", hostSync.load());
         xml.setAttribute("drumSound",saved.drumSound);
+        xml.setAttribute("bassVoicing",saved.bassVoicing);
         xml.setAttribute("mixerPadChannels",saved.mixerPadChannels);
         xml.setAttribute("groupGain",saved.groupGain);
         xml.setAttribute("groupPan",saved.groupPan);
@@ -524,7 +546,8 @@ public:
             if (n.tickOffset!=0) child->setAttribute("tickOffset",n.tickOffset);
             if (n.gateTicks!=0) child->setAttribute("gateTicks",n.gateTicks);
         }
-        pedalboard.save(xml);
+        if (pedalboard) pedalboard->save(xml);
+        xml.setAttribute("suiteLinkGroup",linkGroup.load());
         copyXmlToBinary(xml, data);
     }
     void setStateInformation(const void* data, int size) override { restore(data, size); }
@@ -568,6 +591,7 @@ public:
         restored.drumEffects=xml->getBoolAttribute("drumEffects",false);
         restored.drumTriplets=xml->getBoolAttribute("drumTriplets",false);
         restored.drumSound=xml->getIntAttribute("drumSound",0);
+        restored.bassVoicing=xml->getIntAttribute("bassVoicing",workspace==6 ? 0 : -1);
         restored.mixerPadChannels=jlimit(9,padOutputs,xml->getIntAttribute("mixerPadChannels",9));
         restored.groupGain=jlimit(0,150,xml->getIntAttribute("groupGain",100));
         restored.groupPan=jlimit(-100,100,xml->getIntAttribute("groupPan"));
@@ -633,7 +657,8 @@ public:
         const double gainDb = xml->getDoubleAttribute("masterVolumeDb",0);
         if (std::isfinite(gainDb))
             masterVolume->setValueNotifyingHost(masterVolume->convertTo0to1(float(std::clamp(gainDb,-60.0,6.0))));
-        pedalboard.restore(*xml);
+        if (pedalboard) pedalboard->restore(*xml);
+        linkGroup=jlimit(1,8,xml->getIntAttribute("suiteLinkGroup",1));
         settings = restored;
         pattern = std::move(notes);
         publishKit();
@@ -697,7 +722,7 @@ private:
     std::array<bgp::MixerRack,bgp::masterChannel+1> mixerRacks;
     void configureEffects() {
         for (int channel=0;channel<=bgp::masterChannel;++channel)
-            mixerRacks[channel].configure(activeSettings.channelFx[channel]);
+            if (workspace<0) mixerRacks[channel].configure(activeSettings.channelFx[channel]);
         synthEffects.configure(activeSettings.effects,activeSettings.drive,activeSettings.tone,rate);
         synthRack.configure(activeSettings.synthRack);
         drumEffects.configure(activeSettings.drumEffects,activeSettings.drumDrive,activeSettings.drumTone,rate);
@@ -711,7 +736,59 @@ private:
     int first = 0;
     bool wasHostDriven = false;
     double lastTempo = 0;
-    void resetPlayback() { frame = 0; first = 0; }
+    std::array<int64_t,128> midiGates{};
+    MidiBuffer generatedMidi;
+    int64_t expectedFrame=-1, nextMidiOff=0;
+    bool midiReset=true;
+    void renderMidi(AudioBuffer<float>& buffer,MidiBuffer& midi,bool run,bool hostDriven,
+                    unsigned scope,double stepSize,int64_t total) {
+        buffer.clear();
+        generatedMidi.clear();
+        const auto silence=[&](int sample) {
+            for (size_t pitch=0;pitch<midiGates.size();++pitch) {
+                if (midiGates[pitch])
+                    generatedMidi.addEvent(MidiMessage::noteOff(1,int(pitch)),sample);
+            }
+            midiGates.fill(0);
+            nextMidiOff=total;
+        };
+        if (midiReset || !run || std::abs(frame-expectedFrame)>1) {
+            silence(0);
+            first=0;
+            while (first<activeCount && int64_t(active[first].startTick()*stepSize/bgp::ticksPerStep)<frame) ++first;
+            midiReset=false;
+        }
+        for (int sample=0;run && sample<buffer.getNumSamples();++sample) {
+            if (frame>=nextMidiOff) {
+                nextMidiOff=total;
+                for (size_t pitch=0;pitch<midiGates.size();++pitch) {
+                    if (!midiGates[pitch]) continue;
+                    if (midiGates[pitch]<=frame) {
+                        generatedMidi.addEvent(MidiMessage::noteOff(1,int(pitch)),sample);
+                        midiGates[pitch]=0;
+                    } else nextMidiOff=std::min(nextMidiOff,midiGates[pitch]);
+                }
+            }
+            while (first<activeCount && int64_t(active[first].startTick()*stepSize/bgp::ticksPerStep)<=frame) {
+                const auto& note=active[first++];
+                if (!(scope & bgp::roleBit(note.role))) continue;
+                if (midiGates[note.pitch]) generatedMidi.addEvent(MidiMessage::noteOff(1,note.pitch),sample);
+                generatedMidi.addEvent(MidiMessage::noteOn(1,note.pitch,uint8(note.velocity)),sample);
+                midiGates[note.pitch]=std::clamp(int64_t(note.endTick()*stepSize/bgp::ticksPerStep),frame+1,total);
+                nextMidiOff=std::min(nextMidiOff,midiGates[note.pitch]);
+            }
+            if (++frame>=total) {
+                silence(sample);
+                resetPlayback();
+                if (!hostDriven && !loop.load()) { run=false; playing.store(false); }
+            }
+        }
+        expectedFrame=run ? frame : -1;
+        midi.addEvents(generatedMidi,0,buffer.getNumSamples(),0);
+        cursor.store(run ? int(frame/stepSize) : -1);
+        cursorTick.store(run ? int(frame*bgp::ticksPerStep/stepSize) : -1);
+    }
+    void resetPlayback() { frame = 0; first = 0; midiReset=true; }
 };
 
 class Roll final : public Component, private Timer {
@@ -1060,7 +1137,16 @@ private:
 
 class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, public DragAndDropContainer, private ListBoxModel, private MidiKeyboardStateListener {
 public:
-    explicit Editor(Studio& p) : AudioProcessorEditor(p), pedalView(p.pedalboard,true), studio(p), roll(p), drumGrid(p), chops(p.library) {
+    explicit Editor(Studio& p) : AudioProcessorEditor(p), studio(p), roll(p), drumGrid(p), chops(p.library) {
+        switch (studio.workspace) {
+            case 1: look.setAccent(Colour(0xff9874dc)); break;
+            case 2: look.setAccent(Colour(0xff26a5e8)); break;
+            case 6: look.setAccent(Colour(0xffe53359)); break;
+            case 8: look.setAccent(Colour(0xffde8a37)); break;
+            case 11: look.setAccent(Colour(0xff27bf9b)); break;
+            case 17: look.setAccent(Colour(0xffce65c5)); break;
+            case 19: look.setAccent(Colour(0xffa4b853)); break;
+        }
         setLookAndFeel(&look);
         addChildComponent(chops);
         addChildComponent(drumOutput);
@@ -1630,6 +1716,7 @@ public:
         };
         regenerate.onClick = [this] {
             const auto scope=scopeForTab();
+            if (studio.workspace==11) { generateMidiArp(); return; }
             if (activeTab==4 || activeTab==5 || scope!=bgp::midiRoles) {
                 generatePattern(1);
                 return;
@@ -1644,7 +1731,10 @@ public:
             roll.repaint();
             status.setText("MIDI rearranged in the original key and scale",dontSendNotification);
         };
-        variation.onClick = [this] { generatePattern(2 + uint32_t(parameters[8].getValue())); };
+        variation.onClick = [this] {
+            if (studio.workspace==11) generateMidiArp();
+            else generatePattern(2 + uint32_t(parameters[8].getValue()));
+        };
         play.onClick = [this] {
             if (activeTab==granularTab) granularView.preview();
             else startPlayback(playbackScope());
@@ -1669,17 +1759,43 @@ public:
                 else selectFile(button);
             };
         setResizable(true,true);
-        addChildComponent(pedalView);
-        pedalView.back.onClick=[this] {
-            pedalView.setVisible(false);
-            if (activeTab==granularTab) {
-                granularView.keyboardActive(true);
-                studio.granularKeyboardEnabled.store(true);
-            }
-        };
+        if (studio.pedalboard) {
+            pedalView=std::make_unique<bgp::PedalboardView>(*studio.pedalboard,true);
+            addChildComponent(*pedalView);
+            pedalView->back.onClick=[this] {
+                pedalView->setVisible(false);
+                if (activeTab==granularTab) {
+                    granularView.keyboardActive(true);
+                    studio.granularKeyboardEnabled.store(true);
+                }
+            };
+        } else {
+            addAndMakeVisible(linkGroup);
+            addAndMakeVisible(sendLink);
+            addAndMakeVisible(receiveLink);
+            linkGroup.addItemList({"Link A","Link B","Link C","Link D","Link E","Link F","Link G","Link H"},1);
+            linkGroup.setSelectedId(studio.linkGroup,dontSendNotification);
+            linkGroup.onChange=[this] { studio.linkGroup=linkGroup.getSelectedId(); };
+            sendLink.onClick=[this] {
+                const auto ok=bgp::SuiteLink::send(linkGroup.getText(),studio.settings,studio.pattern);
+                status.setText(ok ? "Musical context sent to "+linkGroup.getText() : "Could not send suite link",dontSendNotification);
+            };
+            receiveLink.onClick=[this] { receiveSuiteLink(); };
+        }
         setResizeLimits(800,500,3200,2000);
         setSize(1600,1000);
-        selectTab(0,false);
+        if (studio.workspace==2) midiGenerator.setSelectedId(2,dontSendNotification);
+        if (studio.workspace==6) {
+            addAndMakeVisible(bassVoice);
+            sound.setVisible(false);
+            bassVoice.addItemList({"Sub Bass","Reese Bass","Clean 808","Punch 808"},1);
+            bassVoice.setSelectedId(std::max(1,studio.settings.bassVoicing+1),dontSendNotification);
+            bassVoice.onChange=[this] {
+                studio.settings.bassVoicing=bassVoice.getSelectedId()-1;
+                studio.publish(false);
+            };
+        }
+        selectTab(studio.workspace==2 ? 11 : std::max(0,studio.workspace),false);
     }
     ~Editor() override {
         synthKeys.allNotesOff(0);
@@ -1692,7 +1808,7 @@ public:
         setLookAndFeel(nullptr);
     }
     bool isInterestedInFileDrag(const StringArray& files) override {
-        return !pedalView.isVisible() && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
+        return (!pedalView || !pedalView->isVisible()) && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
             && File(files[0]).hasFileExtension("wav;aif;aiff");
     }
     void fileDragEnter(const StringArray&,int,int) override {
@@ -1738,7 +1854,7 @@ public:
             caption(g,captions[i],{25+i*226,147,190,22},16,Justification::centredLeft);
         }
         caption(g,isSynthWorkspace() ? "SYNTH PRESETS" : "GENRE BROWSER",{23,217,188,30},20);
-        caption(g,"WORKSPACES",{244,216,365,20},15,Justification::centredLeft);
+        caption(g,studio.workspace<0 ? String("WORKSPACES") : studio.productName.fromFirstOccurrenceOf(" ",false,false).toUpperCase(),{244,216,365,20},15,Justification::centredLeft);
         if (usesChordOptions(activeTab)) {
             caption(g,"CHORD MODE",{248,466,126,36},15,Justification::centredLeft);
             caption(g,"CHORD TYPE",{579,466,126,36},15,Justification::centredLeft);
@@ -1809,16 +1925,16 @@ public:
                 caption(g,parameterNames[size_t(i)],{x,y,69,19},12);
             }
         caption(g,genre.getText().toUpperCase()+"   |   "+key.getText()+" "+scale.getText().toUpperCase()
-            +"   |   "+sound.getText().toUpperCase()+"   |   "+String(int(bars.getValue()))+" BARS",
+            +"   |   "+(studio.workspace==6 ? bassVoice.getText() : sound.getText()).toUpperCase()+"   |   "+String(int(bars.getValue()))+" BARS",
             {30,956,790,31},17,Justification::centredLeft);
-        caption(g,"V1.0",{1380,956,188,31},17,Justification::centredRight);
+        caption(g,studio.producesMidi() ? "MIDI OUT" : "V1.0",{1380,956,188,31},17,Justification::centredRight);
         if (workspace == 1 || workspace == 2) {
             g.addTransform(AffineTransform::scale(1600.0f/getWidth(),1000.0f/getHeight()));
             drawWaveform(g);
         }
     }
     void resized() override {
-        pedalView.setBounds(getLocalBounds());
+        if (pedalView) pedalView->setBounds(getLocalBounds());
         chops.setBounds(scaled({230, 503, 1358, 445}));
         granularView.setBounds(scaled({230, 503, 1358, 445}));
         synthDesigner.setBounds(scaled({235, 544, 1348, 280}));
@@ -1836,7 +1952,7 @@ public:
         put(playTop,1125,94,52,29); put(stopTop,1182,94,52,29); put(loopTop,1320,94,65,29);
         put(tempo,1389,90,98,34); put(master,1512,28,53,62);
         if (hostSync.isVisible()) put(hostSync,1400,42,103,29);
-        put(genre,24,169,194,31); put(sound,250,169,194,31); put(key,476,169,194,31);
+        put(genre,24,169,194,31); put(sound,250,169,194,31); put(bassVoice,250,169,194,31); put(key,476,169,194,31);
         put(scale,702,169,194,31); put(bars,928,169,194,31);
         put(octaveMenu,1154,169,194,31); put(soundLock,1380,169,194,31);
         put(mode,0,0,0,0);
@@ -1855,8 +1971,18 @@ public:
                 remainingWeight-=weight(tab);
             }
         };
-        arrangeTabs({0,11,1,2,3,4,5,6,7,allTogetherTab},237);
-        arrangeTabs({17,14,18,19,granularTab,8,9,10,13,12,15,16},264);
+        if (studio.workspace<0) {
+            arrangeTabs({0,11,1,2,3,4,5,6,7,allTogetherTab},237);
+            arrangeTabs({17,14,18,19,granularTab,8,9,10,13,12,15,16},264);
+        } else {
+            const auto putTabs=[&](std::initializer_list<int> tabs) {
+                int x=243;
+                for (int tab : tabs) { put(nav[size_t(tab)],x,251,170,31); x+=180; }
+            };
+            if (studio.workspace==2) putTabs({11,3,4,5});
+            else if (studio.workspace==8) putTabs({8,9,10,12});
+            else putTabs({studio.workspace});
+        }
         put(chordMode,370,470,188,28);
         put(chordType,701,470,208,28);
         put(midiGenerator,242,470,190,28);
@@ -1909,6 +2035,9 @@ public:
         put(sampleDrop,21,906,564,36); put(sampleTempo,605,904,223,38);
         put(sampleTarget,850,906,221,36); put(sampleGenerate,1084,906,250,36);
         put(status,820,956,550,29);
+        put(linkGroup,1000,251,125,31);
+        put(sendLink,1133,251,160,31);
+        put(receiveLink,1301,251,172,31);
         put(installPrompt,1343,906,229,36);
         if (workspace==1 || workspace==2) layoutLibrary(scaled({240,506,1338,377}));
         if (workspace==3) layoutMixer();
@@ -2010,15 +2139,15 @@ private:
         ColourGradient halo(Colour(0xafff2b0a),800,124,Colours::transparentBlack,800,137,true);
         g.setGradientFill(halo);
         g.fillEllipse(482.0f,119.0f,636.0f,16.0f);
-        ColourGradient badge(Colour(0xffe22b11),0,81,Colour(0xff560401),0,128,false);
-        badge.addColour(0.42,Colour(0xff850c04));
-        badge.addColour(0.55,Colour(0xff360301));
+        ColourGradient badge(look.accent,0,81,look.accent.darker(2.8f),0,128,false);
+        badge.addColour(0.42,look.accent.darker(1.1f));
+        badge.addColour(0.55,look.accent.darker(2.5f));
         g.setGradientFill(badge);
         g.fillRoundedRectangle(plaque,18);
         bgp::StudioLook::strokeGold(g,plaque,18,2.3f);
         GlyphArrangement subtitle;
         subtitle.addFittedText(Font(FontOptions(Font::getDefaultSerifFontName(),39.0f,Font::bold | Font::italic)),
-                               "MIDI GENERATOR STUDIO",490,82,620,44,Justification::centred,1);
+                               "MUSIC GENERATOR SUITE",490,82,620,44,Justification::centred,1);
         Path subtitlePath;
         subtitle.createPath(subtitlePath);
         auto subtitleShadow=subtitlePath;
@@ -2046,7 +2175,9 @@ private:
     const std::array<const char*,10> parameterNames{"Complexity","Density","Swing","Groove","Humanize","Velocity",
         "Octave","Length","Variation","Random"};
     std::array<TextButton,22> nav;
-    bgp::PedalboardView pedalView;
+    std::unique_ptr<bgp::PedalboardView> pedalView;
+    ComboBox linkGroup;
+    TextButton sendLink{"Send context"},receiveLink{"Receive context"};
     std::array<TextButton,4> presets;
     std::array<Slider,10> parameters;
     TextEditor search;
@@ -2136,6 +2267,11 @@ private:
         }
     }
     unsigned scopeForTab() const {
+        if (studio.workspace==2 && (activeTab==4 || activeTab==5))
+            return activeTab==4 ? studio.settings.flexMask & bgp::midiRoles : bgp::midiRoles;
+        if (studio.workspace==1) return bgp::roleBit(bgp::chords);
+        if (studio.workspace==6) return bgp::roleBit(bgp::bass);
+        if (studio.workspace==11) return bgp::roleBit(bgp::melody);
         switch (activeTab) {
             case 4: return studio.settings.flexMask;
             case 5: case 7: case allTogetherTab: return bgp::allRoles;
@@ -2148,6 +2284,7 @@ private:
     }
 
     unsigned playbackScope() const {
+        if (studio.producesMidi()) return scopeForTab() & bgp::midiRoles;
         if (activeTab==13) return studio.audition.load();
         return activeTab==5 || activeTab==7 ? bgp::midiRoles : scopeForTab();
     }
@@ -2198,21 +2335,32 @@ private:
     static bool usesReferenceSample(int tab) { return tab==0 || tab==2 || tab==6 || tab==9 || tab==11; }
 
     void selectTab(int tab,bool stopOnChange=true) {
+        if (studio.workspace>=0 && tab!=studio.workspace &&
+            !(studio.workspace==2 && (tab==11 || tab==3 || tab==4 || tab==5)) &&
+            !(studio.workspace==8 && (tab==9 || tab==10 || tab==12)) &&
+            !(studio.workspace==17 && tab==soundPromptTab)) return;
         if (tab==18) {
+            if (!pedalView) return;
             if (activeTab==granularTab) {
                 stopPlayback();
                 studio.granularKeyboardEnabled.store(false);
                 granularView.keyboardActive(false);
             }
-            pedalView.setVisible(true);
-            pedalView.toFront(false);
+            pedalView->setVisible(true);
+            pedalView->toFront(false);
             return;
         }
         const bool changed=tab!=activeTab;
         activeTab=tab;
         if (changed && stopOnChange && tab!=13) stopPlayback();
         for (int i=0;i<int(nav.size());++i)
+        {
             nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==(tab==soundPromptTab ? 17 : activeTab) ? 0xff790c09 : 0xff171717));
+            if (studio.workspace>=0)
+                nav[size_t(i)].setVisible((i==studio.workspace && studio.workspace!=2) ||
+                    (studio.workspace==2 && (i==11 || i==3 || i==4 || i==5)) ||
+                    (studio.workspace==8 && (i==9 || i==10 || i==12)));
+        }
         const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0,0,0,0,0,0};
         if (modes[tab]) mode.setSelectedId(modes[tab],dontSendNotification);
         const auto scope=scopeForTab();
@@ -2252,7 +2400,16 @@ private:
             : scope==bgp::allRoles ? "GENERATE FULL BEAT" : "GENERATE MIDI");
         generate.setTooltip(tab==6 ? "Generate a bassline in the selected key and scale."
                                    : "The gloves clash when a new pattern is generated.");
-        if (tab == 11) updateMidiGeneratorButton();
+        if (tab == 11) {
+            updateMidiGeneratorButton();
+            midiGenerator.setVisible(studio.workspace!=11 && studio.workspace!=2);
+        }
+        if (studio.workspace==1 && tab==1) generate.setButtonText("GENERATE CHORDS");
+        if (studio.workspace==11) {
+            regenerate.setButtonText("REGEN ARP");
+            variation.setVisible(false);
+        }
+        wave.setVisible(!studio.producesMidi());
         if (tab == 13) {
             generate.setButtonText("MIX THAT HIT");
             generate.setTooltip("Mixer workspace");
@@ -2295,7 +2452,7 @@ private:
     }
     unsigned generationMask() const {
         const unsigned masks[]{bgp::midiRoles,1,2,7,8,16,32};
-        if (activeTab==4) return studio.settings.flexMask;
+        if (activeTab==4) return studio.producesMidi() ? studio.settings.flexMask & bgp::midiRoles : studio.settings.flexMask;
         const auto scope=scopeForTab();
         return scope==bgp::midiRoles ? masks[jlimit(0,6,mode.getSelectedId()-1)] : scope;
     }
@@ -2339,6 +2496,33 @@ private:
         generate.setTooltip(arp ? "Generate an arpeggio using the selected source, direction and rate."
                                 : "Generate a MIDI pattern.");
         for (auto* option : {&arpSource, &arpDirection, &arpRate}) option->setEnabled(arp);
+    }
+    void receiveSuiteLink() {
+        auto message=bgp::SuiteLink::receive(linkGroup.getText());
+        if (!message) {
+            status.setText("No context in "+linkGroup.getText(),dontSendNotification);
+            return;
+        }
+        checkpoint();
+        auto& s=studio.settings;
+        s.key=message->settings.key;
+        s.scale=message->settings.scale;
+        s.tempo=message->settings.tempo;
+        s.genre=message->settings.genre;
+        s.bars=message->settings.bars;
+        auto& notes=studio.pattern;
+        const bool useHarmony=studio.workspace==6 || studio.workspace==11;
+        notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& note) {
+            return !bgp::valid(s,note) || (useHarmony && note.role==bgp::chords);
+        }),notes.end());
+        if (useHarmony) {
+            const auto count=std::min(message->chords.size(),size_t(maxNotes)-notes.size());
+            notes.insert(notes.end(),message->chords.begin(),message->chords.begin()+count);
+        }
+        studio.publish();
+        syncSettings();
+        roll.repaint();
+        status.setText("Context received from "+linkGroup.getText(),dontSendNotification);
     }
     void generateMidiArp() {
         auto chords=studio.pattern;
@@ -2401,6 +2585,7 @@ private:
         }
         s.seed+=seedChange+(seedChange%4==0 ? 1u : 0u);
         auto generated=bgp::generate(s);
+        if (studio.workspace==6) bgp::fitBassToChords(generated,studio.pattern);
         const int duration=s.bars*bgp::stepsPerBar;
         auto& fullPattern=studio.pattern;
         fullPattern.erase(std::remove_if(fullPattern.begin(),fullPattern.end(),[&](auto n) {
@@ -2810,6 +2995,8 @@ private:
         syncSettings();
     }
     void syncSettings() {
+        if (studio.workspace>=0) linkGroup.setSelectedId(studio.linkGroup,dontSendNotification);
+        if (studio.workspace==6) bassVoice.setSelectedId(std::max(1,studio.settings.bassVoicing+1),dontSendNotification);
         hostSync.setToggleState(studio.hostSync.load(),dontSendNotification);
         genre.setSelectedId(studio.settings.genre + 1,dontSendNotification);
         refreshBrowserSelection();
@@ -2964,7 +3151,7 @@ private:
                load{"Load"}, wave{"EXPORT WAV"}, undo{"Undo"}, redo{"Redo"};
     MidiExportButton midi;
     ToggleButton loop{"Loop"}, hostSync{"Host Sync"};
-    ComboBox key, scale, mode, genre;
+    ComboBox key, scale, mode, genre, bassVoice;
     Slider bars, tempo, master;
     std::unique_ptr<SliderParameterAttachment> masterAttachment;
     Label status;
@@ -2973,4 +3160,4 @@ private:
 
 AudioProcessorEditor* Studio::createEditor() { return new Editor(*this); }
 }
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new Studio; }
+juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name) { return new Studio(workspace,name); }

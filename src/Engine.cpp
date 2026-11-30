@@ -94,7 +94,7 @@ bool valid(const Settings& s) {
         && s.muted <= allRoles && s.solo <= allRoles
         && s.synthSound >= 0 && s.synthSound < int(synthPresetNames.size()) && s.synthVariation>=0 && s.synthVariation<16 && s.drive >= 0 && s.drive <= 100
         && s.tone >= 0 && s.tone <= 100
-        && s.drumSound>=0 && s.drumSound<4
+        && s.drumSound>=0 && s.drumSound<4 && s.bassVoicing>=-1 && s.bassVoicing<4
         && s.drumDrive >= 0 && s.drumDrive <= 100 && s.drumTone >= 0 && s.drumTone <= 100
         && std::all_of(s.gain.begin(),s.gain.end(),[](int n) { return n >= 0 && n <= 150; })
         && std::all_of(s.pan.begin(),s.pan.end(),[](int n) { return n >= -100 && n <= 100; });
@@ -647,6 +647,20 @@ Mix mixFor(const Settings& s) {
     }
     return result;
 }
+void fitBassToChords(Pattern& bassNotes,const Pattern& harmony) {
+    for (auto& bassNote : bassNotes) {
+        if (bassNote.role!=bass) continue;
+        const Note* root=nullptr;
+        for (const auto& chord : harmony) {
+            if (chord.role!=chords || chord.startTick()>bassNote.startTick()) continue;
+            if (!root || chord.startTick()>root->startTick() ||
+                (chord.startTick()==root->startTick() && chord.pitch<root->pitch)) root=&chord;
+        }
+        if (!root) continue;
+        const int difference=(root->pitch-bassNote.pitch+132)%12;
+        bassNote.pitch=std::clamp(bassNote.pitch+(difference>6 ? difference-12 : difference),0,127);
+    }
+}
 Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDirection direction,int spacingTicks) {
     if (!valid(settings) || spacingTicks<1) return {};
     Pattern result;
@@ -688,6 +702,10 @@ double renderVoice(const Settings& s,int role,int pitch,double age,double releas
         if (patch.second<0) return first;
         const auto second=voice(role,pitch,age,release,velocity,s.genre,patch.second,patch.variation);
         return first+(second-first)*(patch.blend*0.01);
+    }
+    if (role==bass && s.bassVoicing>=0 && s.bassVoicing<4) {
+        constexpr int patches[]{60,61,66,68};
+        return voice(synth,pitch,age,release,velocity,s.genre,patches[s.bassVoicing],0,nullptr,rate);
     }
     const int preset=role==synth ? s.synthSound : role==drums ? s.drumSound : s.sound;
     return voice(role,pitch,age,release,velocity,s.genre,preset,s.synthVariation,&s.synthPatch,rate);

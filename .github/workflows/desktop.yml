@@ -47,6 +47,10 @@ jobs:
         shell: pwsh
         run: |
           $products = 'build/BGPStudio_artefacts/Release'
+          New-Item -ItemType Directory -Path build/SuiteVST3 -Force | Out-Null
+          foreach ($module in @('Midi','Chords','Arp','Bass','Drums','Sampler','Synth')) {
+            Copy-Item -Path "build/Hitmaker${module}_artefacts/Release/VST3/*.vst3" -Destination build/SuiteVST3 -Recurse -ErrorAction Stop
+          }
           Compress-Archive -LiteralPath @(
             'BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe',
             "$products/Standalone/BGP_Music_Generator_Studio.exe",
@@ -54,6 +58,7 @@ jobs:
             "build/HitmakerPedalboard_artefacts/Release/Standalone/HITMAKER Pedalboard.exe",
             "build/HitmakerPedalboard_artefacts/Release/VST3/HITMAKER Pedalboard.vst3",
             'Documentation/Windows-validation.md',
+            'build/SuiteVST3',
             'build/windows-validation'
           ) -DestinationPath BGP_Music_Generator_Studio_Windows_Development.zip
           $archive = Get-FileHash BGP_Music_Generator_Studio_Windows_Development.zip -Algorithm SHA256
@@ -73,8 +78,21 @@ jobs:
             cd build/BGPStudio_artefacts/Release
             zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" Standalone VST3 AU
           )
-          cd build/HitmakerPedalboard_artefacts/Release/Standalone
-          zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" "HITMAKER Pedalboard.app"
+          (
+            cd build/HitmakerPedalboard_artefacts/Release/Standalone
+            zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" "HITMAKER Pedalboard.app"
+          )
+          mkdir -p build/SuiteVST3 build/SuiteAU
+          for module in Midi Chords Arp Bass Drums Sampler Synth; do
+            for item in build/Hitmaker"${module}"_artefacts/Release/VST3/*.vst3; do
+              ditto "$item" "build/SuiteVST3/${item##*/}"
+            done
+            for item in build/Hitmaker"${module}"_artefacts/Release/AU/*.component; do
+              ditto "$item" "build/SuiteAU/${item##*/}"
+            done
+          done
+          cd build
+          zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" SuiteVST3 SuiteAU
       - uses: actions/upload-artifact@v4
         with:
           name: BGP-${{ runner.os }}-development

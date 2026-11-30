@@ -26,14 +26,49 @@ if(BGP_DESKTOP)
     list(APPEND formats AU)
   endif()
   juce_add_plugin(BGPStudio COMPANY_NAME "B-G-P" PLUGIN_MANUFACTURER_CODE BgpS PLUGIN_CODE Bg01
-    PRODUCT_NAME "BGP_Music_Generator_Studio" PLUGIN_NAME "HITMAKER MIDI Generator Studio" IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE
+    PRODUCT_NAME "BGP_Music_Generator_Studio" PLUGIN_NAME "HITMAKER Music Generator Suite" IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE
     FORMATS ${formats})
-  target_sources(BGPStudio PRIVATE src/Studio.cpp src/Library.cpp)
+  target_sources(BGPStudio PRIVATE src/Studio.cpp src/StudioEntry.cpp src/Library.cpp)
   target_compile_definitions(BGPStudio PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
   juce_add_binary_data(HitmakerArtwork HEADER_NAME HitmakerArtwork.h NAMESPACE HitmakerArtwork
     SOURCES assets/hitmaker-masthead.png assets/hitmaker-glove.png)
   set_target_properties(HitmakerArtwork PROPERTIES POSITION_INDEPENDENT_CODE ON)
   target_link_libraries(BGPStudio PRIVATE bgp_core HitmakerArtwork juce::juce_audio_utils)
+  set(suite_formats VST3)
+  if(APPLE)
+    list(APPEND suite_formats AU)
+  endif()
+  add_library(HitmakerRuntime INTERFACE)
+  target_link_libraries(HitmakerRuntime INTERFACE "$<LINK_ONLY:BGPStudio>")
+  function(hitmaker_module target code workspace title)
+    set(midi_output FALSE)
+    if(workspace EQUAL 1 OR workspace EQUAL 2)
+      set(midi_output TRUE)
+    endif()
+    juce_add_plugin(${target} COMPANY_NAME "B-G-P" PLUGIN_MANUFACTURER_CODE BgpS
+      PLUGIN_CODE ${code} BUNDLE_ID "com.bgp.hitmaker.${target}"
+      PRODUCT_NAME "HITMAKER ${title}" IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE NEEDS_MIDI_OUTPUT ${midi_output}
+      FORMATS ${suite_formats})
+    # JUCE's format wrappers keep their own IDs and category metadata. Use the
+    # same static JUCE runtime and Studio engine for all the module entry points.
+    get_target_property(module_links ${target} LINK_LIBRARIES)
+    list(REMOVE_ITEM module_links juce::juce_audio_plugin_client)
+    set_property(TARGET ${target} PROPERTY LINK_LIBRARIES "${module_links}")
+    set_property(TARGET ${target} PROPERTY INTERFACE_LINK_LIBRARIES "")
+    target_sources(${target} PRIVATE src/StudioEntry.cpp)
+    target_include_directories(${target} PRIVATE "$<TARGET_PROPERTY:BGPStudio,INCLUDE_DIRECTORIES>")
+    target_compile_definitions(${target} PRIVATE JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 JUCE_MODULE_AVAILABLE_juce_audio_utils=1
+      JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+      JUCE_VST3_CAN_REPLACE_VST2=0 HITMAKER_WORKSPACE=${workspace} "HITMAKER_PRODUCT=\"HITMAKER ${title}\"")
+    target_link_libraries(${target} PRIVATE HitmakerRuntime)
+  endfunction()
+  hitmaker_module(HitmakerMidi HmMd 2 "MIDI Generator")
+  hitmaker_module(HitmakerChords HmCh 1 "Chords")
+  hitmaker_module(HitmakerArp HmAr 11 "Arp")
+  hitmaker_module(HitmakerBass HmBs 6 "Bassline 808")
+  hitmaker_module(HitmakerDrums HmDr 8 "Drum Machine")
+  hitmaker_module(HitmakerSampler HmSm 19 "Sampler")
+  hitmaker_module(HitmakerSynth HmSy 17 "Synthesizer")
   set(pedal_formats Standalone VST3)
   if(APPLE)
     list(APPEND pedal_formats AU)

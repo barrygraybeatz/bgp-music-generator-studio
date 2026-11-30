@@ -6,6 +6,7 @@ namespace bgp {
 class PedalboardView final : public juce::Component, private juce::Timer {
 public:
     explicit PedalboardView(Pedalboard& board,bool studio) : board(board),inStudio(studio) {
+        look.setAccent(juce::Colour(0xff969ce8));
         setLookAndFeel(&look);
         if (studio) addAndMakeVisible(back);
         addAndMakeVisible(previous);
@@ -13,7 +14,7 @@ public:
         addAndMakeVisible(presets);
         addAndMakeVisible(roll);
         addAndMakeVisible(compare);
-        roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff8a1b12));
+        roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff790c09));
         roll.setTooltip("Generate a new effect chain and vary every pedal’s controls.");
         roll.onClick=[this] { this->board.rollChain(random); showPage(0); };
         compare.setToggleState(board.isDryComparison(),juce::dontSendNotification);
@@ -77,11 +78,11 @@ public:
         auto title=getLocalBounds().removeFromTop(header).reduced(18,5);
         g.setColour(Colour(0xfff5d991));
         g.setFont(FontOptions(27).withStyle("Bold"));
-        g.drawText("HITMAKER PEDALBOARD",title.removeFromTop(33),Justification::centred);
+        g.drawText("HITMAKER   /   EFFECT GENERATOR",title.removeFromTop(33),Justification::centred);
         g.setColour(Colour(0xffb5adb6));
         g.setFont(FontOptions(12));
         g.drawText(inStudio ? "Studio output  /  Drag pedals to reorder the signal chain"
-                            : "Audio input  /  Drag pedals to reorder the signal chain",
+                            : "Music Generator Suite  /  Audio input",
             title.removeFromTop(29),Justification::centred);
         constexpr const char* types[]{"OVERDRIVE","TONE FILTER","BIT CRUSHER","TREMOLO","CHORUS","TAPE MODULATION",
             "STEREO DELAY","REVERB","REVERSE","BUFFER REPEAT","GRANULAR","HALF SPEED"};
@@ -89,7 +90,7 @@ public:
         g.setFont(FontOptions(11));
         for (size_t slot=0;slot<order.size();++slot) {
             const auto strip=rail(slot);
-            g.setColour(int(slot/3)==page ? Colour(0xff593123) : Colour(0xff211824));
+            g.setColour(int(slot/3)==page ? Colour(0xff403e78) : Colour(0xff211824));
             g.fillRoundedRectangle(strip.toFloat(),4);
             g.setColour(Colour(0xfff5d991));
             g.drawFittedText(pedalNames[order[slot]],strip.reduced(3),Justification::centred,1);
