@@ -85,12 +85,7 @@ public:
                 g.fillRoundedRectangle(face.translated(5,depth).expanded(depth*0.38f),radius);
             }
             drawEnclosure(g,face,base);
-            ColourGradient enamel(base.brighter(0.48f),face.getTopLeft(),base.darker(0.57f),face.getBottomRight(),false);
-            enamel.addColour(0.22,base.brighter(0.18f));
-            enamel.addColour(0.61,base);
-            g.setGradientFill(enamel);
-            g.fillRoundedRectangle(face,radius);
-            paintFinish(g,face,radius,i);
+            paintEnamel(g,face,i);
             ColourGradient rim(Colour(0xc2ffddb3),face.getTopLeft(),Colour(0xa0261317),
                                face.getBottomRight(),false);
             rim.addColour(0.58,Colour(0x278e674e));
@@ -280,9 +275,7 @@ private:
         const auto base=Colour(colors[pedal]);
         const auto radius=enclosureRadius(face);
         drawEnclosure(g,face,base);
-        g.setGradientFill(ColourGradient(base.brighter(0.42f),face.getTopLeft(),base.darker(0.42f),face.getBottomRight(),false));
-        g.fillRoundedRectangle(face,radius);
-        paintFinish(g,face,radius,pedal);
+        paintEnamel(g,face,pedal);
         drawFaceArt(g,face,pedal);
         g.setColour(Colour(0xa6e6bd87));
         g.drawRoundedRectangle(face.reduced(0.5f),radius-0.5f,0.7f);
@@ -301,6 +294,56 @@ private:
         g.setFont(FontOptions(11));
         g.drawFittedText(pedalNames[pedal],label,Justification::centred,1);
     }
+    static void paintEnamel(juce::Graphics& g,juce::Rectangle<float> face,size_t pedal) {
+        using namespace juce;
+        constexpr uint32_t upperColors[]{0xffb47754,0xff679789,0xffa17bb2,0xffbb9d56,0xff6d90c0,0xffbb7b88,
+            0xffbd8a50,0xff7da5b4,0xffbc6f8d,0xff70a47a,0xff8c83bb,0xffbd7b56};
+        constexpr uint32_t lowerColors[]{0xff653029,0xff184b48,0xff37255c,0xff665017,0xff243769,0xff593044,
+            0xff6e4526,0xff284758,0xff5c213d,0xff214b3d,0xff3b3067,0xff6d352c};
+        const auto radius=enclosureRadius(face);
+        const auto top=Colour(upperColors[pedal]), bottom=Colour(lowerColors[pedal]);
+        {
+            Graphics::ScopedSaveState state(g);
+            Path casing;
+            casing.addRoundedRectangle(face,radius);
+            g.reduceClipRegion(casing);
+            const auto seam=face.getY()+face.getHeight()*0.385f;
+            g.setGradientFill(ColourGradient(top.brighter(0.30f),face.getTopLeft(),top.darker(0.25f),
+                                             {face.getRight(),seam},false));
+            g.fillRect(face.withBottom(seam));
+            g.setGradientFill(ColourGradient(bottom.brighter(0.16f),{face.getX(),seam},bottom.darker(0.36f),
+                                             face.getBottomRight(),false));
+            g.fillRect(face.withY(seam));
+            g.setColour(Colour(0x658e604b));
+            g.drawLine(face.getX(),seam,face.getRight(),seam,std::max(0.6f,face.getWidth()*0.004f));
+            g.setColour(Colour(0x55ffe5bd));
+            const auto highlight=seam-std::max(0.5f,face.getWidth()*0.004f);
+            g.drawLine(face.getX(),highlight,face.getRight(),highlight,0.7f);
+        }
+        paintFinish(g,face,radius,pedal);
+        Graphics::ScopedSaveState state(g);
+        Path outline;
+        outline.addRoundedRectangle(face,radius);
+        g.reduceClipRegion(outline);
+        const auto y=face.getY(), height=face.getHeight();
+        ColourGradient clearCoat(Colour(0x6cfff1dd),face.getX(),y,
+                                 Colour(0x00fff1dd),face.getX(),y+height*0.51f,false);
+        clearCoat.addColour(0.10,Colour(0x42fff5e8));
+        clearCoat.addColour(0.46,Colour(0x25fff4df));
+        g.setGradientFill(clearCoat);
+        Path reflection;
+        reflection.startNewSubPath(face.getTopLeft());
+        reflection.lineTo(face.getTopRight());
+        reflection.lineTo(face.getRight(),y+height*0.29f);
+        reflection.cubicTo(face.getX()+face.getWidth()*0.72f,y+height*0.37f,
+                           face.getX()+face.getWidth()*0.26f,y+height*0.39f,
+                           face.getX(),y+height*0.49f);
+        reflection.closeSubPath();
+        g.fillPath(reflection);
+        g.setColour(Colour(0x87fff1d7));
+        g.drawRoundedRectangle(face.reduced(2.0f),std::max(1.f,radius-2),0.8f);
+    }
+
     static float enclosureRadius(juce::Rectangle<float> face) {
         return std::clamp(face.getWidth()*0.16f,5.f,52.f);
     }
@@ -430,7 +473,7 @@ private:
         g.setGradientFill(ColourGradient(Colour(0x36ffe4be),hotspot,Colours::transparentBlack,
                                        hotspot+Point<float>(face.getWidth()*0.83f,face.getHeight()*0.51f),true));
         g.fillRect(face);
-        g.setTiledImageFill(powder,int(face.getX())+int(pedal)*11,int(face.getY()),0.76f);
+        g.setTiledImageFill(powder,int(face.getX())+int(pedal)*11,int(face.getY()),0.48f);
         g.fillRect(face);
         g.setColour(Colour(0x31ffefd0));
         g.drawRoundedRectangle(face.reduced(3),std::max(1.f,radius-2),1);
