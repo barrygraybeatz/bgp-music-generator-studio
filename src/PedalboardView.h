@@ -63,8 +63,10 @@ public:
         g.drawText(inStudio ? "Studio output  /  Drag pedals to reorder the signal chain"
                             : "DAW audio input  /  Drag pedals to reorder the signal chain",
             title.removeFromTop(29),Justification::centred);
-        constexpr uint32_t colors[]{0xff681c25,0xff183a43,0xff3e2859,0xff694021,0xff253755,0xff613744,
-            0xff674325,0xff253d4a,0xff53243c,0xff254849,0xff332b60,0xff653026};
+        constexpr uint32_t colors[]{0xff883e24,0xff255b59,0xff603879,0xff806124,0xff304d7f,0xff714350,
+            0xff86552f,0xff355c70,0xff75304e,0xff2a5d43,0xff484182,0xff834331};
+        constexpr const char* types[]{"OVERDRIVE","TONE FILTER","BIT CRUSHER","TREMOLO","CHORUS","TAPE MODULATION",
+            "STEREO DELAY","REVERB","REVERSE","BUFFER REPEAT","GRANULAR","HALF SPEED"};
         const auto order=board.order();
         g.setFont(FontOptions(11));
         for (size_t slot=0;slot<order.size();++slot) {
@@ -83,7 +85,7 @@ public:
                 g.setColour(Colours::black.withAlpha(0.075f));
                 g.fillRoundedRectangle(face.translated(5,depth).expanded(depth*0.38f),14);
             }
-            auto casing=face.translated(5,11);
+            auto casing=face.translated(8,15);
             g.setGradientFill(ColourGradient(base.darker(0.25f),casing.getTopLeft(),
                                              base.darker(1.8f),casing.getBottomRight(),false));
             g.fillRoundedRectangle(casing,14);
@@ -113,17 +115,31 @@ public:
             }
             for (float x : {face.getX()+14,face.getRight()-14})
                 for (float y : {face.getY()+15,face.getBottom()-15}) drawScrew(g,x,y);
-            auto name=bounds.withTrimmedTop(int(face.getHeight()*0.09f)).reduced(16,0).removeFromTop(48);
-            g.setFont(FontOptions(std::clamp(face.getWidth()*0.085f,17.f,29.f)).withStyle("Bold"));
+            const auto plate=face.reduced(13).withTrimmedTop(face.getHeight()*0.29f)
+                                 .withTrimmedBottom(face.getHeight()*0.26f);
+            g.setGradientFill(ColourGradient(Colour(0xff1b191b),plate.getTopLeft(),
+                                             Colour(0xff332a2a),plate.getBottomLeft(),false));
+            g.fillRoundedRectangle(plate,9);
+            g.setColour(Colour(0xa4d6ac72));
+            g.drawRoundedRectangle(plate,9,1.1f);
+            auto heel=face.reduced(12).removeFromBottom(face.getHeight()*0.18f);
+            g.setColour(Colour(0x491c1518));
+            g.fillRoundedRectangle(heel,8);
+            g.setColour(Colour(0x69f4bd77));
+            g.drawHorizontalLine(int(heel.getY()),heel.getX()+6,heel.getRight()-6);
+
+            auto name=bounds.withTrimmedTop(int(face.getHeight()*0.135f)).reduced(14,0)
+                            .removeFromTop(int(face.getHeight()*0.095f));
+            auto type=name.withY(name.getBottom()).withHeight(std::max(12,int(face.getHeight()*0.043f)));
+            auto badge=face.withHeight(face.getHeight()*0.082f).translated(0,face.getHeight()*0.038f);
+            drawBadge(g,badge.withSizeKeepingCentre(badge.getHeight()*1.5f,badge.getHeight()),i);
+            g.setFont(FontOptions(std::clamp(face.getWidth()*0.089f,15.f,31.f)).withStyle("Bold"));
             g.setColour(Colour(0x91000000));
             g.drawFittedText(String(pedalNames[i]).toUpperCase(),name.translated(1,2),Justification::centred,1);
             g.setColour(Colour(0xffffeaca));
             g.drawFittedText(String(pedalNames[i]).toUpperCase(),name,Justification::centred,1);
-            const float stripe=name.getBottom()+8.0f;
-            g.setColour(Colour(0x92f4cb8d));
-            g.drawLine(face.getX()+22,stripe,face.getRight()-22,stripe,1.2f);
-            g.setColour(Colour(0x48291414));
-            g.drawLine(face.getX()+22,stripe+3,face.getRight()-22,stripe+3,1.2f);
+            g.setFont(FontOptions(std::clamp(face.getWidth()*0.036f,8.f,13.f)).withStyle("Bold"));
+            g.drawFittedText(types[i],type,Justification::centred,1);
             const auto& card=cards[i];
             g.setColour(Colour(0xffffeaca));
             g.setFont(FontOptions(12));
@@ -172,9 +188,9 @@ public:
             auto& card=cards[order[size_t(page)*3+slot]];
             auto area=box(slot).reduced(14,14);
             const int height=area.getHeight();
-            area.removeFromTop(int(height*0.24f));
+            area.removeFromTop(int(height*0.34f));
             card.engage.setBounds(area.removeFromBottom(std::clamp(int(height*0.20f),47,95)));
-            area.removeFromBottom(int(height*0.08f));
+            area.removeFromBottom(int(height*0.16f));
             const auto half=area.getWidth()/2;
             const auto knobSize=std::min({half,123,area.getHeight()});
             card.drive.setBounds(area.removeFromLeft(half).withSizeKeepingCentre(knobSize,knobSize));
@@ -206,8 +222,8 @@ private:
     }
     juce::Rectangle<int> box(size_t i) const {
         const int cell=(getWidth()-54)/3;
-        const int height=std::max(210,std::min(getHeight()-header-72,int(cell*1.65f)));
-        const int width=std::min(cell-28,int(height*0.65f));
+        const int height=std::max(210,std::min({getHeight()-header-68,int(cell*1.42f),620}));
+        const int width=std::min(cell-30,int(height*0.59f));
         const int y=header+std::max(8,(getHeight()-header-58-height)/2);
         return {27+int(i)*cell+(cell-width)/2,y,width,height};
     }
@@ -217,6 +233,34 @@ private:
         for (size_t i=0;i<3;++i)
             if (box(i).contains(point)) return page*3+int(i);
         return -1;
+    }
+    static void drawBadge(juce::Graphics& g,juce::Rectangle<float> bounds,size_t pedal) {
+        using namespace juce;
+        constexpr float tau=6.2831853f;
+        const float x=bounds.getCentreX(), y=bounds.getCentreY();
+        const float r=bounds.getHeight()*0.38f;
+        g.setColour(Colour(0xefecd1a1));
+        if (pedal%3==0) {
+            Path wave;
+            for (int step=0;step<=40;++step) {
+                const auto p=step/40.f;
+                const auto phase=p*tau*(1+pedal%4);
+                const auto point=Point<float>(x+(p-.5f)*bounds.getWidth(),y+r*std::sin(phase)*std::sin(p*tau/2));
+                if (step==0) wave.startNewSubPath(point); else wave.lineTo(point);
+            }
+            g.strokePath(wave,PathStrokeType(1.5f));
+        } else if (pedal%3==1) {
+            for (int ring=1;ring<=3;++ring) {
+                const auto d=r*ring*0.65f;
+                g.drawEllipse(x-d,y-d*0.5f,d*2,d,1.2f);
+            }
+        } else {
+            for (int bar=0;bar<7;++bar) {
+                const auto h=r*(0.35f+0.65f*std::abs(std::sin(float((bar+1)*(pedal+1)))));
+                const auto px=x+(bar-3)*r*0.43f;
+                g.drawLine(px,y-h,px,y+h,1.5f);
+            }
+        }
     }
     static void drawScrew(juce::Graphics& g,float x,float y) {
         using namespace juce;
