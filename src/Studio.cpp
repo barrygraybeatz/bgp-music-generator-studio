@@ -7,6 +7,7 @@
 #include "SampleAnalysis.h"
 #include "SampleChopsView.h"
 #include "SynthDesigner.h"
+#include "GranularView.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <algorithm>
 #include <atomic>
@@ -39,6 +40,7 @@ public:
         audition.store(scope);
         previewPad.store(-1);
         theoryPreview.store(-1);
+        granularPlaying.store(false);
         ++stopRevision;
     }
     std::array<std::atomic<int>,128> synthAuditionKeys{};
@@ -51,6 +53,16 @@ public:
 
     std::atomic<bool> chopWorkspace{false};
     std::atomic<int> chopTrigger{-1};
+
+    std::atomic<bool> granularPlaying{false};
+    void previewGranular(const bgp::GranularTexture& texture) {
+        auto next = std::make_unique<bgp::GranularTexture>(texture);
+        stopAudition(0);
+        const SpinLock::ScopedLockType guard(exchange);
+        pendingGranular.swap(next);
+        ++granularRevision;
+        granularPlaying.store(true);
+    }
 
     void publishChops(const bgp::ChopBank& bank) {
         auto next = std::make_unique<bgp::ChopBank>(bank);
@@ -122,6 +134,11 @@ public:
                     chopPad = -1;
                 }
                 requestedChop = chopTrigger.exchange(-1);
+                if (appliedGranular != granularRevision) {
+                    activeGranular.swap(pendingGranular);
+                    appliedGranular = granularRevision;
+                    granularAge = 0;
+                }
             }
             if (guard.isLocked() && appliedKit != kitRevision) {
                 activeKit.swap(pendingKit);
@@ -214,6 +231,7 @@ public:
         const auto finish = midi.end();
         smoothedMaster.setTargetValue(masterGain());
         pedalboard.beginBlock();
+        const bool renderGranular = granularPlaying.load() && activeGranular;
         auto* left = buffer.getWritePointer(0);
         auto* right = buffer.getWritePointer(1);
         for (int i = 0; i < buffer.getNumSamples(); ++i) {
@@ -278,6 +296,12 @@ public:
                 drumValue[1] += signal;
                 previewAge += 1 / rate;
                 if (previewAge >= (pad ? pad->mono.size() / pad->rate : 0.35)) previewing = -1;
+            }
+            if (renderGranular && granularAge < bgp::GranularTexture::duration) {
+                const auto grain = activeGranular->at(granularAge);
+                value[0] += grain[0];
+                value[1] += grain[1];
+                granularAge += 1 / rate;
             }
             if (chopPad >= 0) {
                 const auto signal = activeChops->at(chopPad, chopAge) * chopVelocity * 0.8f;
@@ -460,6 +484,9 @@ private:
     SpinLock exchange;
     std::unique_ptr<bgp::Kit> pendingKit, activeKit;
     std::unique_ptr<bgp::ChopBank> pendingChops, activeChops;
+    std::unique_ptr<bgp::GranularTexture> pendingGranular, activeGranular;
+    uint64_t granularRevision=0, appliedGranular=0;
+    double granularAge=0;
     uint64_t chopRevision = 0, appliedChops = 0;
     unsigned chopStop = 0;
     int chopPad = -1;
@@ -844,6 +871,14 @@ public:
     explicit Editor(Studio& p) : AudioProcessorEditor(p), pedalView(p.pedalboard,true), studio(p), roll(p), drumGrid(p), chops(p.library) {
         setLookAndFeel(&look);
         addChildComponent(chops);
+        addChildComponent(granularView);
+        granularView.play = [this](const bgp::GranularTexture& patch) {
+            studio.previewGranular(patch);
+            hostSync.setToggleState(false,dontSendNotification);
+            generate.hit();
+            status.setText("Playing granular texture",dontSendNotification);
+        };
+        granularView.stop = [this] { stopPlayback(); };
         addChildComponent(synthDesigner);
         addChildComponent(synthRollToggle);
         addChildComponent(synthKeyboard);
@@ -1261,6 +1296,10 @@ public:
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
         generate.onClick = [this] {
+            if (activeTab == granularTab) {
+                granularView.generate();
+                return;
+            }
             if (activeTab != 19) {
                 generatePattern(1);
                 return;
@@ -1284,7 +1323,10 @@ public:
             status.setText("MIDI rearranged in the original key and scale",dontSendNotification);
         };
         variation.onClick = [this] { generatePattern(2 + uint32_t(parameters[8].getValue())); };
-        play.onClick = [this] { startPlayback(scopeForTab()); };
+        play.onClick = [this] {
+            if (activeTab==granularTab) granularView.generate();
+            else startPlayback(scopeForTab());
+        };
         playAll.onClick = [this] { startPlayback(bgp::allRoles); };
         stop.onClick = [this] { stopPlayback(); };
         playTop.onClick = play.onClick;
@@ -1300,7 +1342,10 @@ public:
             loopTop.setToggleState(loop.getToggleState(),dontSendNotification);
         };
         for (auto* button : std::initializer_list<TextButton*>{&save,&load,&midi,&wave})
-            button->onClick = [this,button] { selectFile(button); };
+            button->onClick = [this,button] {
+                if (activeTab==granularTab && button==&wave) granularView.exportWav();
+                else selectFile(button);
+            };
         setResizable(true,true);
         addChildComponent(pedalView);
         pedalView.back.onClick=[this] { pedalView.setVisible(false); };
@@ -1312,6 +1357,7 @@ public:
         synthKeys.allNotesOff(0);
         synthKeys.removeListener(this);
         studio.chopWorkspace.store(false);
+        studio.granularPlaying.store(false);
         genreBrowser.setModel(nullptr);
         setLookAndFeel(nullptr);
     }
@@ -1328,6 +1374,10 @@ public:
     void filesDropped(const StringArray& files,int x,int y) override {
         fileDragExit(files);
         if (!isInterestedInFileDrag(files)) return;
+        if (activeTab == granularTab) {
+            granularView.load(File(files[0]));
+            return;
+        }
         if (activeTab == 19) {
             chops.load(File(files[0]));
             return;
@@ -1426,6 +1476,7 @@ public:
     void resized() override {
         pedalView.setBounds(getLocalBounds());
         chops.setBounds(scaled({230, 503, 1358, 445}));
+        granularView.setBounds(scaled({230, 503, 1358, 445}));
         synthDesigner.setBounds(scaled({235, 544, 1348, 280}));
         synthKeyboard.setBounds(scaled({247, 830, 1324, 53}));
         synthKeyboard.setKeyWidth(std::max(14.0f,synthKeyboard.getWidth()/29.0f));
@@ -1589,12 +1640,13 @@ private:
     bool updatingBrowser=false;
     ListBox genreBrowser;
     bgp::StudioLook look;
-    const std::array<const char*,20> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
-        "DRUM MACHINE","DRUM GEN","PERCUSSION","MIDI / PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS","SYNTH","PEDALBOARD","SAMPLE CHOPS"};
+    static constexpr int granularTab = 20;
+    const std::array<const char*,21> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
+        "DRUM MACHINE","DRUM GEN","PERCUSSION","MIDI / PIANO ROLL","LIBRARY","MIXER","EFFECTS","SCALE & THEORY","SETTINGS","SYNTH","PEDALBOARD","SAMPLE CHOPS","GRANULAR"};
     const std::array<const char*,4> soundNames{"Warm Keys","Dark Keys","Vintage Organ","Wide Pad"};
     const std::array<const char*,10> parameterNames{"Complexity","Density","Swing","Groove","Humanize","Velocity",
         "Octave","Length","Variation","Random"};
-    std::array<TextButton,20> nav;
+    std::array<TextButton,21> nav;
     bgp::PedalboardView pedalView;
     std::array<TextButton,4> presets;
     std::array<Slider,10> parameters;
@@ -1690,7 +1742,7 @@ private:
             case 5: case 7: return bgp::allRoles;
             case 8: case 9: return bgp::roleBit(bgp::drums);
             case 10: return bgp::roleBit(bgp::percussion);
-            case 19: return 0;
+            case 19: case granularTab: return 0;
             case 14: case 17: return bgp::roleBit(bgp::synth);
             default: return bgp::midiRoles;
         }
@@ -1733,6 +1785,7 @@ private:
 
     void selectTab(int tab,bool stopOnChange=true) {
         if (tab==18) {
+            if (activeTab==granularTab) stopPlayback();
             pedalView.setVisible(true);
             pedalView.toFront(false);
             return;
@@ -1742,7 +1795,7 @@ private:
         if (changed && stopOnChange) stopPlayback();
         for (int i=0;i<int(nav.size());++i)
             nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==activeTab ? 0xff790c09 : 0xff171717));
-        const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0,0,0};
+        const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0,0,0,0};
         if (modes[tab]) mode.setSelectedId(modes[tab],dontSendNotification);
         const auto scope=scopeForTab();
         const bool wholeBeat=tab==7;
@@ -1750,7 +1803,7 @@ private:
         roll.readOnly=wholeBeat;
         for (auto& button : beatSections) button.setVisible(wholeBeat);
         for (auto* control : std::initializer_list<Component*>{&sampleDrop,&sampleTempo,&sampleTarget,&sampleGenerate})
-            control->setVisible(!wholeBeat);
+            control->setVisible(!wholeBeat && tab!=granularTab);
         roll.editRole=scope==bgp::roleBit(bgp::drums) ? bgp::drums
                      : scope==bgp::roleBit(bgp::percussion) ? bgp::percussion
                      : scope==bgp::roleBit(bgp::synth) ? bgp::synth
@@ -1774,6 +1827,16 @@ private:
         const bool chopping = tab == 19;
         studio.chopWorkspace.store(chopping);
         chops.setVisible(chopping);
+        granularView.setVisible(tab==granularTab);
+        midi.setEnabled(tab!=granularTab);
+        if (tab==granularTab) {
+            granularView.toFront(false);
+            generate.setButtonText("GENERATE TEXTURE");
+            generate.setTooltip("Generate a new texture from the current frame and mode.");
+            regenerate.setEnabled(false);
+            variation.setEnabled(false);
+            status.setText("Granular | Choose a mode or generate a variation",dontSendNotification);
+        }
         if (chopping) {
             chops.setTempo(tempo.getValue());
             chops.toFront(false);
@@ -2327,6 +2390,7 @@ private:
     Roll roll;
     DrumGrid drumGrid;
     bgp::SampleChopsView chops;
+    bgp::GranularView granularView{studio.library};
     bgp::SynthDesigner synthDesigner;
     ToggleButton synthRollToggle{"Piano Roll"};
     MidiKeyboardState synthKeys;

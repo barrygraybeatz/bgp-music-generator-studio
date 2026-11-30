@@ -23,3 +23,7 @@ Open **Synth** to play the current instrument using the on-screen keyboard or an
 Choose waveforms for oscillators A, B, and C. Set the A/B blend, B detune, C blend and detune, and the shared cutoff. Adjust the attack, decay, sustain, and release to set how a note starts and fades. Each of the three LFOs has its own rate, depth, and target. Choose **Amplitude** for tremolo or **Cutoff** for a moving tone. Set the depth to zero to turn off an LFO. The custom patch is saved in the project. Choosing a factory synth preset switches playback back to the factory sound.
 
 **Generate Synth** creates notes on the synth track. **Regenerate Sound** varies the sound without rearranging the notes. Use **Piano Roll** to switch to note editing.
+
+## Granular
+
+Open **Granular** and click **Ambient Cloud**, **Phase Motion**, or **Frame Maker** to generate and audition an eight-second texture. Start with the built-in source or drop in a WAV or AIFF file up to ten seconds long. Click or drag on the waveform to choose a frame. Frame Maker stays near that point in the sample. Use grain size, scatter, and pitch to shape the next take, then click **Generate Texture** for a new variation. **Export Texture WAV** saves the texture as a stereo 24-bit WAV. Use it as an audio clip or load it back into HITMAKER. The source and controls are kept in the open editor session.

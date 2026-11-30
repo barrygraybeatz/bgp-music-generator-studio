@@ -1,6 +1,7 @@
 #include "Library.h"
 #include "Engine.h"
 #include "SampleChops.h"
+#include "Granular.h"
 #include <cmath>
 #include <iostream>
 
@@ -753,6 +754,25 @@ int main() {
     if (!patch || patch->getIntAttribute("synthSound")!=7) return 168;
     if (!click("HOME") || !browserByName("Genre browser") ||
         browserByName("Genre browser")->getModel()->getNumRows()!=int(bgp::genreNames.size())) return 169;
+    bgp::GranularTexture texture;
+    texture.source.rate=24000;
+    texture.source.mono.resize(24000);
+    for (size_t i=0;i<texture.source.mono.size();++i)
+        texture.source.mono[i]=float(std::sin(i*0.12));
+    texture.mode=1;
+    const auto phase=texture.at(0.226);
+    texture.mode=2;
+    const auto frozen=texture.at(0.226);
+    if (std::abs(phase[0]-phase[1])<0.0001 ||
+        std::abs(phase[0]-frozen[0])<0.0001 ||
+        texture.at(bgp::GranularTexture::duration)[0]!=0) return 170;
+    if (!click("GRANULAR") || !click("GENERATE TEXTURE")) return 171;
+    midi.clear();
+    for (int i=0;i<20;++i) plugin->processBlock(audio,midi);
+    if (audio.getMagnitude(0,256)<0.001f) return 172;
+    if (!click("Stop")) return 173;
+    plugin->processBlock(audio,midi);
+    if (audio.getMagnitude(0,256)!=0) return 174;
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";
