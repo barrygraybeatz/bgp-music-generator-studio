@@ -125,6 +125,7 @@ public:
             g.setColour(Colour(0x48291414));
             g.drawLine(face.getX()+22,stripe+3,face.getRight()-22,stripe+3,1.2f);
             const auto& card=cards[i];
+            g.setColour(Colour(0xffffeaca));
             g.setFont(FontOptions(12));
             g.drawText(pedalControlNames[i],card.drive.getBounds().withY(card.drive.getBottom()).withHeight(15),Justification::centred);
             g.drawText("Mix",card.mix.getBounds().withY(card.mix.getBottom()).withHeight(15),Justification::centred);
