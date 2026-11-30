@@ -999,10 +999,11 @@ int main() {
         harmony.key=5;
         harmony.tempo=124;
         bgp::Pattern notes{{0,16,53,96,bgp::chords},{0,16,57,96,bgp::chords}};
-        const auto group="Test-"+juce::Uuid().toString();
+        const auto group=juce::File::getSpecialLocation(juce::File::tempDirectory)
+            .getNonexistentChildFile("hitmaker-suite-test",".xml");
         if (!bgp::SuiteLink::send(group,harmony,notes)) return 219;
         const auto context=bgp::SuiteLink::receive(group);
-        bgp::SuiteLink::location(group).deleteFile();
+        group.deleteFile();
         if (!context || context->settings.key!=5 || context->settings.tempo!=124 || context->chords.size()!=2) return 220;
         bgp::Pattern bass{{0,4,36,96,bgp::bass}};
         bgp::fitBassToChords(bass,context->chords);

@@ -13,8 +13,7 @@ struct SuiteLink {
         return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
             .getChildFile("HITMAKER").getChildFile("Suite Link").getChildFile(group+".xml");
     }
-    static bool send(const juce::String& group,const Settings& context,const Pattern& notes) {
-        const auto file=location(group);
+    static bool send(const juce::File& file,const Settings& context,const Pattern& notes) {
         if (!file.getParentDirectory().createDirectory()) return false;
         juce::XmlElement message("HitmakerSuiteLink");
         message.setAttribute("key",context.key);
@@ -35,8 +34,7 @@ struct SuiteLink {
         juce::TemporaryFile temporary(file);
         return message.writeTo(temporary.getFile()) && temporary.overwriteTargetFileWithTemporary();
     }
-    static std::optional<SuiteLink> receive(const juce::String& group) {
-        const auto file=location(group);
+    static std::optional<SuiteLink> receive(const juce::File& file) {
         if (!file.existsAsFile() || file.getSize()>512000) return {};
         const auto message=juce::parseXML(file);
         if (!message || !message->hasTagName("HitmakerSuiteLink")) return {};

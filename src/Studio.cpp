@@ -41,7 +41,7 @@ public:
         if (workspace==8) settings.mask=bgp::roleBit(bgp::drums);
         if (workspace==11) settings.mask=bgp::roleBit(bgp::melody);
         if (workspace==17) settings.mask=bgp::roleBit(bgp::synth);
-        if (workspace==19) settings.mask=0;
+        if (workspace==19) { settings.mask=0; chopWorkspace.store(true); }
         audition.store(workspace<0 ? bgp::midiRoles : settings.mask);
         pattern = bgp::generate(settings);
         publish();
@@ -78,6 +78,7 @@ public:
     std::unique_ptr<bgp::Kit> selectedKit;
 
     std::atomic<bool> chopWorkspace{false};
+    File chopFile;
     std::atomic<int> chopTrigger{-1};
 
     std::atomic<bool> granularPlaying{false}, granularKeyboardEnabled{false};
@@ -92,10 +93,17 @@ public:
         if (preview) granularPlaying.store(true);
     }
 
-    void publishChops(const bgp::ChopBank& bank) {
+    std::pair<File,bgp::ChopBank> currentChops() {
+        const SpinLock::ScopedLockType guard(exchange);
+        const auto& bank=chopRevision==appliedChops ? activeChops : pendingChops;
+        return {chopFile,bank ? *bank : bgp::ChopBank{}};
+    }
+
+    void publishChops(const bgp::ChopBank& bank,const File& file={}) {
         auto next = std::make_unique<bgp::ChopBank>(bank);
         const SpinLock::ScopedLockType guard(exchange);
         pendingChops.swap(next);
+        chopFile=file;
         ++chopRevision;
     }
 
@@ -455,7 +463,10 @@ public:
         bgp::Settings saved;
         bgp::Pattern notes;
         notes.reserve(maxNotes);
-        File root, folder;
+        File root, folder, sampleSource;
+        std::array<size_t,17> sliceEdges{};
+        unsigned sliceReverse=0;
+        int sliceCount=0;
         std::array<File, 16> samples;
         {
             const SpinLock::ScopedLockType guard(exchange);
@@ -463,6 +474,15 @@ public:
             root = publishedRoot;
             folder = publishedFolder;
             samples = publishedSamples;
+            if (workspace==19) {
+                sampleSource=chopFile;
+                const auto& chops=chopRevision==appliedChops ? activeChops : pendingChops;
+                if (chops) {
+                    sliceEdges=chops->edges;
+                    sliceCount=chops->count;
+                    for (int i=0;i<sliceCount;++i) if (chops->reverse[i]) sliceReverse|=1u<<i;
+                }
+            }
             notes.assign(pending.begin(), pending.begin() + count);
         }
         XmlElement xml("BGPProject");
@@ -548,6 +568,13 @@ public:
         }
         if (pedalboard) pedalboard->save(xml);
         xml.setAttribute("suiteLinkGroup",linkGroup.load());
+        if (workspace==19 && sliceCount>0) {
+            xml.setAttribute("chopSource",sampleSource.getFullPathName());
+            xml.setAttribute("sliceCount",sliceCount);
+            xml.setAttribute("sliceReverse",int(sliceReverse));
+            for (int edge=0;edge<=sliceCount;++edge)
+                xml.setAttribute("sliceEdge"+String(edge),int(sliceEdges[edge]));
+        }
         copyXmlToBinary(xml, data);
     }
     void setStateInformation(const void* data, int size) override { restore(data, size); }
@@ -645,6 +672,24 @@ public:
         };
         libraryRoot = restoreFile("libraryRoot");
         kitFolder = restoreFile("kitFolder");
+        if (workspace==19) {
+            const auto source=restoreFile("chopSource");
+            bgp::ChopBank bank;
+            String error;
+            const int count=jlimit(0,16,xml->getIntAttribute("sliceCount"));
+            if (count && source.existsAsFile() && library.readSample(source,bank.source,error)) {
+                bank.count=count;
+                const auto reversed=unsigned(xml->getIntAttribute("sliceReverse"));
+                for (int edge=0;edge<=count;++edge) {
+                    const int position=xml->getIntAttribute("sliceEdge"+String(edge),-1);
+                    if (position<0 || size_t(position)>bank.source.mono.size() ||
+                        (edge>0 && size_t(position)<=bank.edges[edge-1])) { bank={}; break; }
+                    bank.edges[edge]=size_t(position);
+                    if (edge<count) bank.reverse[edge]=(reversed&(1u<<edge))!=0;
+                }
+            }
+            publishChops(bank,source);
+        }
         String error;
         selectedKit = kitFolder.isDirectory() ? library.readKit(kitFolder, error) : nullptr;
         for (int i = 0; i < 16; ++i) {
@@ -1209,7 +1254,7 @@ public:
             studio.publish(false);
         };
         chops.publish = [this](const bgp::ChopBank& bank) {
-            studio.publishChops(bank);
+            studio.publishChops(bank,chops.loadedFile());
             if (activeTab == 19) generate.setEnabled(chops.hasSample());
         };
         chops.trigger = [this](int pad) { studio.chopTrigger.store(pad); };
@@ -1777,7 +1822,7 @@ public:
             linkGroup.setSelectedId(studio.linkGroup,dontSendNotification);
             linkGroup.onChange=[this] { studio.linkGroup=linkGroup.getSelectedId(); };
             sendLink.onClick=[this] {
-                const auto ok=bgp::SuiteLink::send(linkGroup.getText(),studio.settings,studio.pattern);
+                const auto ok=bgp::SuiteLink::send(bgp::SuiteLink::location(linkGroup.getText()),studio.settings,studio.pattern);
                 status.setText(ok ? "Musical context sent to "+linkGroup.getText() : "Could not send suite link",dontSendNotification);
             };
             receiveLink.onClick=[this] { receiveSuiteLink(); };
@@ -1785,6 +1830,10 @@ public:
         setResizeLimits(800,500,3200,2000);
         setSize(1600,1000);
         if (studio.workspace==2) midiGenerator.setSelectedId(2,dontSendNotification);
+        if (studio.workspace==19) {
+            auto [file,bank]=studio.currentChops();
+            chops.restoreBank(bank,file);
+        }
         if (studio.workspace==6) {
             addAndMakeVisible(bassVoice);
             sound.setVisible(false);
@@ -1800,7 +1849,7 @@ public:
     ~Editor() override {
         synthKeys.allNotesOff(0);
         synthKeys.removeListener(this);
-        studio.chopWorkspace.store(false);
+        studio.chopWorkspace.store(studio.workspace==19);
         studio.granularPlaying.store(false);
         studio.granularKeyboardEnabled.store(false);
         granularView.keyboardActive(false);
@@ -2498,7 +2547,7 @@ private:
         for (auto* option : {&arpSource, &arpDirection, &arpRate}) option->setEnabled(arp);
     }
     void receiveSuiteLink() {
-        auto message=bgp::SuiteLink::receive(linkGroup.getText());
+        auto message=bgp::SuiteLink::receive(bgp::SuiteLink::location(linkGroup.getText()));
         if (!message) {
             status.setText("No context in "+linkGroup.getText(),dontSendNotification);
             return;

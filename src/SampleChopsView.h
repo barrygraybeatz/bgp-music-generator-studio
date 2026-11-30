@@ -57,12 +57,21 @@ public:
 
     std::function<void(const ChopBank&)> publish;
     std::function<void(int)> trigger;
+    const juce::File& loadedFile() const { return sourceFile; }
+    void restoreBank(const ChopBank& saved,const juce::File& file) {
+        bank=saved;
+        sourceFile=file;
+        filename=file.getFileName();
+        selected=-1;
+        refresh();
+    }
     void load(const juce::File& file) {
         juce::String error;
         if (!library.readSample(file, bank.source, error)) {
             status.setText(error + " (WAV/AIFF, up to 10 seconds)", juce::dontSendNotification);
             return;
         }
+        sourceFile=file;
         filename = file.getFileName();
         autoChop();
     }
@@ -155,6 +164,7 @@ public:
 
 private:
     Library& library;
+    juce::File sourceFile;
     ChopBank bank;
     juce::String filename;
     juce::Rectangle<int> waveform;
