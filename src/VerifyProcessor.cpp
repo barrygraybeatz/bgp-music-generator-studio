@@ -697,6 +697,35 @@ int main() {
     xml = juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
     if (!xml || std::abs(xml->getDoubleAttribute("masterVolumeDb") + 12.0) > 0.01) return 33;
     std::cout << "Master volume automation, smoothing, and saved value verified\n";
+    auto custom = std::unique_ptr<juce::AudioProcessor>(createPluginFilter());
+    custom->prepareToPlay(48000,256);
+    custom->getStateInformation(state);
+    auto patch = juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!patch) return 159;
+    patch->setAttribute("customSynthEnabled",true);
+    patch->setAttribute("customSynth"+juce::String(bgp::SynthPatch::lfoDepth),0);
+    patch->setAttribute("customSynth"+juce::String(bgp::SynthPatch::attack),1);
+    juce::AudioProcessor::copyXmlToBinary(*patch,restored);
+    custom->setStateInformation(restored.getData(),int(restored.getSize()));
+    midi.clear();
+    midi.addEvent(juce::MidiMessage::noteOn(1,69,juce::uint8(127)),0);
+    custom->processBlock(audio,midi);
+    const auto customLevel = audio.getMagnitude(0,256);
+    if (customLevel < 0.01f) return 160;
+    custom->getStateInformation(state);
+    patch = juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!patch || !patch->getBoolAttribute("customSynthEnabled") ||
+        patch->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::attack))!=1) return 161;
+    bgp::SynthPatch sharedPatch;
+    sharedPatch.enabled = true;
+    sharedPatch.values[bgp::SynthPatch::lfoDepth] = 0;
+    const auto generated = bgp::voice(bgp::melody,69,0.115,0,1,0,0,0,&sharedPatch,48000);
+    if (std::abs(generated-bgp::voice(bgp::synth,69,0.115,0,1,0,0,0,&sharedPatch,48000))>0.000001 ||
+        std::abs(generated-bgp::voice(bgp::melody,69,0.115,0,1))<0.0001) return 162;
+    sharedPatch.values[bgp::SynthPatch::lfoDepth] = 100;
+    if (std::abs(generated-bgp::voice(bgp::melody,69,0.115,0,1,0,0,0,&sharedPatch,48000))<0.0001) return 163;
+    std::cout << "Custom synth MIDI playback, patch restoration, shared generator voice, and LFO verified\n";
+
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";

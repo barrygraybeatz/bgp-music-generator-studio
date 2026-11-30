@@ -423,7 +423,7 @@ int genreSynthPreset(int genre) {
     };
     return defaults[std::clamp(genre,0,39)];
 }
-double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre, int sound, int variation) {
+double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre, int sound, int variation, const SynthPatch* designer, double sampleRate) {
     constexpr double tau = 6.283185307179586;
     if (rhythmic(role)) {
         const int tone=role==drums ? std::clamp(sound,0,3) : 0;
@@ -443,6 +443,8 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
         for (int p = 0; p < 128; ++p) table[p] = 440 * std::pow(2.0, (p - 69) / 12.0);
         return table;
     }();
+    if (designer && designer->enabled)
+        return designer->render(frequencies[pitch], age, releaseAge, velocity, sampleRate);
     const int patch = role == bass ? 1 : sound >= 0 ? sound : genreSound(genre);
     const double phase = tau * frequencies[pitch] * age;
     const auto fundamental = std::sin(phase);
@@ -648,7 +650,7 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     if (!validPattern(s, pattern)) return false;
     constexpr int rate = 44100;
     const double step = rate * 15.0 / s.tempo;
-    int frames = int(step * s.bars * 16) + rate / 4;
+    int frames = int(step * s.bars * 16) + int(rate * (s.synthPatch.enabled ? std::max(0.25,s.synthPatch.tail()) : 0.25));
     if (kit) for (auto n : pattern) if (rhythmic(n.role))
         if (const auto* sample = n.role==drums && s.drumSound!=0 ? nullptr : kit->forNote(n.pitch))
             frames = std::max(frames, int(n.startTick()*step/ticksPerStep + sample->mono.size() * rate / sample->rate) + 1);
@@ -661,12 +663,12 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
         const int onset = int(n.startTick()*step/ticksPerStep);
         const double held = n.durationTicks()*step/(ticksPerStep*rate);
         const auto* pad = kit && rhythmic(n.role) && (n.role!=drums || s.drumSound==0) ? kit->forNote(n.pitch) : nullptr;
-        const double duration = pad ? pad->mono.size() / pad->rate : held + 0.21;
+        const double duration = pad ? pad->mono.size() / pad->rate : held + (!rhythmic(n.role) && s.synthPatch.enabled ? s.synthPatch.tail() : 0.21);
         const int end = std::min(frames, onset + int(duration * rate) + 1);
         for (int i = onset; i < end; ++i) {
             double age = double(i - onset) / rate;
             double sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
-                                : voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre,n.role==synth ? s.synthSound : n.role==drums ? s.drumSound : s.sound, s.synthVariation);
+                                : voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre,n.role==synth ? s.synthSound : n.role==drums ? s.drumSound : s.sound, s.synthVariation, &s.synthPatch, rate);
             for (int channel = 0; channel < 2; ++channel) {
                 if (s.effects && n.role == synth) synthAudio[i][channel] += sample*mix[n.role][channel];
                 else if (s.drumEffects && n.role == drums) drumAudio[i][channel] += sample*mix[n.role][channel];

@@ -6,6 +6,7 @@
 #include "HitmakerGenerateButton.h"
 #include "SampleAnalysis.h"
 #include "SampleChopsView.h"
+#include "SynthDesigner.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <algorithm>
 #include <atomic>
@@ -40,6 +41,7 @@ public:
         theoryPreview.store(-1);
         ++stopRevision;
     }
+    std::array<std::atomic<int>,128> synthAuditionKeys{};
     std::atomic<int> cursor{-1}, cursorTick{-1}, previewPad{-1}, theoryPreview{-1};
     float masterGain() const noexcept { return Decibels::decibelsToGain(masterVolume->get()); }
     bgp::Library library;
@@ -154,8 +156,20 @@ public:
         if (!chopMode || stopped != chopStop) chopPad = -1;
         chopStop = stopped;
         if (chopMode && requestedChop >= 0) startChop(requestedChop, 1.0f);
+        const auto voiceTail = [this](int role, double fallback) {
+            return activeSettings.synthPatch.enabled && !bgp::rhythmic(role)
+                ? activeSettings.synthPatch.tail() : fallback;
+        };
         const bool externalKeys= !chopMode && (scope & (bgp::midiRoles|bgp::roleBit(bgp::synth)))!=0;
         const int keyboardRole=scope==bgp::roleBit(bgp::synth) ? bgp::synth : bgp::melody;
+        for (size_t pitch=0;pitch<synthAuditionKeys.size();++pitch) {
+            const auto event=synthAuditionKeys[pitch].load();
+            if (event==lastSynthKey[pitch]) continue;
+            lastSynthKey[pitch]=event;
+            if (keyboardRole!=bgp::synth) continue;
+            if (event>0) keys[pitch]={0,0,event/127.0,true};
+            else keys[pitch].held=false;
+        }
         double tempo = activeSettings.tempo;
         bool run = playing.load();
         bool hostDriven = false;
@@ -220,7 +234,7 @@ public:
                 while (first < activeCount) {
                     auto n = active[first];
                     const auto* pad = activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
-                    const auto duration = pad ? pad->mono.size() / pad->rate : n.durationTicks()*stepSize/(bgp::ticksPerStep*rate) + 0.21;
+                    const auto duration = pad ? pad->mono.size() / pad->rate : n.durationTicks()*stepSize/(bgp::ticksPerStep*rate) + voiceTail(n.role,0.21);
                     if (frame < int64_t(n.startTick()*stepSize/bgp::ticksPerStep + duration * rate)) break;
                     ++first;
                 }
@@ -231,9 +245,9 @@ public:
                     if (age < 0) break;
                     if (!(scope & bgp::roleBit(n.role))) continue;
                     const auto* pad = activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
-                    if ((pad || released < 0.21) && (mix[n.role][0] || mix[n.role][1])) {
+                    if ((pad || released < voiceTail(n.role,0.21)) && (mix[n.role][0] || mix[n.role][1])) {
                         auto sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
-                                          : bgp::voice(n.role,n.pitch,age,released,n.velocity / 127.0,activeSettings.genre,n.role==bgp::synth ? activeSettings.synthSound : n.role==bgp::drums ? activeSettings.drumSound : activeSettings.sound,activeSettings.synthVariation);
+                                          : bgp::voice(n.role,n.pitch,age,released,n.velocity / 127.0,activeSettings.genre,n.role==bgp::synth ? activeSettings.synthSound : n.role==bgp::drums ? activeSettings.drumSound : activeSettings.sound,activeSettings.synthVariation,&activeSettings.synthPatch,rate);
                         auto& bus=n.role==bgp::synth ? synthValue : n.role==bgp::drums ? drumValue : value;
                         bus[0] += sample * mix[n.role][0];
                         bus[1] += sample * mix[n.role][1];
@@ -248,12 +262,12 @@ public:
                 auto& key = keys[pitch];
                 if (key.velocity == 0) continue;
                 auto sample = bgp::voice(keyboardRole,pitch,key.age,key.release,key.velocity,activeSettings.genre,
-                                         keyboardRole==bgp::synth ? activeSettings.synthSound : activeSettings.sound,activeSettings.synthVariation);
+                                         keyboardRole==bgp::synth ? activeSettings.synthSound : activeSettings.sound,activeSettings.synthVariation,&activeSettings.synthPatch,rate);
                 auto& bus=keyboardRole==bgp::synth ? synthValue : value;
                 bus[0] += sample * mix[keyboardRole][0];
                 bus[1] += sample * mix[keyboardRole][1];
                 key.age += 1 / rate;
-                if (!key.held && (key.release += 1 / rate) >= 0.0625) key.velocity = 0;
+                if (!key.held && (key.release += 1 / rate) >= voiceTail(keyboardRole,0.0625)) key.velocity = 0;
             }
             if (previewing >= 0) {
                 const auto* pad = activeKit && activeSettings.drumSound==0 ? &activeKit->pads[size_t(previewing)] : nullptr;
@@ -325,6 +339,9 @@ public:
         xml.setAttribute("sound", saved.sound);
         xml.setAttribute("synthSound",saved.synthSound);
         xml.setAttribute("synthVariation",saved.synthVariation);
+        xml.setAttribute("customSynthEnabled",saved.synthPatch.enabled);
+        for (int i=0;i<bgp::SynthPatch::size;++i)
+            xml.setAttribute("customSynth"+String(i),saved.synthPatch.values[size_t(i)]);
         xml.setAttribute("synthEffects",saved.effects);
         xml.setAttribute("synthDrive",saved.drive);
         xml.setAttribute("synthTone",saved.tone);
@@ -373,6 +390,10 @@ public:
         restored.sound = xml->getIntAttribute("sound",-1);
         restored.synthSound=xml->getIntAttribute("synthSound",0);
         restored.synthVariation=xml->getIntAttribute("synthVariation",0);
+        restored.synthPatch.enabled=xml->getBoolAttribute("customSynthEnabled",false);
+        for (int i=0;i<bgp::SynthPatch::size;++i)
+            restored.synthPatch.values[size_t(i)]=jlimit(bgp::SynthPatch::minimum[i],bgp::SynthPatch::maximum[i],
+                xml->getIntAttribute("customSynth"+String(i),bgp::SynthPatch::defaults[i]));
         restored.effects=xml->getBoolAttribute("synthEffects",false);
         restored.drive=xml->getIntAttribute("synthDrive",35);
         restored.tone=xml->getIntAttribute("synthTone",58);
@@ -435,6 +456,7 @@ public:
 private:
     struct Key { double age, release, velocity; bool held; };
     std::array<Key, 128> keys{};
+    std::array<int,128> lastSynthKey{};
     SpinLock exchange;
     std::unique_ptr<bgp::Kit> pendingKit, activeKit;
     std::unique_ptr<bgp::ChopBank> pendingChops, activeChops;
@@ -817,11 +839,23 @@ private:
     std::array<TextButton,8> laneButtons;
 };
 
-class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, private ListBoxModel {
+class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, private ListBoxModel, private MidiKeyboardStateListener {
 public:
     explicit Editor(Studio& p) : AudioProcessorEditor(p), pedalView(p.pedalboard,true), studio(p), roll(p), drumGrid(p), chops(p.library) {
         setLookAndFeel(&look);
         addChildComponent(chops);
+        addChildComponent(synthDesigner);
+        addChildComponent(synthRollToggle);
+        addChildComponent(synthKeyboard);
+        synthKeys.addListener(this);
+        synthKeyboard.setAvailableRange(36,84);
+        synthKeyboard.setLowestVisibleKey(48);
+        synthKeyboard.setWantsKeyboardFocus(true);
+        synthRollToggle.onClick = [this] { setWorkspace(5); };
+        synthDesigner.onEdit = [this](const bgp::SynthPatch& patch) {
+            studio.settings.synthPatch = patch;
+            studio.publish(false);
+        };
         chops.publish = [this](const bgp::ChopBank& bank) {
             studio.publishChops(bank);
             if (activeTab == 19) generate.setEnabled(chops.hasSample());
@@ -864,6 +898,14 @@ public:
         synthPatch.onChange=[this] { changeSynth(synthPatch.getSelectedId()-1); };
         synthRegen.onClick=[this] {
             checkpoint();
+            if (studio.settings.synthPatch.enabled) {
+                auto& patch = studio.settings.synthPatch;
+                patch.values[bgp::SynthPatch::waveB] = (patch.values[bgp::SynthPatch::waveB] + 1) % 4;
+                patch.values[bgp::SynthPatch::detune] = (patch.values[bgp::SynthPatch::detune] + 63) % 101 - 50;
+                synthDesigner.sync(patch);
+                studio.publish(false);
+                return;
+            }
             auto& variant=studio.settings.synthVariation;
             variant=1+variant%15;
             studio.publish(false);
@@ -1267,6 +1309,8 @@ public:
         selectTab(0,false);
     }
     ~Editor() override {
+        synthKeys.allNotesOff(0);
+        synthKeys.removeListener(this);
         studio.chopWorkspace.store(false);
         genreBrowser.setModel(nullptr);
         setLookAndFeel(nullptr);
@@ -1357,7 +1401,7 @@ public:
         } else if (workspace == 4) {
             caption(g,"PROJECT SETTINGS",{243,503,1330,35},22);
         } else if (workspace == 5) {
-            caption(g,"SYNTH PIANO ROLL",{242,503,161,34},17);
+            caption(g,synthRollToggle.getToggleState() ? "SYNTH PIANO ROLL" : "SYNTH DESIGNER",{242,503,161,34},17);
         } else if (workspace == 6) {
             caption(g,"SYNTH EFFECTS",{245,507,560,32},21,Justification::centredLeft);
             caption(g,"Drive",{265,614,150,33},17);
@@ -1382,6 +1426,10 @@ public:
     void resized() override {
         pedalView.setBounds(getLocalBounds());
         chops.setBounds(scaled({230, 503, 1358, 445}));
+        synthDesigner.setBounds(scaled({235, 544, 1348, 280}));
+        synthKeyboard.setBounds(scaled({247, 830, 1324, 53}));
+        synthKeyboard.setKeyWidth(std::max(14.0f,synthKeyboard.getWidth()/29.0f));
+        synthRollToggle.setBounds(scaled({1175, 431, 124, 28}));
         auto put = [this](Component& c,int x,int y,int w,int h) { c.setBounds(scaled({x,y,w,h})); };
         put(save,18,17,68,31); put(load,91,17,68,31);
         put(playTop,1125,94,52,29); put(stopTop,1182,94,52,29); put(loopTop,1320,94,65,29);
@@ -1631,10 +1679,12 @@ private:
     }
 
     void changeSynth(int patch) {
-        if (!isPositiveAndBelow(patch,int(bgp::synthPresetNames.size())) || (patch==studio.settings.synthSound && studio.settings.synthVariation==0)) return;
+        if (!isPositiveAndBelow(patch,int(bgp::synthPresetNames.size())) || (patch==studio.settings.synthSound && studio.settings.synthVariation==0 && !studio.settings.synthPatch.enabled)) return;
         checkpoint();
         studio.settings.synthSound=patch;
         studio.settings.synthVariation=0;
+        studio.settings.synthPatch.enabled=false;
+        synthDesigner.sync(studio.settings.synthPatch);
         studio.publish(false);
         synthPatch.setSelectedId(patch+1,dontSendNotification);
         showSynthSound();
@@ -1884,9 +1934,13 @@ private:
             component->setVisible(activeTab==5);
         for (auto& note : theoryKeys) note.setVisible(page==7);
         for (auto* component : std::initializer_list<Component*>{&roll,&draw,&select,&erase,&quantize,&snap,&grid})
-            component->setVisible((page==0 && activeTab!=7) || page==5);
+            component->setVisible((page==0 && activeTab!=7) || (page==5 && synthRollToggle.getToggleState()));
 
-        roll.setVisible(page==0 || page==5);
+        roll.setVisible(page==0 || (page==5 && synthRollToggle.getToggleState()));
+        synthDesigner.setVisible(page==5 && !synthRollToggle.getToggleState());
+        synthRollToggle.setVisible(page==5);
+        synthKeyboard.setVisible(synthDesigner.isVisible());
+        if (!synthKeyboard.isVisible()) synthKeys.allNotesOff(0);
         for (auto& strip : mixer)
             for (auto* component : std::initializer_list<Component*>{&strip.name,&strip.gain,&strip.pan,&strip.mute,&strip.solo})
                 component->setVisible(page == 3);
@@ -2160,6 +2214,7 @@ private:
         updateFlex();
         updateTheory();
         synthPatch.setSelectedId(settings.synthSound+1,dontSendNotification);
+        synthDesigner.sync(settings.synthPatch);
         effectEnable.setToggleState(settings.effects,dontSendNotification);
         effectDrive.setValue(settings.drive,dontSendNotification);
         effectTone.setValue(settings.tone,dontSendNotification);
@@ -2237,6 +2292,18 @@ private:
     Roll roll;
     DrumGrid drumGrid;
     bgp::SampleChopsView chops;
+    bgp::SynthDesigner synthDesigner;
+    ToggleButton synthRollToggle{"Piano Roll"};
+    MidiKeyboardState synthKeys;
+    MidiKeyboardComponent synthKeyboard{synthKeys,MidiKeyboardComponent::horizontalKeyboard};
+
+    void handleNoteOn(MidiKeyboardState*,int,int note,float velocity) override {
+        studio.audition.store(bgp::roleBit(bgp::synth));
+        studio.synthAuditionKeys[size_t(note)].store(jlimit(1,127,roundToInt(velocity*127)));
+    }
+    void handleNoteOff(MidiKeyboardState*,int,int note,float) override {
+        studio.synthAuditionKeys[size_t(note)].store(0);
+    }
     bgp::HitmakerGenerateButton generate;
     TextButton play{"Play"}, stop{"Stop"}, save{"Save"},
                load{"Load"}, wave{"EXPORT WAV"}, undo{"Undo"}, redo{"Redo"};

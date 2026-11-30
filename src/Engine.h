@@ -1,4 +1,5 @@
 #pragma once
+#include "SynthPatch.h"
 #include "Sampler.h"
 #include <array>
 #include <cstdint>
@@ -32,6 +33,7 @@ struct Settings {
     unsigned mask = allRoles, flexMask = midiRoles;
     int primaryStyle=0, secondaryStyle=1, styleBlend=0;
     int synthSound = 0, synthVariation = 0, drive = 35, tone = 58;
+    SynthPatch synthPatch;
     bool effects = false;
     int drumSound=0;
     int drumDrive = 35, drumTone = 75;
@@ -104,5 +106,5 @@ using Mix = std::array<std::array<double,2>,tracks>;
 Mix mixFor(const Settings&);
 bool exportMidi(const std::filesystem::path&, const Settings&, const Pattern&);
 bool exportWave(const std::filesystem::path&, const Settings&, const Pattern&, const Kit* = nullptr, float masterGain = 1.0f);
-double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre = 0, int sound = -1, int variation = 0);
+double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre = 0, int sound = -1, int variation = 0, const SynthPatch* designer = nullptr, double sampleRate = 44100);
 }

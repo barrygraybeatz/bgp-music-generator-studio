@@ -15,3 +15,11 @@ This development build contains synthesized tones and percussion only. See Miles
 3. Choose 4, 8, 12, or 16 pads and click **Generate Chops** beneath the gloves or **Auto Chop**. A short sample may fill fewer pads on a tempo grid.
 4. Click a pad or play MIDI notes 36–51 to audition the slices. Drag the red waveform markers to adjust cuts. Click a pad and enable **Reverse Pad** to reverse that slice.
 5. Chops play one at a time and are separate from the drum kit. Keep the original sample handy. Slice edits are held in the open editor and do not save with projects.
+
+## Synth Designer
+
+Open **Synth** to play the current instrument using the on-screen keyboard or an external MIDI controller. The standalone app provides the same workspace. Choose a factory patch from the preset menu, or enable **Use custom patch** to play your own sound and use it for generated chords, melody, counter melody, bass, and synth notes.
+
+Choose a waveform for each oscillator and shape the blend, detune, and cutoff. Adjust the attack, decay, sustain, and release to set how a note starts and fades. Set the LFO rate and depth, then choose **Amplitude** for tremolo or **Cutoff** for a moving tone. The custom patch is saved in the project. Choosing a factory synth preset switches playback back to the factory sound.
+
+**Generate Synth** creates notes on the synth track. **Regenerate Sound** varies the sound without rearranging the notes. Use **Piano Roll** to switch to note editing.
