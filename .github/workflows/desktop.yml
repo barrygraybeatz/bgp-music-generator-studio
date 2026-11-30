@@ -51,6 +51,7 @@ jobs:
             'BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe',
             "$products/Standalone/BGP_Music_Generator_Studio.exe",
             "$products/VST3/BGP_Music_Generator_Studio.vst3",
+            "build/HitmakerPedalboard_artefacts/Release/Standalone/HITMAKER Pedalboard.exe",
             "build/HitmakerPedalboard_artefacts/Release/VST3/HITMAKER Pedalboard.vst3",
             'Documentation/Windows-validation.md',
             'build/windows-validation'
@@ -68,8 +69,12 @@ jobs:
         run: |
           bash packaging/macos.sh build/BGPStudio_artefacts/Release BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg
           zip -q BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg
-          cd build/BGPStudio_artefacts/Release
-          zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" Standalone VST3 AU
+          (
+            cd build/BGPStudio_artefacts/Release
+            zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" Standalone VST3 AU
+          )
+          cd build/HitmakerPedalboard_artefacts/Release/Standalone
+          zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" "HITMAKER Pedalboard.app"
       - uses: actions/upload-artifact@v4
         with:
           name: BGP-${{ runner.os }}-development

@@ -14,6 +14,7 @@ public:
         addAndMakeVisible(roll);
         addAndMakeVisible(compare);
         roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff8a1b12));
+        roll.setTooltip("Generate a new effect chain and vary every pedal’s controls.");
         roll.onClick=[this] { this->board.rollChain(random); showPage(0); };
         compare.setToggleState(board.isDryComparison(),juce::dontSendNotification);
         compare.onClick=[this] {
@@ -32,31 +33,39 @@ public:
         next.onClick=[this] { showPage(page+1); };
         for (size_t i=0;i<cards.size();++i) {
             auto& card=cards[i];
+            addAndMakeVisible(card.level);
             addAndMakeVisible(card.drive);
             addAndMakeVisible(card.mix);
             addAndMakeVisible(card.engage);
             card.engage.setButtonText("Engage");
             card.engage.silver=silverFinish(i);
             card.engage.setTitle(juce::String(pedalNames[i])+" Engage");
-            for (auto* knob : {&card.drive,&card.mix}) {
-                knob->setLookAndFeel(&hardwareLook);
-                knob->setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-                knob->setTextBoxStyle(juce::Slider::NoTextBox,false,0,0);
+            for (auto* slider : {&card.level,&card.mix,&card.drive}) {
+                slider->setSliderStyle(juce::Slider::LinearHorizontal);
+                slider->setTextBoxStyle(juce::Slider::TextBoxRight,false,47,16);
+                slider->setColour(juce::Slider::trackColourId,juce::Colour(0xffe4b357));
+                slider->setColour(juce::Slider::thumbColourId,juce::Colour(0xffffe5ab));
             }
+            card.level.setTitle(juce::String(pedalNames[i])+" Wet Level");
             card.drive.setTitle(juce::String(pedalNames[i])+" "+pedalControlNames[i]);
             card.mix.setTitle(juce::String(pedalNames[i])+" Mix");
             card.on=std::make_unique<juce::ButtonParameterAttachment>(*board.engage[i],card.engage);
             card.amount=std::make_unique<juce::SliderParameterAttachment>(*board.amount[i],card.drive);
+            card.gain=std::make_unique<juce::SliderParameterAttachment>(*board.level[i],card.level);
             card.wet=std::make_unique<juce::SliderParameterAttachment>(*board.mix[i],card.mix);
+            card.level.textFromValueFunction=[](double db) { return juce::String(db,1)+" dB"; };
+            card.level.valueFromTextFunction=[](const juce::String& text) { return text.getDoubleValue(); };
+            for (auto* slider : {&card.mix,&card.drive}) {
+                slider->textFromValueFunction=[](double value) { return juce::String(juce::roundToInt(value*100))+"%"; };
+                slider->valueFromTextFunction=[](const juce::String& text) { return text.getDoubleValue()*0.01; };
+                slider->updateText();
+            }
+            card.level.updateText();
         }
         previous.setEnabled(false);
         startTimerHz(8);
     }
     ~PedalboardView() override {
-        for (auto& card : cards) {
-            card.drive.setLookAndFeel(nullptr);
-            card.mix.setLookAndFeel(nullptr);
-        }
         setLookAndFeel(nullptr);
     }
 
@@ -72,7 +81,7 @@ public:
         g.setColour(Colour(0xffb5adb6));
         g.setFont(FontOptions(12));
         g.drawText(inStudio ? "Studio output  /  Drag pedals to reorder the signal chain"
-                            : "DAW audio input  /  Drag pedals to reorder the signal chain",
+                            : "Audio input  /  Drag pedals to reorder the signal chain",
             title.removeFromTop(29),Justification::centred);
         constexpr const char* types[]{"OVERDRIVE","TONE FILTER","BIT CRUSHER","TREMOLO","CHORUS","TAPE MODULATION",
             "STEREO DELAY","REVERB","REVERSE","BUFFER REPEAT","GRANULAR","HALF SPEED"};
@@ -130,13 +139,14 @@ public:
             const auto& card=cards[i];
             g.setColour(Colour(0xffffeaca));
             g.setFont(FontOptions(12).withStyle("Bold"));
-            auto controlLabel=[&](const Slider& knob,const String& label) {
-                auto text=knob.getBounds().withY(knob.getBottom()-2).withHeight(16);
+            auto controlLabel=[&](const Slider& slider,const String& label) {
+                const auto text=slider.getBounds().withY(slider.getY()-12).withHeight(12);
                 g.setColour(Colour(silverFinish(i) ? 0xff171a20 : 0xffffeaca));
                 g.drawFittedText(label.toUpperCase(),text,Justification::centred,1);
             };
+            controlLabel(card.level,"Effect Strength");
+            controlLabel(card.mix,"Wet / Dry");
             controlLabel(card.drive,pedalControlNames[i]);
-            controlLabel(card.mix,"Mix");
         }
         const auto rack=rackBounds();
         g.setColour(Colour(0xff171219));
@@ -197,7 +207,7 @@ public:
 
     void resized() override {
         back.setBounds(17,13,120,30);
-        roll.setBounds(getWidth()/2-152,getHeight()-42,145,30);
+        roll.setBounds(getWidth()/2-198,getHeight()-43,198,32);
         compare.setBounds(getWidth()/2+7,getHeight()-42,145,30);
         presets.setBounds(getWidth()-176,13,159,29);
         previous.setBounds(20,getHeight()-39,104,25);
@@ -205,24 +215,21 @@ public:
         const auto order=board.order();
         displayedOrder=order;
         for (auto& card:cards) {
+            card.level.setVisible(false);
             card.drive.setVisible(false);
             card.mix.setVisible(false);
             card.engage.setVisible(false);
         }
         for (size_t slot=0;slot<3;++slot) {
             auto& card=cards[order[size_t(page)*3+slot]];
-            auto area=box(slot).reduced(14,14);
+            auto area=box(slot).reduced(12,10);
             const int height=area.getHeight();
-            area.removeFromTop(int(height*0.34f));
-            card.engage.setBounds(area.removeFromBottom(std::clamp(int(height*0.20f),47,95)));
-            area.removeFromBottom(int(height*0.16f));
-            const int half=area.getWidth()/2;
-            const auto knobSize=std::min({half,131,area.getHeight()});
-            const auto drive=area.removeFromLeft(half).withSizeKeepingCentre(knobSize,knobSize);
-            const auto mix=area.withSizeKeepingCentre(knobSize,knobSize);
-            const int offset=std::min(height/18,std::max(0,(area.getHeight()-knobSize)/2));
-            card.drive.setBounds(drive.translated(0,-offset));
-            card.mix.setBounds(mix.translated(0,offset));
+            area.removeFromTop(int(height*0.29f));
+            card.engage.setBounds(area.removeFromBottom(std::clamp(int(height*0.18f),37,78)));
+            const int row=area.getHeight()/3;
+            for (auto* slider : {&card.level,&card.mix,&card.drive})
+                slider->setBounds(area.removeFromTop(row).withTrimmedTop(13));
+            card.level.setVisible(true);
             card.drive.setVisible(true);
             card.mix.setVisible(true);
             card.engage.setVisible(true);
@@ -531,35 +538,6 @@ private:
         g.drawImage(reflection,bounds);
     }
 
-    struct HardwareLook final : juce::LookAndFeel_V4 {
-        void drawRotarySlider(juce::Graphics& g,int x,int y,int width,int height,float position,
-                              float start,float end,juce::Slider&) override {
-            using namespace juce;
-            const float diameter=std::min(width,height)*0.61f;
-            const auto face=Rectangle<float>(float(x),float(y),float(width),float(height)).withSizeKeepingCentre(diameter,diameter);
-            const auto centre=face.getCentre();
-            for (int i=0;i<=10;++i) {
-                const float angle=start+(end-start)*i/10.f;
-                const auto point=Point<float>(std::sin(angle),-std::cos(angle));
-                g.setColour(Colour(0xd1f4d19d));
-                g.drawLine({centre+point*(diameter*0.59f),centre+point*(diameter*0.65f)},i%5==0 ? 1.7f : 0.8f);
-            }
-            g.setColour(Colour(0xb6130c0e));
-            for (int shadow=5;shadow>0;--shadow) {
-                g.setColour(Colour(0x3112090d));
-                g.fillEllipse(face.expanded(shadow).translated(2,5));
-            }
-            g.setColour(Colour(0xff282325));
-            g.fillEllipse(face.expanded(1.8f).translated(0,2));
-            steel(g,face);
-            g.setColour(Colour(0x85ffead4));
-            g.drawEllipse(face.reduced(1),1.2f);
-            const float angle=start+(end-start)*position;
-            const auto direction=Point<float>(std::sin(angle),-std::cos(angle));
-            g.setColour(Colour(0xff292226));
-            g.drawLine({centre+direction*(diameter*0.25f),centre+direction*(diameter*0.42f)},2.7f);
-        }
-    };
     struct Footswitch final : juce::ToggleButton {
         bool silver=false;
         void paintButton(juce::Graphics& g,bool hover,bool down) override {
@@ -592,23 +570,22 @@ private:
         }
     };
     struct Card {
-        juce::Slider drive,mix;
+        juce::Slider level,drive,mix;
         Footswitch engage;
-        std::unique_ptr<juce::SliderParameterAttachment> amount,wet;
+        std::unique_ptr<juce::SliderParameterAttachment> gain,amount,wet;
         std::unique_ptr<juce::ButtonParameterAttachment> on;
     };
     Pedalboard& board;
     bool inStudio;
     juce::TextButton previous{"Previous 3"}, next{"Next 3"};
     juce::ComboBox presets;
-    juce::TextButton roll{"Roll FX Chain"};
+    juce::TextButton roll{"Generate Unique Effect"};
     juce::ToggleButton compare;
     juce::Random random;
     int page=0, dragSlot=-1, targetSlot=-1;
     bool dragFromRack=false, dragging=false;
     juce::Point<int> dragPoint;
     StudioLook look;
-    HardwareLook hardwareLook;
     std::array<Card,12> cards;
 };
 }

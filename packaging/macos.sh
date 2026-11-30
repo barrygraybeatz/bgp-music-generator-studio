@@ -9,6 +9,7 @@ ditto "$products/Standalone/BGP_Music_Generator_Studio.app" "$root/Applications/
 ditto "$products/VST3/BGP_Music_Generator_Studio.vst3" "$root/Library/Audio/Plug-Ins/VST3/BGP_Music_Generator_Studio.vst3"
 ditto "$products/AU/BGP_Music_Generator_Studio.component" "$root/Library/Audio/Plug-Ins/Components/BGP_Music_Generator_Studio.component"
 pedals="$(dirname "$(dirname "$products")")/HitmakerPedalboard_artefacts/Release"
+ditto "$pedals/Standalone/HITMAKER Pedalboard.app" "$root/Applications/HITMAKER Pedalboard.app"
 ditto "$pedals/VST3/HITMAKER Pedalboard.vst3" "$root/Library/Audio/Plug-Ins/VST3/HITMAKER Pedalboard.vst3"
 ditto "$pedals/AU/HITMAKER Pedalboard.component" "$root/Library/Audio/Plug-Ins/Components/HITMAKER Pedalboard.component"
 pkgbuild --root "$root" --identifier com.bgp.musicgeneratorstudio --version 1.0.0 --install-location / "$output"

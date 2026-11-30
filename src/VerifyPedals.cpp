@@ -45,15 +45,33 @@ int main() {
         if (enable->getValue()!=1) return 5;
         enable->setValueNotifyingHost(0);
     }
+    parameters[0]->setValueNotifyingHost(1);
+    parameters[2]->setValueNotifyingHost(1);
+    parameters[36]->setValueNotifyingHost(0);
+    prepare();
+    fill(0);
+    plugin->processBlock(audio,midi);
+    const auto quiet=audio.getSample(0,27);
+    parameters[36]->setValueNotifyingHost(1);
+    fill(0);
+    plugin->processBlock(audio,midi);
+    if (std::abs(audio.getSample(0,27))<=std::abs(quiet)*3) return 24;
+    parameters[2]->setValueNotifyingHost(0);
+    fill(0);
+    plugin->processBlock(audio,midi);
+    if (audio.getSample(0,27)!=first) return 25;
+    parameters[0]->setValueNotifyingHost(0);
+    parameters[2]->setValueNotifyingHost(parameters[2]->getDefaultValue());
+    parameters[36]->setValueNotifyingHost(parameters[36]->getDefaultValue());
     std::unique_ptr<juce::AudioProcessorEditor> editor(plugin->createEditor());
     auto* view=editor->getChildComponent(0);
     juce::ComboBox* presets=nullptr;
-    int visibleKnobs=0;
+    int visibleSliders=0;
     for (auto* child:view->getChildren()) {
         if (auto* box=dynamic_cast<juce::ComboBox*>(child)) presets=box;
-        if (child->isVisible() && dynamic_cast<juce::Slider*>(child)) ++visibleKnobs;
+        if (child->isVisible() && dynamic_cast<juce::Slider*>(child)) ++visibleSliders;
     }
-    if (!presets || presets->getNumItems()!=9 || visibleKnobs!=6) return 8;
+    if (!presets || presets->getNumItems()!=9 || visibleSliders!=9) return 8;
     presets->setSelectedId(4,juce::sendNotificationSync);
     if (parameters[5*3]->getValue()!=1 || parameters[6*3]->getValue()!=1
         || parameters[8*3]->getValue()!=1 || parameters[11*3]->getValue()!=1
@@ -102,11 +120,22 @@ int main() {
     juce::Button* rollButton=nullptr;
     juce::ToggleButton* dryButton=nullptr;
     for (auto* control : view->getChildren()) {
-        if (auto* b=dynamic_cast<juce::Button*>(control); b && b->getButtonText()=="Roll FX Chain") rollButton=b;
+        if (auto* b=dynamic_cast<juce::Button*>(control); b && b->getButtonText()=="Generate Unique Effect") rollButton=b;
         if (auto* b=dynamic_cast<juce::ToggleButton*>(control); b && b->getButtonText()=="Compare Dry") dryButton=b;
     }
     if (!rollButton || !dryButton) return 15;
+    std::array<float,36> before{};
+    if (parameters.size()!=48) return 22;
+    for (int pedal=0;pedal<12;++pedal) {
+        before[pedal*3]=parameters[pedal*3+1]->getValue();
+        before[pedal*3+1]=parameters[pedal*3+2]->getValue();
+        before[pedal*3+2]=parameters[36+pedal]->getValue();
+    }
     rollButton->onClick();
+    for (int pedal=0;pedal<12;++pedal)
+        if (before[pedal*3]==parameters[pedal*3+1]->getValue() ||
+            before[pedal*3+1]==parameters[pedal*3+2]->getValue() ||
+            before[pedal*3+2]==parameters[36+pedal]->getValue()) return 23;
     plugin->getStateInformation(restored);
     const auto rolled=juce::AudioProcessor::getXmlFromBinary(restored.getData(),int(restored.getSize()));
     if (!rolled) return 16;

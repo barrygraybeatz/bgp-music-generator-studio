@@ -26,6 +26,11 @@ public:
             owner.addParameter(mix[i]=new juce::AudioParameterFloat({key+"Mix",1},name+" Mix",
                 juce::NormalisableRange<float>{0,1},0.65f));
         }
+        // Append parameters to preserve the original host automation indices.
+        for (size_t i=0;i<pedalNames.size();++i)
+            owner.addParameter(level[i]=new juce::AudioParameterFloat(
+                {"pedal"+juce::String(int(i))+"WetLevel",1},juce::String(pedalNames[i])+" Wet Level",
+                juce::NormalisableRange<float>{-12.0f,6.0f,0.1f},0.0f));
     }
 
     void prepare(double sampleRate) {
@@ -76,6 +81,7 @@ public:
             if (!included) updated[cursor++]=i;
             engage[i]->setValueNotifyingHost(included ? 1.0f : 0.0f);
             amount[i]->setValueNotifyingHost(included ? float(34+7*((i+size_t(index))%5))/100.0f : 0.45f);
+            level[i]->setValueNotifyingHost(level[i]->convertTo0to1(0.0f));
             mix[i]->setValueNotifyingHost(included ? float(32+6*((i+size_t(index))%5))/100.0f : 0.65f);
         }
         setOrder(updated);
@@ -94,12 +100,10 @@ public:
         for (const auto pedal : previous) {
             const bool selected=std::find(chosen.begin(),chosen.end(),pedal)!=chosen.end();
             engage[pedal]->setValueNotifyingHost(selected ? 1.0f : 0.0f);
-            if (!selected) {
-                updated[next++]=pedal;
-                continue;
-            }
-            amount[pedal]->setValueNotifyingHost(0.27f+0.44f*random.nextFloat());
-            mix[pedal]->setValueNotifyingHost(0.24f+0.28f*random.nextFloat());
+            if (!selected) updated[next++]=pedal;
+            vary(*amount[pedal],0.15f,0.85f,random);
+            vary(*mix[pedal],0.15f,0.65f,random);
+            vary(*level[pedal],0.17f,0.78f,random);
         }
         setOrder(updated);
     }
@@ -113,6 +117,7 @@ public:
             auto& slot=state[i];
             slot.active=engage[i]->get();
             slot.amount=amount[i]->get();
+            slot.wetGain=juce::Decibels::decibelsToGain(double(level[i]->get()));
             slot.mix=slot.active ? mix[i]->get() : 0.0;
             slot.step=6.283185307179586*(0.15+slot.amount*(i==3 ? 11.0 : 1.8))/rate;
             slot.filter=1-std::exp(-6.283185307179586*(120+slot.amount*9500)/rate);
@@ -183,7 +188,7 @@ public:
             }
             slot.phase+=slot.step;
             if (slot.phase>=tau) slot.phase-=tau;
-            for (size_t c=0;c<2;++c) signal[c]=dry[c]+slot.mix*(signal[c]-dry[c]);
+            for (size_t c=0;c<2;++c) signal[c]=dry[c]+slot.mix*(slot.wetGain*signal[c]-dry[c]);
         }
         const auto wet=comparison.getNextValue();
         for (size_t channel=0;channel<signal.size();++channel)
@@ -194,7 +199,7 @@ public:
     void save(juce::XmlElement& xml) const {
         xml.setAttribute("pedalOrder",juce::String(juce::int64(packedOrder.load())));
         for (size_t i=0;i<state.size();++i) {
-            for (const auto* parameter : std::array<const juce::RangedAudioParameter*,3>{engage[i],amount[i],mix[i]})
+            for (const auto* parameter : std::array<const juce::RangedAudioParameter*,4>{engage[i],amount[i],mix[i],level[i]})
                 xml.setAttribute(parameter->getParameterID(),double(parameter->getValue()));
         }
     }
@@ -208,7 +213,7 @@ public:
         }
         packedOrder.store(seen==0xfff ? bits : defaultOrder);
         for (size_t i=0;i<state.size();++i) {
-            for (auto* parameter : std::array<juce::RangedAudioParameter*,3>{engage[i],amount[i],mix[i]}) {
+            for (auto* parameter : std::array<juce::RangedAudioParameter*,4>{engage[i],amount[i],mix[i],level[i]}) {
                 const auto value=xml.getDoubleAttribute(parameter->getParameterID(),parameter->getDefaultValue());
                 parameter->setValueNotifyingHost(std::isfinite(value) ? float(std::clamp(value,0.0,1.0)) : parameter->getDefaultValue());
             }
@@ -216,8 +221,16 @@ public:
     }
 
     std::array<juce::AudioParameterBool*,12> engage{};
-    std::array<juce::AudioParameterFloat*,12> amount{}, mix{};
+    std::array<juce::AudioParameterFloat*,12> amount{}, mix{}, level{};
 private:
+    static void vary(juce::RangedAudioParameter& parameter,float low,float high,juce::Random& random) {
+        auto value=low+(high-low)*random.nextFloat();
+        if (std::abs(value-parameter.getValue())<0.035f)
+            value=value<(low+high)*0.5f ? high : low;
+        parameter.beginChangeGesture();
+        parameter.setValueNotifyingHost(value);
+        parameter.endChangeGesture();
+    }
     void setOrder(const Order& updated) {
         uint64_t bits=0;
         for (size_t i=0;i<updated.size();++i) bits|=uint64_t(updated[i])<<(i*4);
@@ -230,7 +243,7 @@ private:
         std::array<double,2> memory{};
         size_t index=0;
         unsigned counter=0;
-        double phase=0, step=0, amount=0, mix=0, filter=0;
+        double phase=0, step=0, amount=0, mix=0, wetGain=1, filter=0;
         bool active=false;
     };
     std::array<Slot,12> state;
