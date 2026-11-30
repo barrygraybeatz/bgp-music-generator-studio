@@ -7,6 +7,7 @@
 #include "SampleAnalysis.h"
 #include "SampleChopsView.h"
 #include "SynthDesigner.h"
+#include "SynthRackView.h"
 #include "GranularView.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <algorithm>
@@ -115,6 +116,7 @@ public:
         resetPlayback();
         keys = {};
         configureEffects();
+        synthRack.prepare(rate);
         synthEffects.reset();
         drumEffects.reset();
         smoothedMaster.reset(rate,0.02);
@@ -165,6 +167,7 @@ public:
         if (scope!=lastScope || stopped!=lastStop) {
             keys={};
             previewing=-1;
+            synthRack.reset();
             synthEffects.reset();
             drumEffects.reset();
             resetPlayback();
@@ -342,7 +345,7 @@ public:
                     chopPad = -1;
             }
             if (scope & bgp::roleBit(bgp::synth)) {
-                const auto wet=synthEffects.process(synthValue);
+                const auto wet=synthRack.process(synthEffects.process(synthValue));
                 value[0]+=wet[0];
                 value[1]+=wet[1];
             }
@@ -396,6 +399,11 @@ public:
         for (int i=0;i<bgp::SynthPatch::size;++i)
             xml.setAttribute("customSynth"+String(i),saved.synthPatch.values[size_t(i)]);
         xml.setAttribute("synthEffects",saved.effects);
+        for (int i=0;i<bgp::SynthRackSettings::size;++i) {
+            xml.setAttribute("synthFxWet"+String(i),saved.synthRack.wet[i]);
+            xml.setAttribute("synthFxAmount"+String(i),saved.synthRack.amount[i]);
+            xml.setAttribute("synthFxOrder"+String(i),saved.synthRack.order[i]);
+        }
         xml.setAttribute("synthDrive",saved.drive);
         xml.setAttribute("synthTone",saved.tone);
         xml.setAttribute("drumEffects",saved.drumEffects);
@@ -448,6 +456,15 @@ public:
             restored.synthPatch.values[size_t(i)]=jlimit(bgp::SynthPatch::minimum[i],bgp::SynthPatch::maximum[i],
                 xml->getIntAttribute("customSynth"+String(i),bgp::SynthPatch::defaults[i]));
         restored.effects=xml->getBoolAttribute("synthEffects",false);
+        unsigned seen=0;
+        auto order=restored.synthRack.order;
+        for (int i=0;i<bgp::SynthRackSettings::size;++i) {
+            restored.synthRack.wet[i]=jlimit(0,100,xml->getIntAttribute("synthFxWet"+String(i)));
+            restored.synthRack.amount[i]=jlimit(0,100,xml->getIntAttribute("synthFxAmount"+String(i),restored.synthRack.amount[i]));
+            order[i]=jlimit(0,int(bgp::SynthRackSettings::size)-1,xml->getIntAttribute("synthFxOrder"+String(i),i));
+            seen |= 1u<<order[i];
+        }
+        if (seen==(1u<<bgp::SynthRackSettings::size)-1) restored.synthRack.order=order;
         restored.drive=xml->getIntAttribute("synthDrive",35);
         restored.tone=xml->getIntAttribute("synthTone",58);
         restored.drumEffects=xml->getBoolAttribute("drumEffects",false);
@@ -558,8 +575,10 @@ private:
     uint64_t revision = 0, applied = 0, patternRevision = 0, appliedPattern = 0;
     bgp::Mix mix{};
     bgp::ChannelEffects synthEffects,drumEffects;
+    bgp::SynthRack synthRack;
     void configureEffects() {
         synthEffects.configure(activeSettings.effects,activeSettings.drive,activeSettings.tone,rate);
+        synthRack.configure(activeSettings.synthRack);
         drumEffects.configure(activeSettings.drumEffects,activeSettings.drumDrive,activeSettings.drumTone,rate);
     }
     unsigned lastScope=bgp::midiRoles, lastStop=0;
@@ -933,12 +952,25 @@ public:
         };
         addChildComponent(synthDesigner);
         addChildComponent(synthRollToggle);
+        addChildComponent(synthFxToggle);
+        addChildComponent(synthRackView);
         addChildComponent(synthKeyboard);
         synthKeys.addListener(this);
         synthKeyboard.setAvailableRange(36,84);
         synthKeyboard.setLowestVisibleKey(48);
         synthKeyboard.setWantsKeyboardFocus(true);
-        synthRollToggle.onClick = [this] { setWorkspace(5); };
+        synthRollToggle.onClick = [this] {
+            synthFxToggle.setToggleState(false,dontSendNotification);
+            setWorkspace(5);
+        };
+        synthFxToggle.onClick = [this] {
+            synthRollToggle.setToggleState(false,dontSendNotification);
+            setWorkspace(5);
+        };
+        synthRackView.onEdit=[this](const bgp::SynthRackSettings& rack) {
+            studio.settings.synthRack=rack;
+            studio.publish(false);
+        };
         synthDesigner.onEdit = [this](const bgp::SynthPatch& patch) {
             studio.settings.synthPatch = patch;
             studio.publish(false);
@@ -1511,7 +1543,7 @@ public:
         } else if (workspace == 4) {
             caption(g,"PROJECT SETTINGS",{243,503,1330,35},22);
         } else if (workspace == 5) {
-            caption(g,synthRollToggle.getToggleState() ? "SYNTH PIANO ROLL" : "SYNTH DESIGNER",{242,503,161,34},17);
+            caption(g,synthRollToggle.getToggleState() ? "SYNTH PIANO ROLL" : synthFxToggle.getToggleState() ? "SYNTH EFFECTS" : "SYNTH DESIGNER",{242,503,161,34},17);
         } else if (workspace == 6) {
             caption(g,"SYNTH EFFECTS",{245,507,560,32},21,Justification::centredLeft);
             caption(g,"Drive",{265,614,150,33},17);
@@ -1538,6 +1570,8 @@ public:
         chops.setBounds(scaled({230, 503, 1358, 445}));
         granularView.setBounds(scaled({230, 503, 1358, 445}));
         synthDesigner.setBounds(scaled({235, 544, 1348, 280}));
+        synthRackView.setBounds(synthDesigner.getBounds());
+        synthFxToggle.setBounds(scaled({1300,431,74,28}));
         synthKeyboard.setBounds(scaled({247, 830, 1324, 53}));
         synthKeyboard.setKeyWidth(std::max(14.0f,synthKeyboard.getWidth()/29.0f));
         synthRollToggle.setBounds(scaled({1175, 431, 124, 28}));
@@ -2101,9 +2135,11 @@ private:
             component->setVisible((page==0 && activeTab!=7) || (page==5 && synthRollToggle.getToggleState()));
 
         roll.setVisible(page==0 || (page==5 && synthRollToggle.getToggleState()));
-        synthDesigner.setVisible(page==5 && !synthRollToggle.getToggleState());
+        synthDesigner.setVisible(page==5 && !synthRollToggle.getToggleState() && !synthFxToggle.getToggleState());
+        synthFxToggle.setVisible(page==5);
+        synthRackView.setVisible(page==5 && synthFxToggle.getToggleState());
         synthRollToggle.setVisible(page==5);
-        synthKeyboard.setVisible(synthDesigner.isVisible());
+        synthKeyboard.setVisible(synthDesigner.isVisible() || synthRackView.isVisible());
         if (!synthKeyboard.isVisible()) synthKeys.allNotesOff(0);
         for (auto& strip : mixer)
             for (auto* component : std::initializer_list<Component*>{&strip.name,&strip.gain,&strip.pan,&strip.mute,&strip.solo})
@@ -2379,6 +2415,7 @@ private:
         updateTheory();
         synthPatch.setSelectedId(settings.synthSound+1,dontSendNotification);
         synthDesigner.sync(settings.synthPatch);
+        synthRackView.sync(settings.synthRack);
         effectEnable.setToggleState(settings.effects,dontSendNotification);
         effectDrive.setValue(settings.drive,dontSendNotification);
         effectTone.setValue(settings.tone,dontSendNotification);
@@ -2458,7 +2495,8 @@ private:
     bgp::SampleChopsView chops;
     bgp::GranularView granularView{studio.library};
     bgp::SynthDesigner synthDesigner;
-    ToggleButton synthRollToggle{"Piano Roll"};
+    ToggleButton synthRollToggle{"Piano Roll"},synthFxToggle{"FX Rack"};
+    bgp::SynthRackView synthRackView;
     MidiKeyboardState synthKeys;
     MidiKeyboardComponent synthKeyboard{synthKeys,MidiKeyboardComponent::horizontalKeyboard};
 

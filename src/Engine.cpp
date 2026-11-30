@@ -651,13 +651,17 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     constexpr int rate = 44100;
     const double step = rate * 15.0 / s.tempo;
     int frames = int(step * s.bars * 16) + int(rate * (s.synthPatch.enabled ? std::max(0.25,s.synthPatch.tail()) : 0.25));
+    if (s.synthRack.wet[SynthRackSettings::delay] || s.synthRack.wet[SynthRackSettings::reverb]) frames+=2*rate;
     if (kit) for (auto n : pattern) if (rhythmic(n.role))
         if (const auto* sample = n.role==drums && s.drumSound!=0 ? nullptr : kit->forNote(n.pitch))
             frames = std::max(frames, int(n.startTick()*step/ticksPerStep + sample->mono.size() * rate / sample->rate) + 1);
     std::vector<std::array<float,2>> audio(frames);
     auto mix = mixFor(s);
+    const bool rackEnabled=s.synthRack.enabled();
+    SynthRack rack;
+    if (rackEnabled) { rack.prepare(rate); rack.configure(s.synthRack); }
     std::vector<std::array<double,2>> synthAudio,drumAudio;
-    if (s.effects) synthAudio.resize(frames);
+    if (s.effects || rackEnabled) synthAudio.resize(frames);
     if (s.drumEffects) drumAudio.resize(frames);
     for (auto n : pattern) {
         const int onset = int(n.startTick()*step/ticksPerStep);
@@ -670,7 +674,7 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
             double sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
                                 : voice(n.role, n.pitch, age, std::max(0.0, age - held), n.velocity / 127.0, s.genre,n.role==synth ? s.synthSound : n.role==drums ? s.drumSound : s.sound, s.synthVariation, &s.synthPatch, rate);
             for (int channel = 0; channel < 2; ++channel) {
-                if (s.effects && n.role == synth) synthAudio[i][channel] += sample*mix[n.role][channel];
+                if ((s.effects || rackEnabled) && n.role == synth) synthAudio[i][channel] += sample*mix[n.role][channel];
                 else if (s.drumEffects && n.role == drums) drumAudio[i][channel] += sample*mix[n.role][channel];
                 else audio[i][channel] += float(sample*mix[n.role][channel]);
             }
@@ -686,7 +690,8 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     synthEffects.configure(s.effects,s.drive,s.tone,rate);
     drumEffects.configure(s.drumEffects,s.drumDrive,s.drumTone,rate);
     for (size_t i=0;i<audio.size();++i) {
-        const auto synthSignal=s.effects ? synthEffects.process(synthAudio[i]) : std::array<double,2>{};
+        auto synthSignal=s.effects || rackEnabled ? synthEffects.process(synthAudio[i]) : std::array<double,2>{};
+        if (rackEnabled) synthSignal=rack.process(synthSignal);
         const auto drumSignal=s.drumEffects ? drumEffects.process(drumAudio[i]) : std::array<double,2>{};
         for (size_t channel=0;channel<2;++channel) {
             const auto sample=audio[i][channel]+float(synthSignal[channel]+drumSignal[channel]);

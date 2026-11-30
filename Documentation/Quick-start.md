@@ -31,3 +31,5 @@ Open **Granular** and click **Ambient Cloud**, **Phase Motion**, or **Frame Make
 The Granular workspace has three layers: **Phrase**, **Melody**, and **Texture**. Select a layer to load its source and edit its settings. **Lock Reroll** keeps that layer when you generate another variation, and **Mute Layer** removes it from the mix. **Export Layer WAV** writes the selected layer separately.
 
 Use the **Granular** on-screen keyboard or send MIDI notes to play the current layers as a pitched instrument. MIDI note 60 plays the source pitch. Play up to eight notes together, with a short fade after releasing a key. **Generate Texture** still auditions the complete eight-second texture.
+
+In **Synth**, open **FX Rack** to shape the synth track with distortion, chorus, phaser, flanger, delay, reverb, EQ, and compression. Select an effect to adjust Amount and Wet / Dry. A mix of 0% bypasses the effect. Use Move Earlier or Move Later to change processing order. The rack saves with the project and processes the synth track during WAV export.

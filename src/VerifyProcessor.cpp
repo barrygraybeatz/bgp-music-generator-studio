@@ -801,6 +801,36 @@ int main() {
     midi.clear();
     for (int i=0;i<60;++i) plugin->processBlock(audio,midi);
     if (audio.getMagnitude(0,256)!=0) return 179;
+    bgp::SynthRack rack;
+    rack.prepare(48000);
+    for (int effect=0;effect<bgp::SynthRackSettings::size;++effect) {
+        bgp::SynthRackSettings fx;
+        fx.wet[effect]=100;
+        fx.amount[effect]=85;
+        rack.reset();
+        rack.configure(fx);
+        double changed=0, output=0;
+        for (int i=0;i<48000;++i) {
+            const double dry=i<10000 ? 0.6*std::sin(i*0.219) : 0.0;
+            const auto wet=rack.process({dry,dry});
+            if (!std::isfinite(wet[0]) || !std::isfinite(wet[1])) return 180;
+            changed+=std::abs(wet[0]-dry);
+            output+=std::abs(wet[0]);
+        }
+        if (changed<1 || output<1) return 181;
+    }
+    custom->getStateInformation(state);
+    patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!patch) return 182;
+    patch->setAttribute("synthFxWet0",75);
+    patch->setAttribute("synthFxOrder0",7);
+    patch->setAttribute("synthFxOrder7",0);
+    juce::AudioProcessor::copyXmlToBinary(*patch,restored);
+    custom->setStateInformation(restored.getData(),int(restored.getSize()));
+    custom->getStateInformation(state);
+    patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!patch || patch->getIntAttribute("synthFxWet0")!=75 ||
+        patch->getIntAttribute("synthFxOrder0")!=7 || patch->getIntAttribute("synthFxOrder7")!=0) return 183;
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";
