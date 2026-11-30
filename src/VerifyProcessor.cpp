@@ -745,7 +745,21 @@ int main() {
             if (child->getName()==name) return dynamic_cast<juce::ListBox*>(child);
         return nullptr;
     };
+    const auto tabBounds=[&](const juce::String& label) {
+        for (auto* child : editor->getChildren())
+            if (auto* button=dynamic_cast<juce::TextButton*>(child); button && button->getButtonText()==label)
+                return button->getBounds();
+        return juce::Rectangle<int>{};
+    };
+    const auto midiTab=tabBounds("MIDI / PIANO ROLL"), typeBeatTab=tabBounds("TYPE BEAT");
+    const auto synthTab=tabBounds("SYNTH"), pedalsTab=tabBounds("PEDALBOARD"), chopsTab=tabBounds("SAMPLE CHOPS");
+    if (midiTab.isEmpty() || typeBeatTab.isEmpty() || synthTab.isEmpty() || pedalsTab.isEmpty() || chopsTab.isEmpty()
+        || midiTab.getY()!=typeBeatTab.getY() || synthTab.getY()!=pedalsTab.getY() || pedalsTab.getY()!=chopsTab.getY()
+        || synthTab.getY()-midiTab.getBottom()>4 || synthTab.getX()>=pedalsTab.getX()) return 193;
     if (!click("SYNTH")) return 166;
+    for (auto* child : editor->getChildren())
+        if (auto* button=dynamic_cast<juce::TextButton*>(child); button &&
+            button->getButtonText()=="Generate from sample" && button->isVisible()) return 194;
     auto* presets = browserByName("Synth preset browser");
     if (!presets || presets->getModel()->getNumRows()!=int(bgp::synthPresetNames.size())) return 167;
     presets->selectRow(7);

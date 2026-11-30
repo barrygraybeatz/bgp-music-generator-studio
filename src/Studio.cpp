@@ -1562,11 +1562,14 @@ public:
             caption(g,captions[i],{25+i*226,147,190,22},16,Justification::centredLeft);
         }
         caption(g,activeTab==17 ? "SYNTH PRESETS" : "GENRE BROWSER",{23,217,188,30},20);
-        caption(g,"MIDI GENERATION MODE",{244,216,365,24},17,Justification::centredLeft);
-        caption(g,"CHORD MODE",{1134,216,204,24},17,Justification::centredLeft);
-        caption(g,"CHORD TYPE",{1351,216,221,24},17,Justification::centredLeft);
+        caption(g,"WORKSPACES",{244,216,365,20},15,Justification::centredLeft);
+        if (usesChordOptions(activeTab)) {
+            caption(g,"CHORD MODE",{248,466,126,36},15,Justification::centredLeft);
+            caption(g,"CHORD TYPE",{579,466,126,36},15,Justification::centredLeft);
+        }
         if (activeTab!=17) caption(g,"SOUNDS",{23,678,188,29},17);
-        caption(g,"PARAMETERS",{244,304,350,19},15,Justification::centredLeft);
+        if (usesGenerationOptions(activeTab))
+            caption(g,"PARAMETERS",{244,304,350,19},15,Justification::centredLeft);
         caption(g,"MASTER",{1490,95,94,22},14);
         caption(g,"4 / 4",{1252,94,66,23},15);
         if (activeTab==5) {
@@ -1646,16 +1649,25 @@ public:
         put(scale,702,169,194,31); put(bars,928,169,194,31);
         put(octaveMenu,1154,169,194,31); put(soundLock,1380,169,194,31);
         put(mode,0,0,0,0);
-        for (int i=0;i<int(nav.size());++i) {
-            const bool modeButton=i<8;
-            const int column=modeButton?i:i-8;
-            const int count=modeButton ? 8 : int(nav.size())-8;
-            const int rowWidth=modeButton?882:1336;
-            const int start=242+column*rowWidth/count, end=242+(column+1)*rowWidth/count;
-            put(nav[size_t(i)],start,modeButton?245:470,end-start-5,modeButton?39:29);
-        }
-        put(chordMode,1134,245,202,39);
-        put(chordType,1350,245,222,39);
+        const auto arrangeTabs = [&](std::initializer_list<int> tabs,int y) {
+            int x=242, remainingWidth=1334;
+            int remainingWeight=0;
+            const auto weight=[](int tab) {
+                return tab==11 || tab==15 ? 15 : tab==8 || tab==19 ? 13 : 10;
+            };
+            for (const int tab : tabs) remainingWeight+=weight(tab);
+            for (const int tab : tabs) {
+                const int width=remainingWidth*weight(tab)/remainingWeight;
+                put(nav[size_t(tab)],x,y,width-4,26);
+                x+=width;
+                remainingWidth-=width;
+                remainingWeight-=weight(tab);
+            }
+        };
+        arrangeTabs({0,11,1,2,3,4,5,6,7},237);
+        arrangeTabs({17,14,18,19,granularTab,8,9,10,13,12,15,16},264);
+        put(chordMode,370,470,188,28);
+        put(chordType,701,470,208,28);
         genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*0.024f)));
         const bool synthBrowser=activeTab==17;
         put(genreBrowser,22,synthBrowser ? 287 : 248,191,synthBrowser ? 593 : 418);
@@ -1939,6 +1951,12 @@ private:
                        dontSendNotification);
     }
 
+    static bool usesChordOptions(int tab) {
+        return tab==0 || tab==1 || tab==3 || tab==4 || tab==5 || tab==7;
+    }
+    static bool usesGenerationOptions(int tab) { return tab<=11 || tab==17; }
+    static bool usesReferenceSample(int tab) { return tab==0 || tab==2 || tab==6 || tab==9 || tab==11; }
+
     void selectTab(int tab,bool stopOnChange=true) {
         if (tab==18) {
             if (activeTab==granularTab) {
@@ -1959,11 +1977,14 @@ private:
         if (modes[tab]) mode.setSelectedId(modes[tab],dontSendNotification);
         const auto scope=scopeForTab();
         const bool wholeBeat=tab==7;
+        chordMode.setVisible(usesChordOptions(tab));
+        chordType.setVisible(usesChordOptions(tab));
+        for (auto& control : parameters) control.setVisible(usesGenerationOptions(tab));
         roll.shownRoles=(tab==1 || tab==2 || tab==3 || tab==6) ? generationMask() : scope;
         roll.readOnly=wholeBeat;
         for (auto& button : beatSections) button.setVisible(wholeBeat);
         for (auto* control : std::initializer_list<Component*>{&sampleDrop,&sampleTempo,&sampleTarget,&sampleGenerate})
-            control->setVisible(!wholeBeat && tab!=granularTab);
+            control->setVisible(usesReferenceSample(tab));
         roll.editRole=scope==bgp::roleBit(bgp::drums) ? bgp::drums
                      : scope==bgp::roleBit(bgp::percussion) ? bgp::percussion
                      : scope==bgp::roleBit(bgp::synth) ? bgp::synth
