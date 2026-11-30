@@ -89,6 +89,7 @@ public:
             enamel.addColour(0.61,base);
             g.setGradientFill(enamel);
             g.fillRoundedRectangle(face,14);
+            paintFinish(g,face,14,i);
             g.setColour(Colour(0x967e6247));
             g.drawRoundedRectangle(face.reduced(1),13,1.6f);
             g.setColour(Colours::white.withAlpha(0.21f));
@@ -109,6 +110,7 @@ public:
             for (float x : {face.getX()+14,face.getRight()-14})
                 for (float y : {face.getY()+15,face.getBottom()-15}) drawScrew(g,x,y);
             drawFaceArt(g,face,i);
+            paintWear(g,face,i);
             auto name=bounds.withTrimmedTop(int(face.getHeight()*0.135f)).reduced(14,0)
                             .removeFromTop(int(face.getHeight()*0.095f));
             auto type=name.withY(name.getBottom()).withHeight(std::max(12,int(face.getHeight()*0.043f)));
@@ -282,6 +284,8 @@ private:
         g.fillRoundedRectangle(face.translated(-3,-4),4);
         g.setGradientFill(ColourGradient(base.brighter(0.42f),face.getTopLeft(),base.darker(0.42f),face.getBottomRight(),false));
         g.fillRoundedRectangle(face,4);
+        paintFinish(g,face,4,pedal);
+        drawFaceArt(g,face,pedal);
         g.setColour(Colour(0xa6e6bd87));
         g.drawRoundedRectangle(face.reduced(0.5f),4,0.7f);
         drawBadge(g,face.withHeight(h*0.15f).translated(0,h*0.10f).reduced(w*0.27f,0),pedal);
@@ -335,7 +339,8 @@ private:
     static void drawFaceArt(juce::Graphics& g,juce::Rectangle<float> face,size_t pedal) {
         using namespace juce;
         Graphics::ScopedSaveState state(g);
-        g.reduceClipRegion(face.reduced(12,17).toNearestInt());
+        g.reduceClipRegion(face.reduced(std::min(12.f,face.getWidth()*0.10f),
+                                        std::min(17.f,face.getHeight()*0.10f)).toNearestInt());
         constexpr float tau=6.2831853f;
         const float w=face.getWidth(), h=face.getHeight();
         const auto point=[&](float x,float y){return face.getTopLeft()+Point<float>(x*w,y*h);};
@@ -410,15 +415,82 @@ private:
         g.drawLine(x-2.4f,y+2.4f,x+2.4f,y-2.4f,1.2f);
         g.drawLine(x-2.4f,y-2.4f,x+2.4f,y+2.4f,1.2f);
     }
+    static unsigned grainHash(unsigned n) noexcept {
+        n=(n^(n>>16))*0x45d9f3bu;
+        n=(n^(n>>16))*0x45d9f3bu;
+        return n^(n>>16);
+    }
+
+    static void paintFinish(juce::Graphics& g,juce::Rectangle<float> face,float radius,size_t pedal) {
+        using namespace juce;
+        static const auto powder=[] {
+            constexpr int tile=160;
+            Image texture(Image::ARGB,tile,tile,true);
+            for (int y=0;y<tile;++y)
+                for (int x=0;x<tile;++x) {
+                    const auto hash=grainHash(unsigned(y*tile+x)+19u);
+                    texture.setPixelAt(x,y,((hash&1u) ? Colours::white : Colours::black)
+                        .withAlpha(float((hash>>2)&63u)*0.00145f));
+                }
+            return texture;
+        }();
+        Graphics::ScopedSaveState state(g);
+        Path outline;
+        outline.addRoundedRectangle(face,radius);
+        g.reduceClipRegion(outline);
+        const auto hotspot=face.getTopLeft()+Point<float>(face.getWidth()*0.26f,face.getHeight()*0.12f);
+        g.setGradientFill(ColourGradient(Colour(0x36ffe4be),hotspot,Colours::transparentBlack,
+                                       hotspot+Point<float>(face.getWidth()*0.83f,face.getHeight()*0.51f),true));
+        g.fillRect(face);
+        g.setTiledImageFill(powder,int(face.getX())+int(pedal)*11,int(face.getY()),0.76f);
+        g.fillRect(face);
+        g.setColour(Colour(0x31ffefd0));
+        g.drawRoundedRectangle(face.reduced(3),std::max(1.f,radius-2),1);
+        g.setColour(Colour(0x68231a22));
+        g.drawRoundedRectangle(face.reduced(1.6f),radius,1.2f);
+    }
+
+    static void paintWear(juce::Graphics& g,juce::Rectangle<float> face,size_t pedal) {
+        using namespace juce;
+        const auto seed=unsigned((pedal+1)*997);
+        for (unsigned mark=0;mark<36;++mark) {
+            const auto bits=grainHash(seed+mark);
+            const auto distance=float((bits>>16)&255u)/255.f;
+            const float x=mark%3==0 ? face.getX()+4+distance*(face.getWidth()-8)
+                      : mark%3==1 ? face.getX()+3+float(bits&3u) : face.getRight()-5-float(bits&3u);
+            const float y=mark%3==0 ? face.getBottom()-4-float(bits&3u)
+                                   : face.getY()+15+distance*(face.getHeight()-30);
+            const float length=0.8f+float((bits>>4)&7u)*0.55f;
+            g.setColour(Colour(0x3c201919));
+            g.drawLine(x,y+1,x+length,y+0.6f,1.1f);
+            g.setColour(Colour(0x72ddbea2));
+            g.drawLine(x,y,x+length,y-0.4f,0.7f);
+        }
+    }
+
     static void steel(juce::Graphics& g,juce::Rectangle<float> bounds) {
         using namespace juce;
-        ColourGradient finish(Colour(0xfff6e9da),bounds.getTopLeft(),Colour(0xff6a6262),bounds.getBottomRight(),false);
-        finish.addColour(0.28,Colour(0xffa29993));
-        finish.addColour(0.49,Colour(0xffece2d7));
-        finish.addColour(0.56,Colour(0xff827a76));
-        finish.addColour(0.80,Colour(0xffc5bcb6));
-        g.setGradientFill(finish);
-        g.fillEllipse(bounds);
+        static const auto reflection=[] {
+            constexpr int side=128;
+            Image image(Image::ARGB,side,side,true);
+            for (int y=0;y<side;++y) {
+                for (int x=0;x<side;++x) {
+                    const float dx=(x+0.5f-side*0.5f)/(side*0.5f);
+                    const float dy=(y+0.5f-side*0.5f)/(side*0.5f);
+                    const float radius=std::sqrt(dx*dx+dy*dy);
+                    if (radius>=1.0f) continue;
+                    const float angle=std::atan2(dy,dx);
+                    const float lobes=0.26f*std::cos(2*angle+0.8f)+0.12f*std::cos(4*angle-1.1f);
+                    const float machining=float(grainHash(unsigned(radius*420))&255u)/255.f-0.5f;
+                    const float bevel=radius>0.9f ? (-dx-dy)*0.16f-0.16f : 0.f;
+                    const float value=std::clamp(0.62f+lobes*std::min(1.f,radius*20)+machining*0.12f+bevel,0.f,1.f);
+                    image.setPixelAt(x,y,Colour::fromFloatRGBA(value*0.99f,value,std::min(1.f,value*1.02f),
+                        std::min(1.f,(1.0f-radius)*64.f)));
+                }
+            }
+            return image;
+        }();
+        g.drawImage(reflection,bounds);
     }
 
     struct HardwareLook final : juce::LookAndFeel_V4 {
@@ -435,7 +507,10 @@ private:
                 g.drawLine({centre+point*(diameter*0.59f),centre+point*(diameter*0.65f)},i%5==0 ? 1.7f : 0.8f);
             }
             g.setColour(Colour(0xb6130c0e));
-            g.fillEllipse(face.expanded(4).translated(1,4));
+            for (int shadow=5;shadow>0;--shadow) {
+                g.setColour(Colour(0x3112090d));
+                g.fillEllipse(face.expanded(shadow).translated(2,5));
+            }
             g.setColour(Colour(0xff282325));
             g.fillEllipse(face.expanded(1.8f).translated(0,2));
             steel(g,face);
