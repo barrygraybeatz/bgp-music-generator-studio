@@ -148,6 +148,8 @@ jobs:
 
           Browse and listen to the [Factory Drum Kits](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Drum-Kits.md) and [Synth Preset Banks](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Synth-Presets.md). The drum WAV library is a separate download. Synth presets are built into the plugin.
 
+          [See screenshots of all twelve plugins](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Plugin-Gallery.md).
+
           These unsigned QA builds passed automated CI. Commercial signing, notarization, and hands-on DAW validation are pending.
           EOF
           printf '\n[Desktop CI and validation logs](%s/%s/actions/runs/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> QA-RELEASE.md

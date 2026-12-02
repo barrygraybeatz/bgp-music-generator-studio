@@ -49,9 +49,9 @@ The updated source adds four independent DAW plugins with their own entries and 
 | Plugin | What it generates |
 |---|---|
 | [Melody Generator](Documentation/images/suite/melody.jpg) | An editable melody in the selected key and scale. |
-| [Hybrid Generator](Documentation/images/suite/hybrid.jpg) | Chords, melody and counter-melody in one coordinated pattern. |
-| [Flex Generator](Documentation/images/suite/flex.jpg) | Any combination of chords, melody, counter-melody and bass lanes. |
-| [Type Beat Generator](Documentation/images/suite/type-beat.jpg) | MIDI patterns based on a blend of two style presets. |
+| [Hybrid Generator](Documentation/images/suite/hybrid-current.jpg) | Chords, melody and counter-melody in one coordinated pattern. |
+| [Flex Generator](Documentation/images/suite/flex-current.jpg) | Any combination of chords, melody, counter-melody and bass lanes. |
+| [Type Beat Generator](Documentation/images/suite/type-beat-current.jpg) | MIDI patterns based on a blend of two style presets. |
 
 Chords and Arp already have separate entries. The original MIDI Generator remains available for existing projects.
 
@@ -60,15 +60,19 @@ Chords and Arp already have separate entries. The original MIDI Generator remain
 | Plugin | What it does |
 |---|---|
 | [MIDI Generator](Documentation/images/suite/midi.jpg) | Generates editable melodies and patterns. Route its MIDI output to an instrument to hear it. |
-| [Chords](Documentation/images/suite/chords.jpg) | Generates chord progressions and sends MIDI. Share chords with Arp and Bassline 808. |
+| [Chords](Documentation/images/suite/chords-current.jpg) | Generates chord progressions and sends MIDI. Share chords with Arp and Bassline 808. |
 | [Arp](Documentation/images/suite/arp.jpg) | Generates arpeggios from existing chords or from scratch, with built-in sound. |
 | [Bassline 808](Documentation/images/suite/bass.jpg) | Separate Bassline and [808](Documentation/images/suite/808.jpg) tabs, shared genre presets, and automatic Drill slides. |
 | [Drum Machine](Documentation/images/suite/drums.jpg) | Plays 16 pads, imports samples, and generates drum grooves and triplet hi-hats. |
 | [Sampler](Documentation/images/suite/sampler.jpg) | Auto-chops WAV or AIFF into playable slices on 16 pads. |
-| [Synthesizer](Documentation/images/suite/synth.jpg) | Plays built-in patches and creates new timbres with the synth controls and Sound Prompt. |
+| [Synthesizer](Documentation/images/suite/synth-current.jpg) | Plays built-in patches and creates new timbres with the synth controls and Sound Prompt. |
 | [Pedalboard](Documentation/images/suite/fx.jpg) | Processes external audio and creates effect chains with per-effect wet/dry and strength. |
 
-![HITMAKER MIDI Generator with piano roll and Lock Key](Documentation/images/suite/midi.jpg)
+## Plugin screenshots
+
+[![All 12 HITMAKER plugins](Documentation/images/suite/suite-overview.jpg)](Documentation/Plugin-Gallery.md)
+
+[Open the full-size screenshot gallery](Documentation/Plugin-Gallery.md)
 
 ### Generate and link
 
