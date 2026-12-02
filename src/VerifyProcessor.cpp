@@ -1149,6 +1149,37 @@ int main() {
     if (up==lowOnly || down==highOnly || canceled!=lowOnly ||
         !std::equal(up.begin(),up.begin()+864,lowOnly.begin()) ||
         !std::equal(down.begin(),down.begin()+864,highOnly.begin())) return 239;
+    {
+        std::unique_ptr<juce::AudioProcessor> demo(createHitmakerStudio(103,"HITMAKER Free Demo"));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(demo->createEditor());
+        juce::Button* generate=nullptr;
+        for (auto* component : editor->getChildren()) {
+            if (auto* button=dynamic_cast<juce::Button*>(component); button && button->isVisible()) {
+                const auto label=button->getButtonText();
+                if (label=="GENERATE MELODY") generate=button;
+                if (label.startsWith("EXPORT ") || label.startsWith("DRAG ") || label=="Generate from sample"
+                    || label=="Send context" || label=="Receive context") return 240;
+            }
+        }
+        if (!generate || demo->producesMidi()) return 241;
+        generate->onClick();
+        juce::MemoryBlock state;
+        demo->getStateInformation(state);
+        const auto xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+        int notes=0;
+        for (auto* note=xml->getFirstChildElement();note!=nullptr;note=note->getNextElement()) {
+            if (!note->hasTagName("Note")) continue;
+            if (note->getIntAttribute("role")!=bgp::melody) return 242;
+            ++notes;
+        }
+        if (notes==0) return 243;
+        demo->prepareToPlay(48000,256);
+        juce::AudioBuffer<float> signal(2,256);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(1,60,juce::uint8(96)),0);
+        demo->processBlock(signal,midi);
+        if (signal.getMagnitude(0,256)<0.001f) return 244;
+    }
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";

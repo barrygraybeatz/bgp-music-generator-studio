@@ -1,0 +1,73 @@
+name: Free demo installers
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  demo:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            platform: Windows
+          - runner: macos-15
+            platform: macOS
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Windows x64
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -A x64
+      - name: Configure macOS universal
+        if: runner.os == 'macOS'
+        run: cmake -S . -B build '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_BUILD_TYPE=Release
+      - name: Build and verify
+        run: |
+          cmake --build build --config Release --target HitmakerDemo_VST3 bgp_verify_processor --parallel 3
+          ctest --test-dir build -C Release -R '^processor$' --output-on-failure
+      - name: Package Windows VST3
+        if: runner.os == 'Windows'
+        run: |
+          New-Item -ItemType Directory stage
+          Copy-Item -Recurse 'build/HitmakerDemo_artefacts/Release/VST3/HITMAKER Free Demo.vst3' stage -ErrorAction Stop
+          Copy-Item Documentation/Free-Demo.md stage
+          Compress-Archive -Path stage/* -DestinationPath HITMAKER-Free-Demo-Windows.zip
+      - name: Package macOS VST3 and Audio Unit
+        if: runner.os == 'macOS'
+        run: |
+          cmake --build build --config Release --target HitmakerDemo_AU --parallel 3
+          mkdir stage
+          ditto 'build/HitmakerDemo_artefacts/Release/VST3/HITMAKER Free Demo.vst3' 'stage/HITMAKER Free Demo.vst3'
+          ditto 'build/HitmakerDemo_artefacts/Release/AU/HITMAKER Free Demo.component' 'stage/HITMAKER Free Demo.component'
+          cp Documentation/Free-Demo.md stage/
+          (cd stage && zip -qry ../HITMAKER-Free-Demo-macOS.zip .)
+          unzip -tq HITMAKER-Free-Demo-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKER-Free-Demo-${{ matrix.platform }}
+          path: HITMAKER-Free-Demo-${{ matrix.platform }}.zip
+          if-no-files-found: error
+  publish:
+    needs: demo
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: HITMAKER-Free-Demo-*
+          merge-multiple: true
+      - name: Verify and publish free demo downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for archive in HITMAKER-Free-Demo-*.zip; do unzip -tq "$archive"; done
+          sha256sum HITMAKER-Free-Demo-*.zip > HITMAKER-Free-Demo-SHA256SUMS.txt
+          tag="hitmaker-free-demo-${GITHUB_SHA:0:7}"
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title 'HITMAKER Free Demo' \
+            --notes 'Unsigned Windows x64 and universal macOS demo builds. Try melody generation, playback and piano-roll editing. See Free-Demo.md inside either ZIP.' \
+            HITMAKER-Free-Demo-*.zip HITMAKER-Free-Demo-SHA256SUMS.txt

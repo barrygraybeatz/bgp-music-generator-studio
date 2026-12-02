@@ -15,6 +15,10 @@ A suite of DAW plugins for generating and editing music, plus standalone Studio 
 
 The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, both standalone apps, 200 factory drum kits, and the installation guide. The desktop installers are unsigned QA builds. Commercial signing, notarization, and hands-on DAW verification are pending.
 
+## Free demo
+
+Try melody generation, built-in sounds, playback and piano-roll editing in a separate free plugin. [Demo features and installation instructions](Documentation/Free-Demo.md) · [Free demo downloads](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases?q=HITMAKER+Free+Demo)
+
 ## Install and get started
 
 1. Extract the complete bundle and then extract the desktop ZIP for your operating system.

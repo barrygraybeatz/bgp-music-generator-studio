@@ -24,10 +24,11 @@ constexpr int maxNotes = 2048;
 class Studio final : public AudioProcessor {
 public:
     // Workspace 2 is the shipped MIDI Generator, which opens on tab 11.
-    static constexpr int melodyWorkspace=102;
+    static constexpr int melodyWorkspace=102, demoWorkspace=103;
+    bool isDemo() const { return workspace==demoWorkspace; }
     static constexpr unsigned hybridRoles=bgp::roleBit(bgp::chords)|bgp::roleBit(bgp::melody)|bgp::roleBit(bgp::counter);
     int initialTab() const {
-        if (workspace==melodyWorkspace) return 2;
+        if (workspace==melodyWorkspace || isDemo()) return 2;
         return workspace==2 ? 11 : std::max(0,workspace);
     }
     static constexpr int padOutputs=16;
@@ -44,7 +45,7 @@ public:
     Studio(int tab,const char* name) : AudioProcessor(outputs(tab)), workspace(tab), productName(name) {
         if (workspace<0) pedalboard=std::make_unique<bgp::Pedalboard>(*this);
         if (workspace==1) settings.mask=bgp::roleBit(bgp::chords);
-        if (workspace==melodyWorkspace) settings.mask=bgp::roleBit(bgp::melody);
+        if (workspace==melodyWorkspace || isDemo()) settings.mask=bgp::roleBit(bgp::melody);
         if (workspace==3) settings.mask=hybridRoles;
         if (workspace==4 || workspace==5) settings.mask=bgp::midiRoles;
         if (workspace==6) { settings.mask=bgp::roleBit(bgp::bass); settings.bassVoicing=bgp::automaticGenreBass; }
@@ -1902,7 +1903,7 @@ public:
                     studio.granularKeyboardEnabled.store(true);
                 }
             };
-        } else {
+        } else if (!studio.isDemo()) {
             addAndMakeVisible(linkGroup);
             addAndMakeVisible(sendLink);
             addAndMakeVisible(receiveLink);
@@ -1971,7 +1972,7 @@ public:
         setLookAndFeel(nullptr);
     }
     bool isInterestedInFileDrag(const StringArray& files) override {
-        return (!pedalView || !pedalView->isVisible()) && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
+        return !studio.isDemo() && (!pedalView || !pedalView->isVisible()) && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
             && (File(files[0]).hasFileExtension("wav;aif;aiff") ||
                (usesReferenceSample(activeTab) && File(files[0]).hasFileExtension("mid;midi")));
     }
@@ -1982,6 +1983,7 @@ public:
         sampleDrop.setColour(TextButton::buttonColourId,Colour(0xff171717));
     }
     void filesDropped(const StringArray& files,int x,int y) override {
+        if (studio.isDemo()) return;
         fileDragExit(files);
         if (!isInterestedInFileDrag(files)) return;
         if (activeTab == granularTab) {
@@ -2091,7 +2093,7 @@ public:
         caption(g,genre.getText().toUpperCase()+"   |   "+key.getText()+" "+scale.getText().toUpperCase()
             +"   |   "+(studio.workspace==6 ? bassVoice.getText() : sound.getText()).toUpperCase()+"   |   "+String(int(bars.getValue()))+" BARS",
             {30,956,790,31},17,Justification::centredLeft);
-        caption(g,studio.producesMidi() ? "MIDI OUT" : "V1.0",{1380,956,188,31},17,Justification::centredRight);
+        caption(g,studio.isDemo() ? "FREE DEMO" : studio.producesMidi() ? "MIDI OUT" : "V1.0",{1380,956,188,31},17,Justification::centredRight);
         if (workspace == 1 || workspace == 2) {
             g.addTransform(AffineTransform::scale(1600.0f/getWidth(),1000.0f/getHeight()));
             drawWaveform(g);
@@ -2404,7 +2406,7 @@ private:
     }
     void updatePresets() {
         const bool synthBrowser=isSynthWorkspace();
-        browserLibrary.setVisible(!synthBrowser);
+        browserLibrary.setVisible(!synthBrowser && !studio.isDemo());
         search.setTextToShowWhenEmpty(synthBrowser ? "Search presets..." : "Search sounds...",Colour(0xffada6a0));
         if (synthBrowser) {
             synthBrowserRows.clear();
@@ -2442,7 +2444,7 @@ private:
     unsigned scopeForTab() const {
         if (studio.producesMidi() && (activeTab==4 || activeTab==5))
             return activeTab==4 ? studio.settings.flexMask & bgp::midiRoles : bgp::midiRoles;
-        if (studio.workspace==Studio::melodyWorkspace) return bgp::roleBit(bgp::melody);
+        if (studio.workspace==Studio::melodyWorkspace || studio.isDemo()) return bgp::roleBit(bgp::melody);
         if (studio.workspace==3) return Studio::hybridRoles;
         if (studio.workspace==1) return bgp::roleBit(bgp::chords);
         if (studio.workspace==6) return bgp::roleBit(bgp::bass);
@@ -2558,7 +2560,7 @@ private:
         roll.readOnly=wholeBeat || allTogether;
         for (auto& button : beatSections) button.setVisible(wholeBeat || allTogether);
         for (auto* control : std::initializer_list<Component*>{&sampleDrop,&sampleTempo,&sampleTarget,&sampleGenerate})
-            control->setVisible(usesReferenceSample(tab));
+            control->setVisible(usesReferenceSample(tab) && !studio.isDemo());
         if (usesReferenceSample(tab) && (changed || !stopOnChange)) {
             const int target=tab==6 ? 2 : (tab==8 || tab==9) ? 3 : tab==10 ? 4 : 1;
             sampleTarget.setSelectedId(target,dontSendNotification);
@@ -2587,17 +2589,17 @@ private:
             midiGenerator.setVisible(studio.workspace!=11 && studio.workspace!=2);
         }
         if (studio.workspace==1 && tab==1) generate.setButtonText("GENERATE CHORDS");
-        if (studio.workspace==Studio::melodyWorkspace) generate.setButtonText("GENERATE MELODY");
+        if (studio.workspace==Studio::melodyWorkspace || studio.isDemo()) generate.setButtonText("GENERATE MELODY");
         if (studio.workspace==3) generate.setButtonText("GENERATE HYBRID");
         if (studio.workspace==6) syncBassTab();
         if (studio.workspace==11) {
             regenerate.setButtonText("REGEN ARP");
             variation.setVisible(false);
         }
-        wave.setVisible(!studio.producesMidi());
-        dragAudio.setVisible(!studio.producesMidi());
-        dragMidi.setVisible(tab!=19 && tab!=granularTab);
-        midi.setVisible(tab!=19 && tab!=granularTab);
+        wave.setVisible(!studio.producesMidi() && !studio.isDemo());
+        dragAudio.setVisible(!studio.producesMidi() && !studio.isDemo());
+        dragMidi.setVisible(tab!=19 && tab!=granularTab && !studio.isDemo());
+        midi.setVisible(tab!=19 && tab!=granularTab && !studio.isDemo());
         if (tab == 13) {
             generate.setButtonText("MIX THAT HIT");
             generate.setTooltip("Mixer workspace");
@@ -3314,7 +3316,7 @@ private:
     }
 
     void syncSettings() {
-        if (studio.workspace>=0) linkGroup.setSelectedId(studio.linkGroup,dontSendNotification);
+        if (studio.workspace>=0 && !studio.isDemo()) linkGroup.setSelectedId(studio.linkGroup,dontSendNotification);
         if (studio.workspace==6) syncBassTab();
         hostSync.setToggleState(studio.hostSync.load(),dontSendNotification);
         genre.setSelectedId(studio.settings.genre + 1,dontSendNotification);
@@ -3389,6 +3391,7 @@ private:
         return selected;
     }
     bool writeExport(const File& file,bool audio) {
+        if (studio.isDemo()) return false;
         if (activeTab==19 && audio) {
             const auto [source,bank]=studio.currentChops();
             if (bank.count<=0) return false;
