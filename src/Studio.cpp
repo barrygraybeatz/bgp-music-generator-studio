@@ -23,6 +23,13 @@ constexpr int maxNotes = 2048;
 
 class Studio final : public AudioProcessor {
 public:
+    // Workspace 2 is the shipped MIDI Generator, which opens on tab 11.
+    static constexpr int melodyWorkspace=102;
+    static constexpr unsigned hybridRoles=bgp::roleBit(bgp::chords)|bgp::roleBit(bgp::melody)|bgp::roleBit(bgp::counter);
+    int initialTab() const {
+        if (workspace==melodyWorkspace) return 2;
+        return workspace==2 ? 11 : std::max(0,workspace);
+    }
     static constexpr int padOutputs=16;
     static constexpr int mixerTracks=bgp::tracks+padOutputs;
     std::array<std::atomic<float>,bgp::masterChannel+1> mixerPeaks{};
@@ -37,6 +44,9 @@ public:
     Studio(int tab,const char* name) : AudioProcessor(outputs(tab)), workspace(tab), productName(name) {
         if (workspace<0) pedalboard=std::make_unique<bgp::Pedalboard>(*this);
         if (workspace==1) settings.mask=bgp::roleBit(bgp::chords);
+        if (workspace==melodyWorkspace) settings.mask=bgp::roleBit(bgp::melody);
+        if (workspace==3) settings.mask=hybridRoles;
+        if (workspace==4 || workspace==5) settings.mask=bgp::midiRoles;
         if (workspace==6) { settings.mask=bgp::roleBit(bgp::bass); settings.bassVoicing=bgp::automaticGenreBass; }
         if (workspace==8) settings.mask=bgp::roleBit(bgp::drums);
         if (workspace==11) settings.mask=bgp::roleBit(bgp::melody);
@@ -131,7 +141,7 @@ public:
 
     const String getName() const override { return productName; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return workspace==1 || workspace==2; }
+    bool producesMidi() const override { return (workspace>=1 && workspace<=5) || workspace==melodyWorkspace; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 8.0; }
     int getNumPrograms() override { return 1; }
@@ -1890,7 +1900,7 @@ public:
             };
             syncBassTab();
         }
-        selectTab(studio.workspace==2 ? 11 : std::max(0,studio.workspace),false);
+        selectTab(studio.initialTab(),false);
     }
     ~Editor() override {
         synthKeys.allNotesOff(0);
@@ -2083,7 +2093,7 @@ public:
                 put(eightOhEightTab,423,251,170,31);
                 put(bassSlideMode,607,251,176,31);
                 put(bassSlideTime,794,251,193,31);
-            } else putTabs({studio.workspace});
+            } else putTabs({studio.initialTab()});
         }
         put(chordMode,370,470,188,28);
         put(chordType,701,470,208,28);
@@ -2370,8 +2380,10 @@ private:
         }
     }
     unsigned scopeForTab() const {
-        if (studio.workspace==2 && (activeTab==4 || activeTab==5))
+        if (studio.producesMidi() && (activeTab==4 || activeTab==5))
             return activeTab==4 ? studio.settings.flexMask & bgp::midiRoles : bgp::midiRoles;
+        if (studio.workspace==Studio::melodyWorkspace) return bgp::roleBit(bgp::melody);
+        if (studio.workspace==3) return Studio::hybridRoles;
         if (studio.workspace==1) return bgp::roleBit(bgp::chords);
         if (studio.workspace==6) return bgp::roleBit(bgp::bass);
         if (studio.workspace==11) return bgp::roleBit(bgp::melody);
@@ -2438,7 +2450,7 @@ private:
     static bool usesReferenceSample(int tab) { return tab==0 || tab==1 || tab==2 || tab==3 || tab==4 || tab==6 || tab==8 || tab==9 || tab==10 || tab==11; }
 
     void selectTab(int tab,bool stopOnChange=true) {
-        if (studio.workspace>=0 && tab!=studio.workspace &&
+        if (studio.workspace>=0 && tab!=studio.initialTab() &&
             !(studio.workspace==2 && (tab==11 || tab==3 || tab==4 || tab==5)) &&
             !(studio.workspace==8 && (tab==9 || tab==10 || tab==12)) &&
             !(studio.workspace==17 && tab==soundPromptTab)) return;
@@ -2460,7 +2472,7 @@ private:
         {
             nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==(tab==soundPromptTab ? 17 : activeTab) ? 0xff790c09 : 0xff171717));
             if (studio.workspace>=0)
-                nav[size_t(i)].setVisible((i==studio.workspace && studio.workspace!=2 && studio.workspace!=6) ||
+                nav[size_t(i)].setVisible((i==studio.initialTab() && studio.workspace!=2 && studio.workspace!=6) ||
                     (studio.workspace==2 && (i==11 || i==3 || i==4 || i==5)) ||
                     (studio.workspace==8 && (i==9 || i==10 || i==12)));
         }
@@ -2512,6 +2524,8 @@ private:
             midiGenerator.setVisible(studio.workspace!=11 && studio.workspace!=2);
         }
         if (studio.workspace==1 && tab==1) generate.setButtonText("GENERATE CHORDS");
+        if (studio.workspace==Studio::melodyWorkspace) generate.setButtonText("GENERATE MELODY");
+        if (studio.workspace==3) generate.setButtonText("GENERATE HYBRID");
         if (studio.workspace==6) syncBassTab();
         if (studio.workspace==11) {
             regenerate.setButtonText("REGEN ARP");
@@ -2573,10 +2587,11 @@ private:
             flexParts[size_t(role)].setToggleState((mask & bgp::roleBit(role))!=0,dontSendNotification);
         if (activeTab==4) {
             stopPlayback();
-            roll.shownRoles=mask;
-            generate.setEnabled(mask!=0);
-            regenerate.setEnabled(mask!=0);
-            variation.setEnabled(mask!=0);
+            const auto available=scopeForTab();
+            roll.shownRoles=available;
+            generate.setEnabled(available!=0);
+            regenerate.setEnabled(available!=0);
+            variation.setEnabled(available!=0);
             roll.repaint();
         }
     }
@@ -2912,7 +2927,8 @@ private:
     }
     void setWorkspace(int page) {
         workspace = page;
-        for (auto& part : flexParts) part.setVisible(activeTab==4);
+        for (size_t role=0;role<flexParts.size();++role)
+            flexParts[role].setVisible(activeTab==4 && (!studio.producesMidi() || (bgp::midiRoles & bgp::roleBit(int(role)))!=0));
         for (auto* component : std::initializer_list<Component*>{&primaryStyle,&secondaryStyle,&styleBlend})
             component->setVisible(activeTab==5);
         for (auto& note : theoryKeys) note.setVisible(page==7);

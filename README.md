@@ -1,6 +1,6 @@
 # HITMAKER Music Generator Suite
 
-Eight plugins for generating and editing music inside your DAW, plus standalone Studio and Pedalboard apps.
+A suite of DAW plugins for generating and editing music, plus standalone Studio and Pedalboard apps.
 
 ## Download the latest verified desktop bundle
 
@@ -28,6 +28,19 @@ The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, both 
 ### Genre sounds and reference workflow
 
 Choose from 200 synthesized drum kits across 40 genres, with 16 sounds per kit. Bassline 808 and Synthesizer share 80 genre-specific low-end presets. In Studio, drop a WAV, AIFF or MIDI reference at the bottom to generate a melody, bassline, drum pattern or percussion part. The bottom **Drag MIDI** and **Drag Audio** bars export the available formats for each workspace.
+
+## Dedicated MIDI generators
+
+The updated source adds four independent DAW plugins with their own entries and project state. They send MIDI to a routed instrument such as HITMAKER Synthesizer, and support MIDI export. The verified download above will be updated when the new installers pass CI.
+
+| Plugin | What it generates |
+|---|---|
+| [Melody Generator](Documentation/images/suite/melody.jpg) | An editable melody in the selected key and scale. |
+| [Hybrid Generator](Documentation/images/suite/hybrid.jpg) | Chords, melody and counter-melody in one coordinated pattern. |
+| [Flex Generator](Documentation/images/suite/flex.jpg) | Any combination of chords, melody, counter-melody and bass lanes. |
+| [Type Beat Generator](Documentation/images/suite/type-beat.jpg) | MIDI patterns based on a blend of two style presets. |
+
+Chords and Arp already have separate entries. The original MIDI Generator remains available for existing projects.
 
 ## Meet the suite
 

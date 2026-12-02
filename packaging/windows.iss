@@ -21,6 +21,10 @@ Source: "..\build\HitmakerPedalboard_artefacts\Release\Standalone\HITMAKER Pedal
 Source: "..\build\HitmakerPedalboard_artefacts\Release\VST3\HITMAKER Pedalboard.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Pedalboard.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 Source: "..\build\HitmakerMidi_artefacts\Release\VST3\HITMAKER MIDI Generator.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER MIDI Generator.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build\HitmakerMelody_artefacts\Release\VST3\HITMAKER Melody Generator.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Melody Generator.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build\HitmakerHybrid_artefacts\Release\VST3\HITMAKER Hybrid Generator.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Hybrid Generator.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build\HitmakerFlex_artefacts\Release\VST3\HITMAKER Flex Generator.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Flex Generator.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build\HitmakerTypeBeat_artefacts\Release\VST3\HITMAKER Type Beat Generator.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Type Beat Generator.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build\HitmakerChords_artefacts\Release\VST3\HITMAKER Chords.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Chords.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build\HitmakerArp_artefacts\Release\VST3\HITMAKER Arp.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Arp.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build\HitmakerBass_artefacts\Release\VST3\HITMAKER Bassline 808.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Bassline 808.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs

@@ -1082,6 +1082,46 @@ int main() {
                 restoredLock=control->getToggleState();
         if (!restoredLock) return 227;
     }
+    struct MidiModule { int workspace; const char* command; unsigned roles; };
+    const MidiModule midiModules[]{
+        {102,"GENERATE MELODY",bgp::roleBit(bgp::melody)},
+        {3,"GENERATE HYBRID",bgp::roleBit(bgp::chords)|bgp::roleBit(bgp::melody)|bgp::roleBit(bgp::counter)},
+        {4,"GENERATE FLEX",bgp::midiRoles},
+        {5,"GENERATE TYPE BEAT",bgp::midiRoles}
+    };
+    for (const auto& module : midiModules) {
+        std::unique_ptr<juce::AudioProcessor> generator(createHitmakerStudio(module.workspace,"MIDI module test"));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(generator->createEditor());
+        juce::Button *generate=nullptr,*play=nullptr;
+        for (auto* item : editor->getChildren()) {
+            if (auto* button=dynamic_cast<juce::Button*>(item); button && button->isVisible()) {
+                if (button->getButtonText()==module.command) generate=button;
+                if (button->getButtonText()=="Play") play=button;
+                if (button->getButtonText()=="DRAG AUDIO") return 233;
+            }
+        }
+        if (!generator->producesMidi() || !generate || !generate->isEnabled() || !play) return 234;
+        generate->onClick();
+        juce::MemoryBlock state;
+        generator->getStateInformation(state);
+        auto xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+        unsigned roles=0;
+        for (auto* note=xml->getFirstChildElement();note!=nullptr;note=note->getNextElement())
+            if (note->hasTagName("Note")) roles|=bgp::roleBit(note->getIntAttribute("role"));
+        if (roles==0 || (roles & ~module.roles)!=0) return 235;
+        if (module.workspace==102 && roles!=bgp::roleBit(bgp::melody)) return 236;
+        generator->prepareToPlay(48000,256);
+        play->onClick();
+        juce::AudioBuffer<float> signal(2,256);
+        bool emittedNote=false;
+        for (int block=0;block<128 && !emittedNote;++block) {
+            juce::MidiBuffer midi;
+            generator->processBlock(signal,midi);
+            if (signal.getMagnitude(0,256)!=0.0f) return 237;
+            for (const auto event : midi) emittedNote|=event.getMessage().isNoteOn();
+        }
+        if (!emittedNote) return 238;
+    }
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";
