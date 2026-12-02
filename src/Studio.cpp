@@ -3191,7 +3191,7 @@ private:
             showPromptPatch();
         } else if (s.synthPatch.enabled) {
             auto& patch=s.synthPatch;
-            patch.values[bgp::SynthPatch::waveB]=(patch.values[bgp::SynthPatch::waveB]+1)%4;
+            patch.values[bgp::SynthPatch::waveB]=(patch.values[bgp::SynthPatch::waveB]+1)%bgp::SynthPatch::shapeCount;
             patch.values[bgp::SynthPatch::detune]=(patch.values[bgp::SynthPatch::detune]+63)%101-50;
             patch.values[bgp::SynthPatch::cutoff]=28+(patch.values[bgp::SynthPatch::cutoff]+17)%73;
             synthDesigner.sync(patch);

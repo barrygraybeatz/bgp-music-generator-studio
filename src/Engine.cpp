@@ -714,9 +714,9 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
 double renderVoice(const Settings& s,int role,int pitch,double age,double release,double velocity,double rate) {
     const auto& patch=s.promptPatch;
     if (role==synth && patch.active()) {
-        const auto first=voice(role,pitch,age,release,velocity,s.genre,patch.first,patch.variation);
+        const auto first=voice(role,pitch,age,release,velocity,s.genre,patch.first,patch.variation,nullptr,rate);
         if (patch.second<0) return first;
-        const auto second=voice(role,pitch,age,release,velocity,s.genre,patch.second,patch.variation);
+        const auto second=voice(role,pitch,age,release,velocity,s.genre,patch.second,patch.variation,nullptr,rate);
         return first+(second-first)*(patch.blend*0.01);
     }
     if (role==bass && s.bassVoicing>=0 && s.bassVoicing<4) {

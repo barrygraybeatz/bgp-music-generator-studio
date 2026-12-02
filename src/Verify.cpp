@@ -147,6 +147,27 @@ int main(int argc, char** argv) {
         if (difference<1.0) return 17;
     }
     std::cout << "Independent drum and percussion seed variation verified\n";
+    for (const int shape : {SynthPatch::supersaw,SynthPatch::fm,SynthPatch::wavetable}) {
+        SynthPatch patch;
+        patch.enabled=true;
+        patch.values[SynthPatch::waveA]=shape;
+        patch.values[SynthPatch::blend]=0;
+        auto plain=patch;
+        plain.values[SynthPatch::waveA]=SynthPatch::sine;
+        for (double rate : {44100.0,48000.0,96000.0}) {
+            double energy=0,difference=0;
+            for (int i=1;i<4096;++i) {
+                const auto age=i/rate;
+                const auto wet=patch.render(440,age,0,.85,rate);
+                const auto dry=plain.render(440,age,0,.85,rate);
+                const auto high=patch.render(12000,age,0,.85,rate);
+                if (!std::isfinite(wet) || !std::isfinite(high) || std::abs(wet)>1 || std::abs(high)>1) return 31;
+                energy+=wet*wet;
+                difference+=std::abs(wet-dry);
+            }
+            if (energy<.01 || difference<.05) return 32;
+        }
+    }
     std::array<int,synthCategoryNames.size()> categories{};
     for (int patch=0;patch<int(synthPresetNames.size());++patch) {
         ++categories[size_t(synthPresetCategory(patch))];

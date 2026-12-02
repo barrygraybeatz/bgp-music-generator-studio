@@ -25,6 +25,10 @@ the selected key and still get new progressions. Variation and Regen
 MIDI keep the current key. Arp From Chords follows the progression,
 and Bassline 808 uses the received Suite Link harmony when available.
 
+Each Synth Designer oscillator offers Sine, Saw, Triangle, Square,
+Supersaw, FM, and Morph Wavetable. Enable the custom patch to play
+those oscillators with the envelope and three LFOs.
+
 In Synthesizer, Generate Synth and Regenerate Sound change the timbre
 of the current sound. Each press of Generate Sound with the same
 sound prompt creates a new variation of the requested instruments.

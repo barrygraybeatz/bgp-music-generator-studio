@@ -18,9 +18,11 @@ public:
             "Wave A", "Wave B", "A/B Blend", "B Detune", "Cutoff", "Attack", "Decay",
             "Sustain", "Release", "Rate", "Depth", "Destination", "Wave C", "C Blend",
             "C Detune", "Rate", "Depth", "Destination", "Rate", "Depth", "Destination"};
+        StringArray oscillatorShapes;
+        for (auto* shape : SynthPatch::shapeNames) oscillatorShapes.add(shape);
         for (size_t slot=0;slot<SynthPatch::waveControls.size();++slot) {
             configureMenu(waveMenus[slot],SynthPatch::waveControls[slot],names[SynthPatch::waveControls[slot]],
-                          {"Sine","Saw","Triangle","Square"});
+                          oscillatorShapes);
             configureMenu(lfoMenus[slot],SynthPatch::targetControls[slot],"LFO "+String(int(slot)+1)+" Destination",
                           {"Amplitude","Cutoff"});
         }
