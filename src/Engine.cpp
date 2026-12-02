@@ -426,6 +426,7 @@ int synthPresetCategory(int preset) {
     constexpr int originalCategories[]{keys,keys,textures,textures,textures,textures,brass,textures,strings,keys,bassPreset,textures};
     if (preset<0 || preset>=int(synthPresetNames.size())) return textures;
     if (preset<12) return originalCategories[preset];
+    if (preset>=tapePresetStart) return 13;
     if (preset>=genreBassStart) return preset>=genre808Start ? eightOhEight : bassPreset;
     if (preset>=firstPadPreset) return preset<firstSequencePreset ? 10 : preset<initPreset ? 11 : 12;
     return int(std::upper_bound(extendedStart.begin(),extendedStart.end(),preset)-extendedStart.begin())-1;
@@ -442,6 +443,61 @@ int genreSynthPreset(int genre) {
         19,59,62,94,91,69,61,65,20,83,49,64,34,51,56,54,48,79,13,37
     };
     return defaults[std::clamp(genre,0,39)];
+}
+namespace {
+struct TapePreset {
+    double attack,decay,sustain,brightness,wow,flutter,hiss,drive,wear,delay,echo,ratio;
+};
+constexpr TapePreset tapePresets[]{
+    {.009,3.7,.30,.24,.55,.08,.022,.52,.05,.145,.17,1.0},
+    {.012,1.8,.43,.52,.39,.18,.014,.65,.09,.183,.20,1.5},
+    {.29,.6,.82,.35,.75,.22,.025,.74,.10,.231,.30,1.0},
+    {.16,.9,.69,.29,1.32,.33,.040,.60,.23,.195,.26,.5},
+    {.004,8.5,.10,.38,.29,.14,.018,.42,.09,.116,.23,1.0},
+    {.006,4.8,.16,.85,.46,.12,.013,.30,.07,.167,.33,2.0},
+    {.019,2.9,.33,.58,.37,.24,.027,.45,.12,.208,.41,2.0},
+    {.34,1.2,.61,.21,1.08,.29,.032,.70,.18,.262,.37,.5},
+};
+static_assert(tapePresetStart+sizeof(tapePresets)/sizeof(tapePresets[0])==synthPresetNames.size());
+constexpr double tapeRelease=.095;
+
+double tapeVoice(int patch,double frequency,double age,double release,double velocity,int variation,double rate) {
+    constexpr double tau=6.283185307179586;
+    const auto& p=tapePresets[patch-tapePresetStart];
+    const auto sourceRelease=[&](double offset) {
+        return std::max(0.0,1.0-std::max(0.0,release-offset)/tapeRelease);
+    };
+    const auto layer=[&](double at,double ratio,double phaseOffset) {
+        const auto hz=frequency*ratio;
+        if (hz>=rate*.46) return 0.0;
+        const auto phase=tau*hz*at+phaseOffset+
+            p.wow*std::sin(tau*(.43+variation*.018)*at)+p.flutter*std::sin(tau*6.7*at);
+        const auto brightness=p.brightness*(.45+.55*velocity)*(.45+.55*std::exp(-3*at));
+        const auto partial=[&](int harmonic) { return hz*harmonic<rate*.46 ? std::sin(harmonic*phase) : 0.0; };
+        const double sound=.75*std::sin(phase)+brightness*(.43*partial(2)-.25*partial(3)+.14*partial(5));
+        const auto dropout=.5+.5*std::sin(tau*2.43*at);
+        const auto squared=dropout*dropout;
+        const auto fourth=squared*squared;
+        const auto wear=1-p.wear*fourth*fourth;
+        const auto envelope=std::min(1.0,at/p.attack)*(p.sustain+(1-p.sustain)*std::exp(-p.decay*at));
+        return envelope*wear*sound*(1+p.drive)/(1+p.drive*std::abs(sound));
+    };
+    const auto dry=sourceRelease(0);
+    const auto clock=uint64_t(age*rate);
+    auto noise=uint32_t(clock)^uint32_t(patch*7919);
+    noise^=noise<<13; noise^=noise>>17; noise^=noise<<5;
+    const auto hiss=(double(noise&65535)/32767.5-1)*p.hiss*std::min(1.0,age/p.attack);
+    double sample=dry*(layer(age,1,0)+hiss);
+    for (int tap=1;tap<=2;++tap) {
+        const auto delay=p.delay*tap;
+        const auto gain=sourceRelease(delay);
+        if (age<=delay || gain<=0) continue;
+        const auto at=age-delay;
+        const auto grain=.62+.38*std::cos(tau*(12.0+3*tap)*at);
+        sample+=gain*(p.echo/tap)*grain*layer(at,p.ratio,.3*tap);
+    }
+    return .085*velocity*sample;
+}
 }
 double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre, int sound, int variation, const SynthPatch* designer,double sampleRate,double phaseAge) {
     constexpr double tau = 6.283185307179586;
@@ -497,6 +553,8 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
     if (designer && designer->enabled)
         return designer->render(frequencies[pitch], age, releaseAge, velocity, sampleRate);
     const int patch = role == bass ? 1 : sound >= 0 ? sound : genreSound(genre);
+    if (role==synth && patch>=tapePresetStart && patch<int(synthPresetNames.size()))
+        return tapeVoice(patch,frequencies[pitch],age,releaseAge,velocity,variation,sampleRate);
     const double phase = tau * frequencies[pitch] * (phaseAge>=0 ? phaseAge : age);
     const auto fundamental = std::sin(phase);
     double sample = fundamental;
@@ -642,7 +700,7 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
         sample=std::sin(phase+(0.35+0.19*color)*std::exp(-8*age)*std::sin((2+color%3)*phase));
         envelope*=std::exp(-(2.0+0.7*color)*age);
     }
-    if (role==synth && patch>=genreBassStart && patch<int(synthPresetNames.size())) {
+    if (role==synth && patch>=genreBassStart && patch<tapePresetStart) {
         const bool sub=patch>=genre808Start;
         const int style=patch-(sub ? genre808Start : genreBassStart);
         // Played/plucked, rounded, driven and detuned low-end articulations.
@@ -831,11 +889,25 @@ double renderVoice(const Settings& s,int role,int pitch,double age,double releas
     return voice(role,pitch,age,release,velocity,s.genre,preset,s.synthVariation,&s.synthPatch,rate);
 }
 
+double renderVoiceTail(const Settings& s,int role,double fallback) {
+    if (role==synth) {
+        const auto tail=[&](int patch) {
+            return patch>=tapePresetStart && patch<int(synthPresetNames.size())
+                ? 2*tapePresets[patch-tapePresetStart].delay+tapeRelease : fallback;
+        };
+        if (s.promptPatch.active()) return std::max(tail(s.promptPatch.first),tail(s.promptPatch.second));
+        if (!s.synthPatch.enabled) return tail(s.synthSound);
+    }
+    if (!rhythmic(role) && s.synthPatch.enabled) return s.synthPatch.tail();
+    return fallback;
+}
+
 bool exportWave(const std::filesystem::path& path, const Settings& s, const Pattern& pattern, const Kit* kit, float masterGain) {
     if (!validPattern(s, pattern)) return false;
     constexpr int rate = 44100;
     const double step = rate * 15.0 / s.tempo;
-    int frames = int(step * s.bars * 16) + int(rate * (s.synthPatch.enabled ? std::max(0.25,s.synthPatch.tail()) : 0.25));
+    const auto tail=std::max(renderVoiceTail(s,synth,0.25),renderVoiceTail(s,melody,0.25));
+    int frames = int(step * s.bars * 16) + int(rate * std::max(0.25,tail));
     if (s.synthRack.wet[SynthRackSettings::delay] || s.synthRack.wet[SynthRackSettings::reverb]) frames+=2*rate;
     if (kit) for (auto n : pattern) if (rhythmic(n.role))
         if (const auto* sample = n.role==drums && s.drumSound!=0 ? nullptr : kit->forNote(n.pitch))
@@ -873,7 +945,7 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
         const int start=int(note.startTick()*step/ticksPerStep);
         const double held=note.durationTicks()*step/(ticksPerStep*rate);
         const double duration=sample ? sample->mono.size()/sample->rate
-            : held+(!rhythmic(note.role) && s.synthPatch.enabled ? s.synthPatch.tail() : 0.21);
+            : held+renderVoiceTail(s,note.role,0.21);
         ordered.push_back({note,start,start+int(duration*rate)+1,channel,held,sample});
     }
     std::stable_sort(ordered.begin(),ordered.end(),[](const auto& a,const auto& b) { return a.start<b.start; });

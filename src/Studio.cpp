@@ -230,8 +230,7 @@ public:
         chopStop = stopped;
         if (chopMode && requestedChop >= 0) startChop(requestedChop, 1.0f);
         const auto voiceTail = [this](int role, double fallback) {
-            return activeSettings.synthPatch.enabled && !bgp::rhythmic(role) && !(role==bgp::synth && activeSettings.promptPatch.active())
-                ? activeSettings.synthPatch.tail() : fallback;
+            return bgp::renderVoiceTail(activeSettings,role,fallback);
         };
         const bool externalKeys= !chopMode && (scope & (bgp::midiRoles|bgp::roleBit(bgp::synth)))!=0;
         const int keyboardRole=workspace==6 ? bgp::bass : workspace==1 ? bgp::chords

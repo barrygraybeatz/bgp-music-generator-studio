@@ -84,8 +84,8 @@ extern const std::array<std::vector<int>, 28> scales;
 extern const std::array<const char*, 40> genreNames;
 int genreTempo(int genre);
 int genreSound(int genre);
-inline constexpr int genreBassStart=115,genre808Start=155,bassChoiceCount=84,automaticGenreBass=-2;
-inline constexpr std::array<const char*,195> synthPresetNames{
+inline constexpr int genreBassStart=115,genre808Start=155,tapePresetStart=195,bassChoiceCount=84,automaticGenreBass=-2;
+inline constexpr std::array<const char*,203> synthPresetNames{
     "Warm Keys", "Dark Keys", "Vintage Organ", "Wide Pad", "Glass Bell",
     "Soft Pluck", "Brass Lead", "Hollow Reed", "Slow Strings", "Electric Keys",
     "Sub Pulse", "Metallic Hit", "Studio Grand", "Felt Upright", "Bright Concert",
@@ -131,9 +131,11 @@ inline constexpr std::array<const char*,195> synthPresetNames{
     "Lo-Fi Soft Clip 808","Jazz Tucked 808","Blues Thump 808","Funk Accent 808",
     "Disco Pulse 808","Rock Attack 808","Metal Transient 808","Punk Short 808",
     "Country Low Thud 808","Folk Soft 808","Classical Low Accent 808","Cinematic Impact 808",
+    "Dust Felt Keys","Mothlight EP","Oxide Chord Pad","Violet Cassette",
+    "Pocket Tape Pluck","Flicker Bell","Silver Grain Keys","Half-Speed Haze",
 };
-inline constexpr std::array<const char*,13> synthCategoryNames{
-    "Pianos","Keys","Strings","Brass","Guitars","Basses","808s","Woodwinds and Flutes","Synth Leads","Organs, Bells and Plucks","Pads and Atmospheres","Arpeggios and Sequences","Init"
+inline constexpr std::array<const char*,14> synthCategoryNames{
+    "Pianos","Keys","Strings","Brass","Guitars","Basses","808s","Woodwinds and Flutes","Synth Leads","Organs, Bells and Plucks","Pads and Atmospheres","Arpeggios and Sequences","Init","Tape and Grain"
 };
 int synthPresetCategory(int preset);
 int genreSynthPreset(int genre);
@@ -165,5 +167,6 @@ Mix mixFor(const Settings&);
 bool exportMidi(const std::filesystem::path&, const Settings&, const Pattern&);
 bool exportWave(const std::filesystem::path&, const Settings&, const Pattern&, const Kit* = nullptr, float masterGain = 1.0f);
 double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre = 0, int sound = -1, int variation = 0, const SynthPatch* designer = nullptr, double sampleRate = 44100,double phaseAge = -1);
+double renderVoiceTail(const Settings&,int role,double fallback);
 double renderVoice(const Settings& settings,int role,int pitch,double age,double release,double velocity,double rate,int slideFrom=-1);
 }

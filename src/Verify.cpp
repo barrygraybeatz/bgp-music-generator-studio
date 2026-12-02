@@ -184,7 +184,21 @@ int main(int argc, char** argv) {
     }
     for (size_t i=0;i<9;++i)
         if (categories[i]!=(i==5 || i==6 ? 50 : 10)) return 12;
-    if (categories[10]!=10 || categories[11]!=8 || categories[12]!=1) return 14;
+    if (categories[10]!=10 || categories[11]!=8 || categories[12]!=1 || categories[13]!=8) return 14;
+    for (int patch=tapePresetStart;patch<int(synthPresetNames.size());++patch) {
+        Settings tape;
+        tape.synthSound=patch;
+        const auto tail=renderVoiceTail(tape,synth,0.0625);
+        if (tail<=.25) return 44;
+        double energy=0.0;
+        for (int i=0;i<1024;++i) {
+            const auto time=.2+i/48000.0;
+            const auto sample=renderVoice(tape,synth,60,.45+time,time,.8,48000);
+            if (!std::isfinite(sample) || std::abs(sample)>.2) return 45;
+            energy+=sample*sample;
+        }
+        if (energy<.0001 || renderVoice(tape,synth,60,1+tail,tail+.01,.8,48000)!=0.0) return 46;
+    }
     for (int patch=106;patch<114;++patch) {
         Settings sequence;
         sequence.synthSound=patch;

@@ -29,6 +29,10 @@ The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, both 
 
 Choose from 200 synthesized drum kits across 40 genres, with 16 sounds per kit. Bassline 808 and Synthesizer share 80 genre-specific low-end presets. In Studio, drop a WAV, AIFF or MIDI reference at the bottom to generate a melody, bassline, drum pattern or percussion part. The bottom **Drag MIDI** and **Drag Audio** bars export the available formats for each workspace.
 
+## Tape and Grain synth presets
+
+Open HITMAKER Synthesizer and search for **Tape and Grain**. The bank contains eight original sounds, including Dust Felt Keys, Oxide Chord Pad, Violet Cassette, Silver Grain Keys, and Half-Speed Haze. Play a sustained chord and release it to hear the pitched, grain-like repeats. Each patch uses its own pitch drift, wear, saturation, and echo settings.
+
 ## Dedicated MIDI generators
 
 The updated source adds four independent DAW plugins with their own entries and project state. They send MIDI to a routed instrument such as HITMAKER Synthesizer, and support MIDI export. The verified download above will be updated when the new installers pass CI.
