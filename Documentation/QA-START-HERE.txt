@@ -17,7 +17,19 @@ source and Receive context on the destination. Then generate from
 chords in Arp or generate a new pattern in Bassline 808. This is a local
 snapshot. DAW MIDI connections and host transport remain separate.
 
-HITMAKER MIDI GENERATOR STUDIO
+GENERATE AND LOCK KEY
+
+Fresh Generate commands for MIDI, Chords and other melodic generators
+move to a different key with Lock Key off. Turn on Lock Key to keep
+the selected key and still get new progressions. Variation and Regen
+MIDI keep the current key. Arp From Chords follows the progression,
+and Bassline 808 uses the received Suite Link harmony when available.
+
+In Synthesizer, Generate Synth and Regenerate Sound change the timbre
+of the current sound. Each press of Generate Sound with the same
+sound prompt creates a new variation of the requested instruments.
+
+HITMAKER MUSIC GENERATOR SUITE
 Windows + macOS + Factory Sound Library
 QA tester bundle
 
@@ -27,7 +39,7 @@ QA tester bundle
 2. WINDOWS 10/11 (64-bit)
    Run BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe.
    Restart your DAW. In FL Studio, open Options > Manage plugins and click
-   Find installed plugins. Add HITMAKER MIDI Generator Studio as an instrument.
+   Find installed plugins. Add the specific HITMAKER plugin you want from the scanned list.
    Outside a DAW, open the installed standalone app or the included
    BGP_Music_Generator_Studio.exe. Pick an audio output if prompted.
 

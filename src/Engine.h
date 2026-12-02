@@ -34,6 +34,7 @@ struct PromptPatch {
     bool active() const { return first>=0; }
 };
 struct Settings {
+    bool keyLocked=false;
     int key = 0, scale = 0, bars = 4, tempo = 96, density = 55, genre = 0;
     int complexity = -1, octave = 4, velocity = 100, length = 100, sound = -1;
     int swing = 0, groove = 0, humanize = 0, randomness = 0;
@@ -74,7 +75,7 @@ inline std::array<double,2> padOutputBalance(const Settings& s,int index) {
 using Pattern = std::vector<Note>;
 void fitBassToChords(Pattern& bass,const Pattern& chords);
 enum class ArpDirection { up, down, bounce };
-Pattern makeArpeggio(const Settings&,const Pattern&,ArpDirection,int spacingTicks);
+Pattern makeArpeggio(const Settings&,const Pattern&,ArpDirection,int spacingTicks,int startTone=0);
 extern const std::array<const char*, 28> scaleNames;
 extern const std::array<std::vector<int>, 28> scales;
 extern const std::array<const char*, 40> genreNames;

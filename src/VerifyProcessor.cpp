@@ -902,6 +902,13 @@ int main() {
     patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
     if (!patch || patch->getIntAttribute("promptFirst")!=requested.first ||
         patch->getIntAttribute("promptSecond")!=requested.second) return 203;
+    const int promptVariation=patch->getIntAttribute("promptVariation");
+    if (!click("GENERATE SOUND")) return 222;
+    plugin->getStateInformation(state);
+    patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!patch || patch->getIntAttribute("promptVariation")==promptVariation ||
+        patch->getIntAttribute("promptFirst")!=requested.first || patch->getIntAttribute("promptSecond")!=requested.second)
+        return 223;
     if (!click("MIXER")) return 204;
     juce::Viewport* console=nullptr;
     for (auto* control : editor->getChildren())
@@ -1008,6 +1015,52 @@ int main() {
         bgp::Pattern bass{{0,4,36,96,bgp::bass}};
         bgp::fitBassToChords(bass,context->chords);
         if (bass.front().pitch!=41) return 221;
+    }
+    for (const auto workspace : {1,2}) {
+        std::unique_ptr<juce::AudioProcessor> generator(createHitmakerStudio(workspace,"Generator test"));
+        std::unique_ptr<juce::AudioProcessorEditor> interface(generator->createEditor());
+        juce::Button* generate=nullptr;
+        juce::ToggleButton* keyLock=nullptr;
+        for (auto* item : interface->getChildren()) {
+            if (auto* button=dynamic_cast<juce::Button*>(item)) {
+                if (button->getButtonText()==(workspace==1 ? "GENERATE CHORDS" : "GENERATE MIDI")) generate=button;
+                if (button->getButtonText()=="Lock Key") keyLock=dynamic_cast<juce::ToggleButton*>(button);
+            }
+        }
+        if (!generate || !keyLock || keyLock->getToggleState()) return 224;
+        auto snapshot=[&] {
+            juce::MemoryBlock data;
+            generator->getStateInformation(data);
+            return juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()));
+        };
+        auto first=snapshot();
+        for (int i=0;i<4;++i) {
+            generate->onClick();
+            auto next=snapshot();
+            if (first->getIntAttribute("key")==next->getIntAttribute("key") || next->getNumChildElements()==0)
+                return 225;
+            first=std::move(next);
+        }
+        keyLock->setToggleState(true,juce::dontSendNotification);
+        keyLock->onClick();
+        const auto lockedKey=snapshot()->getIntAttribute("key");
+        generate->onClick();
+        auto a=snapshot();
+        generate->onClick();
+        auto b=snapshot();
+        if (!b->getBoolAttribute("keyLocked") || a->getIntAttribute("key")!=lockedKey ||
+            b->getIntAttribute("key")!=lockedKey || section(*a,bgp::midiRoles)==section(*b,bgp::midiRoles))
+            return 226;
+        juce::MemoryBlock saved;
+        generator->getStateInformation(saved);
+        auto restored=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(workspace,"Restoration test"));
+        restored->setStateInformation(saved.getData(),int(saved.getSize()));
+        std::unique_ptr<juce::AudioProcessorEditor> restoredEditor(restored->createEditor());
+        bool restoredLock=false;
+        for (auto* item : restoredEditor->getChildren())
+            if (auto* control=dynamic_cast<juce::ToggleButton*>(item); control && control->getButtonText()=="Lock Key")
+                restoredLock=control->getToggleState();
+        if (!restoredLock) return 227;
     }
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";

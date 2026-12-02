@@ -1,28 +1,46 @@
-# HITMAKER MIDI Generator Studio
+# HITMAKER Music Generator Suite
 
-## Editor preview
+Eight plugins for generating and editing music inside your DAW, plus standalone Studio and Pedalboard apps.
 
-![HITMAKER editor with the reference layout and the sample drop strip](Documentation/images/approved-layout-preview.png)
+## Download the latest verified desktop bundle
 
-### Generate from a sample
+<!-- suite-qa-download -->
+[Download the complete Windows and macOS QA bundle](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-qa-desktop-fcd3574/HITMAKER-QA-Complete-Download.zip)
 
-Drop a WAV or AIFF on the bottom strip, or click the strip and browse. Choose a genre, verify or edit the estimated BPM, then choose Melody, Bassline, or Drum pattern and click **Generate from sample**. A detected pitch can set the key for melody and bass. A sample without a clear pulse uses the current BPM until you set a different value. For playing a custom drum sample directly, drop it on an individual pad in **Drum Machine**.
+<!-- suite-qa-release -->
+[Release details and SHA-256 checksum](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-qa-desktop-fcd3574)
 
-## Downloads
+The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, both standalone apps, 200 factory drum kits, and the installation guide. The desktop installers are unsigned QA builds. Commercial signing, notarization, and hands-on DAW verification are pending.
 
-| Download | Contents |
+## Install and get started
+
+1. Extract the complete bundle and then extract the desktop ZIP for your operating system.
+2. On **Windows 10 or 11**, run the Windows Setup EXE. In FL Studio, select **Options → Manage plugins → Find installed plugins**.
+3. On **macOS**, run the Mac Installer PKG. Rescan VST3 in your DAW or Audio Units in Logic Pro.
+4. In **HITMAKER**, choose **Install Factory Sounds** in the Library and select the included factory ZIP and your preferred folder. If you already unpacked the sounds, choose **Locate / Change** and select the extracted library folder.
+5. For DAW-free use, open the installed Studio or Pedalboard app and select an audio device. For Pedalboard, select an input and output, then unmute the input when your monitoring setup is ready.
+
+[Full installation and quick-start guide](Documentation/QA-START-HERE.txt) · [Download the PDF guide](Documentation/HITMAKER-Instruction-Sheet.pdf)
+
+## Meet the suite
+
+| Plugin | What it does |
 |---|---|
-| [Windows x64](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-v1.0-smooth-desktop/BGP_Music_Generator_Studio_Windows_Development.zip) | Unsigned Windows installer, VST3 instrument and standalone app |
-| [macOS universal](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-v1.0-smooth-desktop/BGP_Music_Generator_Studio_macOS_Development.zip) | Unsigned macOS installer, Audio Unit, VST3 and standalone app for Intel and Apple Silicon |
-| [Windows standalone](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-v1.0-smooth-desktop/BGP_Music_Generator_Studio_Windows_Standalone.zip) | Standalone Windows x64 app for use without a DAW |
-| [macOS standalone](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-v1.0-smooth-desktop/BGP_Music_Generator_Studio_macOS_Standalone.zip) | Standalone macOS app for Intel and Apple Silicon |
-| [Factory Sound Library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-v1.0-smooth-desktop/BGP_Factory_Sound_Library_v1.0.zip) | 200 drum kits, 3,200 synthesized WAV one-shots and provenance |
-| [SHA-256 checksums](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-v1.0-smooth-desktop/BGP_SHA256SUMS.txt) | Desktop installer and sound archive integrity checks |
-| [Standalone checksums](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-v1.0-smooth-desktop/BGP_Standalone_SHA256SUMS.txt) | Standalone archive integrity checks |
-| [Project source](https://github.com/barrygraybeatz/bgp-music-generator-studio/archive/refs/heads/main.zip) | C++ project, CMake build, and documentation |
+| [MIDI Generator](Documentation/images/suite/midi.jpg) | Generates editable melodies and patterns. Route its MIDI output to an instrument to hear it. |
+| [Chords](Documentation/images/suite/chords.jpg) | Generates chord progressions and sends MIDI. Share chords with Arp and Bassline 808. |
+| [Arp](Documentation/images/suite/arp.jpg) | Generates arpeggios from existing chords or from scratch, with built-in sound. |
+| [Bassline 808](Documentation/images/suite/bass.jpg) | Generates basslines and plays them with sub, Reese, or 808 voices. |
+| [Drum Machine](Documentation/images/suite/drums.jpg) | Plays 16 pads, imports samples, and generates drum grooves and triplet hi-hats. |
+| [Sampler](Documentation/images/suite/sampler.jpg) | Auto-chops WAV or AIFF into playable slices on 16 pads. |
+| [Synthesizer](Documentation/images/suite/synth.jpg) | Plays built-in patches and creates new timbres with the synth controls and Sound Prompt. |
+| [Pedalboard](Documentation/images/suite/fx.jpg) | Processes external audio and creates effect chains with per-effect wet/dry and strength. |
 
-For standalone use, extract the standalone ZIP and open the app. For DAW use, extract the desktop installer ZIP, run the installer, and rescan the DAW's plugins. Use VST3 in FL Studio and Audio Unit in Logic Pro. Download and extract the factory sound ZIP separately. In HITMAKER, open **Sound Library → Locate / Change** and select the extracted **Factory Sound Library** folder. Select a kit and click **Load Kit**. The WAV samples also work as individual files in a compatible DAW or sampler.
+![HITMAKER MIDI Generator with piano roll and Lock Key](Documentation/images/suite/midi.jpg)
 
-These are development builds. The Windows VST3 passed pluginval at strictness level 5. Native FL Studio testing and the remaining commercial-release features are pending. Android and AAX downloads are pending.
+### Generate and link
 
-The [desktop build run](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/46191172841) contains the original artifacts and Windows validation logs.
+In the current source, **Generate** picks a different key for new melodic material when **Lock Key** is off. Turn on **Lock Key** to keep your selected key. **Variation** and **Regen MIDI** keep the current key. Repeating a sound prompt produces a new timbre variation for the requested instruments.
+
+To share BPM, key, scale and chords, choose the same **Link** letter in both plugins. Click **Send context** on the source and **Receive context** on the destination. For live MIDI in FL Studio, use the same MIDI output port on the generator and MIDI input port on the Synthesizer.
+
+[Watch the suite walkthrough](media/HITMAKER-Suite-Black-Gold-Dust-Reel.mp4) · [See the Generate button animation](media/HITMAKER-Generate-Button-Impact.jpg)

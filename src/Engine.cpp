@@ -514,24 +514,37 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
         const auto c=characters[character];
         const double bright=c.brightness*(0.72+0.28*velocity);
         const double decay=std::exp(-c.damping*age);
+        const auto partial=[&](double ratio,double position) {
+            const auto margin=std::clamp((sampleRate*.48-frequencies[pitch]*ratio)/(sampleRate*.07),0.0,1.0);
+            return margin>0 ? std::sin(position*ratio)*margin : 0.0;
+        };
         switch (category) {
             case piano:
-                sample+=bright*(0.65*std::sin(phase*2.003)+0.25*std::sin(phase*3.015))*decay;
-                envelope*=0.4+0.6*decay;
+                sample=.81*fundamental+.14*partial(1.001+.0014*c.width,phase);
+                sample+=bright*(.53*partial(2.003,phase)*decay+.28*partial(3.015,phase)*std::exp(-5*age)
+                        +.18*partial(5.042,phase)*std::exp(-12*age));
+                envelope*=.32+.68*std::exp(-(1.4+c.damping)*age);
                 break;
             case keys:
                 sample=std::sin(phase+bright*2.8*decay*std::sin(phase*(2+character%3)));
                 envelope*=0.48+0.52*decay;
                 break;
             case strings:
-                sample=0.61*fundamental+0.30*std::sin(phase*(1+0.003*c.width))
-                    +bright*(0.52*std::sin(2*phase)-0.29*std::sin(3*phase));
+                {
+                const auto vibrato=.15*(1-std::exp(-3.7*age))*std::sin(tau*(4.5+c.width)*age);
+                sample=.61*std::sin(phase+vibrato)+.27*partial(1+.003*c.width,phase-vibrato)
+                    +bright*(.46*partial(2,phase+vibrato)-.25*partial(3,phase)
+                             +.12*partial(5,phase)*std::exp(-3*age));
+                }
                 envelope=std::min(1.0,age*(7+18*c.velocityShape))*(0.92+0.08*std::sin(tau*(4+c.width)*age));
                 break;
             case brass:
-                sample=std::tanh((1+3*bright)*(fundamental+0.31*bright*std::sin(2*phase)
-                    +0.24*bright*std::sin(3*phase)));
+                {
+                const auto bloom=bright*(.38+.62*(1-std::exp(-(11+9*velocity)*age)));
+                sample=(.77+.14*bloom)*fundamental+bloom*(.50*partial(2,phase)+.33*partial(3,phase)
+                    +.16*partial(4,phase)+.105*partial(5,phase));
                 envelope=std::min(1.0,age*(21+45*c.velocityShape));
+                }
                 break;
             case guitar:
                 sample+=bright*(0.59*std::sin(2*phase)-0.42*std::sin(3*phase)+0.24*std::sin(5*phase))
@@ -567,8 +580,11 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
         const int color=patch-firstPadPreset;
         const double motion=0.5+0.5*std::sin(tau*(0.12+0.05*color)*age);
         const double spread=0.0015*(color+2);
-        sample=0.6*fundamental+0.21*std::sin(phase*(1+spread))
-            +0.19*std::sin(phase*(1-spread))+0.18*motion*std::sin((2+color%3)*phase);
+        const auto drift=.13*std::sin(tau*(.17+.026*color)*age);
+        const auto overtone=2+color%3;
+        const auto high=frequencies[pitch]*overtone<sampleRate*.45 ? std::sin(overtone*phase+drift) : 0.0;
+        sample=.53*fundamental+(.17+.06*motion)*std::sin(phase*(1+spread)+drift)
+            +(.23-.06*motion)*std::sin(phase*(1-spread)-drift)+(.04+.18*motion)*high;
         envelope=std::min(1.0,age*(3.4+0.5*color))*(0.75+0.25*motion);
     }
     if (role==synth && patch>=firstSequencePreset && patch<initPreset) {
@@ -661,12 +677,12 @@ void fitBassToChords(Pattern& bassNotes,const Pattern& harmony) {
         bassNote.pitch=std::clamp(bassNote.pitch+(difference>6 ? difference-12 : difference),0,127);
     }
 }
-Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDirection direction,int spacingTicks) {
+Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDirection direction,int spacingTicks,int startTone) {
     if (!valid(settings) || spacingTicks<1) return {};
     Pattern result;
     const int total=settings.bars*stepsPerBar*ticksPerStep;
     std::vector<int> tones;
-    int index=0;
+    int index=std::max(0,startTone);
     for (int tick=0;tick<total;tick+=spacingTicks) {
         std::vector<int> next;
         for (const auto& note : progression)
@@ -676,7 +692,7 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
         next.erase(std::unique(next.begin(),next.end()),next.end());
         if (next!=tones) {
             tones=std::move(next);
-            index=0;
+            index=std::max(0,startTone);
         }
         if (tones.empty()) continue;
         const int count=int(tones.size());
