@@ -1,6 +1,6 @@
 # Synth Preset Banks
 
-209 built-in presets across 15 banks. Each demo is rendered by the HITMAKER synth engine using the named preset. Find these banks in the Synthesizer preset browser.
+209 built-in presets across 15 banks. Each demo is rendered by the HITMAKER synth engine using the named preset and a phrase suited to that bank. Find these banks in the Synthesizer preset browser.
 
 [Factory drum kits](Drum-Kits.md)
 
