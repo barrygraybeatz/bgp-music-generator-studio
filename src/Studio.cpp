@@ -162,6 +162,7 @@ public:
         (void) bgp::voice(bgp::melody, 60, 0, 0, 0);
         resetPlayback();
         keys = {};
+        pendingStrum={};
         configureEffects();
         if (workspace<0 || workspace==17) synthRack.prepare(rate);
         if (workspace<0) for (auto& rack : mixerRacks) rack.prepare(rate);
@@ -215,6 +216,7 @@ public:
         const auto stopped=stopRevision.load();
         if (scope!=lastScope || stopped!=lastStop) {
             keys={};
+            pendingStrum={};
             previewing=-1;
             synthRack.reset();
             for (auto& rack : mixerRacks) rack.reset();
@@ -325,7 +327,11 @@ public:
             drumRoute[bgp::Kit::notes[pad]]=activeSettings.drumOutput[pad];
         auto* left = buffer.getWritePointer(0);
         auto* right = buffer.getWritePointer(1);
+        const bool strumEnabled=keyboardRole==bgp::synth && activeSettings.strumDirection!=0;
+        const int strumSpacing=std::max(1,roundToInt(activeSettings.strumMs*.001*rate));
+        std::array<int,128> strumChord{};
         for (int i = 0; i < buffer.getNumSamples(); ++i) {
+            bool chordInput=false;
             while (event != finish && (*event).samplePosition <= i) {
                 auto m = *event++;
                 if (m.numBytes >= 3) {
@@ -338,9 +344,33 @@ public:
                     }
                     if (chopMode && kind == 144 && m.data[2])
                         startChop(pitch - 36, m.data[2] / 127.0f);
-                    if (externalKeys && kind == 144 && m.data[2]) keys[pitch] = {0, 0, m.data[2] / 127.0, true};
-                    if (kind == 128 || (kind == 144 && !m.data[2])) keys[pitch].held = false;
-                    if (kind == 176 && (m.data[1] == 120 || m.data[1] == 123)) keys = {};
+                    if (externalKeys && kind == 144 && m.data[2]) {
+                        if (strumEnabled) {
+                            strumChord[pitch]=m.data[2];
+                            chordInput=true;
+                        } else keys[pitch]={0,0,m.data[2]/127.0,true};
+                    }
+                    if (kind==128 || (kind==144 && !m.data[2])) {
+                        keys[pitch].held=false;
+                        pendingStrum[pitch]={};
+                        strumChord[pitch]=0;
+                    }
+                    if (kind==176 && (m.data[1]==120 || m.data[1]==123)) {
+                        keys={};
+                        pendingStrum={};
+                        strumChord={};
+                    }
+                }
+            }
+            if (chordInput) {
+                int offset=0;
+                for (int n=0;n<128;++n) {
+                    const int pitch=activeSettings.strumDirection==1 ? n : 127-n;
+                    const int velocity=strumChord[pitch];
+                    if (velocity==0) continue;
+                    strumChord[pitch]=0;
+                    pendingStrum[pitch]={offset,velocity};
+                    offset+=strumSpacing;
                 }
             }
             bgp::MixerRack::Stereo value{}, group{};
@@ -379,6 +409,11 @@ public:
             }
             for (int pitch = 0; pitch < 128; ++pitch) {
                 auto& key = keys[pitch];
+                auto& pending=pendingStrum[pitch];
+                if (pending.velocity && pending.samples--==0) {
+                    key={0,0,pending.velocity/127.0,true};
+                    pending={};
+                }
                 if (key.velocity == 0) continue;
                 auto sample = bgp::renderVoice(activeSettings,keyboardRole,pitch,key.age,key.release,key.velocity,rate);
                 auto& bus=roles[keyboardRole];
@@ -559,6 +594,8 @@ public:
         xml.setAttribute("velocity", saved.velocity);
         xml.setAttribute("octave", saved.octave);
         xml.setAttribute("complexity", saved.complexity);
+        xml.setAttribute("strumDirection",saved.strumDirection);
+        xml.setAttribute("strumMs",saved.strumMs);
         xml.setAttribute("genre", saved.genre);
         xml.setAttribute("muted", int(saved.muted));
         xml.setAttribute("solo", int(saved.solo));
@@ -662,6 +699,8 @@ public:
         restored.velocity = xml->getIntAttribute("velocity",100);
         restored.octave = xml->getIntAttribute("octave",4);
         restored.complexity = xml->getIntAttribute("complexity",-1);
+        restored.strumDirection=jlimit(0,2,xml->getIntAttribute("strumDirection",0));
+        restored.strumMs=jlimit(4,45,xml->getIntAttribute("strumMs",18));
         restored.genre = xml->getIntAttribute("genre", 0);
         restored.muted = unsigned(xml->getIntAttribute("muted", 0));
         restored.solo = unsigned(xml->getIntAttribute("solo", 0));
@@ -731,6 +770,8 @@ public:
 private:
     struct Key { double age, release, velocity; bool held; };
     std::array<Key, 128> keys{};
+    struct PendingStrum { int samples=0,velocity=0; };
+    std::array<PendingStrum,128> pendingStrum{};
     std::array<int,128> lastSynthKey{};
     SpinLock exchange;
     std::unique_ptr<bgp::Kit> pendingKit, activeKit;
@@ -1299,7 +1340,7 @@ public:
                  &browserLibrary,&variation,&regenerate,&playTop,&stopTop,&loopTop,&draw,&select,&erase,
                  &quantize,&snap,&grid,&sampleDrop,&sampleTempo,&sampleTarget,&sampleGenerate})
             addAndMakeVisible(component);
-        for (auto* control : {&chordMode,&chordType}) addAndMakeVisible(*control);
+        for (auto* control : {&chordMode,&chordType,&strumDirection}) addAndMakeVisible(*control);
         addChildComponent(playAll);
         playAll.setColour(TextButton::buttonColourId,Colour(0xff98140f));
         const int sectionTabs[]{11,9,10,17};
@@ -1355,6 +1396,24 @@ public:
         drumEffectDrive.onValueChange=updateDrumEffects;
         drumEffectTone.onValueChange=updateDrumEffects;
         auditionDrums.onClick=[this] { startPlayback(bgp::roleBit(bgp::drums)); };
+        strumDirection.setName("Strum direction");
+        strumDirection.addItemList({"Strum Off","Strum Low to High","Strum High to Low"},1);
+        strumDirection.onChange=[this] {
+            checkpoint();
+            studio.settings.strumDirection=strumDirection.getSelectedId()-1;
+            strumTime.setEnabled(studio.settings.strumDirection!=0);
+            studio.publish(false);
+        };
+        addAndMakeVisible(strumTime);
+        strumTime.setName("Strum spacing");
+        strumTime.setRange(4,45,1);
+        strumTime.setSliderStyle(Slider::LinearHorizontal);
+        strumTime.setTextBoxStyle(Slider::TextBoxRight,false,62,24);
+        strumTime.setTextValueSuffix(" ms");
+        strumTime.onValueChange=[this] {
+            studio.settings.strumMs=int(strumTime.getValue());
+            studio.publish(false);
+        };
         chordMode.addItemList({"Basic","Advanced"},1);
         chordType.addItemList({"Short","Long","Sustained"},1);
         chordMode.onChange = [this] { parameters[0].setValue(chordMode.getSelectedId()==2 ? 75 : 45); };
@@ -2096,6 +2155,7 @@ public:
         }
         put(chordMode,370,470,188,28);
         put(chordType,701,470,208,28);
+        put(strumDirection,922,470,197,28); put(strumTime,1130,470,196,28);
         put(midiGenerator,242,470,190,28);
         put(arpSource,442,470,148,28);
         put(arpDirection,600,470,134,28);
@@ -2275,7 +2335,8 @@ private:
         g.fillPath(subtitlePath);
     }
     Image masthead;
-    ComboBox chordMode, chordType;
+    ComboBox chordMode, chordType, strumDirection;
+    Slider strumTime;
     std::vector<int> synthBrowserRows;
     bool updatingBrowser=false;
     ListBox genreBrowser;
@@ -2486,6 +2547,9 @@ private:
         undo.setVisible(!allTogether);
         redo.setVisible(!allTogether);
         chordMode.setVisible(usesChordOptions(tab));
+        const bool canStrum=usesChordOptions(tab) || isSynthWorkspace();
+        strumDirection.setVisible(canStrum);
+        strumTime.setVisible(canStrum);
         for (auto* control : std::initializer_list<Component*>{&arpSource,&arpDirection,&arpRate,&midiGenerator})
             control->setVisible(tab==11);
         chordType.setVisible(usesChordOptions(tab));
@@ -3287,6 +3351,9 @@ private:
         octaveMenu.setSelectedId(settings.octave,dontSendNotification);
         chordMode.setSelectedId(settings.complexity>=66 || (settings.complexity<0 && settings.density>=66) ? 2 : 1,
                                 dontSendNotification);
+        strumDirection.setSelectedId(settings.strumDirection+1,dontSendNotification);
+        strumTime.setValue(settings.strumMs,dontSendNotification);
+        strumTime.setEnabled(settings.strumDirection!=0);
         chordType.setSelectedId(settings.length<=50 ? 1 : settings.length<=85 ? 2 : 3,dontSendNotification);
         const int values[]={settings.complexity<0 ? settings.density : settings.complexity,
             settings.density,settings.swing,settings.groove,settings.humanize,settings.velocity,

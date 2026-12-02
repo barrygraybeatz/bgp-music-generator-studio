@@ -1122,6 +1122,33 @@ int main() {
         }
         if (!emittedNote) return 238;
     }
+    auto renderStrum=[](int direction,std::initializer_list<int> pitches,bool cancel) {
+        std::unique_ptr<juce::AudioProcessor> synth(createHitmakerStudio(17,"Synth strum test"));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(synth->createEditor());
+        for (auto* component : editor->getChildren())
+            if (auto* control=dynamic_cast<juce::ComboBox*>(component); control && control->getName()=="Strum direction")
+                control->setSelectedId(direction+1,juce::sendNotificationSync);
+        synth->prepareToPlay(48000,256);
+        std::array<float,1536> result{};
+        for (int block=0;block<6;++block) {
+            juce::MidiBuffer midi;
+            if (block==0)
+                for (int pitch : pitches) midi.addEvent(juce::MidiMessage::noteOn(1,pitch,juce::uint8(95)),0);
+            if (cancel && block==1) midi.addEvent(juce::MidiMessage::noteOff(1,72),25);
+            juce::AudioBuffer<float> audio(2,256);
+            synth->processBlock(audio,midi);
+            std::copy_n(audio.getReadPointer(0),256,result.begin()+block*256);
+        }
+        return result;
+    };
+    const auto up=renderStrum(1,{72,60},false);
+    const auto down=renderStrum(2,{60,72},false);
+    const auto lowOnly=renderStrum(1,{60},false);
+    const auto highOnly=renderStrum(2,{72},false);
+    const auto canceled=renderStrum(1,{72,60},true);
+    if (up==lowOnly || down==highOnly || canceled!=lowOnly ||
+        !std::equal(up.begin(),up.begin()+864,lowOnly.begin()) ||
+        !std::equal(down.begin(),down.begin()+864,highOnly.begin())) return 239;
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";

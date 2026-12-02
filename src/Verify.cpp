@@ -168,6 +168,27 @@ int main(int argc, char** argv) {
             if (energy<.01 || difference<.05) return 32;
         }
     }
+    {
+        Settings settings;
+        settings.mask=roleBit(chords);
+        settings.strumMs=45;
+        settings.complexity=85;
+        const auto straight=generate(settings);
+        for (const int direction : {1,2}) {
+            settings.strumDirection=direction;
+            const auto strummed=generate(settings);
+            if (strummed.size()!=straight.size()) return 47;
+            for (size_t i=0;i<strummed.size();++i) {
+                const auto& note=strummed[i];
+                if (!valid(settings,note) || note.pitch!=straight[i].pitch || note.endTick()!=straight[i].endTick())
+                    return 48;
+                for (const auto& other : strummed)
+                    if (note.step==other.step && note.pitch<other.pitch &&
+                        (direction==1 ? note.startTick()>=other.startTick() : note.startTick()<=other.startTick()))
+                        return 49;
+            }
+        }
+    }
     std::array<int,synthCategoryNames.size()> categories{};
     for (int patch=0;patch<int(synthPresetNames.size());++patch) {
         ++categories[size_t(synthPresetCategory(patch))];

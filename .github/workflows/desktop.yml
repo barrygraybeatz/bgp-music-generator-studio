@@ -146,6 +146,8 @@ jobs:
 
           The ZIP includes twelve separate suite plugins, Studio and Pedalboard standalone apps, Windows x64 VST3, macOS universal VST3 and Audio Unit, 200 genre-specific factory kits, an instruction PDF, a silent video walkthrough, and checksums.
 
+          Browse and listen to the [Factory Drum Kits](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Drum-Kits.md) and [Synth Preset Banks](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Synth-Presets.md). The drum WAV library is a separate download. Synth presets are built into the plugin.
+
           These unsigned QA builds passed automated CI. Commercial signing, notarization, and hands-on DAW validation are pending.
           EOF
           printf '\n[Desktop CI and validation logs](%s/%s/actions/runs/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> QA-RELEASE.md

@@ -95,6 +95,7 @@ bool valid(const Settings& s) {
         && s.synthSound >= 0 && s.synthSound < int(synthPresetNames.size()) && s.synthVariation>=0 && s.synthVariation<16 && s.drive >= 0 && s.drive <= 100
         && s.tone >= 0 && s.tone <= 100
         && s.drumSound>=0 && s.drumSound<4 && s.bassVoicing>=automaticGenreBass && s.bassVoicing<bassChoiceCount
+        && s.strumDirection>=0 && s.strumDirection<=2 && s.strumMs>=4 && s.strumMs<=45
         && s.bassSlideMode>=0 && s.bassSlideMode<=2 && s.bassSlideMs>=40 && s.bassSlideMs<=240
         && s.drumDrive >= 0 && s.drumDrive <= 100 && s.drumTone >= 0 && s.drumTone <= 100
         && std::all_of(s.gain.begin(),s.gain.end(),[](int n) { return n >= 0 && n <= 150; })
@@ -104,9 +105,9 @@ bool valid(const Settings& s, const Note& n) {
     return n.step >= 0 && n.step < s.bars * 16 && n.length > 0
         && n.length <= s.bars * 16 - n.step && n.tickOffset>=0 && n.tickOffset<ticksPerStep
         && (n.slideFrom==-1 || (n.role==bass && n.slideFrom>=0 && n.slideFrom<128))
-        && n.gateTicks>=0 && n.gateTicks<=(n.role==melody ? ticksPerQuarter : ticksPerStep)
+        && n.gateTicks>=0 && n.gateTicks<=(n.role==chords ? ticksPerBar : n.role==melody ? ticksPerQuarter : ticksPerStep)
         && ((n.tickOffset==0 && n.gateTicks==0) ||
-            ((n.role==drums || n.role==melody) && n.endTick()<=s.bars*ticksPerBar))
+            ((n.role==drums || n.role==melody || n.role==chords) && n.endTick()<=s.bars*ticksPerBar))
         && n.pitch >= 0 && n.pitch <= 127
         && n.velocity >= 1 && n.velocity <= 127 && n.role >= 0 && n.role < tracks;
 }
@@ -251,11 +252,33 @@ Pattern generate(const Settings& s) {
         const unsigned phraseBar=(phrase+(bar%4==3 ? 3u : 0u))%8;
         const int root=progression[bar%4];
         const int inversion=int((phrase+unsigned(bar/2))%3);
+        const auto chordNotes=out.size();
         for (int tone=0;tone<(complexity>=66 ? 4 : 3);++tone) {
             const int pitch=48+degree(root+tone*2)+(tone<inversion ? 12 : 0);
             note(chords,start+chordStarts[phraseBar],chordGates[phraseBar],pitch,70+tone*3);
             if (complexity>=74 && (phraseBar==1 || phraseBar==5))
                 note(chords,start+12,3,pitch,64+tone*3);
+        }
+        if (s.strumDirection!=0 && out.size()>chordNotes) {
+            const auto strum=[&](int step) {
+                std::array<Note*,4> tones{};
+                int count=0;
+                for (auto n=chordNotes;n<out.size();++n)
+                    if (out[n].step==step) tones[size_t(count++)]=&out[n];
+                if (count<2) return;
+                std::sort(tones.begin(),tones.begin()+count,[&](const Note* a,const Note* b) {
+                    return s.strumDirection==1 ? a->pitch<b->pitch : a->pitch>b->pitch;
+                });
+                const int spacing=std::min((ticksPerStep-1)/(count-1),
+                    std::max(1,int(std::lround(s.strumMs*s.tempo*ticksPerQuarter/60000.0))));
+                for (int i=1;i<count;++i) {
+                    auto& tone=*tones[size_t(i)];
+                    tone.tickOffset=i*spacing;
+                    tone.gateTicks=tone.length*ticksPerStep-tone.tickOffset;
+                }
+            };
+            strum(start+chordStarts[phraseBar]);
+            strum(start+12);
         }
         unsigned melodyMask=melodyRhythms[phraseBar];
         if (density>=68) melodyMask|=melodyRhythms[(phraseBar+3)%8];
@@ -822,9 +845,9 @@ void fitBassToChords(Pattern& bassNotes,const Pattern& harmony) {
         if (bassNote.role!=bass) continue;
         const Note* root=nullptr;
         for (const auto& chord : harmony) {
-            if (chord.role!=chords || chord.startTick()>bassNote.startTick()) continue;
-            if (!root || chord.startTick()>root->startTick() ||
-                (chord.startTick()==root->startTick() && chord.pitch<root->pitch)) root=&chord;
+            if (chord.role!=chords || chord.step*ticksPerStep>bassNote.startTick()) continue;
+            if (!root || chord.step>root->step ||
+                (chord.step==root->step && chord.pitch<root->pitch)) root=&chord;
         }
         if (!root) continue;
         const int difference=(root->pitch-bassNote.pitch+132)%12;
@@ -840,7 +863,7 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
     for (int tick=0;tick<total;tick+=spacingTicks) {
         std::vector<int> next;
         for (const auto& note : progression)
-            if (note.role==chords && note.startTick()<=tick && tick<note.endTick())
+            if (note.role==chords && note.step*ticksPerStep<=tick && tick<note.endTick())
                 next.push_back(note.pitch<60 ? note.pitch+12 : note.pitch);
         std::sort(next.begin(),next.end());
         next.erase(std::unique(next.begin(),next.end()),next.end());
