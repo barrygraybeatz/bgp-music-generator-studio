@@ -1262,6 +1262,8 @@ public:
                                              HitmakerArtwork::hitmakermasthead_pngSize);
         generate.setGlove(ImageCache::getFromMemory(HitmakerArtwork::hitmakerglove_png,
                                                      HitmakerArtwork::hitmakerglove_pngSize));
+        generate.setImpact(ImageCache::getFromMemory(HitmakerArtwork::hitmakergloveimpact_png,
+                                                     HitmakerArtwork::hitmakergloveimpact_pngSize));
         genreBrowser.setModel(this);
         genreBrowser.setName("Genre browser");
         addAndMakeVisible(genreBrowser);

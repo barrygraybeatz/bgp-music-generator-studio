@@ -23,6 +23,8 @@ public:
         repaint();
     }
 
+    void setImpact(juce::Image image) { impactAtlas=std::move(image); }
+
     void hit() {
         started = juce::Time::getMillisecondCounterHiRes();
         startTimerHz(60);
@@ -61,10 +63,20 @@ public:
             : elapsed <= impactTime ? float(elapsed/impactTime)
                                    : 1.0f-float((elapsed-impactTime)/(duration-impactTime));
         const auto separation = gloveWidth*(0.64f-0.145f*travel);
-        if (started >= 0 && elapsed >= impactTime && elapsed < impactTime + 105)
-            drawImpact(g,{centre,y},gloveWidth*0.54f,float((elapsed-impactTime)/105));
-        drawGlove(g,rightFacingGlove,{centre-separation-gloveWidth*0.5f,y-height*0.5f,gloveWidth,height});
-        drawGlove(g,leftFacingGlove,{centre+separation-gloveWidth*0.5f,y-height*0.5f,gloveWidth,height});
+        if (started>=0 && elapsed<duration && impactAtlas.isValid()) {
+            const auto frameIndex=std::clamp(int(elapsed*frames/duration),0,frames-1);
+            const auto art=Rectangle<float>(std::min(area.getWidth()-12,gloveWidth*2.4f),area.getHeight()*0.72f)
+                .withCentre({centre,y-area.getHeight()*0.045f});
+            const auto cellWidth=impactAtlas.getWidth()/columns, cellHeight=impactAtlas.getHeight()/rows;
+            g.setImageResamplingQuality(Graphics::highResamplingQuality);
+            g.drawImage(impactAtlas,roundToInt(art.getX()),roundToInt(art.getY()),roundToInt(art.getWidth()),roundToInt(art.getHeight()),
+                (frameIndex%columns)*cellWidth,(frameIndex/columns)*cellHeight,cellWidth,cellHeight);
+        } else {
+            if (started>=0 && elapsed>=impactTime && elapsed<impactTime+105)
+                drawImpact(g,{centre,y},gloveWidth*0.54f,float((elapsed-impactTime)/105));
+            drawGlove(g,rightFacingGlove,{centre-separation-gloveWidth*0.5f,y-height*0.5f,gloveWidth,height});
+            drawGlove(g,leftFacingGlove,{centre+separation-gloveWidth*0.5f,y-height*0.5f,gloveWidth,height});
+        }
         const auto label = area.withTrimmedTop(area.getHeight()*0.72f).reduced(7,3);
         g.setColour(Colour(0xfffff3d8));
         g.setFont(FontOptions(jlimit(10.0f,30.0f,area.getHeight()*0.25f)).withStyle("Bold"));
@@ -72,9 +84,10 @@ public:
     }
 
 private:
-    static constexpr double impactTime = 112.0, duration = 310.0;
+    static constexpr int columns=6,rows=5,frames=columns*rows;
+    static constexpr double impactTime=112.0,duration=780.0;
     double started = -1;
-    juce::Image rightFacingGlove,leftFacingGlove;
+    juce::Image rightFacingGlove,leftFacingGlove,impactAtlas;
 
     void timerCallback() override {
         if (juce::Time::getMillisecondCounterHiRes()-started >= duration) {
