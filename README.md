@@ -5,10 +5,10 @@ Eight plugins for generating and editing music inside your DAW, plus standalone 
 ## Download the latest verified desktop bundle
 
 <!-- suite-qa-download -->
-[Download the complete Windows and macOS QA bundle](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-qa-desktop-2cb5170/HITMAKER-QA-Complete-Download.zip)
+[Download the complete Windows and macOS QA bundle](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-qa-desktop-5d015c9/HITMAKER-QA-Complete-Download.zip)
 
 <!-- suite-qa-release -->
-[Release details and SHA-256 checksum](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-qa-desktop-2cb5170)
+[Release details and SHA-256 checksum](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-qa-desktop-5d015c9)
 
 The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, both standalone apps, 200 factory drum kits, and the installation guide. The desktop installers are unsigned QA builds. Commercial signing, notarization, and hands-on DAW verification are pending.
 
