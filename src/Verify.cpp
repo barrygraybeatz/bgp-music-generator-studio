@@ -183,7 +183,7 @@ int main(int argc, char** argv) {
         if (energy<0.01 || difference<0.01) return 11;
     }
     for (size_t i=0;i<9;++i)
-        if (categories[i]!=10) return 12;
+        if (categories[i]!=(i==5 || i==6 ? 50 : 10)) return 12;
     if (categories[10]!=10 || categories[11]!=8 || categories[12]!=1) return 14;
     for (int patch=106;patch<114;++patch) {
         Settings sequence;
@@ -197,6 +197,47 @@ int main(int argc, char** argv) {
     for (int genre=0;genre<int(genreNames.size());++genre)
         if (const auto preset=genreSynthPreset(genre); preset<0 || preset>=int(synthPresetNames.size())) return 13;
     std::cout << "Synth preset categories, per-genre starting patches, and audible variations verified\n";
+    std::set<std::vector<double>> lowEndSignatures;
+    for (int genre=0;genre<int(genreNames.size());++genre) {
+        for (bool sub : {false,true}) {
+            Settings s;
+            s.genre=genre;
+            s.bass808=sub;
+            s.bassVoicing=automaticGenreBass;
+            const auto preset=bassPresetFor(s);
+            std::vector<double> signature;
+            for (int i=1;i<=128;++i) {
+                const double age=i/440.0;
+                const auto dedicated=renderVoice(s,bass,36,age,0,.83,48000);
+                const auto synth=voice(bgp::synth,36,age,0,.83,genre,preset,0,nullptr,48000);
+                if (dedicated!=synth || !std::isfinite(dedicated)) return 33;
+                signature.push_back(dedicated);
+            }
+            if (!lowEndSignatures.insert(signature).second) return 34;
+        }
+        Settings percs;
+        percs.genre=genre;
+        percs.mask=roleBit(percussion);
+        const auto notes=generate(percs);
+        if (notes.empty() || !std::all_of(notes.begin(),notes.end(),[](const auto& n) {
+            return n.role==percussion && std::find(Kit::notes.begin(),Kit::notes.end(),n.pitch)!=Kit::notes.end();
+        })) return 35;
+    }
+    Settings drill;
+    drill.genre=3;
+    drill.bass808=true;
+    drill.bassVoicing=automaticGenreBass;
+    drill.mask=roleBit(bass);
+    auto slidePattern=generate(drill);
+    addBassSlides(drill,slidePattern);
+    const auto slide=std::find_if(slidePattern.begin(),slidePattern.end(),[](const auto& n) { return n.slideFrom>=0; });
+    if (slide==slidePattern.end() || !valid(drill,*slide)) return 36;
+    const auto gliding=renderVoice(drill,bass,slide->pitch,.06,0,.8,48000,slide->slideFrom);
+    if (gliding==renderVoice(drill,bass,slide->pitch,.06,0,.8,48000)) return 37;
+    drill.bassSlideMode=2;
+    if (renderVoice(drill,bass,slide->pitch,.06,0,.8,48000,slide->slideFrom)!=
+        renderVoice(drill,bass,slide->pitch,.06,0,.8,48000)) return 38;
+    std::cout << "Verified 80 shared bass patches, percussion for all genres, and Drill glide\n";
     Sample pulse;
     pulse.mono.resize(44100*6);
     for (int onset=0;onset<int(pulse.mono.size());onset+=22050)
@@ -212,6 +253,16 @@ int main(int argc, char** argv) {
     Settings s;
     auto pattern = generate(s);
     auto target = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::current_path();
+    for (auto role : {melody,bass,drums,percussion}) {
+        auto test=drill;
+        test.bassSlideMode=0;
+        test.mask=roleBit(role);
+        auto notes=generate(test);
+        if (role==bass) addBassSlides(test,notes);
+        const auto stem="genre-export-"+std::to_string(role);
+        if (!exportMidi(target/(stem+".mid"),test,notes) ||
+            !exportWave(target/(stem+".wav"),test,notes)) return 39;
+    }
     if (!exportWave(target / "verification.wav", s, pattern)
         || !exportMidi(target / "verification.mid", s, pattern)) return 5;
     std::cout << "672 key/scale/length combinations, 40 genre profiles, track masks, and export writes verified\n";

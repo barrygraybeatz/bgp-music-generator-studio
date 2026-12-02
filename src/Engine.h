@@ -24,7 +24,7 @@ constexpr unsigned allRoles = (1u << tracks)-1;
 constexpr bool rhythmic(int role) { return role == drums || role == percussion; }
 struct Note {
     int step, length, pitch, velocity, role;
-    int tickOffset=0, gateTicks=0;
+    int tickOffset=0, gateTicks=0, slideFrom=-1;
     int startTick() const { return step*ticksPerStep+tickOffset; }
     int durationTicks() const { return gateTicks>0 ? gateTicks : length*ticksPerStep; }
     int endTick() const { return startTick()+durationTicks(); }
@@ -47,6 +47,8 @@ struct Settings {
     SynthRackSettings synthRack;
     bool effects = false;
     int drumSound=0, bassVoicing=-1;
+    bool bass808=false;
+    int bassSlideMode=0,bassSlideMs=125;
     std::array<int,16> drumOutput{}, chopOutput{};
     std::array<int,16> padGain{100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100};
     std::array<int,16> padPan{};
@@ -74,6 +76,7 @@ inline std::array<double,2> padOutputBalance(const Settings& s,int index) {
 }
 using Pattern = std::vector<Note>;
 void fitBassToChords(Pattern& bass,const Pattern& chords);
+void addBassSlides(const Settings&,Pattern&);
 enum class ArpDirection { up, down, bounce };
 Pattern makeArpeggio(const Settings&,const Pattern&,ArpDirection,int spacingTicks,int startTone=0);
 extern const std::array<const char*, 28> scaleNames;
@@ -81,7 +84,8 @@ extern const std::array<std::vector<int>, 28> scales;
 extern const std::array<const char*, 40> genreNames;
 int genreTempo(int genre);
 int genreSound(int genre);
-inline constexpr std::array<const char*,115> synthPresetNames{
+inline constexpr int genreBassStart=115,genre808Start=155,bassChoiceCount=84,automaticGenreBass=-2;
+inline constexpr std::array<const char*,195> synthPresetNames{
     "Warm Keys", "Dark Keys", "Vintage Organ", "Wide Pad", "Glass Bell",
     "Soft Pluck", "Brass Lead", "Hollow Reed", "Slow Strings", "Electric Keys",
     "Sub Pulse", "Metallic Hit", "Studio Grand", "Felt Upright", "Bright Concert",
@@ -107,12 +111,33 @@ inline constexpr std::array<const char*,115> synthPresetNames{
     "Rising Arpeggio","Falling Arpeggio","Pendulum Plucks","Octave Pulse",
     "Syncopated Stabs","Broken Chords","Shifting Sequence","Triplet Steps",
     "Init Sine",
+    "Pocket Finger Bass","Trap Muted Bass","Dusty Pick Bass","Drill Pluck Bass",
+    "Velvet Fretless","Neo Soul Thumb Bass","Vintage Finger Bass","Gospel Round Bass",
+    "Afro Guitar Bass","Log Groove Bass","Afro House Pulse","Dancehall Bubble Bass",
+    "Dub Hollow Bass","Dembow Rubber Bass","Latin Nylon Bass","Salsa Tumbao Bass",
+    "Bachata Pick Bass","Pop Chorus Bass","K-Pop Snap Bass","Festival Saw Bass",
+    "House Jack Bass","Deep House Velvet Bass","Tech House Knock Bass","Techno Drive Bass",
+    "Trance Pulse Bass","Dubstep Motion Bass","DnB Reese Bass","Jungle Break Bass",
+    "Lo-Fi Tape Bass","Jazz Upright Bass","Blues Finger Bass","Funk Slap Riff",
+    "Disco Octave Bass","Rock Pick Riff","Metal Grit Riff","Punk Fast Pick",
+    "Country Upright Bass","Folk Acoustic Bass","Chamber Contrabass","Cinematic Low Strings",
+    "Pocket 808","Trap Long 808","Boom Bap Short 808","Drill Slide 808",
+    "R&B Silk 808","Neo Soul Warm 808","Soul Soft 808","Gospel Round 808",
+    "Afrobeats Spring 808","Amapiano Log 808","Afro House Deep 808","Dancehall Pop 808",
+    "Reggae Dub 808","Reggaeton Snap 808","Latin Short 808","Salsa Tight 808",
+    "Bachata Warm 808","Pop Bright 808","K-Pop Layered 808","EDM Punch 808",
+    "House Quarter 808","Deep House Sub 808","Tech House Knuck 808","Techno Rumble 808",
+    "Trance Sustain 808","Dubstep Saturated 808","DnB Fast 808","Jungle Break 808",
+    "Lo-Fi Soft Clip 808","Jazz Tucked 808","Blues Thump 808","Funk Accent 808",
+    "Disco Pulse 808","Rock Attack 808","Metal Transient 808","Punk Short 808",
+    "Country Low Thud 808","Folk Soft 808","Classical Low Accent 808","Cinematic Impact 808",
 };
 inline constexpr std::array<const char*,13> synthCategoryNames{
     "Pianos","Keys","Strings","Brass","Guitars","Basses","808s","Woodwinds and Flutes","Synth Leads","Organs, Bells and Plucks","Pads and Atmospheres","Arpeggios and Sequences","Init"
 };
 int synthPresetCategory(int preset);
 int genreSynthPreset(int genre);
+int bassPresetFor(const Settings&);
 bool valid(const Settings&);
 bool valid(const Settings&, const Note&);
 enum class HatVoice { closed, open, pedal, alternating };
@@ -139,6 +164,6 @@ using Mix = std::array<std::array<double,2>,tracks>;
 Mix mixFor(const Settings&);
 bool exportMidi(const std::filesystem::path&, const Settings&, const Pattern&);
 bool exportWave(const std::filesystem::path&, const Settings&, const Pattern&, const Kit* = nullptr, float masterGain = 1.0f);
-double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre = 0, int sound = -1, int variation = 0, const SynthPatch* designer = nullptr, double sampleRate = 44100);
-double renderVoice(const Settings& settings,int role,int pitch,double age,double release,double velocity,double rate);
+double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre = 0, int sound = -1, int variation = 0, const SynthPatch* designer = nullptr, double sampleRate = 44100,double phaseAge = -1);
+double renderVoice(const Settings& settings,int role,int pitch,double age,double release,double velocity,double rate,int slideFrom=-1);
 }

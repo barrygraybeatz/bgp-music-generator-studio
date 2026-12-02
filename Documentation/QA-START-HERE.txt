@@ -131,8 +131,55 @@ QA tester bundle
    your audio input and output in Options, and unmute the input when
    your monitoring setup is ready.
 
-7. TEST FEEDBACK
+7. GENRE KITS, BASSLINE AND 808
+   Select a genre in Drum Machine or Studio. When the factory library is
+   installed and no custom kit is active, the first kit for that genre is
+   selected. In Library, choose another kit and click Load Kit. Hip-Hop
+   includes East Coast, West Coast and Down South kit variants. Trap
+   includes Urban Trap and Trap Dubstep. Studio's Percussion workspace
+   generates its own genre-specific lanes. Press Play there to hear only
+   percussion. The matching workspace in Drum Machine works the same way.
+
+   In HITMAKER Bassline 808, open BASSLINE for played or plucked bass,
+   or 808 for sustained low-end. Select your genre and leave Sound on
+   Auto to use that genre's patch. You can also choose a sound manually.
+   The same 40 Bassline and 40 808 patches are available in Synthesizer's
+   preset list. Use the Sound selector or search by patch name.
+
+   For a Drill slide, choose Drill > 808, leave Glide on Auto (Drill),
+   then click Generate 808. The piano roll draws connections for slide
+   notes. Use Glide On to request slides in another genre, Glide Off to
+   remove them, or set the slide time in milliseconds. Drag Audio
+   preserves the exact glide. MIDI exports the notes and timing. Set
+   slides in the destination instrument if you need editable glide there.
+
+8. GENERATE FROM AUDIO OR MIDI
+   1. Open a supported generator. Use Studio for all four output choices.
+   2. Drop one WAV, AIFF or standard MIDI file onto the bottom reference
+      bar. Click that bar to browse for a file instead.
+   3. Choose your target genre, confirm or adjust the sample BPM, then
+      select Melody, Bassline, Drum pattern or Percussion. Turn on Lock
+      Key first if you want a specific key for melodic output.
+   4. Click Generate from sample. HITMAKER uses timing cues from the
+      reference to generate a new pattern in the selected genre. Audio
+      BPM and pitch detection are estimates. Use a clear loop and adjust
+      BPM manually when needed.
+   5. Press Play in the target workspace. Drop a WAV or AIFF onto an
+      individual drum pad if you want to replace that pad's sound instead.
+
+9. DRAG YOUR PATTERN INTO A DAW
+   Hold DRAG MIDI at the bottom and drag it onto a compatible instrument
+   track or piano roll. Hold DRAG AUDIO and drag it onto an audio track.
+   If a DAW rejects a drop, click the bar to save a file and import it
+   from the DAW. MIDI-only generators export MIDI. The Sampler's audio
+   export renders its ordered chops. Use audio to preserve built-in drums,
+   instrument tone or slide transitions from the 808 plugin.
+
+   Silent walkthrough with real plugin screens:
+   https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/media/HITMAKER-Genre-Workflow-Guide.mp4
+
+10. TEST FEEDBACK
    Include the operating system, DAW and version (or standalone), and the
    steps that led to the issue. Include the plugin format and any error text.
 
-SHA256SUMS.txt covers the three inner archives.
+SHA256SUMS.txt covers the three inner archives and the walkthrough video.

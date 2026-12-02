@@ -10,6 +10,9 @@ Eight plugins for generating and editing music inside your DAW, plus standalone 
 <!-- suite-qa-release -->
 [Release details and SHA-256 checksum](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-qa-desktop-5d015c9)
 
+<!-- suite-qa-factory -->
+[Factory sound library is included in the complete bundle](#install-and-get-started)
+
 The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, both standalone apps, 200 factory drum kits, and the installation guide. The desktop installers are unsigned QA builds. Commercial signing, notarization, and hands-on DAW verification are pending.
 
 ## Install and get started
@@ -20,7 +23,11 @@ The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, both 
 4. In **HITMAKER**, choose **Install Factory Sounds** in the Library and select the included factory ZIP and your preferred folder. If you already unpacked the sounds, choose **Locate / Change** and select the extracted library folder.
 5. For DAW-free use, open the installed Studio or Pedalboard app and select an audio device. For Pedalboard, select an input and output, then unmute the input when your monitoring setup is ready.
 
-[Full installation and quick-start guide](Documentation/QA-START-HERE.txt) · [Download the PDF guide](Documentation/HITMAKER-Instruction-Sheet.pdf)
+[Full installation and quick-start guide](Documentation/QA-START-HERE.txt) · [Download the PDF guide](Documentation/HITMAKER-Instruction-Sheet.pdf) · [Watch the silent workflow guide](media/HITMAKER-Genre-Workflow-Guide.mp4)
+
+### Genre sounds and reference workflow
+
+Choose from 200 synthesized drum kits across 40 genres, with 16 sounds per kit. Bassline 808 and Synthesizer share 80 genre-specific low-end presets. In Studio, drop a WAV, AIFF or MIDI reference at the bottom to generate a melody, bassline, drum pattern or percussion part. The bottom **Drag MIDI** and **Drag Audio** bars export the available formats for each workspace.
 
 ## Meet the suite
 
@@ -29,7 +36,7 @@ The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, both 
 | [MIDI Generator](Documentation/images/suite/midi.jpg) | Generates editable melodies and patterns. Route its MIDI output to an instrument to hear it. |
 | [Chords](Documentation/images/suite/chords.jpg) | Generates chord progressions and sends MIDI. Share chords with Arp and Bassline 808. |
 | [Arp](Documentation/images/suite/arp.jpg) | Generates arpeggios from existing chords or from scratch, with built-in sound. |
-| [Bassline 808](Documentation/images/suite/bass.jpg) | Generates basslines and plays them with sub, Reese, or 808 voices. |
+| [Bassline 808](Documentation/images/suite/bass.jpg) | Separate Bassline and [808](Documentation/images/suite/808.jpg) tabs, shared genre presets, and automatic Drill slides. |
 | [Drum Machine](Documentation/images/suite/drums.jpg) | Plays 16 pads, imports samples, and generates drum grooves and triplet hi-hats. |
 | [Sampler](Documentation/images/suite/sampler.jpg) | Auto-chops WAV or AIFF into playable slices on 16 pads. |
 | [Synthesizer](Documentation/images/suite/synth.jpg) | Plays built-in patches and creates new timbres with the synth controls and Sound Prompt. |

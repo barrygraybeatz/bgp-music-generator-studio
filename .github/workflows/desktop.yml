@@ -114,19 +114,25 @@ jobs:
           pattern: BGP-*-development
           merge-multiple: true
           path: bundle
+      - name: Render the genre sound library
+        shell: bash
+        run: |
+          python3 -m venv "$RUNNER_TEMP/factory-python"
+          "$RUNNER_TEMP/factory-python/bin/pip" install numpy
+          "$RUNNER_TEMP/factory-python/bin/python" tools/factory.py "$RUNNER_TEMP/Factory Sound Library" --zip BGP_Factory_Sound_Library_v1.0.zip
       - name: Assemble and verify the QA ZIP
         shell: bash
         run: |
           cd bundle
           sha256sum -c BGP_Windows_SHA256SUMS.txt
           rm BGP_Windows_SHA256SUMS.txt
-          curl --fail --silent --show-error --location --retry 3 'https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-v1.0-smooth-desktop/BGP_Factory_Sound_Library_v1.0.zip' -o BGP_Factory_Sound_Library_v1.0.zip
-          echo 'b48dab87ac11a7532b509f0a990166949d37ebda4ff8030f7d6ee8db0688e709  BGP_Factory_Sound_Library_v1.0.zip' | sha256sum -c -
+          cp ../BGP_Factory_Sound_Library_v1.0.zip .
           for archive in ./*.zip; do unzip -tq "$archive"; done
           cp ../Documentation/QA-START-HERE.txt START-HERE.txt
           cp ../Documentation/HITMAKER-Instruction-Sheet.pdf .
-          sha256sum ./*.zip > SHA256SUMS.txt
-          zip -0q ../HITMAKER-QA-Complete-Download.zip ./*.zip START-HERE.txt HITMAKER-Instruction-Sheet.pdf SHA256SUMS.txt
+          cp ../media/HITMAKER-Genre-Workflow-Guide.mp4 .
+          sha256sum ./*.zip HITMAKER-Genre-Workflow-Guide.mp4 > SHA256SUMS.txt
+          zip -0q ../HITMAKER-QA-Complete-Download.zip ./*.zip START-HERE.txt HITMAKER-Instruction-Sheet.pdf HITMAKER-Genre-Workflow-Guide.mp4 SHA256SUMS.txt
           cd ..
           unzip -tq HITMAKER-QA-Complete-Download.zip
           sha256sum HITMAKER-QA-Complete-Download.zip > HITMAKER-QA-Complete-Download.sha256
@@ -138,7 +144,7 @@ jobs:
           cat > QA-RELEASE.md <<'EOF'
           Download **HITMAKER-QA-Complete-Download.zip** and open **START-HERE.txt** for Windows and Mac installation, DAW scanning, standalone use, and choosing where to install the sounds.
 
-          The ZIP includes eight separate suite plugins, Studio and Pedalboard standalone apps, Windows x64 VST3, macOS universal VST3 and Audio Unit, 200 factory kits, the quick-start guide, and checksums.
+          The ZIP includes eight separate suite plugins, Studio and Pedalboard standalone apps, Windows x64 VST3, macOS universal VST3 and Audio Unit, 200 genre-specific factory kits, an instruction PDF, a silent video walkthrough, and checksums.
 
           These unsigned QA builds passed automated CI. Commercial signing, notarization, and hands-on DAW validation are pending.
           EOF
@@ -147,7 +153,7 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "The QA bundle for this commit is already published."
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title 'HITMAKER QA Desktop Bundle' --notes-file QA-RELEASE.md HITMAKER-QA-Complete-Download.zip HITMAKER-QA-Complete-Download.sha256
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title 'HITMAKER QA Desktop Bundle' --notes-file QA-RELEASE.md HITMAKER-QA-Complete-Download.zip HITMAKER-QA-Complete-Download.sha256 BGP_Factory_Sound_Library_v1.0.zip
           fi
       - name: Refresh the repository download links
         if: github.ref_name == 'main'
@@ -171,6 +177,7 @@ jobs:
           text=path.read_text()
           pairs={
               'suite-qa-download': f'[Download the complete Windows and macOS QA bundle]({root}/download/{tag}/HITMAKER-QA-Complete-Download.zip)',
+              'suite-qa-factory': f'[Download the factory sound library separately]({root}/download/{tag}/BGP_Factory_Sound_Library_v1.0.zip)',
               'suite-qa-release': f'[Release details and SHA-256 checksum]({root}/tag/{tag})',
           }
           lines=text.splitlines()

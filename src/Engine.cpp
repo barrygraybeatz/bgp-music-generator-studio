@@ -94,7 +94,8 @@ bool valid(const Settings& s) {
         && s.muted <= allRoles && s.solo <= allRoles
         && s.synthSound >= 0 && s.synthSound < int(synthPresetNames.size()) && s.synthVariation>=0 && s.synthVariation<16 && s.drive >= 0 && s.drive <= 100
         && s.tone >= 0 && s.tone <= 100
-        && s.drumSound>=0 && s.drumSound<4 && s.bassVoicing>=-1 && s.bassVoicing<4
+        && s.drumSound>=0 && s.drumSound<4 && s.bassVoicing>=automaticGenreBass && s.bassVoicing<bassChoiceCount
+        && s.bassSlideMode>=0 && s.bassSlideMode<=2 && s.bassSlideMs>=40 && s.bassSlideMs<=240
         && s.drumDrive >= 0 && s.drumDrive <= 100 && s.drumTone >= 0 && s.drumTone <= 100
         && std::all_of(s.gain.begin(),s.gain.end(),[](int n) { return n >= 0 && n <= 150; })
         && std::all_of(s.pan.begin(),s.pan.end(),[](int n) { return n >= -100 && n <= 100; });
@@ -102,6 +103,7 @@ bool valid(const Settings& s) {
 bool valid(const Settings& s, const Note& n) {
     return n.step >= 0 && n.step < s.bars * 16 && n.length > 0
         && n.length <= s.bars * 16 - n.step && n.tickOffset>=0 && n.tickOffset<ticksPerStep
+        && (n.slideFrom==-1 || (n.role==bass && n.slideFrom>=0 && n.slideFrom<128))
         && n.gateTicks>=0 && n.gateTicks<=(n.role==melody ? ticksPerQuarter : ticksPerStep)
         && ((n.tickOffset==0 && n.gateTicks==0) ||
             ((n.role==drums || n.role==melody) && n.endTick()<=s.bars*ticksPerBar))
@@ -290,7 +292,7 @@ Pattern generate(const Settings& s) {
             int next=step+1;
             while (next<stepsPerBar && !(bassRhythms[phraseBar] & (1u<<next))) ++next;
             const int available=shiftedStep(bass,start+next)-shiftedStep(bass,start+step);
-            const int gate=(step==0 ? 5 : 2)+int(phraseBar%3);
+            const int gate=s.bass808 ? (step==0 ? 10 : 5)+int(phraseBar%3) : (step==0 ? 5 : 2)+int(phraseBar%3);
             note(bass,start+step,std::min(gate,available),24+degree(root+movement),step==0 ? 100 : 84);
         }
         if (s.synthSound>=firstSequencePreset && s.synthSound<initPreset) {
@@ -324,14 +326,24 @@ Pattern generate(const Settings& s) {
                 note(drums,start+ghost,1,s.complexity>=66 ? 37 : 36,54+int(drumRandom()%22));
         }
         (void)rhythm(); // Preserve the percussion engine's seeded sequence.
+        constexpr std::array<std::array<int,2>,40> percussionVoice{{
+            {82,75},{37,82},{76,82},{37,75},{82,60},{60,82},{82,56},{56,82},
+            {64,82},{45,75},{64,56},{76,60},{60,82},{64,75},{60,76},{64,56},
+            {60,82},{82,75},{76,82},{56,75},{82,56},{64,82},{75,76},{37,76},
+            {82,75},{76,37},{82,37},{60,82},{82,76},{76,37},{37,82},{56,64},
+            {56,82},{56,37},{45,56},{37,56},{76,82},{75,82},{76,60},{45,76}
+        }};
+        const auto& voices=percussionVoice[s.genre];
+        const auto percussionSteps=genre.percussion ? genre.percussion
+            : (s.mask & roleBit(percussion)) ? 0x0101u : 0u;
         const int percussionAccent=1+2*int(rhythm()%8);
-        if (genre.percussion && !(genre.percussion & (1u << percussionAccent)))
-            note(percussion,start+percussionAccent,1,64,58);
+        if (percussionSteps && !(percussionSteps & (1u << percussionAccent)))
+            note(percussion,start+percussionAccent,1,voices[1],58);
         for (int step = 0; step < 16; ++step) {
             const unsigned bit = 1u << step;
             if (kick & bit) note(drums, start + step, 1, 36, 107);
             if (snare & bit) note(drums, start + step, 1, 38, 100);
-            if (genre.percussion & bit) note(percussion, start + step, 1, 64, 67 + step);
+            if (percussionSteps & bit) note(percussion,start+step,1,voices[(step%4!=0 && (step+bar)%3==0) ? 1 : 0],67+step);
         }
     }
     return out;
@@ -414,8 +426,15 @@ int synthPresetCategory(int preset) {
     constexpr int originalCategories[]{keys,keys,textures,textures,textures,textures,brass,textures,strings,keys,bassPreset,textures};
     if (preset<0 || preset>=int(synthPresetNames.size())) return textures;
     if (preset<12) return originalCategories[preset];
+    if (preset>=genreBassStart) return preset>=genre808Start ? eightOhEight : bassPreset;
     if (preset>=firstPadPreset) return preset<firstSequencePreset ? 10 : preset<initPreset ? 11 : 12;
     return int(std::upper_bound(extendedStart.begin(),extendedStart.end(),preset)-extendedStart.begin())-1;
+}
+int bassPresetFor(const Settings& s) {
+    constexpr int core[]{60,61,66,68};
+    if (s.bassVoicing<0) return (s.bass808 ? genre808Start : genreBassStart)+std::clamp(s.genre,0,39);
+    if (s.bassVoicing<4) return core[s.bassVoicing];
+    return genreBassStart+s.bassVoicing-4;
 }
 int genreSynthPreset(int genre) {
     constexpr int defaults[]{
@@ -424,19 +443,50 @@ int genreSynthPreset(int genre) {
     };
     return defaults[std::clamp(genre,0,39)];
 }
-double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre, int sound, int variation, const SynthPatch* designer, double sampleRate) {
+double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre, int sound, int variation, const SynthPatch* designer,double sampleRate,double phaseAge) {
     constexpr double tau = 6.283185307179586;
     if (rhythmic(role)) {
         const int tone=role==drums ? std::clamp(sound,0,3) : 0;
-        const bool kick=pitch==36 || pitch==35;
-        const bool hat=pitch==42 || pitch==44 || pitch==46 || pitch==49;
-        constexpr double kickPitch[]{48,40,58,51}, decayScale[]{1,0.76,1.49,1.11};
-        const double decay=(kick ? 19 : pitch==46 ? 14 : pitch==44 ? 64 : pitch==39 ? 26 : 38)*decayScale[tone];
-        const double noise=std::sin(tau*(11683+tone*1159)*age+7*std::sin(tau*(1379+tone*139)*age));
-        const double noiseMix=hat ? 0.94 : pitch==45 ? 0.34 : pitch==39 ? 0.88 : 0.75;
-        const double oscillator=kick
-            ? std::sin(tau*(kickPitch[tone]*age+3*(1-std::exp(-54*age))))
-            : noiseMix*noise+(1-noiseMix)*std::sin(tau*(pitch==38 ? 183+tone*24 : pitch==45 ? 137 : pitch==44 ? 680 : 361)*age);
+        const int style=std::clamp(genre,0,39);
+        const bool kick=pitch==36;
+        const bool sub=pitch==35;
+        constexpr double kickPitch[]{48,40,58,51}, decayScale[]{1,.76,1.49,1.11};
+        const double tuning=.92+((style*7)%19)*.009;
+        const double color=.72+((style*11)%17)*.035;
+        const double noise=std::sin(tau*(7133+tone*899+style*59)*age
+            +6*std::sin(tau*(1199+tone*137+style*7)*age));
+        double decay,oscillator;
+        if (kick || sub) {
+            const auto sweep=(sub ? 2.9 : 3.6)*(1-std::exp(-(sub ? 35 : 81)*age));
+            const auto body=std::sin(tau*(kickPitch[tone]*tuning*age+sweep));
+            decay=(sub ? 5.1 : 19)*decayScale[tone]*color;
+            oscillator=(sub ? std::tanh(body*(1.1+tone*.3+style*.025)) : body)
+                +.11*color*noise*std::exp(-170*age);
+        } else {
+            // Ratio and decay vary by instrument, independently of the genre's tuning and color.
+            double freq=361, inharmonic=1.57, air=.23, length=31;
+            switch (pitch) {
+                case 38: freq=186; air=.66; length=32; break;
+                case 39: freq=670; air=.94; length=25; break;
+                case 42: freq=6200; air=.89; length=75; break;
+                case 46: freq=5300; air=.86; length=15; break;
+                case 49: freq=4300; air=.74; length=9; break;
+                case 45: freq=96; air=.13; length=17; break;
+                case 50: freq=157; air=.17; length=21; break;
+                case 37: freq=824; air=.31; length=55; inharmonic=2.16; break;
+                case 82: freq=7700; air=.95; length=31; break;
+                case 64: freq=210; air=.13; length=22; break;
+                case 60: freq=332; air=.16; length=29; inharmonic=1.83; break;
+                case 56: freq=553; air=.12; length=17; inharmonic=1.51; break;
+                case 75: freq=1920; air=.08; length=62; inharmonic=2.35; break;
+                case 76: freq=1010; air=.15; length=43; inharmonic=2.73; break;
+                case 44: freq=5700; air=.89; length=62; break;
+            }
+            const double phase=tau*freq*tuning*age;
+            const double body=.75*std::sin(phase)+.25*std::sin(phase*inharmonic)*std::exp(-12*age);
+            decay=length*decayScale[tone]*color;
+            oscillator=(1-air)*body+air*noise;
+        }
         return 0.19 * velocity * std::exp(-decay * age) * oscillator;
     }
     static const auto frequencies = [] {
@@ -447,7 +497,7 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
     if (designer && designer->enabled)
         return designer->render(frequencies[pitch], age, releaseAge, velocity, sampleRate);
     const int patch = role == bass ? 1 : sound >= 0 ? sound : genreSound(genre);
-    const double phase = tau * frequencies[pitch] * age;
+    const double phase = tau * frequencies[pitch] * (phaseAge>=0 ? phaseAge : age);
     const auto fundamental = std::sin(phase);
     double sample = fundamental;
     double envelope = std::min(1.0, age * 180);
@@ -592,6 +642,38 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
         sample=std::sin(phase+(0.35+0.19*color)*std::exp(-8*age)*std::sin((2+color%3)*phase));
         envelope*=std::exp(-(2.0+0.7*color)*age);
     }
+    if (role==synth && patch>=genreBassStart && patch<int(synthPresetNames.size())) {
+        const bool sub=patch>=genre808Start;
+        const int style=patch-(sub ? genre808Start : genreBassStart);
+        // Played/plucked, rounded, driven and detuned low-end articulations.
+        constexpr int voices[]{
+            0,2,0,2,1,1,0,1,0,2,3,2,1,2,0,0,0,1,3,3,
+            2,1,2,3,3,3,3,3,1,0,0,0,2,0,3,0,0,0,1,3
+        };
+        const auto character=voices[style];
+        const double touch=(.44+.56*velocity);
+        const double brightness=.16+.032*((style*7)%17);
+        const double harmonicSafe=frequencies[pitch]*4<sampleRate*.46 ? 1.0 : 0.0;
+        if (sub) {
+            const double speed=32+3*((style*5)%13);
+            const double drop=(1.2+.17*((style*7)%19))*(1-std::exp(-speed*age));
+            const double sustain=.48+.11*((style*9)%11);
+            const double drive=1+.27*character+brightness;
+            const double body=std::sin(phase+drop);
+            sample=std::tanh(drive*body)/std::tanh(drive)+harmonicSafe*.11*brightness*std::sin(2*(phase+drop))*std::exp(-8*age);
+            envelope=std::min(1.0,age*(125+style*4))*std::exp(-age/sustain);
+        } else {
+            const double snap=std::exp(-(7+((style*11)%17))*age);
+            const double swell=(1-std::exp(-(7+style%7)*age));
+            sample=.73*fundamental+harmonicSafe*brightness*touch*
+                ((.36+.17*snap)*std::sin(2*phase)-(.1+.13*snap)*std::sin(3*phase));
+            if (character==0) sample+=harmonicSafe*.17*touch*snap*std::sin(phase*4.03);
+            if (character==1) sample=.87*sample+.12*std::sin(phase*(1-.001-.00024*style));
+            if (character==2) sample+=harmonicSafe*.15*swell*std::sin(3*phase);
+            if (character==3) sample=.68*sample+.20*std::sin(phase*(1+.0012+style*.00021));
+            envelope=std::min(1.0,age*(69+style%13*8))*(.38+.62*std::exp(-(2+.13*style)*age));
+        }
+    }
     if (role==synth && variation>0) {
         const double blend=0.14+0.025*(variation%5);
         const double phaseMultiplier=1.002+0.004*(variation%4);
@@ -663,6 +745,20 @@ Mix mixFor(const Settings& s) {
     }
     return result;
 }
+void addBassSlides(const Settings& s,Pattern& notes) {
+    const bool enabled=s.bass808 && (s.bassSlideMode==1 || (s.bassSlideMode==0 && s.genre==3));
+    Note* previous=nullptr;
+    unsigned accent=0;
+    for (auto& note : notes) {
+        if (note.role!=bass) continue;
+        note.slideFrom=-1;
+        if (enabled && previous && ((accent+s.seed)%3!=0)) {
+            if (previous->pitch!=note.pitch) note.slideFrom=previous->pitch;
+        }
+        previous=&note;
+        ++accent;
+    }
+}
 void fitBassToChords(Pattern& bassNotes,const Pattern& harmony) {
     for (auto& bassNote : bassNotes) {
         if (bassNote.role!=bass) continue;
@@ -711,7 +807,7 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
     return result;
 }
 
-double renderVoice(const Settings& s,int role,int pitch,double age,double release,double velocity,double rate) {
+double renderVoice(const Settings& s,int role,int pitch,double age,double release,double velocity,double rate,int slideFrom) {
     const auto& patch=s.promptPatch;
     if (role==synth && patch.active()) {
         const auto first=voice(role,pitch,age,release,velocity,s.genre,patch.first,patch.variation,nullptr,rate);
@@ -719,9 +815,17 @@ double renderVoice(const Settings& s,int role,int pitch,double age,double releas
         const auto second=voice(role,pitch,age,release,velocity,s.genre,patch.second,patch.variation,nullptr,rate);
         return first+(second-first)*(patch.blend*0.01);
     }
-    if (role==bass && s.bassVoicing>=0 && s.bassVoicing<4) {
-        constexpr int patches[]{60,61,66,68};
-        return voice(synth,pitch,age,release,velocity,s.genre,patches[s.bassVoicing],0,nullptr,rate);
+    if (role==bass && (s.bassVoicing>=0 || s.bassVoicing==automaticGenreBass || s.bass808)) {
+        double phaseAge=age;
+        const bool glide=s.bass808 && slideFrom>=0 &&
+            (s.bassSlideMode==1 || (s.bassSlideMode==0 && s.genre==3));
+        if (glide) {
+            const double duration=s.bassSlideMs*.001;
+            const double position=std::min(age/duration,1.0);
+            const double integrated=position-position*position*position*(1-.5*position);
+            phaseAge+=duration*integrated*(std::exp2((slideFrom-pitch)/12.0)-1.0);
+        }
+        return voice(synth,pitch,age,release,velocity,s.genre,bassPresetFor(s),0,nullptr,rate,phaseAge);
     }
     const int preset=role==synth ? s.synthSound : role==drums ? s.drumSound : s.sound;
     return voice(role,pitch,age,release,velocity,s.genre,preset,s.synthVariation,&s.synthPatch,rate);
@@ -807,7 +911,7 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
             const auto& note=event.note;
             const double age=double(frame-event.start)/rate;
             const double sample=event.sample ? 0.25*event.sample->at(age)*note.velocity/127.0
-                : renderVoice(s,note.role,note.pitch,age,std::max(0.0,age-event.held),note.velocity/127.0,rate);
+                : renderVoice(s,note.role,note.pitch,age,std::max(0.0,age-event.held),note.velocity/127.0,rate,note.slideFrom);
             for (size_t c=0;c<2;++c) channels[event.channel][c]+=sample*mix[note.role][c];
             ++it;
         }

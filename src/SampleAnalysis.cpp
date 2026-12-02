@@ -36,6 +36,14 @@ SampleAnalysis analyseSample(const Sample& sample) {
         result.tempo = int(std::lround(6000.0/lag));
     }
     if (*peak < 0.01) return result;
+    if (envelope.front()>.15 * *peak) result.onsets.push_back(0);
+    int lastOnset=result.onsets.empty() ? -6 : 0;
+    for (int frame=1;frame+1<frames;++frame) {
+        if (frame-lastOnset<6 || onset[frame]<.065 * *peak ||
+            onset[frame]<onset[frame-1] || onset[frame]<=onset[frame+1]) continue;
+        result.onsets.push_back(double(frame)/envelopeRate);
+        lastOnset=frame;
+    }
     constexpr int pitchRate = 8000;
     const double first = double(peak-envelope.begin()) / envelopeRate;
     const int count = std::min(1200,int((sample.mono.size()/sample.rate-first)*pitchRate));

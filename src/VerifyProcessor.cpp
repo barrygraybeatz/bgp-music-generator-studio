@@ -193,6 +193,26 @@ int main() {
             if (child->getIntAttribute("role")==sampleRoles[i]) ++matching;
         if (!matching || xml->getIntAttribute("mask")!=int(bgp::roleBit(sampleRoles[i]))) return 38;
     }
+    const auto midiReference=directory.getChildFile("Reference rhythm.mid");
+    bgp::Settings referenceSettings;
+    referenceSettings.tempo=132;
+    const bgp::Pattern referenceNotes{{0,2,55,116,bgp::melody},{3,1,58,51,bgp::melody},{6,1,55,85,bgp::melody}};
+    if (!bgp::exportMidi(std::filesystem::u8path(midiReference.getFullPathName().toStdString()),referenceSettings,referenceNotes) ||
+        !drag->isInterestedInFileDrag({midiReference.getFullPathName()})) return 228;
+    drag->filesDropped({midiReference.getFullPathName()},115,925);
+    if (int(bpm->getValue())!=132) return 229;
+    output->setSelectedId(4,juce::dontSendNotification);
+    if (!click("Generate from sample")) return 230;
+    plugin->getStateInformation(state);
+    xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+    if (!xml || xml->getIntAttribute("mask")!=int(bgp::roleBit(bgp::percussion))) return 231;
+    for (const auto* label : {"DRAG MIDI","DRAG AUDIO"}) {
+        bool located=false;
+        for (auto* item : editor->getChildren())
+            if (auto* button=dynamic_cast<juce::TextButton*>(item); button && button->getButtonText()==label)
+                located=button->isVisible() && button->getY()>editor->getHeight()*.88;
+        if (!located) return 232;
+    }
     std::cout << "Sample drop and BPM-driven melody, bass, and drum generation passed\n";
     if (!click("HOME")) return 106;
     juce::TextButton* gloveButton=nullptr;
