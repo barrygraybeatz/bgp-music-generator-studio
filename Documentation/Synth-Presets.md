@@ -1,6 +1,6 @@
 # Synth Preset Banks
 
-203 built-in presets across 14 banks. Each demo is rendered by the HITMAKER synth engine using the named preset. Find these banks in the Synthesizer preset browser.
+209 built-in presets across 15 banks. Each demo is rendered by the HITMAKER synth engine using the named preset. Find these banks in the Synthesizer preset browser.
 
 [Factory drum kits](Drum-Kits.md)
 
@@ -87,3 +87,9 @@ Init Sine
 [Play Silver Grain Keys](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/sound-demos/synth/tape-and-grain.mp3)
 
 Dust Felt Keys, Mothlight EP, Oxide Chord Pad, Violet Cassette, Pocket Tape Pluck, Flicker Bell, Silver Grain Keys, Half-Speed Haze
+
+## Beatmaker Essentials
+
+[Play Late Night EP](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/sound-demos/synth/beatmaker-essentials.mp3)
+
+Late Night EP, Velour Chord Pad, Smoke Bell, Amber Soul Keys, Afterhours Pluck, Low Room Sub

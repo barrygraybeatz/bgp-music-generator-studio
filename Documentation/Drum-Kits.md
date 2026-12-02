@@ -2,7 +2,7 @@
 
 200 drum and percussion kits across 40 genres. Each demo plays a short groove using the first kit in its genre. In HITMAKER, open **Library → Install Factory Sounds** to install the drum ZIP.
 
-[Download the drum kit ZIP](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/e9578469db41867dd03303094309d595657cfae8/BGP_Factory_Sound_Library_v1.0.zip) · [Synth preset catalog](Synth-Presets.md)
+[Download the drum kit ZIP](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/14b5ecf0b30331623ce9e0ee69a7b0d485f0c26d/BGP_Factory_Sound_Library_v1.0.zip) · [Synth preset catalog](Synth-Presets.md)
 
 | Genre | Demo | Kits |
 |---|---|---|

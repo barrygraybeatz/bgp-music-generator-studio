@@ -78,19 +78,34 @@ def render(genre, variant, pad):
     noise /= max(.001,np.sqrt(np.mean(noise**2)))
     phase = 2*np.pi*frequency*t
     env = np.exp(-t*(4.5 + .6*rng.random())/duration)
+    beat_bank = genre in (0, 1, 2, 3, 4, 5)
     if pad == 0:
         sweep = (1.1+2*snap)*(1-np.exp(-t*(77+44*snap)))
         body = np.sin(phase+2*np.pi*sweep)
         signal = body*env + .20*drive*np.sin(2*phase+1.4*sweep)*np.exp(-t*25)
         signal += noise*(.025+.14*snap)*np.exp(-t*(130+95*snap))
+        if beat_bank:
+            # Reinforce the short body separately from the tuning sweep.
+            punch = np.sin(2*np.pi*max(92,frequency*2.1)*t) * np.exp(-t*(50+35*snap))
+            signal = .91*signal + (.13+.11*snap)*punch
+            signal *= .65+.35*np.exp(-t*12)
     elif pad == 15:
         phase += (1.08+3.1*snap)*(1-np.exp(-t*(34+22*snap)))
         signal = np.tanh((.90+2.4*drive)*np.sin(phase))*env
         signal += .055*bright*np.sin(3*phase)*np.exp(-t*17)
+        if beat_bank:
+            # A short harmonic bite and a cleaner sustained fundamental.
+            body = np.sin(phase)
+            grit = np.tanh((2.2+2*drive)*body)
+            bite = (.23+.16*snap)*np.exp(-t*(22+18*snap))
+            signal = env*((1-bite)*body+bite*grit)
     elif pad == 1:
         body = (.53*np.sin(phase)+.17*np.sin(phase*1.68))*np.exp(-t*(40+21*snap))
         signal = body + noise*(.21+.27*bright)*env
         signal += .10*snap*noise*np.exp(-t*210)
+        if beat_bank:
+            wire = np.sin(phase*9.7)+.44*np.sin(phase*13.2)
+            signal += (.04+.09*bright)*wire*np.exp(-t*(35+24*snap))
     elif pad == 2:
         gap=.008+.008*(1-snap)
         bursts=sum(np.where(t>=offset,np.exp(-105*np.maximum(0,t-offset)),0)
@@ -144,7 +159,9 @@ def build(root):
     (root/"Provenance.txt").write_text(
         "HITMAKER factory drum and percussion one-shots\n\n"
         "200 kits across 40 playable genre banks. Hip-Hop includes West Coast, East Coast, "
-        "and Down South. Trap includes Urban Trap and Trap Dubstep. Each bank has its own "
+        "and Down South. Trap includes Urban Trap and Trap Dubstep. Beat-focused kits use "
+        "layered kick punch, snare-wire transients, and 808s with a clean sustained tail. "
+        "Each bank has its own "
         "synthesis voicing. Acoustic labels describe what a sound is designed to do. "
         "All source audio is original synthesis, with no artist recordings or third-party samples.\n\n"
         "44.1 kHz mono 16-bit PCM. In HITMAKER choose Library > Install Factory Sounds "

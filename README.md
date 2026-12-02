@@ -11,7 +11,7 @@ A suite of DAW plugins for generating and editing music, plus standalone Studio 
 [Release details and SHA-256 checksum](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-qa-desktop-9f8fc93)
 
 <!-- suite-qa-factory -->
-[Download the factory sound library separately](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-qa-desktop-9f8fc93/BGP_Factory_Sound_Library_v1.0.zip)
+[Download the updated factory drum library](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/14b5ecf0b30331623ce9e0ee69a7b0d485f0c26d/BGP_Factory_Sound_Library_v1.0.zip)
 
 The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, both standalone apps, 200 factory drum kits, and the installation guide. The desktop installers are unsigned QA builds. Commercial signing, notarization, and hands-on DAW verification are pending.
 
@@ -32,7 +32,11 @@ Choose from 200 synthesized drum kits across 40 genres, with 16 sounds per kit. 
 ## Sound banks and audio demos
 
 - [Factory Drum Kits](Documentation/Drum-Kits.md) lists 200 kits by genre with a playable demo for each of the 40 genre banks. Install the drum kits from their separate WAV library ZIP.
-- [Synth Preset Banks](Documentation/Synth-Presets.md) lists 203 built-in presets across 14 banks, with a playable engine demo for each bank. Open the Synthesizer preset browser to use them.
+- [Synth Preset Banks](Documentation/Synth-Presets.md) lists 209 built-in presets across 15 banks, with a playable engine demo for each bank. Open the Synthesizer preset browser to use them.
+
+## Beatmaker Essentials
+
+Six new synth presets cover soulful electric keys, soft pads, bells, plucks and sub bass. Updated factory kits for Hip-Hop, Trap, Boom Bap, Drill, R&B and Neo Soul use shorter kick punch, sharper snare transients and 808s with a clean sustained tail. [Hear the synth bank](media/sound-demos/synth/beatmaker-essentials.mp3) · [Hear the drum kits](Documentation/Drum-Kits.md)
 
 ## Tape and Grain synth presets
 

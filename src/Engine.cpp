@@ -449,6 +449,7 @@ int synthPresetCategory(int preset) {
     constexpr int originalCategories[]{keys,keys,textures,textures,textures,textures,brass,textures,strings,keys,bassPreset,textures};
     if (preset<0 || preset>=int(synthPresetNames.size())) return textures;
     if (preset<12) return originalCategories[preset];
+    if (preset>=beatPresetStart) return 14;
     if (preset>=tapePresetStart) return 13;
     if (preset>=genreBassStart) return preset>=genre808Start ? eightOhEight : bassPreset;
     if (preset>=firstPadPreset) return preset<firstSequencePreset ? 10 : preset<initPreset ? 11 : 12;
@@ -480,6 +481,12 @@ constexpr TapePreset tapePresets[]{
     {.006,4.8,.16,.85,.46,.12,.013,.30,.07,.167,.33,2.0},
     {.019,2.9,.33,.58,.37,.24,.027,.45,.12,.208,.41,2.0},
     {.34,1.2,.61,.21,1.08,.29,.032,.70,.18,.262,.37,.5},
+    {.008,2.1,.34,.72,.19,.07,.008,.37,.03,.148,.16,1.5},
+    {.22,.95,.80,.44,.27,.08,.010,.29,.04,.174,.21,1},
+    {.005,5.5,.18,.93,.13,.09,.004,.21,.02,.165,.32,2},
+    {.013,2.7,.48,.61,.23,.08,.009,.61,.04,.137,.18,1},
+    {.005,7.8,.15,.55,.11,.06,.005,.42,.05,.125,.28,1.5},
+    {.014,1.7,.66,.18,.08,.03,.003,.78,.01,.125,.05,.5},
 };
 static_assert(tapePresetStart+sizeof(tapePresets)/sizeof(tapePresets[0])==synthPresetNames.size());
 constexpr double tapeRelease=.095;
