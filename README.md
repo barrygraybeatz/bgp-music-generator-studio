@@ -17,7 +17,9 @@ The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, both 
 
 ## Free demo
 
-Try melody generation, built-in sounds, playback and piano-roll editing in a separate free plugin. [Demo features and installation instructions](Documentation/Free-Demo.md) · [Free demo downloads](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases?q=HITMAKER+Free+Demo)
+Try melody generation by genre, key, and scale. Edit notes in the piano roll, preview patterns with the built-in sounds, or play those sounds with a MIDI keyboard. The demo runs as a DAW instrument. The full suite adds the other generators, drum kits, sample tools, the Synthesizer workspace, effects, and MIDI/WAV export.
+
+[Windows x64 VST3 ZIP](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-free-demo-162ea9f/HITMAKER-Free-Demo-Windows.zip) · [Mac VST3 and Audio Unit ZIP (Intel and Apple Silicon)](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-free-demo-162ea9f/HITMAKER-Free-Demo-macOS.zip) · [Installation guide](Documentation/Free-Demo.md)
 
 ## Install and get started
 
