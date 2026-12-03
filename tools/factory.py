@@ -286,8 +286,11 @@ def build(root):
         "44.1 kHz mono 16-bit PCM. In HITMAKER choose Library > Install Factory Sounds "
         "or extract the archive and choose Locate / Change. Select a kit to load it.\n",encoding="utf-8")
     with (root/"Provenance.txt").open("ab") as provenance:
+        notices={}
         for name,content in credits.items():
-            provenance.write(f"\n--- {name} ---\n".encode())
+            notices.setdefault(content,[]).append(name)
+        for content,names in notices.items():
+            provenance.write(("\n--- "+", ".join(names)+" ---\n").encode())
             provenance.write(content)
         source_catalog="\n".join(f"{index}\t{member}" for member,index in source_ids.items())
         provenance.write(("\nSource ID\tSource archive member\n"+source_catalog+
