@@ -247,7 +247,15 @@ public:
         if (keyboardRole!=bgp::synth) synthPreviewAge=-1;
         auto previousPitch=lastPitch;
         const auto startKey=[&](int pitch,double velocity) {
-            keys[pitch]={0,0,velocity,true,0,previousPitch<0 ? pitch : previousPitch,++pitchSeed,activeSettings.pitchMotion};
+            auto& voice=keys[pitch];
+            voice={0,0,velocity,true,0,previousPitch<0 ? pitch : previousPitch,++pitchSeed,activeSettings.pitchMotion};
+            if (keyboardRole==bgp::synth && activeSettings.polyRandom>0) {
+                const auto depth=activeSettings.polyRandom*.01;
+                voice.level=1+.12*depth*bgp::SynthPatch::randomBipolar(voice.seed,40);
+                voice.pitchRatio=std::exp2(9*depth*bgp::SynthPatch::randomBipolar(voice.seed,41)/1200.0);
+                if (activeSettings.synthPatch.enabled)
+                    voice.patch=activeSettings.synthPatch.randomized(voice.seed,activeSettings.polyRandom);
+            }
             lastPitch=pitch;
         };
         for (size_t pitch=0;pitch<synthAuditionKeys.size();++pitch) {
@@ -431,15 +439,19 @@ public:
                 }
                 if (key.velocity == 0) continue;
                 const bool motion=keyboardRole==bgp::synth && key.motion.enabled;
+                const auto* patch=keyboardRole==bgp::synth && key.patch.enabled ? &key.patch : nullptr;
+                const bool modulated=motion || (keyboardRole==bgp::synth && key.pitchRatio!=1);
                 auto sample = bgp::renderVoice(activeSettings,keyboardRole,pitch,key.age,key.release,key.velocity,rate,-1,
-                                                motion ? key.phaseAge : -1);
-                if (motion)
-                    key.phaseAge+=std::exp2(key.motion.offset(pitch,key.from,key.seed,key.age,key.release)/12.0)/rate;
+                                                modulated ? key.phaseAge : -1,patch);
+                if (modulated)
+                    key.phaseAge+=key.pitchRatio*(motion ?
+                        std::exp2(key.motion.offset(pitch,key.from,key.seed,key.age,key.release)/12.0) : 1)/rate;
+                if (keyboardRole==bgp::synth) sample*=key.level;
                 auto& bus=roles[keyboardRole];
                 bus[0] += sample * mix[keyboardRole][0];
                 bus[1] += sample * mix[keyboardRole][1];
                 key.age += 1 / rate;
-                if (!key.held && (key.release += 1 / rate) >= voiceTail(keyboardRole,0.0625)) key.velocity = 0;
+                if (!key.held && (key.release += 1 / rate) >= (patch ? patch->tail() : voiceTail(keyboardRole,0.0625))) key.velocity = 0;
             }
             if (synthPreviewAge>=0) {
                 constexpr double gate=.65;
@@ -624,6 +636,7 @@ public:
         xml.setAttribute("complexity", saved.complexity);
         xml.setAttribute("strumDirection",saved.strumDirection);
         xml.setAttribute("strumMs",saved.strumMs);
+        xml.setAttribute("polyRandom",saved.polyRandom);
         xml.setAttribute("pitchMotion",saved.pitchMotion.enabled);
         xml.setAttribute("pitchMotionglideMs",saved.pitchMotion.glideMs);
         xml.setAttribute("pitchMotionholdRate",saved.pitchMotion.holdRate);
@@ -737,6 +750,7 @@ public:
         restored.complexity = xml->getIntAttribute("complexity",-1);
         restored.strumDirection=jlimit(0,2,xml->getIntAttribute("strumDirection",0));
         restored.strumMs=jlimit(4,45,xml->getIntAttribute("strumMs",18));
+        restored.polyRandom=jlimit(0,100,xml->getIntAttribute("polyRandom"));
         restored.pitchMotion.enabled=xml->getBoolAttribute("pitchMotion");
         restored.pitchMotion.glideMs=jlimit(1,2000,xml->getIntAttribute("pitchMotionglideMs",restored.pitchMotion.glideMs));
         restored.pitchMotion.holdRate=jlimit(1,40,xml->getIntAttribute("pitchMotionholdRate",restored.pitchMotion.holdRate));
@@ -820,6 +834,8 @@ private:
         int from=0;
         uint32_t seed=0;
         bgp::PitchMotion motion;
+        bgp::SynthPatch patch;
+        double level=1,pitchRatio=1;
     };
     double synthPreviewAge=-1;
     int lastPitch=-1;
@@ -1474,6 +1490,19 @@ public:
             studio.settings.strumMs=int(strumTime.getValue());
             studio.publish(false);
         };
+        addChildComponent(polyRandom);
+        polyRandom.setName("Poly Randomizer");
+        polyRandom.setTooltip("Independent timbre, level and fine tuning for each newly played synth note.");
+        polyRandom.setRange(0,100,1);
+        polyRandom.setTextValueSuffix("%");
+        polyRandom.setSliderStyle(Slider::LinearHorizontal);
+        polyRandom.setTextBoxStyle(Slider::TextBoxRight,false,52,24);
+        polyRandom.onValueChange=[this] {
+            studio.settings.polyRandom=int(polyRandom.getValue());
+            studio.publish(false);
+        };
+        addChildComponent(polyRandomLabel);
+        polyRandomLabel.setText("Poly Randomizer",dontSendNotification);
         addChildComponent(portamento);
         portamento.setClickingTogglesState(true);
         portamento.onClick=[this] {
@@ -2283,6 +2312,8 @@ public:
         put(play,1018,384,83,41); put(stop,1110,384,83,41); put(loop,1202,384,81,41);
         put(midi,1292,384,139,41); put(wave,1440,384,131,41);
         put(playAll,595,327,410,102);
+        put(polyRandomLabel,572,470,126,28);
+        put(polyRandom,699,470,207,28);
         put(portamento,242,507,114,28);
         for (size_t i=0;i<pitchControls.size();++i) {
             put(pitchLabels[i],361+int(i)*93,492,90,17);
@@ -2452,7 +2483,8 @@ private:
     }
     Image masthead;
     ComboBox chordMode, chordType, strumDirection;
-    Slider strumTime;
+    Slider strumTime,polyRandom;
+    Label polyRandomLabel;
     TextButton portamento{"Portamento"};
     struct PitchSpec { const char* name; int min,max; int bgp::PitchMotion::* field; };
     static constexpr std::array<PitchSpec,7> pitchSpecs{{
@@ -3257,6 +3289,8 @@ private:
         roll.setVisible(page==0 || (page==5 && synthRollToggle.getToggleState()));
         synthDesigner.setVisible(page==5 && !synthRollToggle.getToggleState() && !synthFxToggle.getToggleState());
         portamento.setVisible(synthDesigner.isVisible());
+        polyRandom.setVisible(synthDesigner.isVisible());
+        polyRandomLabel.setVisible(synthDesigner.isVisible());
         for (size_t i=0;i<pitchControls.size();++i) {
             pitchControls[i].setVisible(synthDesigner.isVisible());
             pitchLabels[i].setVisible(synthDesigner.isVisible());
@@ -3614,6 +3648,7 @@ private:
                                 dontSendNotification);
         strumDirection.setSelectedId(settings.strumDirection+1,dontSendNotification);
         strumTime.setValue(settings.strumMs,dontSendNotification);
+        polyRandom.setValue(settings.polyRandom,dontSendNotification);
         portamento.setToggleState(settings.pitchMotion.enabled,dontSendNotification);
         for (size_t i=0;i<pitchControls.size();++i)
             pitchControls[i].setValue(settings.pitchMotion.*(pitchSpecs[i].field),dontSendNotification);
@@ -3739,9 +3774,7 @@ private:
             showPromptPatch();
         } else if (s.synthPatch.enabled) {
             auto& patch=s.synthPatch;
-            patch.values[bgp::SynthPatch::waveB]=(patch.values[bgp::SynthPatch::waveB]+1)%bgp::SynthPatch::shapeCount;
-            patch.values[bgp::SynthPatch::detune]=(patch.values[bgp::SynthPatch::detune]+63)%101-50;
-            patch.values[bgp::SynthPatch::cutoff]=28+(patch.values[bgp::SynthPatch::cutoff]+17)%73;
+            patch=patch.randomized(uint32_t(Random::getSystemRandom().nextInt()),75);
             synthDesigner.sync(patch);
         } else {
             s.synthVariation=1+s.synthVariation%15;

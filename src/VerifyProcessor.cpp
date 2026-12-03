@@ -1152,7 +1152,7 @@ int main() {
         }
         if (!emittedNote) return 238;
     }
-    auto renderStrum=[](int direction,std::initializer_list<int> pitches,bool cancel,bool portamento=false) {
+    auto renderStrum=[](int direction,std::initializer_list<int> pitches,bool cancel,bool portamento=false,int polyAmount=0) {
         std::unique_ptr<juce::AudioProcessor> synth(createHitmakerStudio(17,"Synth strum test"));
         std::unique_ptr<juce::AudioProcessorEditor> editor(synth->createEditor());
         for (auto* component : editor->getChildren())
@@ -1164,6 +1164,10 @@ int main() {
                     button->setToggleState(true,juce::dontSendNotification);
                     button->onClick();
                 }
+        if (polyAmount>0)
+            for (auto* component : editor->getChildren())
+                if (auto* slider=dynamic_cast<juce::Slider*>(component); slider && slider->getName()=="Poly Randomizer")
+                    slider->setValue(polyAmount,juce::sendNotificationSync);
         synth->prepareToPlay(48000,256);
         std::array<float,1536> result{};
         for (int block=0;block<6;++block) {
@@ -1198,6 +1202,12 @@ int main() {
         std::cerr << "Independent pitch motion failed\n";
         return 246;
     }
+    const bgp::SynthPatch basePatch;
+    const auto variation=basePatch.randomized(41,80);
+    if (basePatch.randomized(41,0).values!=basePatch.values ||
+        variation.values!=basePatch.randomized(41,80).values ||
+        variation.values==basePatch.randomized(42,80).values ||
+        renderStrum(0,{60,67},false,false,80)==renderStrum(0,{60,67},false)) return 254;
     const auto chordAudio=renderStrum(0,{60,67,72},false);
     const auto rootOnly=renderStrum(0,{60},false);
     const auto outerNotes=renderStrum(0,{60,72},false);

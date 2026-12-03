@@ -15,4 +15,4 @@
 11. Signal Clock Tone
 12. Frost Escape
 
-The 1,600-patch bank was checked at 110 Hz and 440 Hz, comparing level-matched envelopes and spectral bands. After voicing adjustments, no patch fell below the review distance of 0.30. The distance is a screening measure and depends on the notes, settings, and playback material used.
+The Poly Randomizer edition uses seeded variations followed by a similarity review. The final configuration had zero presets below the same review cutoff at the two test pitches.

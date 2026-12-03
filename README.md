@@ -133,3 +133,5 @@ In **Synthesizer**, choose a preset bank in the left browser, search within it, 
 The bank contains original three-oscillator patches. Keys, brass and plucked instrument tones are synthesized. The motion bank uses per-note LFOs, and HITMAKER's separate Arp generator produces arpeggiated MIDI. This patch bank is separate from the sampled instrument library.
 
 The expansion includes **Brass, Bells, Bass, 808, Winds, Synth, Piano, Keys, Strings, Leads, Chords, and Choir**, with 100 patches per bank. The Chords bank contains sounds voiced for playing chords. Piano, Strings, and Choir patches use synthesis.
+
+**Poly Randomizer** in Synthesizer Designer sets how much newly played notes vary independently. With Designer or the Factory Synthesis expansion, it varies oscillator blend, brightness, envelope timing, and modulation. It also adds subtle level and fine-tuning variations. Use **Regenerate Sound** to create an editable new voicing from a Designer or expansion patch. The factory expansion uses the same voicing randomizer with fixed preset seeds, so the downloaded presets load repeatably.

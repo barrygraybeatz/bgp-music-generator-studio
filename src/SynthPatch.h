@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 
 namespace bgp {
 struct SynthPatch {
@@ -19,6 +20,33 @@ struct SynthPatch {
     inline static constexpr std::array<Control,3> depthControls{lfoDepth,lfoDepth2,lfoDepth3};
     inline static constexpr std::array<Control,3> targetControls{lfoTarget,lfoTarget2,lfoTarget3};
     static constexpr double tau = 6.283185307179586;
+
+    static double randomBipolar(uint32_t seed, uint32_t lane) {
+        auto bits=seed+0x9e3779b9u*(lane+1);
+        bits=(bits^(bits>>16))*0x85ebca6bu;
+        bits=(bits^(bits>>13))*0xc2b2ae35u;
+        bits^=bits>>16;
+        return (double(bits&65535u)/65535.0)*2-1;
+    }
+
+    SynthPatch randomized(uint32_t seed,int amount) const {
+        auto result=*this;
+        const auto depth=std::clamp(amount,0,100)*.01;
+        const auto vary=[&](Control control,int span) {
+            const auto index=static_cast<std::size_t>(control);
+            const auto delta=static_cast<int>(std::round(depth*span*randomBipolar(seed,uint32_t(index))));
+            result.values[index]=std::clamp(values[index]+delta,minimum[index],maximum[index]);
+        };
+        vary(cutoff,28);
+        vary(blend,32);
+        vary(detune,20);
+        vary(detuneC,18);
+        vary(attack,std::max(2,values[attack]/2));
+        vary(decay,std::max(12,values[decay]/3));
+        vary(release,std::max(12,values[release]/3));
+        vary(lfoDepth,20);
+        return result;
+    }
 
     static double wave(int shape, double phase, int harmonics, double rolloff = 1e9,
                        double age=0.0,double velocity=0.8) {

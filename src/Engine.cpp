@@ -920,7 +920,7 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
     return result;
 }
 
-double renderVoice(const Settings& s,int role,int pitch,double age,double release,double velocity,double rate,int slideFrom,double phaseAge) {
+double renderVoice(const Settings& s,int role,int pitch,double age,double release,double velocity,double rate,int slideFrom,double phaseAge,const SynthPatch* perNotePatch) {
     const auto& patch=s.promptPatch;
     if (role==synth && patch.active()) {
         const auto first=voice(role,pitch,age,release,velocity,s.genre,patch.first,patch.variation,nullptr,rate,phaseAge);
@@ -941,7 +941,7 @@ double renderVoice(const Settings& s,int role,int pitch,double age,double releas
         return voice(synth,pitch,age,release,velocity,s.genre,bassPresetFor(s),0,nullptr,rate,phaseAge);
     }
     const int preset=role==synth ? s.synthSound : role==drums ? s.drumSound : s.sound;
-    return voice(role,pitch,age,release,velocity,s.genre,preset,s.synthVariation,&s.synthPatch,rate,phaseAge);
+    return voice(role,pitch,age,release,velocity,s.genre,preset,s.synthVariation,perNotePatch ? perNotePatch : &s.synthPatch,rate,phaseAge);
 }
 
 double renderVoiceTail(const Settings& s,int role,double fallback) {

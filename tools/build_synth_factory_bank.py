@@ -2,6 +2,10 @@
 """Render deterministic settings for the HITMAKER factory synthesis expansion."""
 import argparse
 import json
+import os
+import subprocess
+import tempfile
+import zlib
 from pathlib import Path
 
 # Each family defines ten oscillator pairings. Variations change the actual
@@ -93,6 +97,26 @@ def patches():
                 yield {"name": f"{color} {name}", "bank": category, "tags": tags, "values": values}
 
 
+def apply_poly_randomizer(bank):
+    """Apply the plugin's own voicing randomizer with repeatable preset seeds."""
+    source = Path(__file__).resolve().parent
+    with tempfile.TemporaryDirectory() as scratch:
+        executable = Path(scratch) / ("randomize_synth_bank.exe" if os.name == "nt" else "randomize_synth_bank")
+        subprocess.run(
+            [os.environ.get("CXX", "c++"), "-std=c++17", "-O2", "-I", str(source.parent / "src"),
+             str(source / "randomize_synth_bank.cpp"), "-o", str(executable)],
+            check=True,
+        )
+        inputs = [
+            " ".join(map(str, [zlib.crc32(patch["name"].encode("utf-8")), *patch["values"]]))
+            for patch in bank
+        ]
+        result = subprocess.run([str(executable)], input="\n".join(inputs),
+                                check=True, capture_output=True, text=True)
+    for patch, line in zip(bank, result.stdout.splitlines(), strict=True):
+        patch["values"] = list(map(int, line.split()))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path)
@@ -104,5 +128,11 @@ if __name__ == "__main__":
     for patch in bank:
         if patch["name"] in overrides:
             patch["values"] = overrides[patch["name"]]
+    apply_poly_randomizer(bank)
+    final_path = Path(__file__).with_name("synth_factory_similarity_overrides.json")
+    final_overrides = json.loads(final_path.read_text(encoding="utf-8"))
+    assert final_overrides.keys() <= {patch["name"] for patch in bank}
+    for patch in bank:
+        patch["values"] = final_overrides.get(patch["name"], patch["values"])
     assert len(bank) == len({p["name"] for p in bank}) == len({tuple(p["values"]) for p in bank}) == 1600
     args.destination.write_text(json.dumps(bank, separators=(",", ":")) + "\n", encoding="utf-8")
