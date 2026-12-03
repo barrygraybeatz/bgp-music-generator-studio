@@ -12,7 +12,7 @@ pedals="$(dirname "$(dirname "$products")")/HitmakerPedalboard_artefacts/Release
 ditto "$pedals/Standalone/HITMAKER Pedalboard.app" "$root/Applications/HITMAKER Pedalboard.app"
 ditto "$pedals/VST3/HITMAKER Pedalboard.vst3" "$root/Library/Audio/Plug-Ins/VST3/HITMAKER Pedalboard.vst3"
 ditto "$pedals/AU/HITMAKER Pedalboard.component" "$root/Library/Audio/Plug-Ins/Components/HITMAKER Pedalboard.component"
-for module in Midi Melody Hybrid Flex TypeBeat Chords Arp Bass Drums Sampler Synth; do
+for module in Midi Melody Chords Arp Bass Drums Sampler Synth; do
   bundle="$(dirname "$(dirname "$products")")/Hitmaker${module}_artefacts/Release"
   for app in "$bundle/Standalone/"*.app; do
     ditto "$app" "$root/Applications/${app##*/}"

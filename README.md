@@ -1,6 +1,6 @@
 # HITMAKER Music Generator Suite
 
-A suite of DAW plugins for generating and editing music, plus a standalone Studio app and standalone editions of all 12 suite plugins.
+A suite of DAW plugins for generating and editing music, plus a standalone Studio app and standalone editions of all 9 suite plugins.
 
 ## Download the latest verified desktop bundle
 
@@ -66,9 +66,6 @@ The updated source adds four independent DAW plugins with their own entries and 
 
 | Plugin | What it generates |
 |---|---|
-| [Hybrid Generator](Documentation/images/suite/hybrid-current.jpg) | Chords, melody and counter-melody in one coordinated pattern. |
-| [Flex Generator](Documentation/images/suite/flex-current.jpg) | Any combination of chords, melody, counter-melody and bass lanes. |
-| [Type Beat Generator](Documentation/images/suite/type-beat-current.jpg) | MIDI patterns based on a blend of two style presets. |
 
 Chords and Arp already have separate entries. The original MIDI Generator remains available for existing projects.
 
@@ -94,7 +91,7 @@ Open the separate Melody Generator plugin and click **Generate Melody**. The edi
 
 [![HITMAKER Melody Generator plugin with its piano roll](Documentation/images/suite/melody-color.jpg)](Documentation/images/suite/melody-color.jpg)
 
-[![All 12 HITMAKER plugins](Documentation/images/suite/suite-overview-color.jpg)](Documentation/Plugin-Gallery.md)
+[![All 9 HITMAKER plugins](Documentation/images/suite/suite-overview-9.jpg)](Documentation/Plugin-Gallery.md)
 
 [Open the full-size screenshot gallery](Documentation/Plugin-Gallery.md)
 
@@ -122,7 +119,7 @@ Open **FX Generator** in Studio or launch the HITMAKER Pedalboard plugin. **Gene
 
 ## Standalone apps and desktop shortcuts
 
-The updated desktop installer includes Studio and standalone apps for all twelve suite plugins. On Windows, launch them from the desktop or Start menu. On macOS, use Applications or the desktop shortcuts created for the signed-in user when the Desktop folder is available. Standalone MIDI generators can audition their patterns through built-in sounds and export MIDI.
+The updated desktop installer includes Studio and standalone apps for all nine suite plugins. On Windows, launch them from the desktop or Start menu. On macOS, use Applications or the desktop shortcuts created for the signed-in user when the Desktop folder is available. Standalone MIDI generators can audition their patterns through built-in sounds and export MIDI.
 
 In **Synthesizer**, choose a preset bank in the left browser, search within it, and use **Preview Preset** to hear the current sound without a MIDI controller. Switch to **Designer** or **FX Rack** to edit it.
 
@@ -135,3 +132,5 @@ The bank contains original three-oscillator patches. Keys, brass and plucked ins
 The expansion includes **Brass, Bells, Bass, 808, Winds, Synth, Piano, Keys, Strings, Leads, Chords, and Choir**, with 100 patches per bank. The Chords bank contains sounds voiced for playing chords. Piano, Strings, and Choir patches use synthesis.
 
 **Poly Randomizer** in Synthesizer Designer sets how much newly played notes vary independently. With Designer or the Factory Synthesis expansion, it varies oscillator blend, brightness, envelope timing, and modulation. It also adds subtle level and fine-tuning variations. Use **Regenerate Sound** to create an editable new voicing from a Designer or expansion patch. The factory expansion uses the same voicing randomizer with fixed preset seeds, so the downloaded presets load repeatably.
+
+**Hybrid, Flex, and Type Beat** are modes inside the Melody Generator plugin and its standalone app. Choose a mode at the top of Melody Generator. The default is Generate Melody.

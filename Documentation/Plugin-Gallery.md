@@ -1,14 +1,16 @@
 # HITMAKER Plugin Gallery
 
-Screenshots of all 12 plugins. The Chords, Hybrid, Flex, Type Beat, and Synthesizer images show the current source build with strumming controls. Synthesizer also shows a Tape and Grain preset.
+Screenshots of all 9 plugins. The Chords and Synthesizer images show the current source build with strumming controls. Synthesizer also shows a Tape and Grain preset.
 
-![All 12 HITMAKER plugins](images/suite/suite-overview-color.jpg)
+![All 9 HITMAKER plugins](images/suite/suite-overview-9.jpg)
 
 ### MIDI Generator
 
 ![HITMAKER MIDI Generator plugin](images/suite/midi.jpg)
 
 ### Melody Generator
+
+Hybrid, Flex, and Type Beat are available inside Melody Generator.
 
 ![HITMAKER Melody Generator plugin](images/suite/melody-color.jpg)
 
@@ -19,18 +21,6 @@ Screenshots of all 12 plugins. The Chords, Hybrid, Flex, Type Beat, and Synthesi
 ### Arp
 
 ![HITMAKER Arp plugin](images/suite/arp.jpg)
-
-### Hybrid Generator
-
-![HITMAKER Hybrid Generator plugin](images/suite/hybrid-current.jpg)
-
-### Flex Generator
-
-![HITMAKER Flex Generator plugin](images/suite/flex-current.jpg)
-
-### Type Beat Generator
-
-![HITMAKER Type Beat Generator plugin](images/suite/type-beat-current.jpg)
 
 ### Bassline 808
 
