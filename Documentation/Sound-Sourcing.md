@@ -44,3 +44,11 @@ The bowed violin ensemble and cello recordings come from [Versilian Studios Cham
 - [Cymatics APEX](https://cymatics.fm/products/apex-drums) and [KXVI](https://kxvibeats.com/) for drum sound selection by role and genre.
 - [Timbaland on tweaking and layering drums](https://www.masterclass.com/classes/timbaland-teaches-producing-and-beatmaking/chapters/making-a-beat-tweaking-and-layering-drums) for combining transient and body layers.
 - Use recorded articulations for acoustic instruments and purpose-built synth patches for electronic sounds.
+
+## 2026 urban drum auditions
+
+- **Trap at 130 BPM** uses recorded Roland TR-808 hardware one-shots from Michael Fischer's CC0 collection. Deep bass drums sit under short kicks, claps, and staggered hat rolls. [Cymatics Eternal 2026 reference](https://cymatics.fm/products/eternal-2026-launch-edition)
+- **Boom Bap at 92 BPM** uses the CC0 Gogodze Seventies kit from Karoryfer via Audizer. The acoustic backbeat, delayed offbeat hats, snare ghost notes, and band-limited saturation aim for a late-'80s and '90s New York pocket. [Cookin Soul and Tamuz 2026 reference](https://www.youtube.com/watch?v=ydoEi4RgBYg)
+- **NY Drill at 144 BPM** uses Fischer's CC0 hardware drums and a CC0 Virtuosity jazz rimshot from Versilian Studios via Audizer. The arrangement uses syncopated kicks, displaced snares, and short triplet hat bursts. The render contains percussion only. [Splice NYC Drill reference](https://splice.com/sounds/collections/splice/cD2YtAhf3lkDqp7RWLLVH4flJds/samples)
+
+The three rhythmic arrangements are original. Audio in the reference packs served as a style reference.

@@ -101,3 +101,9 @@ In the current source, **Generate** picks a different key for new melodic materi
 To share BPM, key, scale and chords, choose the same **Link** letter in both plugins. Click **Send context** on the source and **Receive context** on the destination. For live MIDI in FL Studio, use the same MIDI output port on the generator and MIDI input port on the Synthesizer.
 
 [Watch the suite walkthrough](media/HITMAKER-Suite-Black-Gold-Dust-Reel.mp4) · [See the Generate button animation](media/HITMAKER-Generate-Button-Impact.jpg)
+
+## Urban drum auditions
+
+[Trap · 130 BPM](media/auditions/Trap-130.mp3) · [Boom Bap · 92 BPM](media/auditions/Boom-Bap-92.mp3) · [NY Drill · 144 BPM · Drums only](media/auditions/NY-Drill-144-Drums-Only.mp3)
+
+[Recording credits and references](Documentation/Sound-Sourcing.md)
