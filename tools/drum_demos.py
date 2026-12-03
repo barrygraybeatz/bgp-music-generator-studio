@@ -51,6 +51,18 @@ GROOVES = (
     (94, "0 8", "", "", "0 7 12 15", 6),
     (96, "0 10", "12", "", "0 6 10 15", 6),
 )
+# Different kit variants and rooms for the preview. Kick and 808 stay centered and dry.
+KIT_VARIANTS = (1, 4, 2, 1, 4, 2, 2, 4, 3, 4, 4, 1, 2, 3, 4, 3, 1, 3, 1, 3,
+                1, 4, 1, 2, 4, 3, 1, 2, 2, 4, 4, 3, 3, 4, 1, 1, 4, 4, 4, 4)
+ROOMS = (
+    ((.014,.020,.034,.063,.101), .18),
+    ((.010,.015,.028,.045,.070), .11),
+    ((.012,.019,.040,.062,.093), .22),
+    ((.023,.035,.066,.107,.158), .24),
+    ((.029,.044,.080,.130,.195,.241), .32),
+)
+# Choose dry booth, studio, plate, chamber, or wider hall by genre.
+ROOM_SELECTION = (0,1,2,1,4,3,2,4,3,3,4,1,3,1,2,2,3,2,1,3,0,3,0,3,4,1,1,2,2,3,3,0,2,3,1,1,3,3,4,4)
 SWING_BANKS = {0, 2, 4, 5, 13, 28, 29, 30, 31}
 
 def render(kits, output):
@@ -62,38 +74,56 @@ def render(kits, output):
         bpm, kick, snare, hat, extra, pad = groove
         name = genre.name.split(" ", 1)[1]
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-        first_kit = sorted(p for p in genre.iterdir() if p.is_dir())[0]
+        kit = sorted(p for p in genre.iterdir() if p.is_dir())[KIT_VARIANTS[index]]
         layers = [(0, kick, .91), (1, snare, .81), (3, hat, .33), (pad, extra, .62)]
         assert groove not in signatures
         signatures.add(groove)
         samples = []
-        for file in sorted(first_kit.glob("*.wav")):
+        for file in sorted(kit.glob("*.wav")):
             with wave.open(str(file)) as sample:
                 assert (sample.getnchannels(), sample.getsampwidth(), sample.getframerate()) == (1, 2, 44100)
                 samples.append(np.frombuffer(sample.readframes(sample.getnframes()), dtype="<i2") / 32768)
         assert len(samples) == 16
         rate = 44100
         beat = 60 / bpm
-        mix = np.zeros(round(rate * (8 * beat + .8)))
+        frames = round(rate * (8 * beat + .9))
+        mix = np.zeros((frames, 2))
+        room = np.zeros(frames)
+        for voice in (0, 1, 8, 15):
+            signal = samples[voice]
+            drive = 1.1 if voice in (0, 15) else 1.65
+            samples[voice] = np.tanh(drive * signal) / np.tanh(drive)
+        def add(at, voice, gain):
+            data = samples[voice][:frames-at] * gain
+            pan = {3: .18, 4: -.26, 5: .21, 9: -.24, 10: .31, 11: -.32, 13: .26}.get(voice, 0.0)
+            mix[at:at+len(data)] += data[:, None] * np.array([1-pan, 1+pan])
+            if voice not in (0, 15):
+                room[at:at+len(data)] += data * (.45 if voice==3 else 1)
         for bar in range(2):
             for voice, pattern, level in layers:
                 for step in map(int, pattern.split()):
                     swung = .24 if index in SWING_BANKS and step % 2 else 0
                     at = round(rate * beat * (4 * bar + (step + swung) / 4))
-                    data = samples[voice][:len(mix) - at]
-                    mix[at:at+len(data)] += level * (.72 if step % 2 else 1) * data
+                    add(at, voice, level * (.72 if step % 2 else 1))
             if bar == 1 and index in {1, 3, 19, 23, 26, 27, 34, 39}:
                 for offset, voice in ((.25, 6), (.5, 7), (.75, 3)):
                     at = round(rate * beat * (7 + offset))
-                    data = samples[voice][:len(mix) - at]
-                    mix[at:at+len(data)] += .45 * data
+                    add(at, voice, .45)
+        taps, wet = ROOMS[ROOM_SELECTION[index]]
+        freqs = np.fft.rfftfreq(frames, 1/rate)
+        response = (freqs/(freqs+180)) / (1+(freqs/5400)**2)
+        filtered = np.fft.irfft(np.fft.rfft(room)*response, n=frames)
+        for number, delay in enumerate(taps):
+            for side in range(2):
+                offset = round(rate*(delay + side*(.003 + number*.001)))
+                mix[offset:, side] += filtered[:-offset] * wet * (.68**number) * (.8 if side==number%2 else 1)
         peak = np.max(np.abs(mix))
         assert peak > .01
         pcm = np.round(mix * (24575 / peak)).astype("<i2")
         subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "s16le", "-ar", str(rate),
-                        "-ac", "1", "-i", "-", "-c:a", "libmp3lame", "-b:a", "96k",
+                        "-ac", "2", "-i", "-", "-c:a", "libmp3lame", "-b:a", "96k",
                         str(output / (slug + ".mp3"))], input=pcm.tobytes(), check=True)
-        print(f"{name}\t{bpm}")
+        print(f"{name}\t{bpm}\t{kit.name}")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
