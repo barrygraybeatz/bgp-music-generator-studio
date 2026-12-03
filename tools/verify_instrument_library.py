@@ -8,9 +8,9 @@ from pathlib import Path
 import wave
 
 CATEGORIES = (
-    "Bass", "Leads", "Pads", "Plucks", "Keys & Pianos", "Sequences & Arps",
-    "Drums & Percussion", "Vocals & Choirs", "Orchestral & Acoustic",
-    "FX & Sound Design",
+    "Leads", "Pads", "Basses", "Plucks & Bells", "Arps & Sequences",
+    "FX & Transitions", "Keys & Pianos", "Organs", "Strings & Orchestral",
+    "Brass & Winds", "Guitars & Ethnic/World", "Drums & Percussion",
 )
 
 
@@ -24,6 +24,10 @@ def verify(root):
         key = name.strip().casefold()
         if not key or key in names or category not in CATEGORIES or not zones:
             raise ValueError(f"Invalid, empty or duplicate patch: {name!r}")
+        tags = preset.get("tags")
+        if (not isinstance(tags, list) or not tags or
+                any(not isinstance(tag, str) or not tag.strip() for tag in tags)):
+            raise ValueError(f"Missing or invalid browser tags: {name}")
         names.add(key)
         patch = set()
         for zone in zones:
