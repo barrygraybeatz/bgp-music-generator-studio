@@ -117,20 +117,13 @@ public:
                 g.fillRoundedRectangle(face.translated(5,depth).expanded(depth*0.38f),radius);
             }
             drawEnclosure(g,face,base);
+            drawJacks(g,face);
             paintEnamel(g,face,i);
             ColourGradient rim(Colour(0xc2ffddb3),face.getTopLeft(),Colour(0xa0261317),
                                face.getBottomRight(),false);
             rim.addColour(0.58,Colour(0x278e674e));
             g.setGradientFill(rim);
             g.drawRoundedRectangle(face.reduced(1.1f),radius-1,2.1f);
-            const float shoulder=face.getY()+face.getHeight()*0.29f;
-            for (const auto x : {face.getX()-7,face.getRight()-3}) {
-                const Rectangle<float> jack{x,shoulder,10,19};
-                g.setColour(Colour(0xff19161a));
-                g.fillRoundedRectangle(jack,2);
-                g.setGradientFill(ColourGradient(Colour(0xff958b81),jack.getTopLeft(),Colour(0xff2a2527),jack.getBottomLeft(),false));
-                g.fillRoundedRectangle(jack.reduced(1),2);
-            }
             const auto screwInset=std::max(13.f,radius*0.60f);
             for (float x : {face.getX()+screwInset,face.getRight()-screwInset})
                 for (float y : {face.getY()+screwInset,face.getBottom()-screwInset}) drawScrew(g,x,y);
@@ -314,6 +307,7 @@ private:
         const auto base=Colour(colors[pedal]);
         const auto radius=enclosureRadius(face);
         drawEnclosure(g,face,base);
+        drawJacks(g,face);
         paintEnamel(g,face,pedal);
         drawFaceArt(g,face,pedal);
         g.setColour(Colour(0xa6e6bd87));
@@ -355,10 +349,10 @@ private:
         outline.addRoundedRectangle(face,radius);
         g.reduceClipRegion(outline);
         const auto y=face.getY(), height=face.getHeight();
-        ColourGradient clearCoat(Colour(0x6cfff1dd),face.getX(),y,
+        ColourGradient clearCoat(Colour(0x50fff1dd),face.getX(),y,
                                  Colour(0x00fff1dd),face.getX(),y+height*0.51f,false);
-        clearCoat.addColour(0.10,Colour(0x42fff5e8));
-        clearCoat.addColour(0.46,Colour(0x25fff4df));
+        clearCoat.addColour(0.10,Colour(0x32fff5e8));
+        clearCoat.addColour(0.46,Colour(0x16fff4df));
         g.setGradientFill(clearCoat);
         Path reflection;
         reflection.startNewSubPath(face.getTopLeft());
@@ -374,28 +368,54 @@ private:
     }
 
     static float enclosureRadius(juce::Rectangle<float> face) {
-        return std::clamp(face.getWidth()*0.16f,5.f,52.f);
+        return std::clamp(face.getWidth()*0.13f,5.f,41.f);
     }
 
     static void drawEnclosure(juce::Graphics& g,juce::Rectangle<float> face,juce::Colour base) {
         using namespace juce;
-        const float depth=std::clamp(face.getWidth()*0.105f,3.f,32.f);
+        const float depth=std::clamp(face.getWidth()*0.08f,3.f,25.f);
         const auto radius=enclosureRadius(face);
-        const int layers=std::max(3,int(std::ceil(depth*1.6f)));
-        for (int layer=layers;layer>=1;--layer) {
-            const float offset=depth*layer/layers;
-            const auto casing=face.translated(-offset,-offset*0.70f);
-            ColourGradient lighting(base.darker(0.36f),casing.getTopLeft(),
-                                     base.darker(2.0f),casing.getBottomLeft(),false);
-            lighting.addColour(0.13,base.darker(0.69f));
-            g.setGradientFill(lighting);
-            g.fillRoundedRectangle(casing,radius);
-            if (layer==layers) {
-                g.setColour(base.brighter(0.42f).withAlpha(0.72f));
-                g.drawRoundedRectangle(casing.reduced(0.7f),radius-0.6f,1.2f);
-            }
+        const auto rear=face.translated(-depth,-depth*.72f);
+        Path silhouette;
+        silhouette.addRoundedRectangle(rear,radius);
+        Path wall;
+        wall.addRoundedRectangle(face,radius);
+        silhouette.addPath(wall);
+        silhouette.addQuadrilateral(rear.getX(),rear.getY()+radius,face.getX(),face.getY()+radius,
+                                    face.getX(),face.getBottom()-radius,rear.getX(),rear.getBottom()-radius);
+        ColourGradient metal(base.brighter(.20f),rear.getTopLeft(),base.darker(2.65f),face.getBottomRight(),false);
+        metal.addColour(.13,base.brighter(.10f));
+        metal.addColour(.28,base.darker(.65f));
+        metal.addColour(.82,Colour(0xff252228));
+        g.setGradientFill(metal);
+        g.fillPath(silhouette);
+        g.setColour(Colour(0xb2252328));
+        g.drawRoundedRectangle(rear.reduced(depth*.14f),radius-depth*.14f,std::clamp(depth*.1f,.4f,1.7f));
+        ColourGradient edge(Colour(0xcdfff2d3),rear.getTopLeft(),Colour(0x18554f50),rear.getBottomRight(),false);
+        edge.addColour(.32,Colour(0x50ffe9cc));
+        g.setGradientFill(edge);
+        g.drawRoundedRectangle(rear.reduced(.6f),radius-.6f,std::clamp(depth*.065f,.4f,1.15f));
+    }
+
+    static void drawJacks(juce::Graphics& g,juce::Rectangle<float> face) {
+        using namespace juce;
+        const float scale=std::clamp(face.getWidth()/240.f,.35f,1.25f);
+        const float shoulder=face.getY()+face.getHeight()*.34f;
+        for (const float x : {face.getX(),face.getRight()}) {
+            auto jack=Rectangle<float>(18*scale,24*scale).withCentre({x,shoulder});
+            g.setColour(Colour(0xdd0b090a));
+            g.fillRoundedRectangle(jack.expanded(2*scale).translated(0,2*scale),3*scale);
+            ColourGradient sleeve(Colour(0xffe0ddd3),jack.getTopLeft(),Colour(0xff25262a),jack.getBottomLeft(),false);
+            sleeve.addColour(.25,Colour(0xff969397));
+            sleeve.addColour(.45,Colour(0xff454249));
+            sleeve.addColour(.70,Colour(0xffaaa6a6));
+            g.setGradientFill(sleeve);
+            g.fillRoundedRectangle(jack,3*scale);
+            g.setColour(Colour(0xff141317));
+            g.fillRoundedRectangle(jack.reduced(5*scale,6*scale),2*scale);
         }
     }
+
     static void drawFaceArt(juce::Graphics& g,juce::Rectangle<float> face,size_t pedal) {
         using namespace juce;
         Graphics::ScopedSaveState state(g);
