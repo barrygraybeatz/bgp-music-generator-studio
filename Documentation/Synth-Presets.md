@@ -1,6 +1,6 @@
 # Synth Preset Banks
 
-209 built-in presets across 15 banks. Each demo is rendered by the HITMAKER synth engine using the named preset, a phrase suited to that bank, and a preview mix. Find these banks in the Synthesizer preset browser.
+212 built-in presets across 16 banks in the updated source. Each demo is rendered by the HITMAKER synth engine using the named preset, a phrase suited to that bank, and a preview mix. Find these banks in the Synthesizer preset browser.
 
 [Factory drum kits](Drum-Kits.md)
 
@@ -93,3 +93,9 @@ Dust Felt Keys, Mothlight EP, Oxide Chord Pad, Violet Cassette, Pocket Tape Pluc
 [Play Velour Chord Pad](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#synth-beatmaker-essentials)
 
 Late Night EP, Velour Chord Pad, Smoke Bell, Amber Soul Keys, Afterhours Pluck, Low Room Sub
+
+## Brooklyn Drill
+
+[Hear Shadow Bow Ensemble in the Brooklyn Night beat](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-drill)
+
+Shadow Bow Ensemble, Night Stair Piano, Cold Iron Chime. These three sounds are in the next desktop build.

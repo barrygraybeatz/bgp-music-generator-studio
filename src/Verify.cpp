@@ -205,7 +205,7 @@ int main(int argc, char** argv) {
     }
     for (size_t i=0;i<9;++i)
         if (categories[i]!=(i==5 || i==6 ? 50 : 10)) return 12;
-    if (categories[10]!=10 || categories[11]!=8 || categories[12]!=1 || categories[13]!=8 || categories[14]!=6) return 14;
+    if (categories[10]!=10 || categories[11]!=8 || categories[12]!=1 || categories[13]!=8 || categories[14]!=6 || categories[15]!=3) return 14;
     for (int patch=tapePresetStart;patch<beatPresetStart;++patch) {
         Settings tape;
         tape.synthSound=patch;

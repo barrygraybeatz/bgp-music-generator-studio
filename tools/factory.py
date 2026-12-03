@@ -1,6 +1,7 @@
 """Render the original HITMAKER drum library and optionally package an installable ZIP."""
 import argparse
 import hashlib
+import io
 from pathlib import Path
 import re
 import wave
@@ -38,6 +39,13 @@ STYLE_KITS = {
         ("East Coast", (2,.39,.81,.46,.60)),
         ("Down South", (-6,.70,1.29,.55,.83)),
         ("Underground", (-1,.29,.88,.57,.52)),
+    ),
+    3: (
+        ("Brooklyn Night", PROFILES[3]),
+        ("Concrete Snap", (-4,.84,.82,.61,.95)),
+        ("Cold Room", (-7,.51,1.13,.47,.72)),
+        ("Subway Pressure", (-8,.83,1.35,.88,.89)),
+        ("Midnight Pocket", (-6,.63,.98,.63,.81)),
     ),
     1: (
         ("Deep Trap", PROFILES[1]),
@@ -135,6 +143,74 @@ def render(genre, variant, pad):
     return np.round(signal*32767).astype("<i2").tobytes()
 
 
+SOURCE_FOLDERS = {
+    "Trap": "01 Trap - Classic Machine", "Drill": "01 Trap - Classic Machine",
+    "Jazz": "02 Jazz - Live Room", "Blues": "02 Jazz - Live Room",
+    "Funk": "02 Jazz - Live Room", "Soul": "02 Jazz - Live Room",
+    "Boom Bap": "02 Jazz - Live Room", "Lo-Fi": "02 Jazz - Live Room",
+    "Latin": "03 Latin - Hand Percussion", "Salsa": "03 Latin - Hand Percussion",
+    "Bachata": "03 Latin - Hand Percussion", "Afrobeats": "03 Latin - Hand Percussion",
+    "Amapiano": "03 Latin - Hand Percussion", "Afro House": "03 Latin - Hand Percussion",
+}
+LATIN_PADS = {
+    "Latin": {1,6,7,8,9,10,11,12,13,14}, "Salsa": {1,6,7,8,9,10,11,12,13,14},
+    "Bachata": {8,9,11,12,13,14}, "Afrobeats": {6,7,8,9,10,11,12,14},
+    "Amapiano": {8,9,11,12,14}, "Afro House": {8,9,10,11,12,13,14},
+}
+RECORDED_COLORS = {
+    "Trap": (11200, 1.45, .90), "Drill": (8200, 1.95, .74),
+    "Boom Bap": (5900, 1.35, .82), "Lo-Fi": (3300, 2.1, .7),
+    "Soul": (7400, 1.12, 1.0), "Funk": (9600, 1.08, .83),
+    "Jazz": (15000, 1.0, 1.0), "Blues": (10700, 1.08, .95),
+    "Latin": (12000, 1.05, .9), "Salsa": (14200, 1.05, 1.0), "Bachata": (9500, 1.0, .85),
+    "Afrobeats": (10500, 1.15, .8), "Amapiano": (7700, 1.1, .84),
+    "Afro House": (9200, 1.2, 1.0),
+}
+
+
+def source_bank():
+    archive = Path(__file__).resolve().parents[1] / "media/auditions/HITMAKER-Genre-Audition-Kits.zip"
+    samples, credits = {}, {}
+    with zipfile.ZipFile(archive) as source:
+        for member in source.namelist():
+            path = Path(member)
+            if path.suffix.lower() == ".wav":
+                with wave.open(io.BytesIO(source.read(member))) as wav:
+                    if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (RATE, 1, 2):
+                        raise ValueError(f"Unexpected source WAV format: {member}")
+                    samples[path.parent.name, int(path.name[:2])-1] = np.frombuffer(
+                        wav.readframes(wav.getnframes()), dtype="<i2").astype(float) / 32768
+            elif path.suffix in (".txt", ".tsv") and path.name != "START-HERE.txt":
+                credits[path.name] = source.read(member)
+    return samples, credits
+
+
+def sourced_hit(source, genre, variant, pad):
+    cutoff, drive, length = RECORDED_COLORS[genre]
+    speed = (0.99, 1.06, .94, 1.025, .97)[variant]
+    time = np.arange(round(len(source)/speed))
+    signal = np.interp(time*speed, np.arange(len(source)), source)
+    hz = np.fft.rfftfreq(len(time), 1/RATE)
+    color = cutoff * (1, .90, .79, 1.13, .96)[variant]
+    signal = np.fft.irfft(np.fft.rfft(signal)/(1+(hz/color)**4), n=len(signal))
+    end = max(1, min(int(RATE*1.55), len(signal), round(len(signal)*length*(1, .8, .92, .89, 1)[variant])))
+    signal = signal[:end]
+    signal = np.tanh(signal*drive)
+    signal *= np.minimum(1,(end-1-np.arange(end))/max(1,min(220,end//8)))
+    return np.round(signal*(.76*32767/max(.001,np.max(np.abs(signal))))).astype("<i2").tobytes()
+
+
+def log_drum(variant):
+    time = np.arange(int(RATE*.64))/RATE
+    pitch = (54, 58, 48, 65, 51)[variant]
+    phase = 2*np.pi*pitch*time
+    bend = 1.8*(1-np.exp(-time*68))
+    body = np.sin(phase+bend+1.1*np.exp(-time*22)*np.sin(2.3*phase))
+    strike = .18*np.sin(6.7*phase)*np.exp(-time*59)
+    sound = (.62*body*np.exp(-time*(5+variant*.55))+strike)*np.minimum(1,time*850)
+    sound *= np.minimum(1,(.64-time)*100)
+    return np.round(sound*32767).astype("<i2").tobytes()
+
 def build(root):
     source = Path(__file__).resolve().parents[1] / "src" / "Engine.cpp"
     names = source.read_text().split("genreNames{",1)[1].split("};",1)[0]
@@ -142,13 +218,23 @@ def build(root):
     if len(genres)!=len(PROFILES):
         raise ValueError("Every genre must have a factory profile")
     hashes=set()
+    samples,credits=source_bank()
+    source_uses=[]
     for genre,name in enumerate(genres):
         for variant in range(5):
             label,_=profile(genre,variant)
             kit=root/f"{genre+1:02d} {name}"/f"Kit {variant+1} - {label}"
             kit.mkdir(parents=True,exist_ok=True)
             for pad,(pad_name,_,_) in enumerate(PADS):
-                pcm=render(genre,variant,pad)
+                folder=SOURCE_FOLDERS.get(name)
+                recorded=samples.get((folder,pad)) if pad in LATIN_PADS.get(name,range(15)) else None
+                if recorded is not None:
+                    pcm=sourced_hit(recorded,name,variant,pad)
+                    source_uses.append(f"{kit.relative_to(root)}/{pad+1:02d} {name}.wav\t{folder}\t{pad+1:02d}")
+                elif name=="Amapiano" and pad==15:
+                    pcm=log_drum(variant)
+                else:
+                    pcm=render(genre,variant,pad)
                 digest=hashlib.sha256(pcm).digest()
                 if digest in hashes:
                     raise ValueError(f"Duplicate PCM for {kit}/{pad_name}")
@@ -163,9 +249,17 @@ def build(root):
         "layered kick punch, snare-wire transients, and 808s with a clean sustained tail. "
         "Each bank has its own "
         "synthesis voicing. Acoustic labels describe what a sound is designed to do. "
-        "All source audio is original synthesis, with no artist recordings or third-party samples.\n\n"
+        "Selected kits also use CC0 Michael Fischer TR-808 recordings and CC0 Virtuosity Drums "
+        "from Versilian Studios and the Audizer conversions. See source notices below. "
+        "Commercial reference packs were used for style reference only.\n\n"
         "44.1 kHz mono 16-bit PCM. In HITMAKER choose Library > Install Factory Sounds "
         "or extract the archive and choose Locate / Change. Select a kit and choose Load Kit.\n",encoding="utf-8")
+    with (root/"Provenance.txt").open("ab") as provenance:
+        for name,content in credits.items():
+            provenance.write(f"\n--- {name} ---\n".encode())
+            provenance.write(content)
+        provenance.write(("\nFactory WAV\tAudition kit\tAudition pad\n"+"\n".join(source_uses)+"\n").encode())
+    print(f"{len(source_uses)} factory WAVs use documented CC0 recordings")
     print(f"Rendered {len(hashes)} unique PCM one-shots in {len(genres)*5} kits")
 
 

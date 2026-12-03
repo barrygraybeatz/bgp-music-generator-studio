@@ -2,7 +2,7 @@
 
 Screenshots of all 12 plugins. The Chords, Hybrid, Flex, Type Beat, and Synthesizer images show the current source build with strumming controls. Synthesizer also shows a Tape and Grain preset.
 
-![All 12 HITMAKER plugins](images/suite/suite-overview.jpg)
+![All 12 HITMAKER plugins](images/suite/suite-overview-color.jpg)
 
 ### MIDI Generator
 
@@ -10,7 +10,7 @@ Screenshots of all 12 plugins. The Chords, Hybrid, Flex, Type Beat, and Synthesi
 
 ### Melody Generator
 
-![HITMAKER Melody Generator plugin](images/suite/melody.jpg)
+![HITMAKER Melody Generator plugin](images/suite/melody-color.jpg)
 
 ### Chords
 

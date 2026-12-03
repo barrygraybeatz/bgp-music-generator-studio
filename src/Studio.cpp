@@ -1252,6 +1252,11 @@ public:
         switch (studio.workspace) {
             case 1: look.setAccent(Colour(0xff9874dc)); break;
             case 2: look.setAccent(Colour(0xff26a5e8)); break;
+            case Studio::melodyWorkspace: {
+                constexpr std::array<uint32_t,4> choices{0xff32cdd9,0xff79adff,0xffe778a9,0xfff0aa59};
+                look.setAccent(Colour(choices[size_t(Random::getSystemRandom().nextInt(int(choices.size())))]));
+                break;
+            }
             case 6: look.setAccent(Colour(0xffe53359)); break;
             case 8: look.setAccent(Colour(0xffde8a37)); break;
             case 11: look.setAccent(Colour(0xff27bf9b)); break;
@@ -2321,7 +2326,8 @@ private:
         bgp::StudioLook::strokeGold(g,plaque,18,2.3f);
         GlyphArrangement subtitle;
         subtitle.addFittedText(Font(FontOptions(Font::getDefaultSerifFontName(),39.0f,Font::bold | Font::italic)),
-                               "MUSIC GENERATOR SUITE",490,82,620,44,Justification::centred,1);
+                               studio.workspace==Studio::melodyWorkspace ? "MELODY GENERATOR" : "MUSIC GENERATOR SUITE",
+                               490,82,620,44,Justification::centred,1);
         Path subtitlePath;
         subtitle.createPath(subtitlePath);
         auto subtitleShadow=subtitlePath;
@@ -2382,13 +2388,21 @@ private:
     Rectangle<int> scaled(Rectangle<int> box) const {
         return box.toFloat().transformedBy(AffineTransform::scale(getWidth()/1600.0f,getHeight()/1000.0f)).getSmallestIntegerContainer();
     }
-    static void panel(Graphics& g,Rectangle<float> box) {
-        ColourGradient enamel(Colour(0xff292827),0,box.getY(),Colour(0xff080808),0,box.getBottom(),false);
-        enamel.addColour(0.14,Colour(0xff161514));
-        enamel.addColour(0.50,Colour(0xff0c0b0b));
+    void panel(Graphics& g,Rectangle<float> box) const {
+        const bool melody=studio.workspace==Studio::melodyWorkspace;
+        const auto shade=[&](uint32_t base,float mix) {
+            const Colour original(base);
+            return melody ? original.interpolatedWith(look.accent,mix) : original;
+        };
+        ColourGradient enamel(shade(0xff292827,.22f),0,box.getY(),shade(0xff080808,.06f),0,box.getBottom(),false);
+        enamel.addColour(0.14,shade(0xff161514,.18f));
+        enamel.addColour(0.50,shade(0xff0c0b0b,.08f));
         g.setGradientFill(enamel);
         g.fillRoundedRectangle(box,7);
-        bgp::StudioLook::strokeGold(g,box.reduced(0.8f),7,1.6f);
+        if (melody) {
+            g.setColour(look.accent.withAlpha(.8f));
+            g.drawRoundedRectangle(box.reduced(0.8f),7,1.6f);
+        } else bgp::StudioLook::strokeGold(g,box.reduced(0.8f),7,1.6f);
         g.setColour(Colour(0x507f633c));
         g.drawRoundedRectangle(box.reduced(3),5,0.6f);
     }

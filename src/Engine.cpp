@@ -449,6 +449,7 @@ int synthPresetCategory(int preset) {
     constexpr int originalCategories[]{keys,keys,textures,textures,textures,textures,brass,textures,strings,keys,bassPreset,textures};
     if (preset<0 || preset>=int(synthPresetNames.size())) return textures;
     if (preset<12) return originalCategories[preset];
+    if (preset>=drillPresetStart) return 15;
     if (preset>=beatPresetStart) return 14;
     if (preset>=tapePresetStart) return 13;
     if (preset>=genreBassStart) return preset>=genre808Start ? eightOhEight : bassPreset;
@@ -463,7 +464,7 @@ int bassPresetFor(const Settings& s) {
 }
 int genreSynthPreset(int genre) {
     constexpr int defaults[]{
-        22,66,13,30,24,23,25,26,48,60,8,80,2,61,76,17,47,18,88,89,
+        22,66,13,drillPresetStart,24,23,25,26,48,60,8,80,2,61,76,17,47,18,88,89,
         19,59,62,94,91,69,61,65,20,83,49,64,34,51,56,54,48,79,13,37
     };
     return defaults[std::clamp(genre,0,39)];
@@ -488,7 +489,7 @@ constexpr TapePreset tapePresets[]{
     {.005,7.8,.15,.55,.11,.06,.005,.42,.05,.125,.28,1.5},
     {.014,1.7,.66,.18,.08,.03,.003,.78,.01,.125,.05,.5},
 };
-static_assert(tapePresetStart+sizeof(tapePresets)/sizeof(tapePresets[0])==synthPresetNames.size());
+static_assert(tapePresetStart+sizeof(tapePresets)/sizeof(tapePresets[0])==drillPresetStart);
 constexpr double tapeRelease=.095;
 
 double tapeVoice(int patch,double frequency,double age,double release,double velocity,int variation,double rate) {
@@ -583,12 +584,36 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
     if (designer && designer->enabled)
         return designer->render(frequencies[pitch], age, releaseAge, velocity, sampleRate);
     const int patch = role == bass ? 1 : sound >= 0 ? sound : genreSound(genre);
-    if (role==synth && patch>=tapePresetStart && patch<int(synthPresetNames.size()))
+    if (role==synth && patch>=tapePresetStart && patch<drillPresetStart)
         return tapeVoice(patch,frequencies[pitch],age,releaseAge,velocity,variation,sampleRate);
     const double phase = tau * frequencies[pitch] * (phaseAge>=0 ? phaseAge : age);
     const auto fundamental = std::sin(phase);
     double sample = fundamental;
     double envelope = std::min(1.0, age * 180);
+    if (role==synth && patch>=drillPresetStart && patch<int(synthPresetNames.size())) {
+        const double hz=frequencies[pitch];
+        const auto partial=[&](double harmonic,double mod=0.0) {
+            return hz*harmonic<sampleRate*.46 ? std::sin(harmonic*phase+mod) : 0.0;
+        };
+        const double color=variation*.035;
+        if (patch==drillPresetStart) {
+            const double bow=.22*std::sin(tau*4.6*age)+color;
+            const double swell=std::min(1.0,age*6);
+            sample=.39*partial(1,bow)+.23*partial(1.005,-bow)+.18*partial(2,bow)
+                   +.1*partial(3)+.08*partial(4.02);
+            envelope=swell*swell*(.88+.12*std::sin(tau*.91*age));
+        } else if (patch==drillPresetStart+1) {
+            const double hammer=std::exp(-age*19);
+            sample=.64*partial(1)+(.21+color)*partial(2.003)*std::exp(-age*4)
+                   +.13*partial(3.021)*hammer+.08*partial(5.18)*hammer;
+            envelope=std::min(1.0,age*220)*std::exp(-age*2.7);
+        } else {
+            sample=.54*partial(1)+(.28+color)*partial(2.71)*std::exp(-age*4.2)
+                   +.18*partial(4.14)*std::exp(-age*9)+.09*partial(7.32)*std::exp(-age*22);
+            envelope=std::min(1.0,age*350)*std::exp(-age*2.1);
+        }
+        return .085*velocity*sample*envelope*std::max(0.0,1-releaseAge*16);
+    }
     switch (patch) {
         case 0:
             sample += 0.42 * std::sin(2 * phase) * std::exp(-4 * age);
@@ -922,7 +947,7 @@ double renderVoice(const Settings& s,int role,int pitch,double age,double releas
 double renderVoiceTail(const Settings& s,int role,double fallback) {
     if (role==synth) {
         const auto tail=[&](int patch) {
-            return patch>=tapePresetStart && patch<int(synthPresetNames.size())
+            return patch>=tapePresetStart && patch<drillPresetStart
                 ? 2*tapePresets[patch-tapePresetStart].delay+tapeRelease : fallback;
         };
         if (s.promptPatch.active()) return std::max(tail(s.promptPatch.first),tail(s.promptPatch.second));

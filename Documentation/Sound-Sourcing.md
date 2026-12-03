@@ -27,3 +27,7 @@ Extract the ZIP and drop the numbered WAVs onto the corresponding HITMAKER Drum 
 - **Latin · Hand Percussion** highlights recorded congas, bongos, timbales, claves, and cowbell from [Audizer’s CC0 Virtuosity Percussion](https://audizer.com/free-drum-kits/virtuosity-percussion/) with acoustic and electronic backing hits.
 
 The archive includes file-level credits and the source license notices. These audition sounds are a separate WAV pack. They do not replace the installed factory library or add synthesizer presets.
+
+## Brooklyn Drill
+
+[808 Melo’s “Dior” production breakdown](https://www.tracklib.com/blog/popsmoke-dior-808melo-sample-breakdown) informed the use of spaced hi-hats, dark strings and keys, and a sliding low end. The original HITMAKER audition has its own melody and drum pattern. Its drum-machine recordings come from the CC0 Fischer source above. The browser player has the [Brooklyn Night audition](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-drill).

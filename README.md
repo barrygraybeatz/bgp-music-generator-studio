@@ -11,7 +11,7 @@ A suite of DAW plugins for generating and editing music, plus standalone Studio 
 [Release details and SHA-256 checksum](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-qa-desktop-9f8fc93)
 
 <!-- suite-qa-factory -->
-[Download the updated factory drum library](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/14b5ecf0b30331623ce9e0ee69a7b0d485f0c26d/BGP_Factory_Sound_Library_v1.0.zip)
+[Download the updated factory drum library](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/6fc63b2392c0dbfb78fb09e41f94e118b1be7b4a/BGP_Factory_Sound_Library_v1.0.zip)
 
 The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, both standalone apps, 200 factory drum kits, and the installation guide. The desktop installers are unsigned QA builds. Commercial signing, notarization, and hands-on DAW verification are pending.
 
@@ -42,7 +42,7 @@ Choose from 200 synthesized drum kits across 40 genres, with 16 sounds per kit. 
 [Listen to all 55 previews in the browser](https://hitmaker-sound-previews.singlekey7.chatgpt.site).
 
 - [Factory Drum Kits](Documentation/Drum-Kits.md) lists 200 kits by genre with a playable demo for each of the 40 genre banks. Install the drum kits from their separate WAV library ZIP.
-- [Synth Preset Banks](Documentation/Synth-Presets.md) lists 209 built-in presets across 15 banks, with a playable engine demo for each bank. Open the Synthesizer preset browser to use them.
+- [Synth Preset Banks](Documentation/Synth-Presets.md) lists 212 built-in presets across 16 banks, with a playable engine demo for each bank. Open the Synthesizer preset browser to use them.
 
 ## Beatmaker Essentials
 
@@ -73,7 +73,7 @@ Chords and Arp already have separate entries. The original MIDI Generator remain
 | Plugin | What it does |
 |---|---|
 | [MIDI Generator](Documentation/images/suite/midi.jpg) | Generates editable melodies and patterns. Route its MIDI output to an instrument to hear it. |
-| [Melody Generator](Documentation/images/suite/melody.jpg) | Separate MIDI plugin for generating melodies in the selected key and scale, editing notes, and exporting MIDI. |
+| [Melody Generator](Documentation/images/suite/melody-color.jpg) | Separate MIDI plugin for generating melodies in the selected key and scale, editing notes, and exporting MIDI. |
 | [Chords](Documentation/images/suite/chords-current.jpg) | Generates chord progressions and sends MIDI. Share chords with Arp and Bassline 808. |
 | [Arp](Documentation/images/suite/arp.jpg) | Generates arpeggios from existing chords or from scratch, with built-in sound. |
 | [Bassline 808](Documentation/images/suite/bass.jpg) | Separate Bassline and [808](Documentation/images/suite/808.jpg) tabs, shared genre presets, and automatic Drill slides. |
@@ -86,9 +86,11 @@ Chords and Arp already have separate entries. The original MIDI Generator remain
 
 ### Melody Generator
 
-[![HITMAKER Melody Generator plugin with its piano roll](Documentation/images/suite/melody.jpg)](Documentation/images/suite/melody.jpg)
+Open the separate Melody Generator plugin and click **Generate Melody**. The editor picks one of four accent palettes when it opens.
 
-[![All 12 HITMAKER plugins](Documentation/images/suite/suite-overview.jpg)](Documentation/Plugin-Gallery.md)
+[![HITMAKER Melody Generator plugin with its piano roll](Documentation/images/suite/melody-color.jpg)](Documentation/images/suite/melody-color.jpg)
+
+[![All 12 HITMAKER plugins](Documentation/images/suite/suite-overview-color.jpg)](Documentation/Plugin-Gallery.md)
 
 [Open the full-size screenshot gallery](Documentation/Plugin-Gallery.md)
 
