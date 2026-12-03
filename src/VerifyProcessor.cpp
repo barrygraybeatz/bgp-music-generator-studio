@@ -276,7 +276,8 @@ int main() {
             std::cerr << result.getErrorMessage() << '\n';
             return 99;
         }
-        if (bgp::Library::scan(destination.getChildFile("Factory Sound Library")).size()!=200
+        const auto installedKits=bgp::Library::scan(destination.getChildFile("Factory Sound Library")).size();
+        if ((installedKits!=200 && installedKits!=207)
             || bgp::Library::installFactoryArchive(juce::File(archive),destination).wasOk()) return 100;
         std::cout << "Official factory archive installed, decoded, and existing library protected\n";
     }

@@ -31,7 +31,7 @@ Result Library::installFactoryArchive(const File& archive,const File& destinatio
             return Result::fail("The archive contains an invalid path.");
         if (directory) continue;
         const bool wav=parts.size()==4 && name.endsWithIgnoreCase(".wav");
-        if ((!wav && name!=folderName+"/Provenance.txt") || entry->uncompressedSize<=0 || entry->uncompressedSize>150000)
+        if ((!wav && name!=folderName+"/Provenance.txt") || entry->uncompressedSize<=0 || entry->uncompressedSize>(wav ? 300000 : 150000))
             return Result::fail("The archive contains unexpected files.");
         auto file=staging.getChildFile(relative);
         if (file.exists() || file.getParentDirectory().createDirectory().failed())
@@ -52,7 +52,7 @@ Result Library::installFactoryArchive(const File& archive,const File& destinatio
     }
     const auto installed=staging.getChildFile(folderName);
     const auto kits=scan(installed);
-    if (wavCount!=3200 || kits.size()!=200)
+    if ((kits.size()!=200 && kits.size()!=207) || size_t(wavCount)!=kits.size()*16)
         return Result::fail("The factory sound archive is incomplete.");
     Library library;
     String error;

@@ -120,6 +120,8 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/factory-python"
           "$RUNNER_TEMP/factory-python/bin/pip" install numpy
           "$RUNNER_TEMP/factory-python/bin/python" tools/factory.py "$RUNNER_TEMP/Factory Sound Library" --zip BGP_Factory_Sound_Library_v1.0.zip
+          python3 tools/merge_drum_libraries.py BGP_Factory_Sound_Library_v1.0.zip media/libraries/HITMAKER-Electronic-Drums.zip media/libraries/HITMAKER-Live-Drums.zip HITMAKER-All-Sounds.zip
+          mv HITMAKER-All-Sounds.zip BGP_Factory_Sound_Library_v1.0.zip
       - name: Assemble and verify the QA ZIP
         shell: bash
         run: |
@@ -144,7 +146,7 @@ jobs:
           cat > QA-RELEASE.md <<'EOF'
           Download **HITMAKER-QA-Complete-Download.zip** and open **START-HERE.txt** for Windows and Mac installation, DAW scanning, standalone use, and choosing where to install the sounds.
 
-          The ZIP includes twelve separate suite plugins, Studio and Pedalboard standalone apps, Windows x64 VST3, macOS universal VST3 and Audio Unit, 200 genre-specific factory kits, an instruction PDF, a silent video walkthrough, and checksums.
+          The ZIP includes twelve separate suite plugins, Studio and Pedalboard standalone apps, Windows x64 VST3, macOS universal VST3 and Audio Unit, 207 factory, electronic, and live drum kits, an instruction PDF, a silent video walkthrough, and checksums.
 
           Browse and listen to the [Factory Drum Kits](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Drum-Kits.md) and [Synth Preset Banks](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Synth-Presets.md). The drum WAV library is a separate download. Synth presets are built into the plugin.
 
@@ -181,7 +183,7 @@ jobs:
           text=path.read_text()
           pairs={
               'suite-qa-download': f'[Download the complete Windows and macOS QA bundle]({root}/download/{tag}/HITMAKER-QA-Complete-Download.zip)',
-              'suite-qa-factory': f'[Download the factory sound library separately]({root}/download/{tag}/BGP_Factory_Sound_Library_v1.0.zip)',
+              'suite-qa-factory': f'[Download all 207 drum kits in one ZIP]({root}/download/{tag}/BGP_Factory_Sound_Library_v1.0.zip)',
               'suite-qa-release': f'[Release details and SHA-256 checksum]({root}/tag/{tag})',
           }
           lines=text.splitlines()

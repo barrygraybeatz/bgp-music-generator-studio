@@ -27,6 +27,8 @@ jobs:
           python tools/factory.py 'Factory Sound Library'
           test "$(find 'Factory Sound Library' -name '*.wav' | wc -l)" -eq 3200
           zip -qr BGP_Factory_Sound_Library_v1.0.zip 'Factory Sound Library'
+          python3 tools/merge_drum_libraries.py BGP_Factory_Sound_Library_v1.0.zip media/libraries/HITMAKER-Electronic-Drums.zip media/libraries/HITMAKER-Live-Drums.zip HITMAKER-All-Sounds.zip
+          mv HITMAKER-All-Sounds.zip BGP_Factory_Sound_Library_v1.0.zip
           unzip -tq BGP_Factory_Sound_Library_v1.0.zip
           sha256sum BGP_Factory_Sound_Library_v1.0.zip > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
