@@ -8,10 +8,20 @@ from pathlib import Path
 import wave
 
 CATEGORIES = (
-    "Leads", "Pads", "Basses", "Plucks & Bells", "Arps & Sequences",
-    "FX & Transitions", "Keys & Pianos", "Organs", "Strings & Orchestral",
-    "Brass & Winds", "Guitars & Ethnic/World", "Drums & Percussion",
+    "Keys & Pianos", "Synth Leads", "Bass", "Pads", "Plucks & Bells",
+    "Strings & Brass", "Guitars & Plucked Strings", "Winds & Vocals",
+    "Drums & Percussion", "Arpeggios & Sequences", "Textures & Atmospheres",
+    "SFX & Risers", "Splits & Multi-Layers",
 )
+
+
+def key_range(zone, name):
+    root = zone["root"]
+    low, high = zone.get("low", 0), zone.get("high", 127)
+    if (any(type(note) is not int for note in (root, low, high))
+            or not 0 <= low <= root <= high <= 127):
+        raise ValueError(f"Invalid key range: {name}")
+    return low, root, high
 
 
 def verify(root):
@@ -30,13 +40,15 @@ def verify(root):
             raise ValueError(f"Missing or invalid browser tags: {name}")
         names.add(key)
         patch = set()
+        if category == "Splits & Multi-Layers" and len(zones) < 2:
+            raise ValueError(f"Expected multiple zones: {name}")
         for zone in zones:
             path = (root / zone["file"]).resolve()
             if not path.is_relative_to(root) or path.suffix.lower() != ".wav":
                 raise ValueError(f"Invalid audio path: {zone['file']}")
-            note = zone["root"]
-            if not isinstance(note, int) or not 0 <= note <= 127:
-                raise ValueError(f"Invalid root note: {name}")
+            low, note, high = key_range(zone, name)
+            if category == "Splits & Multi-Layers" and ("low" not in zone or "high" not in zone):
+                raise ValueError(f"Expected explicit zone boundaries: {name}")
             if path not in audio:
                 with wave.open(str(path), "rb") as reader:
                     if reader.getnchannels() not in (1, 2) or reader.getsampwidth() not in (2, 3, 4):
@@ -53,7 +65,12 @@ def verify(root):
                     if not audible or frames * width != total:
                         raise ValueError(f"Silent or truncated audio: {path}")
                     audio[path] = (digest.digest(), total)
-            patch.add((note, audio[path][0]))
+            mapping = (audio[path][0], low, note, high)
+            if mapping in patch:
+                raise ValueError(f"Duplicate zone: {name}")
+            patch.add(mapping)
+        if category == "Splits & Multi-Layers" and len({zone[0] for zone in patch}) < 2:
+            raise ValueError(f"Expected distinct sources for split/layer: {name}")
         signature = frozenset(patch)
         if signature in signatures:
             raise ValueError(f"Duplicate mapped audio: {name}")
