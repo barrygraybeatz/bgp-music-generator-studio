@@ -1,0 +1,32 @@
+HITMAKER Sound Library Update
+
+Extract HITMAKER-Sound-Library.zip to a folder of your choice.
+
+DRUMS
+In HITMAKER Studio or Drum Machine, open Library and choose Install Factory
+Sounds. Select the inner BGP_Factory_Sound_Library_v1.0.zip, then choose a
+writable destination. Choose a different destination if it already contains
+a Factory Sound Library folder. You can also extract the inner ZIP yourself
+and use Locate / Change to point at the extracted Factory Sound Library.
+Choose a kit in the dropdown and use Load Kit if your build requires it.
+
+The inner drum archive contains 207 kits and 3,312 WAV pads, with source notes.
+It includes the five revoiced Hip-Hop kits, updated Trap, NY Drill, Boom Bap,
+R&B and Neo Soul kits, and the electronic and live drum collections.
+
+SYNTH
+Open HITMAKER Synthesizer and choose Install Bank for the 1,600-preset
+HITMAKER-Factory-Synthesis.json file. Use Load Preset to open one of the six
+additional .hitmakersynth files from Synth Presets.
+
+RECORDED INSTRUMENT SOURCES AND PREVIEWS
+The two original-pitch open trumpet WAVs are VSCO 2 Community Edition
+recordings from Versilian Studios, licensed CC0. They can be imported into
+the Sampler as source audio. They are two recorded notes and do not make
+a mapped Synthesizer instrument. Source project:
+https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e
+
+Listening Previews contains MP3 auditions and their source notes. The
+Freesound Pianet and recorded brass and violin audition tracks are demos.
+The archive does not install these audition tracks as playable synth patches.
+No new plugin installers are included in this release.

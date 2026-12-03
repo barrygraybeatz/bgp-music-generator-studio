@@ -2,6 +2,10 @@ name: Factory Sound Library
 on:
   workflow_dispatch:
     inputs:
+      library_only:
+        description: Publish the standalone drum and synth library without desktop installers
+        type: boolean
+        default: false
       desktop_run:
         description: Successful desktop build run ID
         required: true
@@ -38,7 +42,37 @@ jobs:
             BGP_Factory_Sound_Library_v1.0.zip
             SHA256SUMS.txt
           if-no-files-found: error
+      - name: Publish standalone library
+        if: inputs.library_only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p staging/'Synth Presets' staging/'Listening Previews' staging/'Recorded Instrument Sources'
+          cp BGP_Factory_Sound_Library_v1.0.zip staging/
+          cp assets/synth/HITMAKER-Factory-Synthesis.json staging/'Synth Presets'/
+          for bank in brass urban-keys; do
+            cp media/auditions/"$bank"/*.hitmakersynth staging/'Synth Presets'/
+          done
+          for bank in brass urban-keys genre-kit-rework instrument-models source-check brass-source-comparison freesound-pianet; do
+            cp -R media/auditions/"$bank" staging/'Listening Previews'/
+          done
+          base=https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e
+          for note in F4 A4; do
+            curl --fail --silent --show-error --location --retry 3 "$base/Brass/Trumpet/sus/Sum_SHTrumpet_sus_${note}_v3_rr1.wav" \
+              -o "staging/Recorded Instrument Sources/Open Trumpet $note.wav"
+          done
+          cp Documentation/Sound-Library-Install.txt staging/START-HERE.txt
+          (cd staging && zip -q -r ../HITMAKER-Sound-Library.zip .)
+          unzip -tq HITMAKER-Sound-Library.zip
+          test "$(unzip -Z1 HITMAKER-Sound-Library.zip | grep -c '^Synth Presets/.*\.hitmakersynth$')" -eq 6
+          sha256sum HITMAKER-Sound-Library.zip BGP_Factory_Sound_Library_v1.0.zip > HITMAKER-Sound-Library-SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --prerelease \
+            --title 'HITMAKER Sound Library Update' --notes-file Documentation/Sound-Library-Install.txt \
+            HITMAKER-Sound-Library.zip BGP_Factory_Sound_Library_v1.0.zip HITMAKER-Sound-Library-SHA256SUMS.txt
       - name: Publish downloads
+        if: ${{ !inputs.library_only }}
         env:
           GH_TOKEN: ${{ github.token }}
           DESKTOP_RUN: ${{ inputs.desktop_run }}
