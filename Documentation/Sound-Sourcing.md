@@ -10,6 +10,12 @@
 
 Commercial pack pages are references. The [Producer Sources license](https://producersources.com/wp-content/uploads/2023/03/LICENSE-AGREEMENT-Producersources.pdf) requires permission to include sounds in a virtual instrument. [Modern Producers’ FAQ](https://www.modernproducers.com/pages/faq) describes an individual use license. Get written distribution rights from the rights holder before shipping any commercial pack content in HITMAKER.
 
+## LANDR listening references
+
+- [Free Trap Drum Kits](https://samples.landr.com/collections/free-trap-drum-kits) has distinct drum-loop references for Trap around 130–150 BPM, Drill at 145 BPM, and slower Hip-Hop around 92–100 BPM. Compare the kick and clap placement, hat subdivisions, and space between hits.
+- [Free Audio Samples](https://samples.landr.com/collections/free-audio-samples) provides an 88 BPM Boom Bap bass-and-brass reference, Afrobeats and Afro House percussion, and a 100 BPM electric-guitar example tagged Trap and R&B.
+- [Browse the free kits](https://samples.landr.com/browse?tags=free&tab=packs) for more genre and instrument references. [LANDR’s sample license](https://www.landr.com/terms-of-service) excludes sample libraries and virtual instruments, including when the samples are free.
+
 ## Try the sourced drum kits
 
 [Download the three audition kits](../media/auditions/HITMAKER-Genre-Audition-Kits.zip) · [SHA-256](../media/auditions/HITMAKER-Genre-Audition-Kits.sha256)
