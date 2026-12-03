@@ -31,3 +31,16 @@ The archive includes file-level credits and the source license notices. These au
 ## Brooklyn Drill
 
 [808 Melo’s “Dior” production breakdown](https://www.tracklib.com/blog/popsmoke-dior-808melo-sample-breakdown) informed the use of spaced hi-hats, dark strings and keys, and a sliding low end. The original HITMAKER audition has its own melody and drum pattern. Its drum-machine recordings come from the CC0 Fischer source above. The browser player has the [Brooklyn Night audition](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-drill).
+
+
+## Rebuilt Brooklyn Drill audition
+
+[Hear the 144 BPM audition](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-drill) with recorded bowed strings, a layered acoustic rimshot, and original kick and sliding sub. It is a listening candidate and is separate from the installable factory kit.
+
+The bowed violin ensemble and cello recordings come from [Versilian Studios Chamber Orchestra 2 Community Edition (CC0)](https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e). The rimshot is from [Virtuosity Jazz via Audizer (CC0)](https://audizer.com/free-drum-kits/virtuosity-jazz/) and the closed hat from [Michael Fischer’s CC0 TR-808 recordings](https://github.com/tidalcycles/sounds-tr808-fischer/tree/85fbecf1bec32553395625ea659e2a56dfd7c0e1).
+
+### Production references
+
+- [Cymatics APEX](https://cymatics.fm/products/apex-drums) and [KXVI](https://kxvibeats.com/) for drum sound selection by role and genre.
+- [Timbaland on tweaking and layering drums](https://www.masterclass.com/classes/timbaland-teaches-producing-and-beatmaking/chapters/making-a-beat-tweaking-and-layering-drums) for combining transient and body layers.
+- Use recorded articulations for acoustic instruments and purpose-built synth patches for electronic sounds.

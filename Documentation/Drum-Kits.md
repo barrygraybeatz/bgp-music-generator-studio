@@ -1,6 +1,6 @@
 # Factory Drum Kits
 
-200 drum and percussion kits across 40 genres. Each demo uses a selected kit, with its own tempo, groove, and mix. Listen in the browser player. The revised ZIP uses licensed recordings in 14 genre banks and an original log drum for Amapiano. The Brooklyn Drill audition uses the revised kit. Other preview clips reflect the previous library. In HITMAKER, open **Library → Install Factory Sounds** to install the drum ZIP.
+200 drum and percussion kits across 40 genres. Each demo uses a selected kit, with its own tempo, groove, and mix. Listen in the browser player. The revised ZIP uses licensed recordings in 14 genre banks and an original log drum for Amapiano. The Brooklyn Drill audition is a separate sound-design candidate. Other preview clips reflect the previous library. In HITMAKER, open **Library → Install Factory Sounds** to install the drum ZIP.
 
 [Download the drum kit ZIP](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/6fc63b2392c0dbfb78fb09e41f94e118b1be7b4a/BGP_Factory_Sound_Library_v1.0.zip) · [Synth preset catalog](Synth-Presets.md)
 
@@ -9,7 +9,7 @@
 | Hip-Hop | 94 | [Play Kit 2 - West Coast](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-hip-hop) | Pocket · West Coast · East Coast · Down South · Underground |
 | Trap | 145 | [Play Kit 5 - Hard Trap](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-trap) | Deep Trap · Urban Trap · Trap Dubstep · Cloud Trap · Hard Trap |
 | Boom Bap | 88 | [Play Kit 3 - Warm Tape](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-boom-bap) | Signature · Dry Attack · Warm Tape · Bright Snap · Deep Room |
-| Drill | 146 | [Play Brooklyn Night with sliding 808 and Shadow Bow Ensemble](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-drill) | Brooklyn Night · Concrete Snap · Cold Room · Subway Pressure · Midnight Pocket |
+| Drill | 144 | [Play the new audition with recorded strings and sliding 808s](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-drill) | Brooklyn Night · Concrete Snap · Cold Room · Subway Pressure · Midnight Pocket |
 | R&B | 76 | [Play Kit 5 - Deep Room](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-r-b) | Signature · Dry Attack · Warm Tape · Bright Snap · Deep Room |
 | Neo Soul | 82 | [Play Kit 3 - Warm Tape](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-neo-soul) | Signature · Dry Attack · Warm Tape · Bright Snap · Deep Room |
 | Soul | 104 | [Play Kit 3 - Warm Tape](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-soul) | Signature · Dry Attack · Warm Tape · Bright Snap · Deep Room |

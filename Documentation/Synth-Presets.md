@@ -96,6 +96,6 @@ Late Night EP, Velour Chord Pad, Smoke Bell, Amber Soul Keys, Afterhours Pluck, 
 
 ## Brooklyn Drill
 
-[Hear Shadow Bow Ensemble in the Brooklyn Night beat](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-drill)
+[Hear the original Shadow Bow Ensemble audition](../media/auditions/Brooklyn-Drill.mp3)
 
 Shadow Bow Ensemble, Night Stair Piano, Cold Iron Chime. These three sounds are in the next desktop build.
