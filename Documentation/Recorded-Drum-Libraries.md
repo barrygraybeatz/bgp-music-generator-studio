@@ -1,6 +1,6 @@
 # HITMAKER sound library
 
-[Download all 207 drum kits](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/libraries/HITMAKER-All-Sounds.zip)
+[Download all 207 drum kits](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-sound-library-update/BGP_Factory_Sound_Library_v1.0.zip)
 
 One ZIP includes 200 factory kits, three kits from Roland TR-808 recordings and four live acoustic kits. The ZIP includes recording and license credits. Synth instrument presets are built into HITMAKER and are available after installing the plugin.
 

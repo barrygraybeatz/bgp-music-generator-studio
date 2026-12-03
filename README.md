@@ -11,11 +11,15 @@ A suite of DAW plugins for generating and editing music, plus a standalone Studi
 [Release details and SHA-256 checksum](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-22a0439)
 
 <!-- suite-qa-factory -->
-[Download all 207 drum kits in one ZIP](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-22a0439/BGP_Factory_Sound_Library_v1.0.zip)
+[Download all 207 drum kits in one ZIP](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-sound-library-update/BGP_Factory_Sound_Library_v1.0.zip)
 
 The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, standalone editions of the full suite, 207 drum kits, and the installation guide. The desktop installers are unsigned. Commercial signing, notarization, and hands-on DAW verification are pending.
 
 The ZIP also includes the 1,600-preset Factory Synthesis expansion. Open Synthesizer → Install Bank to load it and Designer → Poly Randomizer for live per-note variation.
+
+## Separate sound library update
+
+[Download the updated HITMAKER sound library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-sound-library-update/HITMAKER-Sound-Library.zip) to get the 207-kit drum archive, the 1,600-preset synth bank, six extra presets, recorded trumpet source WAVs, and listening previews. [Installation instructions and checksums](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-sound-library-update).
 
 ## Free demo
 
