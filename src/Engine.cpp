@@ -622,9 +622,26 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
         case 1:
             sample += 0.12 * std::sin(3 * phase);
             break;
-        case 2:
-            sample += 0.30 * std::sin(3 * phase) + 0.08 * std::sin(5 * phase);
+        case 2: {
+            if (role!=synth) {
+                sample += .30*std::sin(3*phase)+.08*std::sin(5*phase);
+                break;
+            }
+            constexpr double ratios[]{.5,1.5,1,2,3,4,5,6,8};
+            constexpr double drawbars[]{.39,.15,.70,.38,.23,.12,.08,.06,.035};
+            const double speed=variation%2==0 ? .92 : 4.8;
+            const double rotary=.10*std::sin(tau*speed*age);
+            sample=0;
+            for (size_t i=0;i<std::size(ratios);++i) {
+                if (ratios[i]*frequencies[pitch]>=sampleRate*.47) continue;
+                const auto registration=variation==0 ? 1.0 : .48+.15*((variation+int(i)*3)%7);
+                sample+=drawbars[i]*registration*std::sin(ratios[i]*(phase+rotary));
+            }
+            const auto click=.072*std::exp(-age*390)*std::sin(tau*1710*age);
+            sample=.69*std::tanh(sample)+click;
+            envelope=std::min(1.0,age*430)*(.92+.08*std::cos(tau*speed*age));
             break;
+        }
         case 3:
             envelope = std::min(1.0, age * 30);
             sample += 0.35 * std::sin(phase * 1.005) + 0.17 * std::sin(2 * phase);
@@ -692,15 +709,22 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
                 sample=std::sin(phase+bright*2.8*decay*std::sin(phase*(2+character%3)));
                 envelope*=0.48+0.52*decay;
                 break;
-            case strings:
-                {
-                const auto vibrato=.15*(1-std::exp(-3.7*age))*std::sin(tau*(4.5+c.width)*age);
-                sample=.61*std::sin(phase+vibrato)+.27*partial(1+.003*c.width,phase-vibrato)
-                    +bright*(.46*partial(2,phase+vibrato)-.25*partial(3,phase)
-                             +.12*partial(5,phase)*std::exp(-3*age));
+            case strings: {
+                const auto onset=1-std::exp(-age*(9+11*c.velocityShape));
+                const auto vibrato=.45*(1-std::exp(-4*age))*std::sin(tau*(4.6+c.width)*age);
+                const auto bow=phase+vibrato;
+                sample=0;
+                for (int harmonic=1;harmonic<=10;++harmonic) {
+                    const double hz=harmonic*frequencies[pitch];
+                    const double body=1+.85*std::exp(-std::pow((hz-580)/265,2));
+                    const double slope=1+harmonic*(.22+.35*(1-bright));
+                    sample+=body*partial(harmonic,bow)/slope;
                 }
-                envelope=std::min(1.0,age*(7+18*c.velocityShape))*(0.92+0.08*std::sin(tau*(4+c.width)*age));
+                const double ensemble=character==0 ? 0.0 : .13+.17*c.width;
+                sample=.39*sample+ensemble*partial(1.005+.002*c.width,phase-vibrato);
+                envelope=onset*(.91+.09*std::sin(tau*(4+c.width)*age));
                 break;
+            }
             case brass:
                 {
                 const auto bloom=bright*(.38+.62*(1-std::exp(-(11+9*velocity)*age)));
@@ -709,12 +733,23 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
                 envelope=std::min(1.0,age*(21+45*c.velocityShape));
                 }
                 break;
-            case guitar:
-                sample+=bright*(0.59*std::sin(2*phase)-0.42*std::sin(3*phase)+0.24*std::sin(5*phase))
-                    *std::exp(-(3+2*c.damping)*age);
-                sample+=0.15*c.width*std::sin(phase*1.006);
-                envelope*=std::exp(-(1+c.damping)*age);
+            case guitar: {
+                const double pickPosition=.10+.018*character;
+                const double palmMute=character==2 || character==7 ? 2.25 : 1.0;
+                sample=0;
+                for (int harmonic=1;harmonic<=12;++harmonic) {
+                    const double n=harmonic;
+                    const double stiffness=1+.00018*n*n;
+                    const double pluck=std::sin(3.141592653589793*pickPosition*n)/(n*pickPosition*3.141592653589793);
+                    const double ring=std::exp(-age*palmMute*(1.5+c.damping+.44*n*n));
+                    sample+=pluck*ring*partial(n*stiffness,phase);
+                }
+                const double pick=.11*velocity*std::exp(-age*(180+character*12));
+                sample=.80*sample+pick*std::sin(tau*(1850+91*character)*age);
+                if (character==9) sample=std::tanh(2.8*sample)*.68;
+                envelope=std::min(1.0,age*780);
                 break;
+            }
             case bassPreset:
                 sample=std::tanh((1+2*bright)*(fundamental+0.25*bright*std::sin(3*phase)))
                     +0.16*c.width*std::sin(2*phase)*decay;
@@ -787,8 +822,8 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
             envelope=std::min(1.0,age*(69+style%13*8))*(.38+.62*std::exp(-(2+.13*style)*age));
         }
     }
-    if (role==synth && variation>0) {
-        const double blend=0.14+0.025*(variation%5);
+    if (role==synth && variation>0 && patch!=2) {
+        const double blend=0.26+0.045*(variation%5);
         const double phaseMultiplier=1.002+0.004*(variation%4);
         const int harmonic=2+variation%5;
         sample=(1-blend)*sample+blend*(0.64*std::sin(phase*phaseMultiplier)

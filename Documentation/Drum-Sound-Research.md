@@ -17,3 +17,5 @@ The first factory pass uses separate recorded source families for Trap, Drill, B
 ## Drums-only previews
 
 [Trap at 130 BPM](../media/auditions/genre-kit-rework/trap.mp3) · [Boom Bap](../media/auditions/genre-kit-rework/boom-bap.mp3) · [NY Drill](../media/auditions/genre-kit-rework/drill.mp3) · [R&B](../media/auditions/genre-kit-rework/r-b.mp3) · [Neo Soul](../media/auditions/genre-kit-rework/neo-soul.mp3) · [Amapiano](../media/auditions/genre-kit-rework/amapiano.mp3)
+
+The Hip-Hop bank uses separate close ensemble, classic drum machine, big-room acoustic, deep drum machine, and live funk recordings for Pocket, West Coast, East Coast, Down South, and Underground respectively. [West Coast drums preview](../media/auditions/genre-kit-rework/hip-hop.mp3).

@@ -1437,12 +1437,7 @@ public:
         genreSynthPreset.onClick=[this] { changeSynth(bgp::genreSynthPreset(genre.getSelectedId()-1)); };
         synthPatch.setName("Synth preset");
         synthPatch.onChange=[this] { changeSynth(synthPatch.getSelectedId()-1); };
-        synthRegen.onClick=[this] {
-            checkpoint();
-            varySynthSound();
-            studio.publish(false);
-            generate.hit();
-        };
+        synthRegen.onClick=[this] { regenerateSynth(); };
         for (auto* control : {&effectDrive,&effectTone,&drumEffectDrive,&drumEffectTone}) {
             control->setRange(0,100,1);
             control->setTextValueSuffix("%");
@@ -1973,6 +1968,7 @@ public:
             if (chops.generateChops()) generate.hit();
         };
         regenerate.onClick = [this] {
+            if (activeTab==17) { regenerateSynth(); return; }
             const auto scope=scopeForTab();
             if (studio.workspace==11) { generateMidiArp(false); return; }
             if (activeTab==4 || activeTab==5 || scope!=bgp::midiRoles) {
@@ -2866,7 +2862,7 @@ private:
                      : scope==bgp::roleBit(bgp::synth) ? bgp::synth
                      : tab==1 ? bgp::chords : tab==6 ? bgp::bass : bgp::melody;
         regenerate.setEnabled(tab!=14 && tab!=17 && tab!=15);
-        regenerate.setButtonText(tab==4 ? "REGEN FLEX" : tab==5 ? "REGEN TYPE BEAT" : wholeBeat ? "REGEN FULL BEAT"
+        regenerate.setButtonText(tab==17 ? "REGEN SOUND" : tab==4 ? "REGEN FLEX" : tab==5 ? "REGEN TYPE BEAT" : wholeBeat ? "REGEN FULL BEAT"
             : scope==bgp::roleBit(bgp::drums) ? "REGEN DRUMS"
             : scope==bgp::roleBit(bgp::percussion) ? "REGEN PERCUSSION" : "REGEN MIDI");
         variation.setVisible(!wholeBeat && !allTogether);
@@ -3499,8 +3495,14 @@ private:
         factoryKit.setTextWhenNothingSelected(kits.empty() ? "Install kits in Library" : "Choose a factory kit");
         int index = 1;
         int selected = 0;
+        String group;
         for (const auto& kit : kits) {
             if (kit.directory == studio.kitFolder) selected = index;
+            const auto folder=kit.name.upToFirstOccurrenceOf(" / ",false,false);
+            if (folder!=group) {
+                group=folder;
+                factoryKit.addSectionHeading(group);
+            }
             factoryKit.addItem(kit.name,index++);
         }
         factoryKit.setSelectedId(selected,dontSendNotification);
@@ -3885,6 +3887,17 @@ private:
     TextEditor soundDescription;
     Label promptResult;
 
+    void regenerateSynth() {
+        checkpoint();
+        varySynthSound();
+        studio.publish(false);
+        if (!studio.playing.load() && !studio.hostSync.load()) {
+            studio.audition.store(bgp::roleBit(bgp::synth));
+            studio.previewSynth.store(true);
+        }
+        generate.hit();
+    }
+
     void varySynthSound() {
         auto& s=studio.settings;
         if (s.promptPatch.active()) {
@@ -3893,8 +3906,15 @@ private:
             showPromptPatch();
         } else if (s.synthPatch.enabled) {
             auto& patch=s.synthPatch;
-            patch=patch.randomized(uint32_t(Random::getSystemRandom().nextInt()),75);
+            const auto seed=uint32_t(Random::getSystemRandom().nextInt());
+            patch=patch.randomized(seed,90);
+            using Patch=bgp::SynthPatch;
+            auto& values=patch.values;
+            values[Patch::waveB]=(values[Patch::waveB]+1+int(seed%(Patch::shapeCount-1)))%Patch::shapeCount;
+            values[Patch::blend]=std::clamp(values[Patch::blend],32,65);
+            values[Patch::levelC]=std::min(values[Patch::levelC],38);
             synthDesigner.sync(patch);
+            status.setText("New synth variation",dontSendNotification);
         } else {
             s.synthVariation=1+s.synthVariation%15;
             showSynthSound();

@@ -412,7 +412,17 @@ int main() {
     routed->processBlock(audio,midi);
     if (!matches(bgp::roleBit(bgp::drums))) return 81;
     std::cout << "Drum effect opt-in, Drive and Tone, and isolated output verified\n";
-    if (!routeClick("SYNTH") || !routeClick("Regenerate Sound")) return 56;
+    if (!routeClick("SYNTH") || !routeClick("Preview Preset")) return 56;
+    juce::AudioBuffer<float> originalPreview(2,256), regeneratedPreview(2,256);
+    juce::MidiBuffer previewMidi;
+    routed->processBlock(originalPreview,previewMidi);
+    if (!routeClick("Regenerate Sound")) return 56;
+    routed->processBlock(regeneratedPreview,previewMidi);
+    if (originalPreview.getMagnitude(0,256)<0.0001f || regeneratedPreview.getMagnitude(0,256)<0.0001f) return 57;
+    double previewDifference=0;
+    for (int sample=0;sample<256;++sample)
+        previewDifference+=std::abs(originalPreview.getSample(0,sample)-regeneratedPreview.getSample(0,sample));
+    if (previewDifference<0.01) return 57;
     routed->getStateInformation(state);
     xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
     if (!xml || xml->getIntAttribute("synthSound")!=0 || xml->getIntAttribute("synthVariation")!=1) return 57;

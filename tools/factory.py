@@ -153,7 +153,9 @@ SOURCE_FOLDERS = {
     "Bachata": "03 Latin - Hand Percussion", "Afrobeats": "03 Latin - Hand Percussion",
     "Amapiano": "03 Latin - Hand Percussion", "Afro House": "03 Latin - Hand Percussion",
 }
+HIP_HOP_SOURCES = ("Close Ensemble", "Classic 808", "Big Room", "Deep Machine", "Seventies Pocket")
 RECORDED_PADS = {
+    "Hip-Hop": {0,1,3,4,5,8},
     "R&B": {0,1,3,4,5,8}, "Neo Soul": {0,1,3,4,5,6,7,8,9},
     "Boom Bap": {0,1,3,4,5,6,7,8}, "Drill": {0,1,2,3,4,8},
     "Latin": {1,6,7,8,9,10,11,12,13,14}, "Salsa": {1,6,7,8,9,10,11,12,13,14},
@@ -161,6 +163,7 @@ RECORDED_PADS = {
     "Amapiano": {8,9,11,12,14}, "Afro House": {8,9,10,11,12,13,14},
 }
 RECORDED_COLORS = {
+    "Hip-Hop": (7800, 1.27, .83),
     "Trap": (11200, 1.45, .90), "Drill": (8200, 1.95, .74),
     "R&B": (10400, 1.05, .70), "Neo Soul": (11800, 1.08, .84),
     "Boom Bap": (5900, 1.35, .82), "Lo-Fi": (3300, 2.1, .7),
@@ -251,7 +254,7 @@ def build(root):
             kit=root/f"{genre+1:02d} {name}"/f"Kit {variant+1} - {label}"
             kit.mkdir(parents=True,exist_ok=True)
             for pad,(pad_name,_,_) in enumerate(PADS):
-                folder=SOURCE_FOLDERS.get(name)
+                folder=HIP_HOP_SOURCES[variant] if name=="Hip-Hop" else SOURCE_FOLDERS.get(name)
                 recorded=samples.get((folder,pad)) if pad in RECORDED_PADS.get(name,range(15)) else None
                 if recorded is not None:
                     signal, member = recorded
