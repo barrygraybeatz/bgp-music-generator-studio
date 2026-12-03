@@ -12,7 +12,9 @@ Screenshots of all 9 plugins. The Chords and Synthesizer images show the current
 
 Hybrid, Flex, and Type Beat are available inside Melody Generator.
 
-![HITMAKER Melody Generator plugin](images/suite/melody-color.jpg)
+![HITMAKER Melody Generator with its Melody, Hybrid, Flex, and Type Beat tabs](images/suite/melody-mode-melody.jpg)
+
+[Hybrid mode](images/suite/melody-mode-hybrid.jpg) · [Flex mode](images/suite/melody-mode-flex.jpg) · [Type Beat mode](images/suite/melody-mode-type-beat.jpg)
 
 ### Chords
 

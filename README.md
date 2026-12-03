@@ -74,7 +74,7 @@ Chords and Arp already have separate entries. The original MIDI Generator remain
 | Plugin | What it does |
 |---|---|
 | [MIDI Generator](Documentation/images/suite/midi.jpg) | Generates editable melodies and patterns. Route its MIDI output to an instrument to hear it. |
-| [Melody Generator](Documentation/images/suite/melody-color.jpg) | Separate MIDI plugin for generating melodies in the selected key and scale, editing notes, and exporting MIDI. |
+| [Melody Generator](Documentation/images/suite/melody-mode-melody.jpg) | Separate MIDI plugin for generating melodies in the selected key and scale, editing notes, and exporting MIDI. |
 | [Chords](Documentation/images/suite/chords-current.jpg) | Generates chord progressions and sends MIDI. Share chords with Arp and Bassline 808. |
 | [Arp](Documentation/images/suite/arp.jpg) | Generates arpeggios from existing chords or from scratch, with built-in sound. |
 | [Bassline 808](Documentation/images/suite/bass.jpg) | Separate Bassline and [808](Documentation/images/suite/808.jpg) tabs, shared genre presets, and automatic Drill slides. |
@@ -89,7 +89,7 @@ Chords and Arp already have separate entries. The original MIDI Generator remain
 
 Open the separate Melody Generator plugin and click **Generate Melody**. The editor picks one of four accent palettes when it opens.
 
-[![HITMAKER Melody Generator plugin with its piano roll](Documentation/images/suite/melody-color.jpg)](Documentation/images/suite/melody-color.jpg)
+[![HITMAKER Melody Generator plugin with its piano roll](Documentation/images/suite/melody-mode-melody.jpg)](Documentation/images/suite/melody-mode-melody.jpg)
 
 [![All 9 HITMAKER plugins](Documentation/images/suite/suite-overview-9.jpg)](Documentation/Plugin-Gallery.md)
 
