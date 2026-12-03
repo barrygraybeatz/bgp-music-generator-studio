@@ -343,10 +343,11 @@ private:
         const auto top=Colour(upperColors[pedal]);
         const bool silver=silverFinish(pedal);
         ColourGradient enamel(top.brighter(0.10f),face.getX(),face.getY(),
-                             Colour(silver ? 0xffadb3bc : 0xff0a090c),face.getX(),face.getBottom(),false);
-        enamel.addColour(0.23,top);
+                             Colour(silver ? 0xff8a929e : 0xff08070b),face.getX(),face.getBottom(),false);
+        enamel.addColour(0.23,top.darker(0.13f));
         enamel.addColour(0.47,top.interpolatedWith(Colour(silver ? 0xffc6ccd4 : 0xff28222a),0.48f));
-        enamel.addColour(0.72,Colour(silver ? 0xffc0c5ce : 0xff201b22));
+        enamel.addColour(0.72,Colour(silver ? 0xffd7dce4 : 0xff221a27));
+        enamel.addColour(0.91,Colour(silver ? 0xffaeb6c0 : 0xff110b15));
         g.setGradientFill(enamel);
         g.fillRoundedRectangle(face,radius);
         paintFinish(g,face,radius,pedal);
@@ -354,23 +355,34 @@ private:
         Path outline;
         outline.addRoundedRectangle(face,radius);
         g.reduceClipRegion(outline);
-        const auto y=face.getY(), height=face.getHeight();
-        ColourGradient clearCoat(Colour(0x50fff1dd),face.getX(),y,
-                                 Colour(0x00fff1dd),face.getX(),y+height*0.51f,false);
-        clearCoat.addColour(0.10,Colour(0x32fff5e8));
-        clearCoat.addColour(0.46,Colour(0x16fff4df));
+        const auto x=face.getX(), y=face.getY(), width=face.getWidth(), height=face.getHeight();
+        // Broad softbox reflection across the clear coat, with a narrow, brighter edge.
+        ColourGradient clearCoat(Colour(0xb5fff7e9),x+width*.12f,y,
+                                 Colour(0x00fff7e9),x+width*.45f,y+height*.49f,false);
+        clearCoat.addColour(.28,Colour(0x57fff6e8));
+        clearCoat.addColour(.67,Colour(0x1cffece0));
         g.setGradientFill(clearCoat);
         Path reflection;
         reflection.startNewSubPath(face.getTopLeft());
         reflection.lineTo(face.getTopRight());
-        reflection.lineTo(face.getRight(),y+height*0.29f);
-        reflection.cubicTo(face.getX()+face.getWidth()*0.72f,y+height*0.37f,
-                           face.getX()+face.getWidth()*0.26f,y+height*0.39f,
-                           face.getX(),y+height*0.49f);
+        reflection.lineTo(face.getRight(),y+height*.16f);
+        reflection.cubicTo(x+width*.74f,y+height*.25f,x+width*.29f,y+height*.30f,x,y+height*.50f);
         reflection.closeSubPath();
         g.fillPath(reflection);
-        g.setColour(Colour(0x87fff1d7));
-        g.drawRoundedRectangle(face.reduced(2.0f),std::max(1.f,radius-2),0.8f);
+
+        auto shoulder=face.reduced(std::clamp(width*.022f,1.2f,5.f));
+        ColourGradient edge(Colour(0xeafffdf5),shoulder.getTopLeft(),
+                            Colour(0x26777783),shoulder.getBottomRight(),false);
+        edge.addColour(.20,Colour(0xb8fff4e2));
+        edge.addColour(.55,Colour(0x2affedeb));
+        edge.addColour(.87,Colour(silver ? 0x84ffffff : 0x736a594d));
+        g.setGradientFill(edge);
+        g.drawRoundedRectangle(shoulder,std::max(1.f,radius-3),std::clamp(width*.009f,.6f,2.1f));
+
+        const auto kick=face.getBottomRight()-Point<float>(width*.17f,height*.063f);
+        g.setGradientFill(ColourGradient(Colour(silver ? 0x72ffffff : 0x49b58adb),kick,
+                                       Colours::transparentBlack,kick+Point<float>(width*.48f,0),true));
+        g.fillRect(face.withTrimmedTop(height*.76f));
     }
 
     static float enclosureRadius(juce::Rectangle<float> face) {
@@ -579,7 +591,7 @@ private:
         g.setGradientFill(ColourGradient(Colour(0x36ffe4be),hotspot,Colours::transparentBlack,
                                        hotspot+Point<float>(face.getWidth()*0.83f,face.getHeight()*0.51f),true));
         g.fillRect(face);
-        g.setTiledImageFill(powder,int(face.getX())+int(pedal)*11,int(face.getY()),0.48f);
+        g.setTiledImageFill(powder,int(face.getX())+int(pedal)*11,int(face.getY()),0.22f);
         g.fillRect(face);
         g.setColour(Colour(0x31ffefd0));
         g.drawRoundedRectangle(face.reduced(3),std::max(1.f,radius-2),1);
