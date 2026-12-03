@@ -1553,13 +1553,7 @@ public:
         addChildComponent(synthCategory);
         addChildComponent(auditionPreset);
         addChildComponent(installSynthBank);
-        installSynthBank.onClick=[this] {
-            chooser=std::make_unique<FileChooser>("Install HITMAKER factory synth bank",File{}, "*.json");
-            chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-                [safe=Component::SafePointer<Editor>(this)](const FileChooser& browser) {
-                    if (safe && browser.getResult().existsAsFile()) safe->readFactoryBank(browser.getResult(),true);
-                });
-        };
+        installSynthBank.onClick=[this] { chooseFactoryBank(); };
         synthCategory.setName("Synth preset category");
         synthCategory.addItem("All preset banks",1);
         for (size_t i=0;i<bgp::synthCategoryNames.size();++i)
@@ -2519,6 +2513,15 @@ private:
     String browserPresetName(int index) const {
         return index<builtInPresets ? String(bgp::synthPresetNames[size_t(index)])
             : factoryPatches[size_t(index-builtInPresets)].name;
+    }
+
+    void chooseFactoryBank() {
+        chooser=std::make_unique<FileChooser>("Install HITMAKER factory synth bank",File{}, "*.json");
+        const Component::SafePointer<Editor> safe(this);
+        chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+            [safe](const FileChooser& browser) {
+                if (safe && browser.getResult().existsAsFile()) safe->readFactoryBank(browser.getResult(),true);
+            });
     }
 
     void readFactoryBank(const File& file,bool install) {

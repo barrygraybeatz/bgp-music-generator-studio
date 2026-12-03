@@ -211,3 +211,8 @@ the independent random pitch movement of each note during glide from
 Launch standalone suite apps from the Windows desktop or Start menu, or
 from Applications on macOS. The Mac installer also adds desktop shortcuts
 for the signed-in user when their Desktop folder is available.
+
+Factory Synthesis expansion
+If the archive contains HITMAKER-Factory-Synthesis.json, open Synthesizer,
+click Install Bank, and choose that file. Select an Expansion bank and
+use Preview Preset. The Designer Poly Randomizer adds per-note variation.
