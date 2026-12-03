@@ -1202,6 +1202,17 @@ int main() {
         std::cerr << "Independent pitch motion failed\n";
         return 246;
     }
+    for (auto shape : {bgp::SynthPatch::phaseDistortion,bgp::SynthPatch::additive}) {
+        double maximum=0,difference=0;
+        for (int i=0;i<256;++i) {
+            const auto phase=i*bgp::SynthPatch::tau/256;
+            const auto audio=bgp::SynthPatch::wave(shape,phase,12,100,.05,.9);
+            if (!std::isfinite(audio)) return 255;
+            maximum=std::max(maximum,std::abs(audio));
+            difference+=std::abs(audio-std::sin(phase));
+        }
+        if (maximum<.1 || difference<10) return 255;
+    }
     const bgp::SynthPatch basePatch;
     const auto variation=basePatch.randomized(41,80);
     if (basePatch.randomized(41,0).values!=basePatch.values ||

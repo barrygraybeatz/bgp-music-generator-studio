@@ -7,9 +7,9 @@
 namespace bgp {
 struct SynthPatch {
     enum Control { waveA, waveB, blend, detune, cutoff, attack, decay, sustain, release, lfoRate, lfoDepth, lfoTarget, waveC, levelC, detuneC, lfoRate2, lfoDepth2, lfoTarget2, lfoRate3, lfoDepth3, lfoTarget3, size };
-    enum Shape { sine, saw, triangle, square, supersaw, fm, wavetable, shapeCount };
+    enum Shape { sine, saw, triangle, square, supersaw, fm, wavetable, phaseDistortion, additive, shapeCount };
     inline static constexpr std::array<const char*,shapeCount> shapeNames{
-        "Sine","Saw","Triangle","Square","Supersaw","FM","Morph Wavetable"};
+        "Sine","Saw","Triangle","Square","Supersaw","FM","Morph Wavetable","Phase Distortion","Additive Organ"};
     inline static constexpr std::array<int, size> defaults{1,2,35,7,65,10,150,75,180,20,25,0,0,0,-12,5,0,1,70,0,0};
     inline static constexpr std::array<int, size> minimum{0,0,0,-50,0,1,1,0,5,1,0,0,0,0,-50,1,0,0,1,0,0};
     inline static constexpr std::array<int, size> maximum{shapeCount-1,shapeCount-1,100,50,100,500,1000,100,1000,200,100,1,shapeCount-1,100,50,200,100,1,200,100,1};
@@ -82,6 +82,26 @@ struct SynthPatch {
             for (int n=1;n<=6;++n)
                 signal+=partial(n,phase)*(frames[lower][n-1]+fraction*(frames[lower+1][n-1]-frames[lower][n-1]));
             return signal*.82;
+        }
+        if (shape==phaseDistortion) {
+            // Fourier coefficients of a cosine with a piecewise-linear phase bend.
+            // The harmonic cap and cutoff use the same limits as the other shapes.
+            constexpr double real[]{-0.63079998, -0.26234771, -0.10423132, -0.01503241, 0.01112193, 0.00505744, -0.00284237, -0.00245569, 0.00085424, 0.00137345, -0.00020143, -0.00082056};
+            constexpr double imaginary[]{0.71550213, 0.03314222, -0.07083553, -0.05854736, -0.02182802, -0.00200238, -0.00102332, -0.00446689, -0.00382164, -0.00099787, -0.00001904, -0.00087381};
+            const auto bend=std::clamp((.32+.68*velocity)*(.55+.45*std::exp(-3*age)),0.0,1.0);
+            double warped=0;
+            for (int n=1;n<=std::min(12,harmonics);++n) {
+                const auto gain=std::min(1.0,rolloff/(n*n));
+                warped+=gain*(real[n-1]*std::cos(phase*n)+imaginary[n-1]*std::sin(phase*n));
+            }
+            return (1-bend)*std::sin(phase)+bend*warped;
+        }
+        if (shape==additive) {
+            constexpr double levels[]{.57,.30,.22,.17,0,.14,0,.11};
+            double signal=0;
+            for (int n=1;n<=std::min(8,harmonics);++n)
+                signal+=levels[n-1]*partial(n,phase);
+            return .76*signal;
         }
         if (shape==saw) return sawVoice(phase,harmonics);
         double signal=0;
