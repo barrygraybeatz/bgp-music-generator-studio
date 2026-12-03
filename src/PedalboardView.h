@@ -53,10 +53,14 @@ public:
             card.engage.silver=silverFinish(i);
             card.engage.setTitle(juce::String(pedalNames[i])+" Engage");
             for (auto* slider : {&card.level,&card.mix,&card.drive}) {
+                slider->setLookAndFeel(&sliderHardware);
                 slider->setSliderStyle(juce::Slider::LinearHorizontal);
                 slider->setTextBoxStyle(juce::Slider::TextBoxRight,false,47,16);
                 slider->setColour(juce::Slider::trackColourId,juce::Colour(0xffe4b357));
                 slider->setColour(juce::Slider::thumbColourId,juce::Colour(0xffffe5ab));
+                slider->setColour(juce::Slider::textBoxBackgroundColourId,juce::Colour(0xff242126));
+                slider->setColour(juce::Slider::textBoxTextColourId,juce::Colour(0xffffedce));
+                slider->setColour(juce::Slider::textBoxOutlineColourId,juce::Colour(0xff73655d));
             }
             card.level.setTitle(juce::String(pedalNames[i])+" Wet Level");
             card.drive.setTitle(juce::String(pedalNames[i])+" "+pedalControlNames[i]);
@@ -78,6 +82,8 @@ public:
         startTimerHz(8);
     }
     ~PedalboardView() override {
+        for (auto& card : cards)
+            for (auto* slider : {&card.level,&card.mix,&card.drive}) slider->setLookAndFeel(nullptr);
         setLookAndFeel(nullptr);
     }
 
@@ -421,7 +427,6 @@ private:
         Graphics::ScopedSaveState state(g);
         g.reduceClipRegion(face.reduced(std::min(12.f,face.getWidth()*0.10f),
                                         std::min(17.f,face.getHeight()*0.10f)).toNearestInt());
-        constexpr float tau=6.2831853f;
         const float w=face.getWidth(), h=face.getHeight();
         const auto point=[&](float x,float y){return face.getTopLeft()+Point<float>(x*w,y*h);};
         const Colour ink[]={Colour(0x95f2c476),Colour(0x9cdbe9a9),Colour(0x91f4bfd8)};
@@ -448,7 +453,7 @@ private:
                     Path mark;
                     mark.addTriangle(c+Point<float>(0,-w*0.022f),c+Point<float>(w*0.028f,w*0.017f),
                                      c+Point<float>(-w*0.028f,w*0.017f));
-                    const auto rotation=AffineTransform::rotation(tau*(row%3)/3.f,c.x,c.y);
+                    const auto rotation=AffineTransform::rotation(6.2831853f*(row%3)/3.f,c.x,c.y);
                     g.fillPath(mark,rotation);
                 }
             }
@@ -458,30 +463,82 @@ private:
     }
     static void drawBadge(juce::Graphics& g,juce::Rectangle<float> bounds,size_t pedal) {
         using namespace juce;
-        constexpr float tau=6.2831853f;
-        const float x=bounds.getCentreX(), y=bounds.getCentreY();
-        const float r=bounds.getHeight()*0.38f;
-        g.setColour(Colour(0xefecd1a1));
-        if (pedal%3==0) {
-            Path wave;
-            for (int step=0;step<=40;++step) {
-                const auto p=step/40.f;
-                const auto phase=p*tau*(1+pedal%4);
-                const auto point=Point<float>(x+(p-.5f)*bounds.getWidth(),y+r*std::sin(phase)*std::sin(p*tau/2));
-                if (step==0) wave.startNewSubPath(point); else wave.lineTo(point);
-            }
-            g.strokePath(wave,PathStrokeType(1.5f));
-        } else if (pedal%3==1) {
-            for (int ring=1;ring<=3;++ring) {
-                const auto d=r*ring*0.65f;
-                g.drawEllipse(x-d,y-d*0.5f,d*2,d,1.2f);
-            }
-        } else {
-            for (int bar=0;bar<7;++bar) {
-                const auto h=r*(0.35f+0.65f*std::abs(std::sin(float((bar+1)*(pedal+1)))));
-                const auto px=x+(bar-3)*r*0.43f;
-                g.drawLine(px,y-h,px,y+h,1.5f);
-            }
+        const auto centre=bounds.getCentre();
+        const auto scale=bounds.getHeight()*.42f;
+        const auto point=[&](float x,float y) { return centre+Point<float>(x*scale,y*scale); };
+        const auto ring=[&](float x,float y,float radius,float width=1.f) {
+            const auto d=radius*2*scale;
+            g.drawEllipse(Rectangle<float>(d,d).withCentre(point(x,y)),width);
+        };
+        const auto line=[&](float x1,float y1,float x2,float y2) {
+            g.drawLine({point(x1,y1),point(x2,y2)},1.25f);
+        };
+        g.setColour(Colour(0xf2fff1ce));
+        switch (pedal) {
+            case 0: // Overdrive: transfer curve.
+                for (int i=-5;i<5;++i) {
+                    const float x=i*.27f;
+                    line(x,std::tanh(x*1.8f)*.68f,x+.27f,std::tanh((x+.27f)*1.8f)*.68f);
+                }
+                break;
+            case 1: // Filter: nested slopes.
+                for (int i=0;i<3;++i) {
+                    const float y=-.52f+i*.34f;
+                    line(-1.3f,y,.1f,y);
+                    line(.1f,y,1.24f,y+.53f);
+                }
+                break;
+            case 2: // Crusher: stepped pixels.
+                for (int i=0;i<4;++i) {
+                    const float x=-1.17f+i*.65f;
+                    auto block=Rectangle<float>(scale*.38f,scale*.38f).withCentre(point(x,.63f-i*.40f));
+                    g.fillRoundedRectangle(block,.7f);
+                }
+                break;
+            case 3: // Tremolo: tapered periodic pulses.
+            case 4: // Chorus: two moving voices.
+                for (int voice=0;voice<(pedal==4 ? 2 : 1);++voice) {
+                    Path wave;
+                    for (int i=0;i<=28;++i) {
+                        float x=-1.35f+2.7f*i/28.f;
+                        float y=.56f*std::sin(x*(pedal==3 ? 7.f : 4.f)+voice*1.15f);
+                        if (i==0) wave.startNewSubPath(point(x,y)); else wave.lineTo(point(x,y));
+                    }
+                    g.strokePath(wave,PathStrokeType(1.2f));
+                }
+                break;
+            case 5: // Tape: reels and path.
+                for (const auto x : {-.66f,.66f}) { ring(x,0,.51f); ring(x,0,.18f); }
+                line(-.66f,.51f,.66f,.51f);
+                break;
+            case 6: // Delay: decaying taps.
+                for (int i=0;i<5;++i) {
+                    const float x=-1.3f+i*.60f;
+                    line(x,.72f,x,-.77f+i*.29f);
+                }
+                break;
+            case 7: // Reverb: room reflections.
+                for (int i=0;i<3;++i) ring(0,0,.32f+.35f*i);
+                break;
+            case 8: // Reverse: opposing chevrons.
+                for (const auto x : {-.29f,.66f}) { line(x,.63f,x-.62f,0); line(x-.62f,0,x,-.63f); }
+                break;
+            case 9: // Buffer: repeating window.
+                for (const auto x : {-1.f,0.f,1.f}) {
+                    auto block=Rectangle<float>(scale*.72f,scale*.72f).withCentre(point(x,0));
+                    g.drawRoundedRectangle(block,1,1.2f);
+                }
+                break;
+            case 10: // Granular: overlapping grains.
+                for (int i=0;i<8;++i)
+                    ring(-1.2f+i*.34f,.43f*std::sin(i*1.7f),.09f+.05f*(i%4));
+                break;
+            case 11: // Half speed: two transport divisions.
+                line(-1.12f,0,1.12f,0);
+                line(-1.12f,-.57f,-1.12f,.57f);
+                line(1.12f,-.57f,1.12f,.57f);
+                line(0,-.36f,0,.36f);
+                break;
         }
     }
     static void drawScrew(juce::Graphics& g,float x,float y) {
@@ -573,6 +630,46 @@ private:
         g.drawImage(reflection,bounds);
     }
 
+    class SliderHardware final : public juce::LookAndFeel_V4 {
+    public:
+        void drawLinearSlider(juce::Graphics& g,int x,int y,int width,int height,
+                              float position,float minPosition,float maxPosition,
+                              juce::Slider::SliderStyle style,juce::Slider& slider) override {
+            using namespace juce;
+            if (style!=Slider::LinearHorizontal || width<20) {
+                LookAndFeel_V4::drawLinearSlider(g,x,y,width,height,position,minPosition,maxPosition,style,slider);
+                return;
+            }
+            const auto centre=float(y)+height*.5f;
+            const auto rail=Rectangle<float>(float(x)+3,centre-3,float(width)-6,6.f);
+            g.setColour(Colour(0x9e09080b));
+            g.fillRoundedRectangle(rail.expanded(1.5f).translated(0,1),3.5f);
+            g.setColour(Colour(0xff19171b));
+            g.fillRoundedRectangle(rail,3);
+            g.setColour(Colour(0x7cf3c891));
+            g.drawLine(rail.getX()+3,rail.getBottom(),rail.getRight()-3,rail.getBottom(),.75f);
+            const auto signal=rail.withWidth(std::clamp(position-rail.getX(),0.f,rail.getWidth()));
+            g.setColour(Colour(0xffbc8754));
+            g.fillRoundedRectangle(signal.reduced(0,1.6f),1);
+            for (int i=0;i<=10;++i) {
+                const auto at=rail.getX()+i*rail.getWidth()/10;
+                g.setColour(Colour(0x8bffedc9));
+                g.drawVerticalLine(int(at),centre+6,centre+(i%5==0 ? 10.f : 8.f));
+            }
+            const auto cap=Rectangle<float>(11.f,15.f).withCentre({position,centre});
+            g.setColour(Colour(0xc51a1316));
+            g.fillRoundedRectangle(cap.expanded(.8f).translated(0,2),2.f);
+            ColourGradient machined(Colour(0xfffaf1df),cap.getTopLeft(),Colour(0xff5f595b),cap.getBottomRight(),false);
+            machined.addColour(.34,Colour(0xffbfbbc1));
+            machined.addColour(.48,Colour(0xffe8e2d3));
+            machined.addColour(.58,Colour(0xff87838a));
+            g.setGradientFill(machined);
+            g.fillRoundedRectangle(cap,2);
+            g.setColour(Colour(0xff514a4c));
+            g.drawLine(position,cap.getY()+3,position,cap.getBottom()-3,1);
+        }
+    };
+
     struct Footswitch final : juce::ToggleButton {
         bool silver=false;
         void paintButton(juce::Graphics& g,bool hover,bool down) override {
@@ -584,7 +681,18 @@ private:
             const auto lamp=Rectangle<float>(8,8).withCentre({metal.getRight()+16,metal.getCentreY()});
             g.setColour(Colour(0xff241a1a));
             g.fillEllipse(metal.expanded(4).translated(0,3));
-            steel(g,metal.expanded(2));
+            Path washer;
+            constexpr float turn=6.2831853f;
+            for (int corner=0;corner<6;++corner) {
+                const auto angle=(corner+.5f)*turn/6;
+                const auto tip=metal.getCentre()+Point<float>(std::cos(angle),std::sin(angle))*(size*.62f);
+                if (corner==0) washer.startNewSubPath(tip); else washer.lineTo(tip);
+            }
+            washer.closeSubPath();
+            g.setGradientFill(ColourGradient(Colour(0xffe3d8c9),metal.getTopLeft(),
+                                             Colour(0xff544e58),metal.getBottomRight(),false));
+            g.fillPath(washer);
+            steel(g,metal.expanded(1));
             g.setColour(Colour(0xff5f5454));
             g.fillEllipse(metal.reduced(1).translated(0,1));
             steel(g,metal.reduced(3).translated(0,down ? 2.0f : 0.0f));
@@ -655,6 +763,7 @@ private:
     bool dragFromRack=false, dragging=false;
     juce::Point<int> dragPoint;
     StudioLook look;
+    SliderHardware sliderHardware;
     std::array<Card,12> cards;
 };
 }
