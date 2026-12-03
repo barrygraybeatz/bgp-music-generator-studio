@@ -8,7 +8,7 @@
 
 namespace bgp {
 const std::array<const char*, 28> scaleNames{
-    "Major","Natural Minor","Harmonic Minor","Melodic Minor","Major Pentatonic",
+    "Major","Minor (Natural)","Harmonic Minor","Melodic Minor","Major Pentatonic",
     "Minor Pentatonic","Blues","Dorian","Phrygian","Lydian","Mixolydian","Locrian",
     "Chromatic","Whole Tone","Diminished","Harmonic Major","Double Harmonic",
     "Hungarian Minor","Persian","Arabic","Japanese","Hirajoshi","In Sen",
@@ -33,7 +33,7 @@ struct Genre {
     unsigned kick, snare, percussion;
 };
 constexpr Genre genres[] = {
-    {94,0,2,0,0x0481,0x1010,0x8208}, {142,1,1,-16,0x4241,0x0100,0x4022},
+    {94,0,2,0,0x0481,0x1010,0x8208}, {130,1,1,-16,0x4241,0x0100,0x4022},
     {89,2,2,-10,0x0241,0x1010,0x8008}, {146,1,1,-21,0x2881,0x0808,0x8022},
     {78,2,2,6,0x0901,0x1010,0x4200}, {83,3,2,12,0x0209,0x1010,0x4008},
     {102,3,2,8,0x0881,0x1010,0x2208}, {110,0,2,14,0x0441,0x1010,0x8088},

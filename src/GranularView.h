@@ -59,22 +59,6 @@ public:
         knobs[1].setRange(18,350,1);
         knobs[2].setRange(0,100,1);
         knobs[3].setRange(-24,24,1);
-        for (size_t layer=0;layer<stack.layers.size();++layer) {
-            auto& source=stack.layers[layer].source;
-            source.rate=24000;
-            source.mono.resize(48000);
-            for (size_t i=0;i<source.mono.size();++i) {
-                const double t=i/source.rate;
-                constexpr int phrase[]{0,7,10,7,3,7,12,10};
-                constexpr int melody[]{12,15,19,17,15,10,7,10};
-                const auto step=std::min(7,int(t*4));
-                const double root=layer==2 ? 293.66 : 146.83*std::exp2((layer==0 ? phrase[step] : melody[step])/12.0);
-                const double beat=t*4-step;
-                const double motion=layer==2 ? 1.0 : std::min(1.0,beat*32)*std::exp(-beat*(layer==0?2.5:1.3));
-                source.mono[i]=float(motion*(0.24*std::sin(t*root*6.283185+1.8*std::sin(t*(62.8+layer*12)))
-                                    +0.15*std::sin(t*root*9.42478)+0.09*std::sin(t*root*12.56637)));
-            }
-        }
         for (size_t i=0;i<stack.layers.size();++i) {
             selected=i;
             auto& layer=texture();
@@ -122,7 +106,7 @@ public:
                 layer.frame=std::clamp(layer.frame+random.nextDouble()*0.3-0.15,0.0,1.0);
         }
         syncLayer();
-        play(stack);
+        if (hasSource()) play(stack);
     }
 
     void preview() { audition(); }
@@ -161,7 +145,7 @@ public:
         g.fillRoundedRectangle(waveform.toFloat(),5);
         const auto& data=texture().source.mono;
         g.setColour(Colour(0xffe9ae4d));
-        for (int x=0;x<waveform.getWidth();++x) {
+        for (int x=0;!data.empty() && x<waveform.getWidth();++x) {
             const auto first=size_t(x)*data.size()/size_t(waveform.getWidth());
             const auto end=std::max(first+1,size_t(x+1)*data.size()/size_t(waveform.getWidth()));
             const auto peaks=std::minmax_element(data.begin()+first,data.begin()+end);
@@ -204,11 +188,15 @@ private:
     juce::Random random;
     std::array<juce::TextButton,3> layerButtons;
     inline static constexpr std::array<const char*,3> layerNames{"Phrase","Melody","Texture"};
-    std::array<juce::String,3> sourceNames{"Built-in phrase","Built-in melody","Built-in texture"};
+    std::array<juce::String,3> sourceNames;
     juce::ToggleButton mute{"Mute Layer"}, lock{"Lock Reroll"};
     juce::TextButton stem{"Export Layer WAV"};
     GranularTexture& texture() { return stack.layers[selected]; }
-    void audition() { stopTimer(); updateTexture(); play(stack); }
+    bool hasSource() const {
+        return std::any_of(stack.layers.begin(),stack.layers.end(),
+            [](const auto& layer) { return !layer.source.mono.empty(); });
+    }
+    void audition() { stopTimer(); updateTexture(); if (hasSource()) play(stack); }
     void syncLayer() {
         using namespace juce;
         const auto& layer=texture();
@@ -262,11 +250,16 @@ private:
     }
 
     void showSource() {
-        status.setText(sourceNames[selected]+"  |  Click or drag on the waveform to choose a frame",juce::dontSendNotification);
+        status.setText(sourceNames[selected].isEmpty() ? juce::String("Load a WAV or AIFF sample for this layer.")
+            : sourceNames[selected]+"  |  Click or drag on the waveform to choose a frame",juce::dontSendNotification);
     }
 
     void chooseExport(int exportLayer=-1) {
         using namespace juce;
+        if (exportLayer>=0 ? stack.layers[size_t(exportLayer)].source.mono.empty() : !hasSource()) {
+            status.setText("Load a sample before exporting.",dontSendNotification);
+            return;
+        }
         chooser=std::make_unique<FileChooser>("Export granular texture",File{}.getChildFile("HITMAKER Texture.wav"),"*.wav");
         chooser->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
             [this,exportLayer](const FileChooser& dialog) {

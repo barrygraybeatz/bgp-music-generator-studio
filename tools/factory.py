@@ -144,21 +144,25 @@ def render(genre, variant, pad):
 
 
 SOURCE_FOLDERS = {
-    "Trap": "01 Trap - Classic Machine", "Drill": "01 Trap - Classic Machine",
+    "Trap": "Short Machine", "Drill": "Deep Machine",
+    "R&B": "Close Ensemble", "Neo Soul": "Seventies Pocket",
     "Jazz": "02 Jazz - Live Room", "Blues": "02 Jazz - Live Room",
     "Funk": "02 Jazz - Live Room", "Soul": "02 Jazz - Live Room",
-    "Boom Bap": "02 Jazz - Live Room", "Lo-Fi": "02 Jazz - Live Room",
+    "Boom Bap": "Big Room", "Lo-Fi": "02 Jazz - Live Room",
     "Latin": "03 Latin - Hand Percussion", "Salsa": "03 Latin - Hand Percussion",
     "Bachata": "03 Latin - Hand Percussion", "Afrobeats": "03 Latin - Hand Percussion",
     "Amapiano": "03 Latin - Hand Percussion", "Afro House": "03 Latin - Hand Percussion",
 }
-LATIN_PADS = {
+RECORDED_PADS = {
+    "R&B": {0,1,3,4,5,8}, "Neo Soul": {0,1,3,4,5,6,7,8,9},
+    "Boom Bap": {0,1,3,4,5,6,7,8}, "Drill": {0,1,2,3,4,8},
     "Latin": {1,6,7,8,9,10,11,12,13,14}, "Salsa": {1,6,7,8,9,10,11,12,13,14},
     "Bachata": {8,9,11,12,13,14}, "Afrobeats": {6,7,8,9,10,11,12,14},
     "Amapiano": {8,9,11,12,14}, "Afro House": {8,9,10,11,12,13,14},
 }
 RECORDED_COLORS = {
     "Trap": (11200, 1.45, .90), "Drill": (8200, 1.95, .74),
+    "R&B": (10400, 1.05, .70), "Neo Soul": (11800, 1.08, .84),
     "Boom Bap": (5900, 1.35, .82), "Lo-Fi": (3300, 2.1, .7),
     "Soul": (7400, 1.12, 1.0), "Funk": (9600, 1.08, .83),
     "Jazz": (15000, 1.0, 1.0), "Blues": (10700, 1.08, .95),
@@ -169,19 +173,28 @@ RECORDED_COLORS = {
 
 
 def source_bank():
-    archive = Path(__file__).resolve().parents[1] / "media/auditions/HITMAKER-Genre-Audition-Kits.zip"
+    media = Path(__file__).resolve().parents[1] / "media"
+    archives = (
+        media / "auditions/HITMAKER-Genre-Audition-Kits.zip",
+        media / "libraries/HITMAKER-Electronic-Drums.zip",
+        media / "libraries/HITMAKER-Live-Drums.zip",
+    )
     samples, credits = {}, {}
-    with zipfile.ZipFile(archive) as source:
-        for member in source.namelist():
-            path = Path(member)
-            if path.suffix.lower() == ".wav":
-                with wave.open(io.BytesIO(source.read(member))) as wav:
-                    if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (RATE, 1, 2):
-                        raise ValueError(f"Unexpected source WAV format: {member}")
-                    samples[path.parent.name, int(path.name[:2])-1] = np.frombuffer(
-                        wav.readframes(wav.getnframes()), dtype="<i2").astype(float) / 32768
-            elif path.suffix in (".txt", ".tsv") and path.name != "START-HERE.txt":
-                credits[path.name] = source.read(member)
+    for archive in archives:
+        with zipfile.ZipFile(archive) as source:
+            for member in source.namelist():
+                path = Path(member)
+                if path.suffix.lower() == ".wav":
+                    with wave.open(io.BytesIO(source.read(member))) as wav:
+                        if (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) != (RATE, 1, 2):
+                            raise ValueError(f"Unexpected source WAV format: {member}")
+                        data = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2").astype(float) / 32768
+                        folder = path.parent.name
+                        if archive != archives[0]:
+                            folder = folder.split(" ", 1)[1]
+                        samples[folder, int(path.name[:2])-1] = (data, member)
+                elif path.suffix in (".txt", ".tsv") and path.name != "START-HERE.txt":
+                    credits[f"{archive.stem}/{path.name}"] = source.read(member)
     return samples, credits
 
 
@@ -193,7 +206,19 @@ def sourced_hit(source, genre, variant, pad):
     hz = np.fft.rfftfreq(len(time), 1/RATE)
     color = cutoff * (1, .90, .79, 1.13, .96)[variant]
     signal = np.fft.irfft(np.fft.rfft(signal)/(1+(hz/color)**4), n=len(signal))
-    end = max(1, min(int(RATE*1.55), len(signal), round(len(signal)*length*(1, .8, .92, .89, 1)[variant])))
+    max_tail = 1.55
+    if genre == "Drill":
+        # Leave room around the sub. A short kick and snappy hats stay defined on rolls.
+        max_tail = {0: .115, 1: .18, 3: .065, 4: .22, 8: .075}.get(pad, max_tail)
+        if pad == 1:
+            body = np.sin(2*np.pi*(178 + 9*variant)*time/RATE)*np.exp(-time/(RATE*.023))
+            signal += .16*body
+    elif genre == "Boom Bap":
+        # Retain acoustic snare wire and ride body, with less top from the room mics.
+        max_tail = .37 if pad == 1 else max_tail
+    elif genre == "R&B":
+        max_tail = {0: .18, 1: .24, 3: .098, 8: .09}.get(pad, max_tail)
+    end = max(1, min(int(RATE*max_tail), len(signal), round(len(signal)*length*(1, .8, .92, .89, 1)[variant])))
     signal = signal[:end]
     signal = np.tanh(signal*drive)
     signal *= np.minimum(1,(end-1-np.arange(end))/max(1,min(220,end//8)))
@@ -227,10 +252,11 @@ def build(root):
             kit.mkdir(parents=True,exist_ok=True)
             for pad,(pad_name,_,_) in enumerate(PADS):
                 folder=SOURCE_FOLDERS.get(name)
-                recorded=samples.get((folder,pad)) if pad in LATIN_PADS.get(name,range(15)) else None
+                recorded=samples.get((folder,pad)) if pad in RECORDED_PADS.get(name,range(15)) else None
                 if recorded is not None:
-                    pcm=sourced_hit(recorded,name,variant,pad)
-                    source_uses.append(f"{kit.relative_to(root)}/{pad+1:02d} {name}.wav\t{folder}\t{pad+1:02d}")
+                    signal, member = recorded
+                    pcm=sourced_hit(signal,name,variant,pad)
+                    source_uses.append(f"{kit.relative_to(root)}/{pad+1:02d} {name}.wav\t{member}")
                 elif name=="Amapiano" and pad==15:
                     pcm=log_drum(variant)
                 else:
@@ -253,12 +279,12 @@ def build(root):
         "from Versilian Studios and the Audizer conversions. See source notices below. "
         "Commercial reference packs were used for style reference only.\n\n"
         "44.1 kHz mono 16-bit PCM. In HITMAKER choose Library > Install Factory Sounds "
-        "or extract the archive and choose Locate / Change. Select a kit and choose Load Kit.\n",encoding="utf-8")
+        "or extract the archive and choose Locate / Change. Select a kit to load it.\n",encoding="utf-8")
     with (root/"Provenance.txt").open("ab") as provenance:
         for name,content in credits.items():
             provenance.write(f"\n--- {name} ---\n".encode())
             provenance.write(content)
-        provenance.write(("\nFactory WAV\tAudition kit\tAudition pad\n"+"\n".join(source_uses)+"\n").encode())
+        provenance.write(("\nFactory WAV\tSource archive member\n"+"\n".join(source_uses)+"\n").encode())
     print(f"{len(source_uses)} factory WAVs use documented CC0 recordings")
     print(f"Rendered {len(hashes)} unique PCM one-shots in {len(genres)*5} kits")
 

@@ -35,7 +35,7 @@ struct PromptPatch {
     bool active() const { return first>=0; }
 };
 struct Settings {
-    bool keyLocked=false;
+    bool keyLocked=false, scaleLocked=false;
     int key = 0, scale = 0, bars = 4, tempo = 96, density = 55, genre = 0;
     int complexity = -1, octave = 4, velocity = 100, length = 100, sound = -1;
     PitchMotion pitchMotion;

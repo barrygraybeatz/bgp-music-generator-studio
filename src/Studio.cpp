@@ -1,3 +1,4 @@
+#include <random>
 #include "Engine.h"
 #include "PedalboardView.h"
 #include "SuiteLink.h"
@@ -602,6 +603,7 @@ public:
         for (int i = 0; i < 16; ++i)
             if (samples[i] != File{}) xml.setAttribute("sample" + String(i), samples[i].getFullPathName());
         xml.setAttribute("keyLocked",saved.keyLocked);
+        xml.setAttribute("scaleLocked",saved.scaleLocked);
         xml.setAttribute("key", saved.key); xml.setAttribute("scale", saved.scale);
         xml.setAttribute("bars", saved.bars); xml.setAttribute("tempo", saved.tempo);
         xml.setAttribute("density", saved.density);
@@ -683,6 +685,7 @@ public:
         if (!xml || !xml->hasTagName("BGPProject") || xml->getIntAttribute("version") != 1) return false;
         bgp::Settings restored;
         restored.keyLocked=xml->getBoolAttribute("keyLocked");
+        restored.scaleLocked=xml->getBoolAttribute("scaleLocked");
         restored.key = xml->getIntAttribute("key"); restored.scale = xml->getIntAttribute("scale");
         restored.bars = xml->getIntAttribute("bars"); restored.tempo = xml->getIntAttribute("tempo");
         restored.density = xml->getIntAttribute("density");
@@ -1637,24 +1640,9 @@ public:
             auto result = studio.library.readKit(kits[size_t(id - 1)].directory,error);
             libraryStatus.setText(result ? "Selected kit verified. All 16 pads decoded." : error,dontSendNotification);
         };
-        loadKit.onClick = [this] {
-            auto id = factoryKit.getSelectedId();
-            if (id < 1 || id > int(kits.size())) return;
-            const auto& item = kits[size_t(id - 1)];
-            String error;
-            if (auto loaded = studio.library.readKit(item.directory,error)) {
-                studio.selectedKit = std::move(loaded);
-                studio.settings.drumSound=0;
-                drumSounds.setSelectedId(1,dontSendNotification);
-                studio.publish(false);
-                studio.kitFolder = item.directory;
-                studio.customSamples = {};
-                studio.publishKit();
-                libraryStatus.setText("Loaded " + item.name,dontSendNotification);
-                status.setText("Drum kit: "+item.name,dontSendNotification);
-                repaint();
-            } else libraryStatus.setText(error,dontSendNotification);
-        };
+        factoryKit.setName("Factory drum kit");
+        loadKit.onClick = [this] { loadSelectedKit(); };
+        factoryKit.onChange = [this] { loadSelectedKit(); };
         clearKit.onClick = [this] {
             studio.settings.drumSound=0;
             drumSounds.setSelectedId(1,dontSendNotification);
@@ -1765,12 +1753,6 @@ public:
                 sound.setSelectedId(bgp::genreSound(genre.getSelectedId()-1)+1);
             repaint();
             if (studio.workspace==6) syncBassTab();
-            const auto prefix=String(genre.getSelectedId()).paddedLeft('0',2)+" ";
-            for (size_t i=0;i<kits.size();++i)
-                if (kits[i].name.startsWith(prefix)) {
-                    factoryKit.setSelectedId(int(i)+1,dontSendNotification);
-                    break;
-                }
             studio.publish(false);
         };
         const char* trackNames[]{"Chords","Melody","Counter","Bass","Drums","Percussion","Synth"};
@@ -1934,7 +1916,21 @@ public:
             }
             updateTheory();
         };
-        scale.onChange=[this] { updateTheory(); };
+        addAndMakeVisible(scaleLock);
+        scaleLock.setTooltip("Keep the selected scale when generating new music.");
+        scaleLock.onClick=[this] {
+            checkpoint();
+            studio.settings.scaleLocked=scaleLock.getToggleState();
+            studio.settings.scale=std::max(0,scale.getSelectedId()-1);
+            studio.publish(false);
+        };
+        scale.onChange=[this] {
+            if (studio.settings.scaleLocked && scale.getSelectedId()>0) {
+                studio.settings.scale=scale.getSelectedId()-1;
+                studio.publish(false);
+            }
+            updateTheory();
+        };
         syncSettings();
         loop.setToggleState(true,dontSendNotification);
         loop.onClick = [this] { studio.loop.store(loop.getToggleState()); };
@@ -2146,7 +2142,7 @@ public:
         panel(g,{12,955,1576,34});
         drawHeader(g);
         const char* captions[]={"GENRE","SOUND","KEY","SCALE","BARS","OCTAVE","SOUND LOCK"};
-        for (int i=0;i<7;++i) {
+        for (int i=0;showsGenerationHeader() && i<7;++i) {
             panel(g,{12+i*226.0f,145,220,60});
             caption(g,captions[i],{25+i*226,147,190,22},16,Justification::centredLeft);
         }
@@ -2252,6 +2248,8 @@ public:
         put(genre,24,169,194,31); put(sound,250,169,194,31); put(bassVoice,250,169,194,31); put(key,476,169,194,31);
         put(scale,702,169,194,31); put(bars,928,169,194,31);
         put(keyLock,563,146,110,23);
+        put(scaleLock,789,146,110,23);
+        if (studio.workspace==8) put(bars,795,251,180,31);
         put(octaveMenu,1154,169,194,31); put(soundLock,1380,169,194,31);
         put(mode,0,0,0,0);
         const auto arrangeTabs = [&](std::initializer_list<int> tabs,int y) {
@@ -2637,7 +2635,7 @@ private:
     TextButton browserLibrary{"FACTORY LIBRARY"}, variation{"VARIATION"}, regenerate{"REGEN MIDI"},
         playTop{"Play"}, stopTop{"Stop"}, loopTop{"Loop"}, draw{"Draw"}, select{"Select"}, erase{"Erase"},
         quantize{"Quantize"}, sampleDrop{"Drop audio or MIDI here"}, sampleGenerate{"Generate from sample"};
-    ToggleButton keyLock{"Lock Key"}, soundLock{"Sound Lock"}, snap{"Snap"};
+    ToggleButton keyLock{"Lock Key"}, scaleLock{"Lock Scale"}, soundLock{"Sound Lock"}, snap{"Snap"};
     ComboBox sound, octaveMenu, grid, sampleTarget;
     Slider sampleTempo;
     bgp::SampleAnalysis analysis;
@@ -2796,6 +2794,10 @@ private:
                        dontSendNotification);
     }
 
+    bool showsGenerationHeader() const {
+        return studio.workspace!=17 && studio.workspace!=8 && studio.workspace!=19;
+    }
+
     bool isSynthWorkspace() const { return activeTab==17 || activeTab==soundPromptTab; }
 
     static bool usesChordOptions(int tab) {
@@ -2822,6 +2824,11 @@ private:
         }
         const bool changed=tab!=activeTab;
         activeTab=tab;
+        const bool showHeader=showsGenerationHeader();
+        for (auto* control : std::initializer_list<Component*>{&genre,&key,&scale,&keyLock,&scaleLock,&octaveMenu,&soundLock})
+            control->setVisible(showHeader);
+        sound.setVisible(showHeader && studio.workspace!=6);
+        bars.setVisible(showHeader || (studio.workspace==8 && (tab==8 || tab==9 || tab==10)));
         if (changed && stopOnChange && tab!=13) stopPlayback();
         for (int i=0;i<int(nav.size());++i)
         {
@@ -3015,21 +3022,34 @@ private:
         roll.repaint();
         status.setText("Context received from "+linkGroup.getText(),dontSendNotification);
     }
-    static int nextKey(int current,uint32_t seed) {
-        return (current+1+int((seed*2654435761u)%11))%12;
+    static void randomizeTonality(bgp::Settings& settings) {
+        std::mt19937 random(settings.seed);
+        const auto next=[&](int current,int choices) {
+            const int offset=std::uniform_int_distribution<int>(1,choices-1)(random);
+            return (current+offset)%choices;
+        };
+        // Draw both values so applying one lock cannot change the other draw.
+        const int nextKey=next(settings.key,12);
+        const int nextScale=next(settings.scale,int(bgp::scaleNames.size()));
+        if (!settings.keyLocked) settings.key=nextKey;
+        if (!settings.scaleLocked) settings.scale=nextScale;
     }
     void generateMidiArp(bool newKey=true) {
         auto chords=studio.pattern;
         const bool fresh=arpSource.getSelectedId()==2 ||
             std::none_of(chords.begin(),chords.end(),[](const auto& note) { return note.role==bgp::chords; });
         auto settings=studio.settings;
+        if (fresh) {
+            settings.key=key.getSelectedId()-1;
+            settings.scale=scale.getSelectedId()-1;
+        }
         const bool hasArp=std::any_of(studio.pattern.begin(),studio.pattern.end(),[](const auto& note) {
             return note.role==bgp::melody && note.gateTicks>0;
         });
         ++settings.seed;
         if (fresh) {
             settings.mask=bgp::roleBit(bgp::chords);
-            if (newKey && !settings.keyLocked) settings.key=nextKey(settings.key,settings.seed);
+            if (newKey) randomizeTonality(settings);
             chords=bgp::generate(settings);
         }
         constexpr int divisions[]{2*bgp::ticksPerStep,bgp::ticksPerStep,4*bgp::ticksPerStep/3};
@@ -3041,7 +3061,9 @@ private:
         studio.settings.seed=settings.seed;
         if (fresh) {
             studio.settings.key=settings.key;
+            studio.settings.scale=settings.scale;
             key.setSelectedId(settings.key+1,dontSendNotification);
+            scale.setSelectedId(settings.scale+1,dontSendNotification);
             updateTheory();
         }
         auto& pattern=studio.pattern;
@@ -3089,8 +3111,12 @@ private:
         }
         s.seed+=seedChange+(seedChange%4==0 ? 1u : 0u);
         constexpr auto keyChangingRoles=bgp::roleBit(bgp::chords)|bgp::roleBit(bgp::melody)|bgp::roleBit(bgp::counter);
-        if (!s.keyLocked && newKey && referenceRole<0 && (s.mask & keyChangingRoles))
-            s.key=nextKey(s.key,s.seed);
+        const bool unaccompaniedBass=s.mask==bgp::roleBit(bgp::bass) &&
+            std::none_of(studio.pattern.begin(),studio.pattern.end(),[](const auto& note) {
+                return note.role==bgp::chords;
+            });
+        if (newKey && referenceRole<0 && ((s.mask & keyChangingRoles) || unaccompaniedBass))
+            randomizeTonality(s);
         if (studio.workspace==17 && activeTab==17 && newKey) varySynthSound();
         auto generated=bgp::generate(s);
         if (referenceRole>=0) applyReferenceGroove(generated,s.bars,s.tempo);
@@ -3108,8 +3134,9 @@ private:
         fullPattern.insert(fullPattern.end(),generated.begin(),generated.begin()+std::min(available,generated.size()));
         studio.publish();
         if (referenceRole>=0 || hasOtherParts || activeTab==5 || activeTab==9) syncSettings();
-        else if (key.getSelectedId()!=s.key+1) {
+        else if (key.getSelectedId()!=s.key+1 || scale.getSelectedId()!=s.scale+1) {
             key.setSelectedId(s.key+1,dontSendNotification);
+            scale.setSelectedId(s.scale+1,dontSendNotification);
             updateTheory();
         }
         generate.hit();
@@ -3446,6 +3473,31 @@ private:
         changeDrumLaneBank(3);
         status.setText(hatVoice.getText()+" | "+hatRhythm.getText(),dontSendNotification);
     }
+    void loadSelectedKit() {
+        const int selected=factoryKit.getSelectedId()-1;
+        if (!isPositiveAndBelow(selected,int(kits.size()))) return;
+        const auto& item=kits[size_t(selected)];
+        String error;
+        if (auto loaded=studio.library.readKit(item.directory,error)) {
+            studio.selectedKit=std::move(loaded);
+            studio.settings.drumSound=0;
+            studio.kitFolder=item.directory;
+            studio.customSamples={};
+            drumSounds.setSelectedId(1,dontSendNotification);
+            studio.publishKit();
+            studio.publish(false);
+            libraryStatus.setText("Loaded "+item.name,dontSendNotification);
+            status.setText("Drum kit: "+item.name,dontSendNotification);
+            repaint();
+        } else {
+            const auto previous=std::find_if(kits.begin(),kits.end(),[this](const auto& kit) {
+                return kit.directory==studio.kitFolder;
+            });
+            factoryKit.setSelectedId(previous==kits.end() ? 0 : int(previous-kits.begin())+1,dontSendNotification);
+            libraryStatus.setText(error,dontSendNotification);
+        }
+    }
+
     void scanLibrary() {
         kits = studio.libraryRoot.isDirectory() ? bgp::Library::scan(studio.libraryRoot) : std::vector<bgp::LibraryKit>{};
         factoryKit.clear(dontSendNotification);
@@ -3456,7 +3508,7 @@ private:
             if (kit.directory == studio.kitFolder) selected = index;
             factoryKit.addItem(kit.name,index++);
         }
-        factoryKit.setSelectedId(selected ? selected : kits.empty() ? 0 : 1,dontSendNotification);
+        factoryKit.setSelectedId(selected,dontSendNotification);
         installPrompt.setVisible(activeTab==0 && kits.empty());
         libraryStatus.setText(kits.empty() ? "Install the factory ZIP, or locate an existing library. Built-in sounds are ready."
                              : String(int(kits.size())) + " kits available.",dontSendNotification);
@@ -3630,6 +3682,7 @@ private:
         refreshBrowserSelection();
         key.setSelectedId(studio.settings.key + 1,dontSendNotification);
         keyLock.setToggleState(studio.settings.keyLocked,dontSendNotification);
+        scaleLock.setToggleState(studio.settings.scaleLocked,dontSendNotification);
         scale.setSelectedId(studio.settings.scale + 1,dontSendNotification);
 
         const auto& settings = studio.settings;

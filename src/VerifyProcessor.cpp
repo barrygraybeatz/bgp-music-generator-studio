@@ -93,6 +93,23 @@ int main() {
     plugin->getStateInformation(state);
     xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), int(state.getSize()));
     if (!xml || xml->getStringAttribute("kitFolder") != kit.getFullPathName()) return 18;
+    {
+        const auto alternate=kit.getSiblingFile("Kit 2 - Alternate");
+        if (!kit.copyDirectoryTo(alternate) || !alternate.getChildFile("01 Test.wav").deleteFile() ||
+            !kit.getChildFile("15 Test.wav").copyFileTo(alternate.getChildFile("01 Test.wav"))) return 18;
+        auto drumModule=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(8,"Kit selection test"));
+        drumModule->setStateInformation(state.getData(),int(state.getSize()));
+        auto drumEditor=std::unique_ptr<juce::AudioProcessorEditor>(drumModule->createEditor());
+        juce::ComboBox* kitMenu=nullptr;
+        for (auto* item : drumEditor->getChildren())
+            if (item->getName()=="Factory drum kit") kitMenu=dynamic_cast<juce::ComboBox*>(item);
+        if (!kitMenu || kitMenu->getNumItems()!=2) return 18;
+        kitMenu->setSelectedId(kitMenu->getSelectedId()==1 ? 2 : 1,juce::sendNotificationSync);
+        drumModule->getStateInformation(restored);
+        const auto selected=juce::AudioProcessor::getXmlFromBinary(restored.getData(),int(restored.getSize()));
+        if (!selected || selected->getStringAttribute("kitFolder")!=alternate.getFullPathName()) return 18;
+        if (!alternate.deleteRecursively()) return 18;
+    }
     auto aiff = directory.getChildFile("Replacement.aiff");
     {
         std::unique_ptr<juce::OutputStream> stream = aiff.createOutputStream();
@@ -865,6 +882,10 @@ int main() {
         std::abs(stack.at(0.226,1)[0]-frozen[0])<0.0001) return 175;
     if (!click("GRANULAR") || !click("GENERATE TEXTURE")) return 171;
     midi.clear();
+    plugin->processBlock(audio,midi);
+    if (audio.getMagnitude(0,256)!=0) return 172;
+    drag->filesDropped({aiff.getFullPathName()},500,600);
+    if (!click("GENERATE TEXTURE")) return 171;
     for (int i=0;i<20;++i) plugin->processBlock(audio,midi);
     if (audio.getMagnitude(0,256)<0.001f) return 172;
     if (!click("Stop")) return 173;
@@ -1084,18 +1105,41 @@ int main() {
         bgp::fitBassToChords(bass,context->chords);
         if (bass.front().pitch!=41) return 221;
     }
+    for (const int workspace : {8,17,19}) {
+        const auto module=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(workspace,workspace==8 ? "HITMAKER Drum Machine" : workspace==17 ? "HITMAKER Synthesizer" : "HITMAKER Sampler"));
+        const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(module->createEditor());
+        if (const auto folder=juce::SystemStats::getEnvironmentVariable("BGP_HEADER_PREVIEWS",{}); folder.isNotEmpty()) {
+            const auto target=juce::File(folder).getChildFile(workspace==8 ? "drums.png"
+                : workspace==17 ? "synth-current.png" : "sampler.png");
+            target.deleteFile();
+            auto stream=target.createOutputStream();
+            if (!stream || !juce::PNGImageFormat().writeImageToStream(
+                editor->createComponentSnapshot(editor->getLocalBounds()),*stream)) return 224;
+        }
+        for (auto* item : editor->getChildren()) {
+            if (!item->isVisible()) continue;
+            if (item->getName()=="Genre" || item->getName()=="Scale") return 224;
+            if (auto* button=dynamic_cast<juce::ToggleButton*>(item); button &&
+                (button->getButtonText()=="Lock Key" || button->getButtonText()=="Lock Scale")) return 224;
+        }
+    }
     for (const auto workspace : {1,2}) {
         std::unique_ptr<juce::AudioProcessor> generator(createHitmakerStudio(workspace,"Generator test"));
         std::unique_ptr<juce::AudioProcessorEditor> interface(generator->createEditor());
         juce::Button* generate=nullptr;
         juce::ToggleButton* keyLock=nullptr;
+        juce::ToggleButton* scaleLock=nullptr;
+        juce::ComboBox* scaleMenu=nullptr;
         for (auto* item : interface->getChildren()) {
+            if (item->getName()=="Scale") scaleMenu=dynamic_cast<juce::ComboBox*>(item);
             if (auto* button=dynamic_cast<juce::Button*>(item)) {
                 if (button->getButtonText()==(workspace==1 ? "GENERATE CHORDS" : "GENERATE MIDI")) generate=button;
                 if (button->getButtonText()=="Lock Key") keyLock=dynamic_cast<juce::ToggleButton*>(button);
+                if (button->getButtonText()=="Lock Scale") scaleLock=dynamic_cast<juce::ToggleButton*>(button);
             }
         }
-        if (!generate || !keyLock || keyLock->getToggleState()) return 224;
+        if (!generate || !keyLock || !scaleLock || !scaleMenu || keyLock->getToggleState()
+            || scaleLock->getToggleState() || !scaleMenu->getItemText(1).startsWith("Minor")) return 224;
         auto snapshot=[&] {
             juce::MemoryBlock data;
             generator->getStateInformation(data);
@@ -1105,19 +1149,25 @@ int main() {
         for (int i=0;i<4;++i) {
             generate->onClick();
             auto next=snapshot();
-            if (first->getIntAttribute("key")==next->getIntAttribute("key") || next->getNumChildElements()==0)
+            if (first->getIntAttribute("key")==next->getIntAttribute("key") ||
+                first->getIntAttribute("scale")==next->getIntAttribute("scale") ||
+                scaleMenu->getSelectedId()!=next->getIntAttribute("scale")+1 || next->getNumChildElements()==0)
                 return 225;
             first=std::move(next);
         }
         keyLock->setToggleState(true,juce::dontSendNotification);
         keyLock->onClick();
+        scaleMenu->setSelectedId(2,juce::dontSendNotification);
+        scaleLock->setToggleState(true,juce::dontSendNotification);
+        scaleLock->onClick();
         const auto lockedKey=snapshot()->getIntAttribute("key");
         generate->onClick();
         auto a=snapshot();
         generate->onClick();
         auto b=snapshot();
         if (!b->getBoolAttribute("keyLocked") || a->getIntAttribute("key")!=lockedKey ||
-            b->getIntAttribute("key")!=lockedKey || section(*a,bgp::midiRoles)==section(*b,bgp::midiRoles))
+            b->getIntAttribute("key")!=lockedKey || !b->getBoolAttribute("scaleLocked") ||
+            a->getIntAttribute("scale")!=1 || b->getIntAttribute("scale")!=1 || section(*a,bgp::midiRoles)==section(*b,bgp::midiRoles))
             return 226;
         juce::MemoryBlock saved;
         generator->getStateInformation(saved);
