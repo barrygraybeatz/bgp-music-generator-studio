@@ -102,6 +102,10 @@ To share BPM, key, scale and chords, choose the same **Link** letter in both plu
 
 [Watch the suite walkthrough](media/HITMAKER-Suite-Black-Gold-Dust-Reel.mp4) · [See the Generate button animation](media/HITMAKER-Generate-Button-Impact.jpg)
 
+## Synthesizer pitch motion
+
+Open **Synthesizer → Designer** and turn on **Portamento**. Play a note, then play another pitch to hear it glide from the previous note. Each note draws its own stepped random values during the glide at the **S&H Rate**. **Attack**, **Sustain**, and **Release** shape that modulation. After the glide, a second envelope sweeps toward a new random target for that note and returns to its played pitch. **Range** bounds the random shifts above and below the glide or played pitch, in semitones. New notes use the current settings.
+
 ## Urban drum auditions
 
 [Trap · 130 BPM](media/auditions/Trap-130.mp3) · [Boom Bap · 92 BPM](media/auditions/Boom-Bap-92.mp3) · [NY Drill · 144 BPM · Drums only](media/auditions/NY-Drill-144-Drums-Only.mp3)

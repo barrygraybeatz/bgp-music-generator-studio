@@ -1122,12 +1122,18 @@ int main() {
         }
         if (!emittedNote) return 238;
     }
-    auto renderStrum=[](int direction,std::initializer_list<int> pitches,bool cancel) {
+    auto renderStrum=[](int direction,std::initializer_list<int> pitches,bool cancel,bool portamento=false) {
         std::unique_ptr<juce::AudioProcessor> synth(createHitmakerStudio(17,"Synth strum test"));
         std::unique_ptr<juce::AudioProcessorEditor> editor(synth->createEditor());
         for (auto* component : editor->getChildren())
             if (auto* control=dynamic_cast<juce::ComboBox*>(component); control && control->getName()=="Strum direction")
                 control->setSelectedId(direction+1,juce::sendNotificationSync);
+        if (portamento)
+            for (auto* component : editor->getChildren())
+                if (auto* button=dynamic_cast<juce::Button*>(component); button && button->getButtonText()=="Portamento") {
+                    button->setToggleState(true,juce::dontSendNotification);
+                    button->onClick();
+                }
         synth->prepareToPlay(48000,256);
         std::array<float,1536> result{};
         for (int block=0;block<6;++block) {
@@ -1141,6 +1147,18 @@ int main() {
         }
         return result;
     };
+    const bgp::PitchMotion motion;
+    if (motion.offset(67,60,1,0,0)!=-7 ||
+        motion.offset(60,60,1,.08,0)==motion.offset(67,67,2,.08,0) ||
+        std::abs(motion.offset(67,60,1,.15,0))>1e-8 ||
+        std::abs(motion.offset(67,60,1,.18,0))>4 ||
+        motion.offset(67,60,1,.18,0)==0 ||
+        motion.offset(67,60,1,.18,0)==motion.offset(60,67,2,.18,0) ||
+        motion.offset(67,60,1,.18,.18)!=0 ||
+        renderStrum(0,{60,67},false,true)==renderStrum(0,{60,67},false)) {
+        std::cerr << "Independent pitch motion failed\n";
+        return 246;
+    }
     const auto chordAudio=renderStrum(0,{60,67,72},false);
     const auto rootOnly=renderStrum(0,{60},false);
     const auto outerNotes=renderStrum(0,{60,72},false);

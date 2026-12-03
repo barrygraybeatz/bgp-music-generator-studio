@@ -66,7 +66,7 @@ struct SynthPatch {
 
     double tail() const { return values[release] / 1000.0; }
 
-    double render(double hz, double age, double releaseAge, double velocity, double sampleRate) const {
+    double render(double hz, double age, double releaseAge, double velocity, double sampleRate,double phaseAge=-1) const {
         double amp = 1.0, sweep = 0.0;
         for (size_t i=0;i<rateControls.size();++i) {
             const auto depth = values[depthControls[i]] * 0.01;
@@ -81,8 +81,8 @@ struct SynthPatch {
             if (frequency >= sampleRate * 0.49) return 0.0;
             const auto harmonicLimit = std::clamp(int(sampleRate * 0.49 / frequency), 1, 12);
             const auto fundamentalGain = std::min(1.0, colour / frequency);
-            return shape == 0 ? std::sin(tau * frequency * age) * fundamentalGain
-                              : wave(shape, tau * frequency * age, harmonicLimit, colour / frequency,age,velocity);
+            return shape == 0 ? std::sin(tau * frequency * (phaseAge>=0 ? phaseAge : age)) * fundamentalGain
+                              : wave(shape, tau * frequency * (phaseAge>=0 ? phaseAge : age), harmonicLimit, colour / frequency,age,velocity);
         };
         const auto held = std::max(0.0, age - releaseAge);
         const auto rise = values[attack] / 1000.0;

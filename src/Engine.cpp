@@ -492,7 +492,7 @@ constexpr TapePreset tapePresets[]{
 static_assert(tapePresetStart+sizeof(tapePresets)/sizeof(tapePresets[0])==drillPresetStart);
 constexpr double tapeRelease=.095;
 
-double tapeVoice(int patch,double frequency,double age,double release,double velocity,int variation,double rate) {
+double tapeVoice(int patch,double frequency,double age,double release,double velocity,int variation,double rate,double phaseAge) {
     constexpr double tau=6.283185307179586;
     const auto& p=tapePresets[patch-tapePresetStart];
     const auto sourceRelease=[&](double offset) {
@@ -501,7 +501,7 @@ double tapeVoice(int patch,double frequency,double age,double release,double vel
     const auto layer=[&](double at,double ratio,double phaseOffset) {
         const auto hz=frequency*ratio;
         if (hz>=rate*.46) return 0.0;
-        const auto phase=tau*hz*at+phaseOffset+
+        const auto phase=tau*hz*(at+(phaseAge-age))+phaseOffset+
             p.wow*std::sin(tau*(.43+variation*.018)*at)+p.flutter*std::sin(tau*6.7*at);
         const auto brightness=p.brightness*(.45+.55*velocity)*(.45+.55*std::exp(-3*at));
         const auto partial=[&](int harmonic) { return hz*harmonic<rate*.46 ? std::sin(harmonic*phase) : 0.0; };
@@ -582,10 +582,10 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
         return table;
     }();
     if (designer && designer->enabled)
-        return designer->render(frequencies[pitch], age, releaseAge, velocity, sampleRate);
+        return designer->render(frequencies[pitch], age, releaseAge, velocity, sampleRate,phaseAge);
     const int patch = role == bass ? 1 : sound >= 0 ? sound : genreSound(genre);
     if (role==synth && patch>=tapePresetStart && patch<drillPresetStart)
-        return tapeVoice(patch,frequencies[pitch],age,releaseAge,velocity,variation,sampleRate);
+        return tapeVoice(patch,frequencies[pitch],age,releaseAge,velocity,variation,sampleRate,phaseAge>=0 ? phaseAge : age);
     const double phase = tau * frequencies[pitch] * (phaseAge>=0 ? phaseAge : age);
     const auto fundamental = std::sin(phase);
     double sample = fundamental;
@@ -920,12 +920,12 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
     return result;
 }
 
-double renderVoice(const Settings& s,int role,int pitch,double age,double release,double velocity,double rate,int slideFrom) {
+double renderVoice(const Settings& s,int role,int pitch,double age,double release,double velocity,double rate,int slideFrom,double phaseAge) {
     const auto& patch=s.promptPatch;
     if (role==synth && patch.active()) {
-        const auto first=voice(role,pitch,age,release,velocity,s.genre,patch.first,patch.variation,nullptr,rate);
+        const auto first=voice(role,pitch,age,release,velocity,s.genre,patch.first,patch.variation,nullptr,rate,phaseAge);
         if (patch.second<0) return first;
-        const auto second=voice(role,pitch,age,release,velocity,s.genre,patch.second,patch.variation,nullptr,rate);
+        const auto second=voice(role,pitch,age,release,velocity,s.genre,patch.second,patch.variation,nullptr,rate,phaseAge);
         return first+(second-first)*(patch.blend*0.01);
     }
     if (role==bass && (s.bassVoicing>=0 || s.bassVoicing==automaticGenreBass || s.bass808)) {
@@ -941,7 +941,7 @@ double renderVoice(const Settings& s,int role,int pitch,double age,double releas
         return voice(synth,pitch,age,release,velocity,s.genre,bassPresetFor(s),0,nullptr,rate,phaseAge);
     }
     const int preset=role==synth ? s.synthSound : role==drums ? s.drumSound : s.sound;
-    return voice(role,pitch,age,release,velocity,s.genre,preset,s.synthVariation,&s.synthPatch,rate);
+    return voice(role,pitch,age,release,velocity,s.genre,preset,s.synthVariation,&s.synthPatch,rate,phaseAge);
 }
 
 double renderVoiceTail(const Settings& s,int role,double fallback) {

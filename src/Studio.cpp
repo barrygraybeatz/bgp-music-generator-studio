@@ -163,6 +163,7 @@ public:
         (void) bgp::voice(bgp::melody, 60, 0, 0, 0);
         resetPlayback();
         keys = {};
+        lastPitch=-1;
         pendingStrum={};
         configureEffects();
         if (workspace<0 || workspace==17) synthRack.prepare(rate);
@@ -217,6 +218,7 @@ public:
         const auto stopped=stopRevision.load();
         if (scope!=lastScope || stopped!=lastStop) {
             keys={};
+            lastPitch=-1;
             pendingStrum={};
             previewing=-1;
             synthRack.reset();
@@ -238,12 +240,17 @@ public:
         const bool externalKeys= !chopMode && (scope & (bgp::midiRoles|bgp::roleBit(bgp::synth)))!=0;
         const int keyboardRole=workspace==6 ? bgp::bass : workspace==1 ? bgp::chords
             : scope==bgp::roleBit(bgp::synth) ? bgp::synth : bgp::melody;
+        auto previousPitch=lastPitch;
+        const auto startKey=[&](int pitch,double velocity) {
+            keys[pitch]={0,0,velocity,true,0,previousPitch<0 ? pitch : previousPitch,++pitchSeed,activeSettings.pitchMotion};
+            lastPitch=pitch;
+        };
         for (size_t pitch=0;pitch<synthAuditionKeys.size();++pitch) {
             const auto event=synthAuditionKeys[pitch].load();
             if (event==lastSynthKey[pitch]) continue;
             lastSynthKey[pitch]=event;
             if (keyboardRole!=bgp::synth) continue;
-            if (event>0) keys[pitch]={0,0,event/127.0,true};
+            if (event>0) startKey(int(pitch),event/127.0);
             else keys[pitch].held=false;
         }
         double tempo = activeSettings.tempo;
@@ -332,6 +339,7 @@ public:
         const int strumSpacing=std::max(1,roundToInt(activeSettings.strumMs*.001*rate));
         std::array<int,128> strumChord{};
         for (int i = 0; i < buffer.getNumSamples(); ++i) {
+            previousPitch=lastPitch;
             bool chordInput=false;
             while (event != finish && (*event).samplePosition <= i) {
                 auto m = *event++;
@@ -349,7 +357,7 @@ public:
                         if (strumEnabled) {
                             strumChord[pitch]=m.data[2];
                             chordInput=true;
-                        } else keys[pitch]={0,0,m.data[2]/127.0,true};
+                        } else startKey(pitch,m.data[2]/127.0);
                     }
                     if (kind==128 || (kind==144 && !m.data[2])) {
                         keys[pitch].held=false;
@@ -358,6 +366,7 @@ public:
                     }
                     if (kind==176 && (m.data[1]==120 || m.data[1]==123)) {
                         keys={};
+                        lastPitch=-1;
                         pendingStrum={};
                         strumChord={};
                     }
@@ -412,11 +421,15 @@ public:
                 auto& key = keys[pitch];
                 auto& pending=pendingStrum[pitch];
                 if (pending.velocity && pending.samples--==0) {
-                    key={0,0,pending.velocity/127.0,true};
+                    startKey(pitch,pending.velocity/127.0);
                     pending={};
                 }
                 if (key.velocity == 0) continue;
-                auto sample = bgp::renderVoice(activeSettings,keyboardRole,pitch,key.age,key.release,key.velocity,rate);
+                const bool motion=keyboardRole==bgp::synth && key.motion.enabled;
+                auto sample = bgp::renderVoice(activeSettings,keyboardRole,pitch,key.age,key.release,key.velocity,rate,-1,
+                                                motion ? key.phaseAge : -1);
+                if (motion)
+                    key.phaseAge+=std::exp2(key.motion.offset(pitch,key.from,key.seed,key.age,key.release)/12.0)/rate;
                 auto& bus=roles[keyboardRole];
                 bus[0] += sample * mix[keyboardRole][0];
                 bus[1] += sample * mix[keyboardRole][1];
@@ -597,6 +610,13 @@ public:
         xml.setAttribute("complexity", saved.complexity);
         xml.setAttribute("strumDirection",saved.strumDirection);
         xml.setAttribute("strumMs",saved.strumMs);
+        xml.setAttribute("pitchMotion",saved.pitchMotion.enabled);
+        xml.setAttribute("pitchMotionglideMs",saved.pitchMotion.glideMs);
+        xml.setAttribute("pitchMotionholdRate",saved.pitchMotion.holdRate);
+        xml.setAttribute("pitchMotionattackMs",saved.pitchMotion.attackMs);
+        xml.setAttribute("pitchMotionsustain",saved.pitchMotion.sustain);
+        xml.setAttribute("pitchMotionreleaseMs",saved.pitchMotion.releaseMs);
+        xml.setAttribute("pitchMotionrange",saved.pitchMotion.range);
         xml.setAttribute("genre", saved.genre);
         xml.setAttribute("muted", int(saved.muted));
         xml.setAttribute("solo", int(saved.solo));
@@ -702,6 +722,13 @@ public:
         restored.complexity = xml->getIntAttribute("complexity",-1);
         restored.strumDirection=jlimit(0,2,xml->getIntAttribute("strumDirection",0));
         restored.strumMs=jlimit(4,45,xml->getIntAttribute("strumMs",18));
+        restored.pitchMotion.enabled=xml->getBoolAttribute("pitchMotion");
+        restored.pitchMotion.glideMs=jlimit(1,2000,xml->getIntAttribute("pitchMotionglideMs",restored.pitchMotion.glideMs));
+        restored.pitchMotion.holdRate=jlimit(1,40,xml->getIntAttribute("pitchMotionholdRate",restored.pitchMotion.holdRate));
+        restored.pitchMotion.attackMs=jlimit(1,1000,xml->getIntAttribute("pitchMotionattackMs",restored.pitchMotion.attackMs));
+        restored.pitchMotion.sustain=jlimit(0,100,xml->getIntAttribute("pitchMotionsustain",restored.pitchMotion.sustain));
+        restored.pitchMotion.releaseMs=jlimit(1,2000,xml->getIntAttribute("pitchMotionreleaseMs",restored.pitchMotion.releaseMs));
+        restored.pitchMotion.range=jlimit(0,24,xml->getIntAttribute("pitchMotionrange",restored.pitchMotion.range));
         restored.genre = xml->getIntAttribute("genre", 0);
         restored.muted = unsigned(xml->getIntAttribute("muted", 0));
         restored.solo = unsigned(xml->getIntAttribute("solo", 0));
@@ -769,7 +796,16 @@ public:
         return true;
     }
 private:
-    struct Key { double age, release, velocity; bool held; };
+    struct Key {
+        double age, release, velocity;
+        bool held;
+        double phaseAge=0;
+        int from=0;
+        uint32_t seed=0;
+        bgp::PitchMotion motion;
+    };
+    int lastPitch=-1;
+    uint32_t pitchSeed=0;
     std::array<Key, 128> keys{};
     struct PendingStrum { int samples=0,velocity=0; };
     std::array<PendingStrum,128> pendingStrum{};
@@ -1420,6 +1456,31 @@ public:
             studio.settings.strumMs=int(strumTime.getValue());
             studio.publish(false);
         };
+        addChildComponent(portamento);
+        portamento.setClickingTogglesState(true);
+        portamento.onClick=[this] {
+            checkpoint();
+            studio.settings.pitchMotion.enabled=portamento.getToggleState();
+            studio.publish(false);
+        };
+        for (size_t i=0;i<pitchControls.size();++i) {
+            auto& slider=pitchControls[i];
+            const auto& spec=pitchSpecs[i];
+            addChildComponent(slider);
+            addChildComponent(pitchLabels[i]);
+            pitchLabels[i].setText(spec.name,dontSendNotification);
+            pitchLabels[i].setJustificationType(Justification::centred);
+            slider.setName(spec.name);
+            slider.setRange(spec.min,spec.max,1);
+            const char* units[]{" ms"," Hz"," ms","%"," ms"," st"};
+            slider.setTextValueSuffix(units[i]);
+            slider.setSliderStyle(Slider::LinearHorizontal);
+            slider.setTextBoxStyle(Slider::TextBoxRight,false,52,22);
+            slider.onValueChange=[this,i] {
+                studio.settings.pitchMotion.*(pitchSpecs[i].field)=int(pitchControls[i].getValue());
+                studio.publish(false);
+            };
+        }
         chordMode.addItemList({"Basic","Advanced"},1);
         chordType.addItemList({"Short","Long","Sustained"},1);
         chordMode.onChange = [this] { parameters[0].setValue(chordMode.getSelectedId()==2 ? 75 : 45); };
@@ -2180,6 +2241,11 @@ public:
         put(play,1018,384,83,41); put(stop,1110,384,83,41); put(loop,1202,384,81,41);
         put(midi,1292,384,139,41); put(wave,1440,384,131,41);
         put(playAll,595,327,410,102);
+        put(portamento,242,507,114,28);
+        for (size_t i=0;i<pitchControls.size();++i) {
+            put(pitchLabels[i],361+int(i)*107,492,104,17);
+            put(pitchControls[i],361+int(i)*107,509,104,26);
+        }
         put(synthPatch,1016,506,172,32); put(synthRegen,1195,506,180,32);
         put(genreSynthPreset,1016,433,155,24);
         put(drumSounds,1016,431,230,28);
@@ -2345,6 +2411,18 @@ private:
     Image masthead;
     ComboBox chordMode, chordType, strumDirection;
     Slider strumTime;
+    TextButton portamento{"Portamento"};
+    struct PitchSpec { const char* name; int min,max; int bgp::PitchMotion::* field; };
+    static constexpr std::array<PitchSpec,6> pitchSpecs{{
+        {"Glide",1,2000,&bgp::PitchMotion::glideMs},
+        {"S&H Rate",1,40,&bgp::PitchMotion::holdRate},
+        {"Attack",1,1000,&bgp::PitchMotion::attackMs},
+        {"Sustain",0,100,&bgp::PitchMotion::sustain},
+        {"Release",1,2000,&bgp::PitchMotion::releaseMs},
+        {"Range",0,24,&bgp::PitchMotion::range},
+    }};
+    std::array<Slider,pitchSpecs.size()> pitchControls;
+    std::array<Label,pitchSpecs.size()> pitchLabels;
     std::vector<int> synthBrowserRows;
     bool updatingBrowser=false;
     ListBox genreBrowser;
@@ -3016,6 +3094,11 @@ private:
 
         roll.setVisible(page==0 || (page==5 && synthRollToggle.getToggleState()));
         synthDesigner.setVisible(page==5 && !synthRollToggle.getToggleState() && !synthFxToggle.getToggleState());
+        portamento.setVisible(synthDesigner.isVisible());
+        for (size_t i=0;i<pitchControls.size();++i) {
+            pitchControls[i].setVisible(synthDesigner.isVisible());
+            pitchLabels[i].setVisible(synthDesigner.isVisible());
+        }
         synthFxToggle.setVisible(page==5);
         synthRackView.setVisible(page==5 && synthFxToggle.getToggleState());
         synthRollToggle.setVisible(page==5);
@@ -3369,6 +3452,9 @@ private:
                                 dontSendNotification);
         strumDirection.setSelectedId(settings.strumDirection+1,dontSendNotification);
         strumTime.setValue(settings.strumMs,dontSendNotification);
+        portamento.setToggleState(settings.pitchMotion.enabled,dontSendNotification);
+        for (size_t i=0;i<pitchControls.size();++i)
+            pitchControls[i].setValue(settings.pitchMotion.*(pitchSpecs[i].field),dontSendNotification);
         strumTime.setEnabled(settings.strumDirection!=0);
         chordType.setSelectedId(settings.length<=50 ? 1 : settings.length<=85 ? 2 : 3,dontSendNotification);
         const int values[]={settings.complexity<0 ? settings.density : settings.complexity,
