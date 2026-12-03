@@ -1141,6 +1141,16 @@ int main() {
         }
         return result;
     };
+    const auto chordAudio=renderStrum(0,{60,67,72},false);
+    const auto rootOnly=renderStrum(0,{60},false);
+    const auto outerNotes=renderStrum(0,{60,72},false);
+    const auto lowerNotes=renderStrum(0,{60,67},false);
+    if (std::equal(chordAudio.begin(),chordAudio.begin()+256,rootOnly.begin()) ||
+        std::equal(chordAudio.begin(),chordAudio.begin()+256,outerNotes.begin()) ||
+        std::equal(chordAudio.begin(),chordAudio.begin()+256,lowerNotes.begin())) {
+        std::cerr << "Synth chord did not render distinct pitches together in the first block\n";
+        return 245;
+    }
     const auto up=renderStrum(1,{72,60},false);
     const auto down=renderStrum(2,{60,72},false);
     const auto lowOnly=renderStrum(1,{60},false);

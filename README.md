@@ -54,7 +54,7 @@ Open HITMAKER Synthesizer and search for **Tape and Grain**. The bank contains e
 
 ## Chord strumming
 
-Choose **Strum Low to High** or **Strum High to Low**, set the spacing in milliseconds, then generate chords. Note timing is carried through to MIDI export. In Synthesizer, the same control spreads simultaneous incoming MIDI notes. Choose **Strum Off** for simultaneous playback.
+Choose **Strum Low to High** or **Strum High to Low**, set the spacing in milliseconds, then generate chords. Note timing is carried through to MIDI export. In Synthesizer, the same control spreads simultaneous incoming MIDI notes. The Synthesizer is polyphonic. Choose **Strum Off** to play chords and overlapping notes together from your DAW or MIDI keyboard. Each held pitch has its own envelope and release.
 
 ## Dedicated MIDI generators
 
