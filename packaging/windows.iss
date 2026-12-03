@@ -32,6 +32,42 @@ Source: "..\build\HitmakerDrums_artefacts\Release\VST3\HITMAKER Drum Machine.vst
 Source: "..\build\HitmakerSampler_artefacts\Release\VST3\HITMAKER Sampler.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Sampler.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build\HitmakerSynth_artefacts\Release\VST3\HITMAKER Synthesizer.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Synthesizer.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+Source: "..\build\HitmakerMidi_artefacts\Release\Standalone\HITMAKER MIDI Generator.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\HitmakerMelody_artefacts\Release\Standalone\HITMAKER Melody Generator.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\HitmakerHybrid_artefacts\Release\Standalone\HITMAKER Hybrid Generator.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\HitmakerFlex_artefacts\Release\Standalone\HITMAKER Flex Generator.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\HitmakerTypeBeat_artefacts\Release\Standalone\HITMAKER Type Beat Generator.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\HitmakerChords_artefacts\Release\Standalone\HITMAKER Chords.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\HitmakerArp_artefacts\Release\Standalone\HITMAKER Arp.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\HitmakerBass_artefacts\Release\Standalone\HITMAKER Bassline 808.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\HitmakerDrums_artefacts\Release\Standalone\HITMAKER Drum Machine.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\HitmakerSampler_artefacts\Release\Standalone\HITMAKER Sampler.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\HitmakerSynth_artefacts\Release\Standalone\HITMAKER Synthesizer.exe"; DestDir: "{app}"; Flags: ignoreversion
+
 [Icons]
-Name: "{group}\HITMAKER MIDI Generator Studio"; Filename: "{app}\BGP_Music_Generator_Studio.exe"
-Name: "{group}\HITMAKER Pedalboard"; Filename: "{app}\HITMAKER Pedalboard.exe"
+Name: "{group}\HITMAKER Studio"; Filename: "{app}\BGP_Music_Generator_Studio.exe"
+Name: "{commondesktop}\HITMAKER Studio"; Filename: "{app}\BGP_Music_Generator_Studio.exe"
+Name: "{group}\HITMAKER FX Generator"; Filename: "{app}\HITMAKER Pedalboard.exe"
+Name: "{commondesktop}\HITMAKER FX Generator"; Filename: "{app}\HITMAKER Pedalboard.exe"
+Name: "{group}\HITMAKER MIDI Generator"; Filename: "{app}\HITMAKER MIDI Generator.exe"
+Name: "{commondesktop}\HITMAKER MIDI Generator"; Filename: "{app}\HITMAKER MIDI Generator.exe"
+Name: "{group}\HITMAKER Melody Generator"; Filename: "{app}\HITMAKER Melody Generator.exe"
+Name: "{commondesktop}\HITMAKER Melody Generator"; Filename: "{app}\HITMAKER Melody Generator.exe"
+Name: "{group}\HITMAKER Hybrid Generator"; Filename: "{app}\HITMAKER Hybrid Generator.exe"
+Name: "{commondesktop}\HITMAKER Hybrid Generator"; Filename: "{app}\HITMAKER Hybrid Generator.exe"
+Name: "{group}\HITMAKER Flex Generator"; Filename: "{app}\HITMAKER Flex Generator.exe"
+Name: "{commondesktop}\HITMAKER Flex Generator"; Filename: "{app}\HITMAKER Flex Generator.exe"
+Name: "{group}\HITMAKER Type Beat Generator"; Filename: "{app}\HITMAKER Type Beat Generator.exe"
+Name: "{commondesktop}\HITMAKER Type Beat Generator"; Filename: "{app}\HITMAKER Type Beat Generator.exe"
+Name: "{group}\HITMAKER Chords"; Filename: "{app}\HITMAKER Chords.exe"
+Name: "{commondesktop}\HITMAKER Chords"; Filename: "{app}\HITMAKER Chords.exe"
+Name: "{group}\HITMAKER Arp"; Filename: "{app}\HITMAKER Arp.exe"
+Name: "{commondesktop}\HITMAKER Arp"; Filename: "{app}\HITMAKER Arp.exe"
+Name: "{group}\HITMAKER Bassline 808"; Filename: "{app}\HITMAKER Bassline 808.exe"
+Name: "{commondesktop}\HITMAKER Bassline 808"; Filename: "{app}\HITMAKER Bassline 808.exe"
+Name: "{group}\HITMAKER Drum Machine"; Filename: "{app}\HITMAKER Drum Machine.exe"
+Name: "{commondesktop}\HITMAKER Drum Machine"; Filename: "{app}\HITMAKER Drum Machine.exe"
+Name: "{group}\HITMAKER Sampler"; Filename: "{app}\HITMAKER Sampler.exe"
+Name: "{commondesktop}\HITMAKER Sampler"; Filename: "{app}\HITMAKER Sampler.exe"
+Name: "{group}\HITMAKER Synthesizer"; Filename: "{app}\HITMAKER Synthesizer.exe"
+Name: "{commondesktop}\HITMAKER Synthesizer"; Filename: "{app}\HITMAKER Synthesizer.exe"

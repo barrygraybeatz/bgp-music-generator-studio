@@ -629,7 +629,7 @@ int main() {
     if (audio.getMagnitude(0,256)<0.001f
         || section(*type,bgp::allRoles)!=section(*arrangement(),bgp::allRoles)) return 97;
     std::cout << "Chord, melody and hybrid variations, Flex isolation, Type Beat blending and Theory audition passed\n";
-    if (!routeClick("HOME") || !routeClick("Play") || !routeClick("PEDALBOARD")) return 103;
+    if (!routeClick("HOME") || !routeClick("Play") || !routeClick("FX GENERATOR")) return 103;
     routed->processBlock(audio,midi);
     if (audio.getMagnitude(0,256)<0.001f) return 104;
     bool returned=false;
@@ -780,7 +780,7 @@ int main() {
         return juce::Rectangle<int>{};
     };
     const auto midiTab=tabBounds("MIDI / PIANO ROLL"), typeBeatTab=tabBounds("TYPE BEAT");
-    const auto synthTab=tabBounds("SYNTH"), pedalsTab=tabBounds("PEDALBOARD"), chopsTab=tabBounds("SAMPLE CHOPS");
+    const auto synthTab=tabBounds("SYNTH"), pedalsTab=tabBounds("FX GENERATOR"), chopsTab=tabBounds("SAMPLE CHOPS");
     if (midiTab.isEmpty() || typeBeatTab.isEmpty() || synthTab.isEmpty() || pedalsTab.isEmpty() || chopsTab.isEmpty()
         || midiTab.getY()!=typeBeatTab.getY() || synthTab.getY()!=pedalsTab.getY() || pedalsTab.getY()!=chopsTab.getY()
         || synthTab.getY()-midiTab.getBottom()>4 || synthTab.getX()>=pedalsTab.getX()) return 193;

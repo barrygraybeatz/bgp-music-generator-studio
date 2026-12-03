@@ -63,7 +63,19 @@ $modules = @{
     Sampler = 'Sampler'
     Synth = 'Synthesizer'
 }
+$desktop = [Environment]::GetFolderPath('CommonDesktopDirectory')
+$shell = New-Object -ComObject WScript.Shell
+function Assert-DesktopShortcut([string] $label, [string] $target) {
+    $link = Join-Path $desktop "$label.lnk"
+    if (!(Test-Path -LiteralPath $link)) { throw "Missing desktop shortcut: $link" }
+    if ($shell.CreateShortcut($link).TargetPath -ne $target) { throw "Wrong shortcut target: $link" }
+}
+Assert-DesktopShortcut 'HITMAKER Studio' ("$installDir/$product.exe".Replace('/', '\'))
+Assert-DesktopShortcut 'HITMAKER FX Generator' ("$installDir/$pedals.exe".Replace('/', '\'))
 foreach ($module in $modules.GetEnumerator()) {
+    $app = "HITMAKER $($module.Value).exe"
+    Assert-SameFile "build/Hitmaker$($module.Key)_artefacts/Release/Standalone/$app" "$installDir/$app"
+    Assert-DesktopShortcut "HITMAKER $($module.Value)" ("$installDir/$app".Replace('/', '\'))
     $file = "HITMAKER $($module.Value).vst3"
     $source = "build/Hitmaker$($module.Key)_artefacts/Release/VST3/$file"
     $installed = Join-Path $env:CommonProgramFiles "VST3/$file"

@@ -66,15 +66,21 @@ public:
         std::swap(updated[first],updated[second]);
         setOrder(updated);
     }
-    inline static constexpr std::array<const char*,15> presetNames{
+    inline static constexpr std::array<const char*,30> presetNames{
         "Copper Room","Slow Atmosphere","Broken Signal","Reverse Tape","Clean Space",
         "Pulse Echo","Warm Tape Room","Shimmer Bed","Broken Loop","Velvet Relay",
-        "Neon Undertow","Static Orchard","Chrome Afterimage","Subway Bloom","Midnight Switch"};
+        "Neon Undertow","Static Orchard","Chrome Afterimage","Subway Bloom","Midnight Switch",
+        "Amber Feedback","Ghost Carousel","Rust Circuit","Low Orbit","Glass Tremor",
+        "Tunnel Lantern","Dust Prism","Afterhours Drift","Satin Static","Ghost Platform",
+        "Copper Eclipse","Sidewalk Echo","Silver Current","Tape Eclipse","Violet Decay"};
 
     void loadPreset(int index) {
         constexpr std::array<std::array<int,4>,presetNames.size()> combinations{{
             {{0,1,6,7}}, {{4,5,7,10}}, {{2,3,8,9}}, {{5,6,8,11}}, {{4,6,7,-1}}, {{1,3,6,-1}}, {{0,5,7,-1}}, {{1,4,10,7}}, {{2,9,11,-1}},
-            {{1,5,6,-1}}, {{3,8,11,7}}, {{2,4,10,-1}}, {{5,8,6,-1}}, {{0,11,7,-1}}, {{1,3,9,10}}
+            {{1,5,6,-1}}, {{3,8,11,7}}, {{2,4,10,-1}}, {{5,8,6,-1}}, {{0,11,7,-1}}, {{1,3,9,10}},
+            {{0,6,5,-1}}, {{8,4,7,6}}, {{2,1,5,-1}}, {{11,1,7,-1}}, {{3,4,6,-1}},
+            {{9,6,7,-1}}, {{5,2,10,7}}, {{11,5,4,-1}}, {{4,2,7,-1}}, {{8,9,11,-1}},
+            {{0,1,8,7}}, {{6,3,9,-1}}, {{1,4,6,10}}, {{5,11,8,-1}}, {{10,7,6,-1}}
         }};
         if (index<0 || index>=int(combinations.size())) return;
         Order updated{};

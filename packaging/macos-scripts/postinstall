@@ -1,0 +1,20 @@
+#!/bin/bash
+# Desktop shortcuts belong to the user at the Mac, even when Installer runs as root.
+[[ "${3:-}" == / ]] || exit 0
+user="$(stat -f %Su /dev/console)"
+[[ -n "$user" && "$user" != root && "$user" != loginwindow && "$user" != _mbsetupuser ]] || exit 0
+home="$(dscl . -read "/Users/$user" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //')"
+[[ "$home" == /* ]] || exit 0
+for name in 'BGP_Music_Generator_Studio' 'HITMAKER Pedalboard' 'HITMAKER MIDI Generator' 'HITMAKER Melody Generator' \
+    'HITMAKER Hybrid Generator' 'HITMAKER Flex Generator' 'HITMAKER Type Beat Generator' 'HITMAKER Chords' \
+    'HITMAKER Arp' 'HITMAKER Bassline 808' 'HITMAKER Drum Machine' 'HITMAKER Sampler' 'HITMAKER Synthesizer'; do
+  app="/Applications/$name.app"
+  [[ -d "$app" ]] || continue
+  case "$name" in
+    BGP_Music_Generator_Studio) name='HITMAKER Studio' ;;
+    'HITMAKER Pedalboard') name='HITMAKER FX Generator' ;;
+  esac
+  [[ ! -e "$home/Desktop/$name.app" && ! -L "$home/Desktop/$name.app" ]] || continue
+  sudo -u "$user" /bin/ln -sh "$app" "$home/Desktop/$name.app" || true
+done
+exit 0

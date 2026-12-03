@@ -48,7 +48,9 @@ jobs:
         run: |
           $products = 'build/BGPStudio_artefacts/Release'
           New-Item -ItemType Directory -Path build/SuiteVST3 -Force | Out-Null
+          New-Item -ItemType Directory -Path build/SuiteStandalone -Force | Out-Null
           foreach ($module in @('Midi','Melody','Hybrid','Flex','TypeBeat','Chords','Arp','Bass','Drums','Sampler','Synth')) {
+            Copy-Item -Path "build/Hitmaker${module}_artefacts/Release/Standalone/*.exe" -Destination build/SuiteStandalone -ErrorAction Stop
             Copy-Item -Path "build/Hitmaker${module}_artefacts/Release/VST3/*.vst3" -Destination build/SuiteVST3 -Recurse -ErrorAction Stop
           }
           Compress-Archive -LiteralPath @(
@@ -59,6 +61,7 @@ jobs:
             "build/HitmakerPedalboard_artefacts/Release/VST3/HITMAKER Pedalboard.vst3",
             'Documentation/Windows-validation.md',
             'build/SuiteVST3',
+            'build/SuiteStandalone',
             'build/windows-validation'
           ) -DestinationPath BGP_Music_Generator_Studio_Windows_Development.zip
           $archive = Get-FileHash BGP_Music_Generator_Studio_Windows_Development.zip -Algorithm SHA256
@@ -82,8 +85,11 @@ jobs:
             cd build/HitmakerPedalboard_artefacts/Release/Standalone
             zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" "HITMAKER Pedalboard.app"
           )
-          mkdir -p build/SuiteVST3 build/SuiteAU
+          mkdir -p build/SuiteVST3 build/SuiteAU build/SuiteStandalone
           for module in Midi Melody Hybrid Flex TypeBeat Chords Arp Bass Drums Sampler Synth; do
+            for app in build/Hitmaker"${module}"_artefacts/Release/Standalone/*.app; do
+              ditto "$app" "build/SuiteStandalone/${app##*/}"
+            done
             for item in build/Hitmaker"${module}"_artefacts/Release/VST3/*.vst3; do
               ditto "$item" "build/SuiteVST3/${item##*/}"
             done
@@ -92,7 +98,7 @@ jobs:
             done
           done
           cd build
-          zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" SuiteVST3 SuiteAU
+          zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" SuiteVST3 SuiteAU SuiteStandalone
       - uses: actions/upload-artifact@v4
         with:
           name: BGP-${{ runner.os }}-development
@@ -146,7 +152,7 @@ jobs:
           cat > QA-RELEASE.md <<'EOF'
           Download **HITMAKER-QA-Complete-Download.zip** and open **START-HERE.txt** for Windows and Mac installation, DAW scanning, standalone use, and choosing where to install the sounds.
 
-          The ZIP includes twelve separate suite plugins, Studio and Pedalboard standalone apps, Windows x64 VST3, macOS universal VST3 and Audio Unit, 207 factory, electronic, and live drum kits, an instruction PDF, a silent video walkthrough, and checksums.
+          The ZIP includes twelve separate suite plugins, Studio and standalone apps for all twelve plugins, Windows x64 VST3, macOS universal VST3 and Audio Unit, 207 factory, electronic, and live drum kits, an instruction PDF, a silent video walkthrough, and checksums.
 
           Browse and listen to the [Factory Drum Kits](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Drum-Kits.md) and [Synth Preset Banks](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Synth-Presets.md). The drum WAV library is a separate download. Synth presets are built into the plugin.
 

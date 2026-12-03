@@ -292,7 +292,7 @@ public:
         if (isPositiveAndBelow(theoryNote,128)) {
             keys[theoryNote]={0,0,0.8,false};
         }
-        if (producesMidi()) {
+        if (producesMidi() && !JUCEApplicationBase::isStandaloneApp()) {
             renderMidi(buffer,midi,run,hostDriven,scope,stepSize,total);
             return;
         }

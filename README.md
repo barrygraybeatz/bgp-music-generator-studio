@@ -118,4 +118,8 @@ Open **Synthesizer → Designer** and turn on **Portamento**. Play a note, then 
 
 ## FX Generator presets
 
-Open **FX Generator** in Studio or launch the HITMAKER Pedalboard plugin. **Generate Unique Effect** creates a new chain. Choose **Save Preset** to name it and save a reusable `.hmfx` file, then **Load Preset** to recall its pedal order, levels and settings. The **Factory presets** menu offers 15 named chains, and **Random Factory** selects one for you.
+Open **FX Generator** in Studio or launch the HITMAKER Pedalboard plugin. **Generate Unique Effect** creates a new chain. Choose **Save Preset** to name it and save a reusable `.hmfx` file, then **Load Preset** to recall its pedal order, levels and settings. The **Factory presets** menu offers 30 named chains, and **Random Factory** selects one for you.
+
+## Standalone apps and desktop shortcuts
+
+The updated desktop installer includes Studio and standalone apps for all twelve suite plugins. On Windows, launch them from the desktop or Start menu. On macOS, use Applications or the desktop shortcuts created for the signed-in user when the Desktop folder is available. Standalone MIDI generators can audition their patterns through built-in sounds and export MIDI.
