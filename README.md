@@ -62,7 +62,6 @@ The updated source adds four independent DAW plugins with their own entries and 
 
 | Plugin | What it generates |
 |---|---|
-| [Melody Generator](Documentation/images/suite/melody.jpg) | An editable melody in the selected key and scale. |
 | [Hybrid Generator](Documentation/images/suite/hybrid-current.jpg) | Chords, melody and counter-melody in one coordinated pattern. |
 | [Flex Generator](Documentation/images/suite/flex-current.jpg) | Any combination of chords, melody, counter-melody and bass lanes. |
 | [Type Beat Generator](Documentation/images/suite/type-beat-current.jpg) | MIDI patterns based on a blend of two style presets. |
@@ -74,6 +73,7 @@ Chords and Arp already have separate entries. The original MIDI Generator remain
 | Plugin | What it does |
 |---|---|
 | [MIDI Generator](Documentation/images/suite/midi.jpg) | Generates editable melodies and patterns. Route its MIDI output to an instrument to hear it. |
+| [Melody Generator](Documentation/images/suite/melody.jpg) | Separate MIDI plugin for generating melodies in the selected key and scale, editing notes, and exporting MIDI. |
 | [Chords](Documentation/images/suite/chords-current.jpg) | Generates chord progressions and sends MIDI. Share chords with Arp and Bassline 808. |
 | [Arp](Documentation/images/suite/arp.jpg) | Generates arpeggios from existing chords or from scratch, with built-in sound. |
 | [Bassline 808](Documentation/images/suite/bass.jpg) | Separate Bassline and [808](Documentation/images/suite/808.jpg) tabs, shared genre presets, and automatic Drill slides. |
@@ -83,6 +83,10 @@ Chords and Arp already have separate entries. The original MIDI Generator remain
 | [Pedalboard](Documentation/images/suite/fx.jpg) | Processes external audio and creates effect chains with per-effect wet/dry and strength. |
 
 ## Plugin screenshots
+
+### Melody Generator
+
+[![HITMAKER Melody Generator plugin with its piano roll](Documentation/images/suite/melody.jpg)](Documentation/images/suite/melody.jpg)
 
 [![All 12 HITMAKER plugins](Documentation/images/suite/suite-overview.jpg)](Documentation/Plugin-Gallery.md)
 
