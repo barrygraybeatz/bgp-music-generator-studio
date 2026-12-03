@@ -19,31 +19,45 @@ BANKS = [
     ("Textures & Atmospheres", "Turbine,Hiss,Airbed,Undertow,Scoria,Glacier,Ash,Mirage,Drawn Sky,Diffuse", "65 46 64 56 52 62 45 54 26 60", (395, 870, 80, 965, 45, 46)),
     ("SFX & Risers", "Pressure,Alarm,Drop,Surge,Scatter,Static,Flash,Shiver,Beam,Escape", "56 64 50 43 51 62 35 63 65 61", (130, 730, 36, 630, 68, 64)),
 ]
-VARIATIONS = ("Velvet", "Chrome", "Midnight", "Amber", "Frost", "Copper", "Dusk", "Halo", "Obsidian", "Signal")
+# Name, attack %, decay %, release %, brightness offset, blend, third level,
+# modulation rate and depth, and destination (0 = volume, 1 = brightness).
+VARIATIONS = (
+    ("Velvet", 145, 107, 120, -24, 22, 12, 2, 5, 1),
+    ("Chrome", 68, 83, 73, 25, 39, 40, 38, 19, 1),
+    ("Midnight", 105, 154, 97, -15, 77, 31, 9, 32, 1),
+    ("Amber", 85, 61, 47, 3, 17, 47, 12, 8, 0),
+    ("Frost", 120, 93, 150, 36, 58, 23, 27, 23, 1),
+    ("Copper", 76, 113, 85, 14, 68, 14, 5, 43, 1),
+    ("Dusk", 168, 78, 77, -8, 44, 51, 19, 24, 0),
+    ("Halo", 135, 136, 166, 9, 83, 29, 31, 10, 0),
+    ("Obsidian", 57, 70, 65, -31, 31, 54, 14, 51, 1),
+    ("Signal", 47, 48, 55, 18, 53, 34, 54, 58, 0),
+)
 
 
 def patches():
     for category, names, waves, envelope in BANKS:
         attack, decay, sustain, release, cutoff, depth = envelope
         for model, (name, pair) in enumerate(zip(names.split(","), waves.split(), strict=True)):
-            for variant, color in enumerate(VARIATIONS):
+            for variant, profile in enumerate(VARIATIONS):
+                color, rise, fall, tail, tone, blend, third, rate, motion, target = profile
                 wave_a, wave_b = map(int, pair)
-                brightness = min(100, max(5, cutoff + 5 * (variant - 4) + (model % 5 - 2) * 3))
+                brightness = min(100, max(5, cutoff + tone + (model % 5 - 2) * 4))
+                sustain_shift = (0, -12, 8, -28, -4, 11, -18, 15, 4, -24)[variant]
+                third_shape = (2, 5, 3, 0, 6, 1, 4, 2, 5, 3)[variant]
                 values = [
-                    wave_a, wave_b, 13 + (variant * 7 + model * 3) % 76,
-                    (variant - 4) * (2 + model % 4), brightness,
-                    min(500, max(1, attack * (7 + (variant * 3 + model) % 8) // 10)),
-                    min(1000, decay * (7 + (variant + model * 2) % 8) // 10),
-                    min(100, max(0, sustain + (variant % 5 - 2) * min(7, sustain))),
-                    min(1000, release * (8 + (variant * 2 + model) % 7) // 10),
-                    3 + (model * 11 + variant * 4) % 131,
-                    min(100, depth + variant * 2),
-                    1 if category in ("Arpeggios & Sequences", "Pads") else variant % 2,
-                    (wave_a + wave_b + model) % 7,
-                    8 + (model * 5 + variant * 3) % 38,
+                    wave_a, wave_b, blend + (model % 5 - 2) * 3,
+                    (-3, 17, -9, 4, 26, -17, 37, -24, 8, -36)[variant],
+                    brightness, min(500, max(1, attack * rise // 100 + (model % 4))),
+                    min(1000, decay * fall // 100 + model * 11),
+                    min(100, max(0, sustain + sustain_shift)) if sustain else 0,
+                    min(1000, release * tail // 100 + model * 9),
+                    min(200, rate + model * (variant % 3 + 1)),
+                    min(100, motion + depth // 3),
+                    target, third_shape, third + (model % 4) * 3,
                     (model - 4) * (variant % 4 + 1),
-                    4 + (variant * 7 + model) % 39, variant * 3, 1,
-                    11 + model * 5, (variant + model) % 11, 0,
+                    4 + (variant * 7 + model) % 39, (model + variant * 3) % 29, 1,
+                    11 + model * 5, (variant + model * 3) % 19, 0,
                 ]
                 tags = []
                 if "Stab" in name:
@@ -63,5 +77,11 @@ if __name__ == "__main__":
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()
     bank = list(patches())
+    overrides_path = Path(__file__).with_name("synth_factory_voicing_overrides.json")
+    overrides = json.loads(overrides_path.read_text(encoding="utf-8"))
+    assert overrides.keys() <= {patch["name"] for patch in bank}
+    for patch in bank:
+        if patch["name"] in overrides:
+            patch["values"] = overrides[patch["name"]]
     assert len(bank) == len({p["name"] for p in bank}) == len({tuple(p["values"]) for p in bank}) == 1100
     args.destination.write_text(json.dumps(bank, separators=(",", ":")) + "\n", encoding="utf-8")
