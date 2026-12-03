@@ -2495,7 +2495,7 @@ private:
         const auto text=file.getSize()>0 && file.getSize()<=2'000'000 ? file.loadFileAsString() : String{};
         const auto data=JSON::parse(text);
         const auto* entries=data.getArray();
-        if (entries && entries->size()==1100) {
+        if (entries && (entries->size()==1100 || entries->size()==1600)) {
             for (const auto& entry : *entries) {
                 const auto name=entry.getProperty("name",{}).toString().trim();
                 const auto bank=entry.getProperty("bank",{}).toString().trim();
@@ -2523,7 +2523,7 @@ private:
                 patches.push_back(patch);
             }
         }
-        if (patches.size()!=1100) {
+        if (patches.size()!=1100 && patches.size()!=1600) {
             if (install) status.setText("Invalid HITMAKER factory synth bank",dontSendNotification);
             return;
         }
@@ -2546,7 +2546,7 @@ private:
         synthCategory.setSelectedId(1,dontSendNotification);
         if (install) {
             updatePresets();
-            status.setText("Installed 1,100 factory synth presets",dontSendNotification);
+            status.setText("Installed "+String(int(factoryPatches.size()))+" factory synth presets",dontSendNotification);
         }
     }
 

@@ -789,8 +789,10 @@ int main() {
         if (auto* button=dynamic_cast<juce::TextButton*>(child); button &&
             button->getButtonText()=="Generate from sample" && button->isVisible()) return 194;
     auto* presets = browserByName("Synth preset browser");
-    const bool verifyFactoryBank=juce::SystemStats::getEnvironmentVariable("BGP_VERIFY_SYNTH_BANK",{})=="1";
-    if (!presets || presets->getListBoxModel()->getNumRows()!=int(bgp::synthPresetNames.size())+(verifyFactoryBank ? 1100 : 0)) return 167;
+    const auto factoryBank=juce::SystemStats::getEnvironmentVariable("BGP_VERIFY_SYNTH_BANK",{});
+    const int expectedFactoryPresets=factoryBank=="1" ? 1100 : factoryBank.getIntValue();
+    const bool verifyFactoryBank=expectedFactoryPresets>0;
+    if (!presets || presets->getListBoxModel()->getNumRows()!=int(bgp::synthPresetNames.size())+expectedFactoryPresets) return 167;
     presets->selectRow(7);
     plugin->getStateInformation(state);
     patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));

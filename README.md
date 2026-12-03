@@ -128,6 +128,8 @@ In **Synthesizer**, choose a preset bank in the left browser, search within it, 
 
 ### Factory Synthesis expansion
 
-[Download the 1,100-patch Factory Synthesis bank](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/assets/synth/HITMAKER-Factory-Synthesis.json). In a compatible HITMAKER build, open **Synthesizer → Install Bank** and choose the JSON file. Choose an **Expansion** category in the left browser and use **Preview Preset** to audition sounds. Search terms include **Stab** and **String/Orchestra**.
+[Download the 1,600-patch Factory Synthesis bank](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/assets/synth/HITMAKER-Factory-Synthesis.json). In a compatible HITMAKER build, open **Synthesizer → Install Bank** and choose the JSON file. Choose an **Expansion** category in the left browser and use **Preview Preset** to audition sounds. Search terms include **Stab** and **String/Orchestra**.
 
 The bank contains original three-oscillator patches. Keys, brass and plucked instrument tones are synthesized. The motion bank uses per-note LFOs, and HITMAKER's separate Arp generator produces arpeggiated MIDI. This patch bank is separate from the sampled instrument library.
+
+The expansion includes **Brass, Bells, Bass, 808, Winds, Synth, Piano, Keys, Strings, Leads, Chords, and Choir**, with 100 patches per bank. The Chords bank contains sounds voiced for playing chords. Piano, Strings, and Choir patches use synthesis.

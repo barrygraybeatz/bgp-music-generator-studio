@@ -7,17 +7,22 @@ from pathlib import Path
 # Each family defines ten oscillator pairings. Variations change the actual
 # envelope, blend, brightness, detune and modulation, rather than just names.
 BANKS = [
-    ("Synth Bass", "Sub,Round,Reese,Wire,Acid,Drive,Pulse,Rubber,Low,Knock", "02 20 14 31 36 51 30 65 04 50", (3, 310, 83, 100, 34, 12)),
-    ("Synth Leads", "Relay,Hook,Beacon,Blade,Sync,Ribbon,Edge,Glint,Spire,Arc", "14 31 51 36 43 60 15 52 41 64", (16, 300, 81, 170, 69, 22)),
-    ("Synth Pads", "Veil,Drift,Wash,Halo,Cloud,Glass,Orbit,Tide,Blanket,Grove", "42 62 60 46 24 56 20 64 25 40", (360, 750, 86, 880, 53, 18)),
-    ("Synth Bells", "Pilaster,Tines,Chime,Clink,Mallet,Shards,Crystal,Pin,Bloom,Marimba", "50 52 56 65 20 61 05 31 26 25", (1, 216, 0, 680, 68, 7)),
-    ("Synth Keys", "Tine Keys,Reed Keys,FM EP,Morph Keys,Clav Model,Felt Model,Soft EP,Drawbar Model,Hammer Model,Glass Keys", "52 25 50 65 31 26 05 20 12 56", (24, 490, 45, 165, 57, 5)),
-    ("Synth Brass", "Bow Model,Horn Model,Upper Bow,Low Bow,Brass Stab,Saw Ensemble,Soft Horn,Section Model,Muted Horn,Bowed Swell", "42 13 46 24 31 14 23 41 35 64", (45, 430, 76, 150, 60, 13)),
+    ("Bass", "Sub,Round,Reese,Wire,Acid,Drive,Pulse,Rubber,Low,Knock", "02 20 14 31 36 51 30 65 04 50", (3, 310, 83, 100, 34, 12)),
+    ("Leads", "Relay,Hook,Beacon,Blade,Sync,Ribbon,Edge,Glint,Spire,Arc", "14 31 51 36 43 60 15 52 41 64", (16, 300, 81, 170, 69, 22)),
+    ("Synth", "Veil,Drift,Wash,Halo,Cloud,Glass,Orbit,Tide,Blanket,Grove", "42 62 60 46 24 56 20 64 25 40", (360, 750, 86, 880, 53, 18)),
+    ("Bells", "Pilaster,Tines,Chime,Clink,Mallet,Shards,Crystal,Pin,Bloom,Marimba", "50 52 56 65 20 61 05 31 26 25", (1, 216, 0, 680, 68, 7)),
+    ("Keys", "Tine Keys,Reed Keys,FM EP,Morph Keys,Clav Model,Felt Model,Soft EP,Drawbar Model,Hammer Model,Glass Keys", "52 25 50 65 31 26 05 20 12 56", (24, 490, 45, 165, 57, 5)),
+    ("Brass", "Bow Model,Horn Model,Upper Bow,Low Bow,Brass Stab,Saw Ensemble,Soft Horn,Section Model,Muted Horn,Bowed Swell", "42 13 46 24 31 14 23 41 35 64", (45, 430, 76, 150, 60, 13)),
     ("Synth Plucks", "Nylon Model,Steel Model,Muted Pick,Harp Model,Plucked Wire,Bright Pick,Soft Fret,Driven String,Hybrid Pick,Short Strum", "25 15 31 20 56 16 62 41 63 52", (3, 255, 6, 120, 53, 10)),
-    ("Winds & Vocals", "Flute Model,Reed Model,Air Voice,Vowel Stack,Pipe Model,Soft Reed,Choir Model,Breath Morph,Round Pipe,Vowel Lead", "02 32 60 65 20 26 62 64 05 61", (90, 540, 77, 310, 42, 22)),
+    ("Winds", "Flute Model,Reed Model,Air Voice,Vowel Stack,Pipe Model,Soft Reed,Choir Model,Breath Morph,Round Pipe,Vowel Lead", "02 32 60 65 20 26 62 64 05 61", (90, 540, 77, 310, 42, 22)),
     ("Arpeggios & Sequences", "Pulse Motion,Stepped Glow,Cycle Line,Gate Signal,Rhythm Relay,Motion Glass,Switched Arc,Spiral Gate,Repeating Edge,Clock Tone", "31 54 65 43 12 50 36 60 14 25", (20, 500, 76, 190, 58, 70)),
     ("Textures & Atmospheres", "Turbine,Hiss,Airbed,Undertow,Scoria,Glacier,Ash,Mirage,Drawn Sky,Diffuse", "65 46 64 56 52 62 45 54 26 60", (395, 870, 80, 965, 45, 46)),
     ("SFX & Risers", "Pressure,Alarm,Drop,Surge,Scatter,Static,Flash,Shiver,Beam,Escape", "56 64 50 43 51 62 35 63 65 61", (130, 730, 36, 630, 68, 64)),
+    ("808", "Kick Tail,Low Drop,Soft Thud,Clipped Sub,Long Knock,Deep Floor,Round Tail,Short Hit,Heavy Decay,Bass Drum", "00 02 20 03 01 30 04 05 06 10", (1, 345, 8, 220, 21, 4)),
+    ("Piano", "Hammer Felt,Close Upright,Open Lid,Low Grand,Practice Room,Tack Hammer,Muted Grand,Hard Hammer,Soft Mallets,Bright Upright", "25 20 52 05 21 31 02 51 26 56", (3, 480, 14, 145, 51, 4)),
+    ("Strings", "Chamber Bow,Soft Cello,Viola Layer,High Violin,Low Rosin,Section Rise,Muted Bow,Chamber Octaves,Spiccato Model,Pizzicato Model", "24 40 42 64 13 46 20 41 31 52", (122, 680, 78, 290, 47, 10)),
+    ("Chords", "Warm Stack,House Chord,Soft Voicing,Hollow Stab,Wide Comp,Gospel Stack,Glass Harmony,Modal Comp,Brass Chord,Analog Voicing", "24 31 02 36 46 25 65 60 13 42", (36, 440, 63, 235, 56, 12)),
+    ("Choir", "Open Ah,Low Oh,Air Ooh,Soft Ee,Chamber Oo,High Vowel,Hollow Chorus,Breath Choir,Cloud Voices,Low Unison", "62 60 26 52 64 56 20 05 42 24", (200, 680, 85, 440, 42, 17)),
 ]
 # Name, attack %, decay %, release %, brightness offset, blend, third level,
 # modulation rate and depth, and destination (0 = volume, 1 = brightness).
@@ -60,6 +65,22 @@ def patches():
                     11 + model * 5, (variant + model * 3) % 19, 0,
                 ]
                 tags = []
+                if category == "808":
+                    # Keep the sine fundamental dominant, with separately voiced upper layers.
+                    values[0] = 0
+                    values[2] = 3 + model * 2 + variant // 3
+                    values[5] = 1 + variant % 2
+                    values[6] = 85 + model * 62 + variant * 10
+                    values[7] = 0
+                    values[9:12] = [11 + variant * 3, 0, 0]
+                    values[13] = 2 + model * 2
+                    values[16] = 0
+                if category == "Strings" and name in ("Spiccato Model", "Pizzicato Model"):
+                    values[5:9] = [4 + variant * 2, 125 + variant * 18, 0, 110 + variant * 9]
+                if category == "Chords":
+                    tags.append("Polyphonic Comping")
+                if category == "Choir":
+                    tags.append("Synthesized Vowels")
                 if "Stab" in name:
                     tags.append("Stab")
                     values[5:9] = [8 + variant, 125 + variant * 12, 0, 95 + variant * 4]
@@ -83,5 +104,5 @@ if __name__ == "__main__":
     for patch in bank:
         if patch["name"] in overrides:
             patch["values"] = overrides[patch["name"]]
-    assert len(bank) == len({p["name"] for p in bank}) == len({tuple(p["values"]) for p in bank}) == 1100
+    assert len(bank) == len({p["name"] for p in bank}) == len({tuple(p["values"]) for p in bank}) == 1600
     args.destination.write_text(json.dumps(bank, separators=(",", ":")) + "\n", encoding="utf-8")

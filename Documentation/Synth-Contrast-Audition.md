@@ -15,6 +15,4 @@
 11. Signal Clock Tone
 12. Frost Escape
 
-## Similarity check
-
-The comparison rendered all 1,100 patches at 110 Hz and 440 Hz with a half-second gate. Each render was level-matched before comparing its time envelope and spectral-band energy. The previous bank had 54 patches with a nearest-neighbor distance below the review cutoff of 0.30. The revised bank had zero. This cutoff is an engineering heuristic. Listening in a mix and checks at other pitches can still reveal similarities.
+The 1,600-patch bank was checked at 110 Hz and 440 Hz, comparing level-matched envelopes and spectral bands. After voicing adjustments, no patch fell below the review distance of 0.30. The distance is a screening measure and depends on the notes, settings, and playback material used.
