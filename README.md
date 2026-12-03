@@ -123,3 +123,5 @@ Open **FX Generator** in Studio or launch the HITMAKER Pedalboard plugin. **Gene
 ## Standalone apps and desktop shortcuts
 
 The updated desktop installer includes Studio and standalone apps for all twelve suite plugins. On Windows, launch them from the desktop or Start menu. On macOS, use Applications or the desktop shortcuts created for the signed-in user when the Desktop folder is available. Standalone MIDI generators can audition their patterns through built-in sounds and export MIDI.
+
+In **Synthesizer**, choose a preset bank in the left browser, search within it, and use **Preview Preset** to hear the current sound without a MIDI controller. Switch to **Designer** or **FX Rack** to edit it.

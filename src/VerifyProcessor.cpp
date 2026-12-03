@@ -794,6 +794,21 @@ int main() {
     plugin->getStateInformation(state);
     patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
     if (!patch || patch->getIntAttribute("synthSound")!=7) return 168;
+    juce::ComboBox* bankFilter=nullptr;
+    for (auto* child : editor->getChildren())
+        if (auto* combo=dynamic_cast<juce::ComboBox*>(child); combo && combo->getName()=="Synth preset category")
+            bankFilter=combo;
+    if (!bankFilter || !bankFilter->isVisible()) return 248;
+    const auto bank=bgp::synthPresetCategory(7);
+    bankFilter->setSelectedId(bank+2,juce::sendNotificationSync);
+    int bankSize=0;
+    for (int i=0;i<int(bgp::synthPresetNames.size());++i)
+        if (bgp::synthPresetCategory(i)==bank) ++bankSize;
+    if (presets->getListBoxModel()->getNumRows()!=bankSize || !click("Preview Preset")) return 249;
+    juce::AudioBuffer<float> presetPreviewAudio(2,256);
+    juce::MidiBuffer presetPreviewMidi;
+    plugin->processBlock(presetPreviewAudio,presetPreviewMidi);
+    if (presetPreviewAudio.getMagnitude(0,256)<=0.00001f) return 250;
     if (!click("HOME") || !browserByName("Genre browser") ||
         browserByName("Genre browser")->getModel()->getNumRows()!=int(bgp::genreNames.size())) return 169;
     bgp::GranularTexture texture;

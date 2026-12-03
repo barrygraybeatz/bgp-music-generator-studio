@@ -81,6 +81,7 @@ public:
         ++stopRevision;
     }
     std::array<std::atomic<int>,128> synthAuditionKeys{};
+    std::atomic<bool> previewSynth{false};
     std::atomic<int> cursor{-1}, cursorTick{-1}, previewPad{-1}, theoryPreview{-1};
     float masterGain() const noexcept { return Decibels::decibelsToGain(masterVolume->get()); }
     bgp::Library library;
@@ -163,6 +164,7 @@ public:
         (void) bgp::voice(bgp::melody, 60, 0, 0, 0);
         resetPlayback();
         keys = {};
+        synthPreviewAge=-1;
         lastPitch=-1;
         pendingStrum={};
         configureEffects();
@@ -219,6 +221,7 @@ public:
         if (scope!=lastScope || stopped!=lastStop) {
             keys={};
             lastPitch=-1;
+            synthPreviewAge=-1;
             pendingStrum={};
             previewing=-1;
             synthRack.reset();
@@ -240,6 +243,8 @@ public:
         const bool externalKeys= !chopMode && (scope & (bgp::midiRoles|bgp::roleBit(bgp::synth)))!=0;
         const int keyboardRole=workspace==6 ? bgp::bass : workspace==1 ? bgp::chords
             : scope==bgp::roleBit(bgp::synth) ? bgp::synth : bgp::melody;
+        if (previewSynth.exchange(false) && keyboardRole==bgp::synth) synthPreviewAge=0;
+        if (keyboardRole!=bgp::synth) synthPreviewAge=-1;
         auto previousPitch=lastPitch;
         const auto startKey=[&](int pitch,double velocity) {
             keys[pitch]={0,0,velocity,true,0,previousPitch<0 ? pitch : previousPitch,++pitchSeed,activeSettings.pitchMotion};
@@ -435,6 +440,15 @@ public:
                 bus[1] += sample * mix[keyboardRole][1];
                 key.age += 1 / rate;
                 if (!key.held && (key.release += 1 / rate) >= voiceTail(keyboardRole,0.0625)) key.velocity = 0;
+            }
+            if (synthPreviewAge>=0) {
+                constexpr double gate=.65;
+                const auto released=std::max(0.0,synthPreviewAge-gate);
+                const auto sample=bgp::renderVoice(activeSettings,bgp::synth,60,synthPreviewAge,released,.72,rate);
+                roles[bgp::synth][0]+=sample*mix[bgp::synth][0];
+                roles[bgp::synth][1]+=sample*mix[bgp::synth][1];
+                synthPreviewAge+=1/rate;
+                if (released>=voiceTail(bgp::synth,.0625)) synthPreviewAge=-1;
             }
             if (previewing >= 0) {
                 const auto* pad = activeKit && activeSettings.drumSound==0 ? &activeKit->pads[size_t(previewing)] : nullptr;
@@ -807,6 +821,7 @@ private:
         uint32_t seed=0;
         bgp::PitchMotion motion;
     };
+    double synthPreviewAge=-1;
     int lastPitch=-1;
     uint32_t pitchSeed=0;
     std::array<Key, 128> keys{};
@@ -1506,6 +1521,18 @@ public:
         }
         search.setTextToShowWhenEmpty("Search sounds...",Colour(0xffada6a0));
         search.onTextChange = [this] { updatePresets(); };
+        addChildComponent(synthCategory);
+        addChildComponent(auditionPreset);
+        synthCategory.setName("Synth preset category");
+        synthCategory.addItem("All preset banks",1);
+        for (size_t i=0;i<bgp::synthCategoryNames.size();++i)
+            synthCategory.addItem(bgp::synthCategoryNames[i],int(i)+2);
+        synthCategory.setSelectedId(1,dontSendNotification);
+        synthCategory.onChange=[this] { updatePresets(); };
+        auditionPreset.onClick=[this] {
+            studio.audition.store(bgp::roleBit(bgp::synth));
+            studio.previewSynth.store(true);
+        };
         sound.onChange = [this] {
             studio.settings.sound = sound.getSelectedId()-1;
             studio.publish(false);
@@ -2233,7 +2260,9 @@ public:
         put(arpRate,744,470,134,28);
         genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*0.024f)));
         const bool synthBrowser=isSynthWorkspace();
-        put(genreBrowser,22,synthBrowser ? 287 : 248,191,synthBrowser ? 593 : 418);
+        put(genreBrowser,22,synthBrowser ? 324 : 248,191,synthBrowser ? 516 : 418);
+        put(synthCategory,22,286,191,29);
+        put(auditionPreset,22,850,191,29);
         put(search,22,synthBrowser ? 248 : 707,191,30); put(browserLibrary,22,743,191,28);
         updatePresets();
         for (int i=0;i<int(parameters.size());++i)
@@ -2428,6 +2457,8 @@ private:
     std::array<Slider,pitchSpecs.size()> pitchControls;
     std::array<Label,pitchSpecs.size()> pitchLabels;
     std::vector<int> synthBrowserRows;
+    ComboBox synthCategory;
+    TextButton auditionPreset{"Preview Preset"};
     bool updatingBrowser=false;
     ListBox genreBrowser;
     bgp::StudioLook look;
@@ -2503,14 +2534,20 @@ private:
     void updatePresets() {
         const bool synthBrowser=isSynthWorkspace();
         browserLibrary.setVisible(!synthBrowser && !studio.isDemo());
+        synthCategory.setVisible(synthBrowser);
+        auditionPreset.setVisible(synthBrowser);
         search.setTextToShowWhenEmpty(synthBrowser ? "Search presets..." : "Search sounds...",Colour(0xffada6a0));
         if (synthBrowser) {
             synthBrowserRows.clear();
             const auto filter=search.getText().trim();
-            for (int i=0;i<int(bgp::synthPresetNames.size());++i)
-                if (String(bgp::synthPresetNames[size_t(i)]).containsIgnoreCase(filter) ||
-                    String(bgp::synthCategoryNames[size_t(bgp::synthPresetCategory(i))]).containsIgnoreCase(filter))
+            const auto bank=synthCategory.getSelectedId()-2;
+            for (int i=0;i<int(bgp::synthPresetNames.size());++i) {
+                const auto category=bgp::synthPresetCategory(i);
+                if ((bank<0 || category==bank) &&
+                    (String(bgp::synthPresetNames[size_t(i)]).containsIgnoreCase(filter) ||
+                     String(bgp::synthCategoryNames[size_t(category)]).containsIgnoreCase(filter)))
                     synthBrowserRows.push_back(i);
+            }
         }
         refreshBrowserSelection(true);
         int row=0;
