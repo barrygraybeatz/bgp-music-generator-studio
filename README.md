@@ -37,6 +37,8 @@ Choose from 200 synthesized drum kits across 40 genres, with 16 sounds per kit. 
 
 ## Sound banks and audio demos
 
+[Try the sourced drum audition kits and see the genre references](Documentation/Sound-Sourcing.md).
+
 [Listen to all 55 previews in the browser](https://hitmaker-sound-previews.singlekey7.chatgpt.site).
 
 - [Factory Drum Kits](Documentation/Drum-Kits.md) lists 200 kits by genre with a playable demo for each of the 40 genre banks. Install the drum kits from their separate WAV library ZIP.
