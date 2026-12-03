@@ -62,6 +62,10 @@ public:
                 slider->setColour(juce::Slider::textBoxTextColourId,juce::Colour(0xffffedce));
                 slider->setColour(juce::Slider::textBoxOutlineColourId,juce::Colour(0xff73655d));
             }
+            card.drive.setSliderStyle(juce::Slider::RotaryVerticalDrag);
+            card.drive.setTextBoxStyle(juce::Slider::TextBoxBelow,false,45,15);
+            card.drive.setColour(juce::Slider::rotarySliderFillColourId,
+                                 juce::Colour(colors[i]).interpolatedWith(juce::Colours::black,0.22f));
             card.level.setTitle(juce::String(pedalNames[i])+" Wet Level");
             card.drive.setTitle(juce::String(pedalNames[i])+" "+pedalControlNames[i]);
             card.mix.setTitle(juce::String(pedalNames[i])+" Mix");
@@ -240,9 +244,11 @@ public:
             const int height=area.getHeight();
             area.removeFromTop(int(height*0.29f));
             card.engage.setBounds(area.removeFromBottom(std::clamp(int(height*0.18f),37,78)));
-            const int row=area.getHeight()/3;
-            for (auto* slider : {&card.level,&card.mix,&card.drive})
-                slider->setBounds(area.removeFromTop(row).withTrimmedTop(13));
+            auto dial=area.removeFromLeft(area.getWidth()*2/5);
+            card.drive.setBounds(dial.withTrimmedTop(13).reduced(2,0));
+            area.removeFromLeft(8);
+            card.level.setBounds(area.removeFromTop(area.getHeight()/2).withTrimmedTop(13));
+            card.mix.setBounds(area.withTrimmedTop(13));
             card.level.setVisible(true);
             card.drive.setVisible(true);
             card.mix.setVisible(true);
@@ -319,13 +325,13 @@ private:
         g.setColour(Colour(0xa6e6bd87));
         g.drawRoundedRectangle(face.reduced(0.5f),radius-0.5f,0.7f);
         drawBadge(g,face.withHeight(h*0.15f).translated(0,h*0.10f).reduced(w*0.27f,0),pedal);
-        const float knob=w*0.19f;
-        for (const float offset : {-0.20f,0.20f}) {
-            const auto cap=Rectangle<float>(knob,knob).withCentre({face.getCentreX()+w*offset,face.getY()+h*0.53f});
-            g.setColour(Colour(0xac171013));
-            g.fillEllipse(cap.translated(0,1.2f));
-            steel(g,cap);
-        }
+        const float knob=w*0.29f;
+        const auto cap=Rectangle<float>(knob,knob).withCentre({face.getCentreX(),face.getY()+h*0.53f});
+        const auto& dial=cards[pedal].drive;
+        const auto travel=dial.getRotaryParameters();
+        const auto angle=travel.startAngleRadians
+            + board.amount[pedal]->convertTo0to1(board.amount[pedal]->get())*(travel.endAngleRadians-travel.startAngleRadians);
+        rotaryCap(g,cap,dial.findColour(Slider::rotarySliderFillColourId),angle);
         steel(g,Rectangle<float>(knob*0.74f,knob*0.74f).withCentre({face.getCentreX(),face.getY()+h*0.79f}));
         g.setColour(Colour(board.engage[pedal]->get() ? 0xffffb267 : 0xff4f3130));
         g.fillEllipse(face.getCentreX()+w*0.16f,face.getY()+h*0.78f,3,3);
@@ -642,8 +648,48 @@ private:
         g.drawImage(reflection,bounds);
     }
 
+    static void rotaryCap(juce::Graphics& g,juce::Rectangle<float> bounds,juce::Colour finish,float angle) {
+        using namespace juce;
+        const auto centre=bounds.getCentre();
+        g.setColour(Colour(0xb5000000));
+        g.fillEllipse(bounds.expanded(1).translated(1,3));
+        const auto skirt=bounds.reduced(0.5f);
+        g.setColour(Colour(0xff121217));
+        g.fillEllipse(skirt);
+        for (int groove=0;groove<36;++groove) {
+            const auto a=float(groove)*MathConstants<float>::twoPi/36.f;
+            const auto radius=skirt.getWidth()*0.5f;
+            g.setColour(groove%2==0 ? Colour(0xff55525a) : Colour(0xff24232b));
+            g.drawLine(Line<float>(centre.getPointOnCircumference(radius*0.88f,a),
+                                   centre.getPointOnCircumference(radius,a)),0.85f);
+        }
+        auto top=bounds.reduced(bounds.getWidth()*0.075f).translated(0,-bounds.getHeight()*0.024f);
+        steel(g,top);
+        g.setColour(finish.withAlpha(0.74f));
+        g.fillEllipse(top.reduced(0.65f));
+        g.setColour(Colours::white.withAlpha(0.38f));
+        g.drawEllipse(top.reduced(0.5f),0.7f);
+        const auto radius=top.getWidth()*0.5f;
+        const auto pointer=Line<float>(top.getCentre().getPointOnCircumference(radius*0.50f,angle),
+                                       top.getCentre().getPointOnCircumference(radius*0.88f,angle));
+        g.setColour(Colour(0xff18171a));
+        g.drawLine(pointer,std::max(1.2f,radius*0.15f));
+        g.setColour(Colour(0xffffe5b9));
+        g.drawLine(pointer,std::max(0.75f,radius*0.08f));
+    }
+
     class SliderHardware final : public juce::LookAndFeel_V4 {
     public:
+        void drawRotarySlider(juce::Graphics& g,int x,int y,int width,int height,float position,
+                              float start,float end,juce::Slider& slider) override {
+            const float diameter=float(std::min({width-6,height-6,74}));
+            if (diameter<=0.f) return;
+            const auto bounds=juce::Rectangle<float>(diameter,diameter)
+                .withCentre({x+width*0.5f,y+height*0.5f});
+            rotaryCap(g,bounds,slider.findColour(juce::Slider::rotarySliderFillColourId),
+                      start+(end-start)*position);
+        }
+
         void drawLinearSlider(juce::Graphics& g,int x,int y,int width,int height,
                               float position,float minPosition,float maxPosition,
                               juce::Slider::SliderStyle style,juce::Slider& slider) override {
