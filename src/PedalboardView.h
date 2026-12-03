@@ -12,22 +12,33 @@ public:
         addAndMakeVisible(previous);
         addAndMakeVisible(next);
         addAndMakeVisible(presets);
+        addAndMakeVisible(savePreset);
+        addAndMakeVisible(openPreset);
+        addAndMakeVisible(randomPreset);
+        savePreset.onClick=[this] { choosePresetFile(true); };
+        openPreset.onClick=[this] { choosePresetFile(false); };
+        randomPreset.onClick=[this] {
+            const auto current=presets.getSelectedId();
+            auto choice=random.nextInt(int(Pedalboard::presetNames.size())-(current!=0))+1;
+            if (current!=0 && choice>=current) ++choice;
+            presets.setSelectedId(choice,juce::sendNotificationSync);
+        };
         addAndMakeVisible(roll);
         addAndMakeVisible(compare);
         roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff790c09));
         roll.setTooltip("Generate a new effect chain and vary every pedal’s controls.");
-        roll.onClick=[this] { this->board.rollChain(random); showPage(0); };
+        roll.onClick=[this] { this->board.rollChain(random); presets.setSelectedId(0,juce::dontSendNotification); showPage(0); };
         compare.setToggleState(board.isDryComparison(),juce::dontSendNotification);
         compare.onClick=[this] {
             this->board.setDryComparison(compare.getToggleState());
             updateComparisonText();
         };
         updateComparisonText();
-        presets.setTextWhenNothingSelected("Effect presets");
-        presets.addItemList({"Copper Room","Slow Atmosphere","Broken Signal","Reverse Tape","Clean Space","Pulse Echo","Warm Tape Room","Shimmer Bed","Broken Loop"},1);
+        presets.setTextWhenNothingSelected("Factory presets");
+        for (size_t i=0;i<Pedalboard::presetNames.size();++i)
+            presets.addItem(Pedalboard::presetNames[i],int(i)+1);
         presets.onChange=[this] {
             this->board.loadPreset(presets.getSelectedId()-1);
-            presets.setSelectedId(0,juce::dontSendNotification);
             showPage(0);
         };
         previous.onClick=[this] { showPage(page-1); };
@@ -78,7 +89,7 @@ public:
         auto title=getLocalBounds().removeFromTop(header).reduced(18,5);
         g.setColour(Colour(0xfff5d991));
         g.setFont(FontOptions(27).withStyle("Bold"));
-        g.drawText("HITMAKER   /   EFFECT GENERATOR",title.removeFromTop(33),Justification::centred);
+        g.drawText("HITMAKER   /   FX GENERATOR",title.removeFromTop(33),Justification::centred);
         g.setColour(Colour(0xffb5adb6));
         g.setFont(FontOptions(12));
         g.drawText(inStudio ? "Studio output  /  Drag pedals to reorder the signal chain"
@@ -211,6 +222,9 @@ public:
         roll.setBounds(getWidth()/2-198,getHeight()-43,198,32);
         compare.setBounds(getWidth()/2+7,getHeight()-42,145,30);
         presets.setBounds(getWidth()-176,13,159,29);
+        randomPreset.setBounds(getWidth()-176,43,159,24);
+        savePreset.setBounds(17,43,106,24);
+        openPreset.setBounds(129,43,106,24);
         previous.setBounds(20,getHeight()-39,104,25);
         next.setBounds(getWidth()-124,getHeight()-39,104,25);
         const auto order=board.order();
@@ -579,7 +593,41 @@ private:
     Pedalboard& board;
     bool inStudio;
     juce::TextButton previous{"Previous 3"}, next{"Next 3"};
+    void choosePresetFile(bool saving) {
+        using namespace juce;
+        presetChooser.reset();
+        presetChooser=std::make_unique<FileChooser>(saving ? "Save FX preset" : "Load FX preset",
+            File{}, "*.hmfx",true);
+        const auto mode=saving ? FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting
+                               : FileBrowserComponent::openMode;
+        presetChooser->launchAsync(mode | FileBrowserComponent::canSelectFiles,
+            [safe=Component::SafePointer<PedalboardView>(this),saving](const FileChooser& chooser) {
+                if (!safe) return;
+                const auto file=chooser.getResult();
+                if (file==File{}) return;
+                if (saving) {
+                    auto target=file.withFileExtension("hmfx");
+                    if (target!=file && target.exists()) {
+                        AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"FX Generator","That .hmfx preset already exists. Choose it explicitly to replace it.");
+                        return;
+                    }
+                    XmlElement xml("HitmakerFxPreset");
+                    safe->board.save(xml);
+                    if (!xml.writeTo(target))
+                        AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"FX Generator","Could not save the preset.");
+                } else if (auto xml=XmlDocument::parse(file); xml && xml->hasTagName("HitmakerFxPreset")) {
+                    safe->board.restore(*xml);
+                    safe->presets.setSelectedId(0,dontSendNotification);
+                    safe->showPage(0);
+                } else {
+                    AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"FX Generator","Choose a valid HITMAKER FX preset.");
+                }
+            });
+    }
+
     juce::ComboBox presets;
+    juce::TextButton savePreset{"Save Preset"},openPreset{"Load Preset"},randomPreset{"Random Factory"};
+    std::unique_ptr<juce::FileChooser> presetChooser;
     juce::TextButton roll{"Generate Unique Effect"};
     juce::ToggleButton compare;
     juce::Random random;

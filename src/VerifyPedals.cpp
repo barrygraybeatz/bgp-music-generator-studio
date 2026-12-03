@@ -71,7 +71,7 @@ int main() {
         if (auto* box=dynamic_cast<juce::ComboBox*>(child)) presets=box;
         if (child->isVisible() && dynamic_cast<juce::Slider*>(child)) ++visibleSliders;
     }
-    if (!presets || presets->getNumItems()!=9 || visibleSliders!=9) return 8;
+    if (!presets || presets->getNumItems()!=15 || visibleSliders!=9) return 8;
     presets->setSelectedId(4,juce::sendNotificationSync);
     if (parameters[5*3]->getValue()!=1 || parameters[6*3]->getValue()!=1
         || parameters[8*3]->getValue()!=1 || parameters[11*3]->getValue()!=1
@@ -124,6 +124,14 @@ int main() {
         if (auto* b=dynamic_cast<juce::ToggleButton*>(control); b && b->getButtonText()=="Compare Dry") dryButton=b;
     }
     if (!rollButton || !dryButton) return 15;
+    for (const char* label : {"Save Preset","Load Preset","Random Factory"}) {
+        auto controls=view->getChildren();
+        if (std::none_of(controls.begin(),controls.end(),[label](auto* control) {
+            auto* button=dynamic_cast<juce::Button*>(control);
+            return button && button->getButtonText()==label;
+        })) return 26;
+    }
+    if (presets->getItemText(14)!="Midnight Switch") return 27;
     std::array<float,36> before{};
     if (parameters.size()!=48) return 22;
     for (int pedal=0;pedal<12;++pedal) {

@@ -115,3 +115,7 @@ Open **Synthesizer → Designer** and turn on **Portamento**. Play a note, then 
 [Trap · 130 BPM](media/auditions/Trap-130.mp3) · [Boom Bap · 92 BPM](media/auditions/Boom-Bap-92.mp3) · [NY Drill · 144 BPM · Drums only](media/auditions/NY-Drill-144-Drums-Only.mp3)
 
 [Recording credits and references](Documentation/Sound-Sourcing.md)
+
+## FX Generator presets
+
+Open **FX Generator** in Studio or launch the HITMAKER Pedalboard plugin. **Generate Unique Effect** creates a new chain. Choose **Save Preset** to name it and save a reusable `.hmfx` file, then **Load Preset** to recall its pedal order, levels and settings. The **Factory presets** menu offers 15 named chains, and **Random Factory** selects one for you.
