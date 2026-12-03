@@ -1523,11 +1523,20 @@ public:
         search.onTextChange = [this] { updatePresets(); };
         addChildComponent(synthCategory);
         addChildComponent(auditionPreset);
+        addChildComponent(installSynthBank);
+        installSynthBank.onClick=[this] {
+            chooser=std::make_unique<FileChooser>("Install HITMAKER factory synth bank",File{}, "*.json");
+            chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                [safe=Component::SafePointer<Editor>(this)](const FileChooser& browser) {
+                    if (safe && browser.getResult().existsAsFile()) safe->readFactoryBank(browser.getResult(),true);
+                });
+        };
         synthCategory.setName("Synth preset category");
         synthCategory.addItem("All preset banks",1);
         for (size_t i=0;i<bgp::synthCategoryNames.size();++i)
             synthCategory.addItem(bgp::synthCategoryNames[i],int(i)+2);
         synthCategory.setSelectedId(1,dontSendNotification);
+        if (!studio.isDemo() && factoryBankFile().existsAsFile()) readFactoryBank(factoryBankFile(),false);
         synthCategory.onChange=[this] { updatePresets(); };
         auditionPreset.onClick=[this] {
             studio.audition.store(bgp::roleBit(bgp::synth));
@@ -2262,7 +2271,8 @@ public:
         const bool synthBrowser=isSynthWorkspace();
         put(genreBrowser,22,synthBrowser ? 324 : 248,191,synthBrowser ? 516 : 418);
         put(synthCategory,22,286,191,29);
-        put(auditionPreset,22,850,191,29);
+        put(auditionPreset,22,850,97,29);
+        put(installSynthBank,122,850,91,29);
         put(search,22,synthBrowser ? 248 : 707,191,30); put(browserLibrary,22,743,191,28);
         updatePresets();
         for (int i=0;i<int(parameters.size());++i)
@@ -2379,15 +2389,15 @@ private:
         g.drawLine(8,height*0.35f,14,height*0.35f,2);
         g.setColour(Colour(0xfff7f2ed));
         g.setFont(FontOptions(float(std::min(17,height-4))));
-        g.drawFittedText(isSynthWorkspace() ? bgp::synthPresetNames[size_t(synthBrowserRows[size_t(row)])] : bgp::genreNames[size_t(row)],26,0,width-29,height,Justification::centredLeft,1);
+        g.drawFittedText(isSynthWorkspace() ? browserPresetName(synthBrowserRows[size_t(row)]) : bgp::genreNames[size_t(row)],26,0,width-29,height,Justification::centredLeft,1);
     }
     void selectedRowsChanged(int row) override {
         if (updatingBrowser || !isPositiveAndBelow(row,getNumRows())) return;
-        if (isSynthWorkspace()) changeSynth(synthBrowserRows[size_t(row)]);
+        if (isSynthWorkspace()) selectBrowserPreset(synthBrowserRows[size_t(row)]);
         else genre.setSelectedId(row+1);
     }
     void listBoxItemClicked(int row,const MouseEvent&) override {
-        if (isSynthWorkspace() && isPositiveAndBelow(row,getNumRows())) changeSynth(synthBrowserRows[size_t(row)]);
+        if (isSynthWorkspace() && isPositiveAndBelow(row,getNumRows())) selectBrowserPreset(synthBrowserRows[size_t(row)]);
     }
     void drawHeader(Graphics& g) {
         Graphics::ScopedSaveState headerState(g);
@@ -2458,7 +2468,104 @@ private:
     std::array<Label,pitchSpecs.size()> pitchLabels;
     std::vector<int> synthBrowserRows;
     ComboBox synthCategory;
-    TextButton auditionPreset{"Preview Preset"};
+    TextButton auditionPreset{"Preview Preset"},installSynthBank{"Install Bank"};
+    struct FactoryPatch { String name, bank, tags; bgp::SynthPatch patch; };
+    std::vector<FactoryPatch> factoryPatches;
+    StringArray factoryBanks;
+    int selectedFactory=-1;
+    static constexpr int builtInPresets=int(bgp::synthPresetNames.size());
+
+    static File factoryBankFile() {
+        auto directory=File::getSpecialLocation(File::userApplicationDataDirectory);
+       #if JUCE_LINUX
+        const auto configured=SystemStats::getEnvironmentVariable("XDG_CONFIG_HOME",{});
+        if (File::isAbsolutePath(configured)) directory=File(configured);
+       #endif
+        return directory.getChildFile("HITMAKER").getChildFile("Factory Synthesis.json");
+    }
+
+    String browserPresetName(int index) const {
+        return index<builtInPresets ? String(bgp::synthPresetNames[size_t(index)])
+            : factoryPatches[size_t(index-builtInPresets)].name;
+    }
+
+    void readFactoryBank(const File& file,bool install) {
+        std::vector<FactoryPatch> patches;
+        StringArray banks, names;
+        const auto text=file.getSize()>0 && file.getSize()<=2'000'000 ? file.loadFileAsString() : String{};
+        const auto data=JSON::parse(text);
+        const auto* entries=data.getArray();
+        if (entries && entries->size()==1100) {
+            for (const auto& entry : *entries) {
+                const auto name=entry.getProperty("name",{}).toString().trim();
+                const auto bank=entry.getProperty("bank",{}).toString().trim();
+                const auto values=entry.getProperty("values",{});
+                const auto* controls=values.getArray();
+                if (name.isEmpty() || name.length()>80 || bank.isEmpty() || bank.length()>60 ||
+                    names.contains(name,true) || !controls || controls->size()!=bgp::SynthPatch::size) break;
+                StringArray tags;
+                const auto tagList=entry.getProperty("tags",{});
+                if (const auto* items=tagList.getArray())
+                    for (const auto& tag : *items) tags.add(tag.toString());
+                FactoryPatch patch{name,bank,tags.joinIntoString(" "),{}};
+                patch.patch.enabled=true;
+                bool valid=true;
+                for (int i=0;i<bgp::SynthPatch::size;++i) {
+                    const auto& control=controls->getReference(i);
+                    const int value=int(control);
+                    if (!control.isInt() || value<bgp::SynthPatch::minimum[size_t(i)] ||
+                        value>bgp::SynthPatch::maximum[size_t(i)]) { valid=false; break; }
+                    patch.patch.values[size_t(i)]=value;
+                }
+                if (!valid) break;
+                names.add(name);
+                banks.addIfNotAlreadyThere(bank);
+                patches.push_back(patch);
+            }
+        }
+        if (patches.size()!=1100) {
+            if (install) status.setText("Invalid HITMAKER factory synth bank",dontSendNotification);
+            return;
+        }
+        if (install) {
+            const auto target=factoryBankFile();
+            if (target.getParentDirectory().createDirectory().failed() || !target.replaceWithText(text)) {
+                status.setText("Could not install the factory synth bank",dontSendNotification);
+                return;
+            }
+        }
+        factoryPatches=std::move(patches);
+        synthCategory.clear(dontSendNotification);
+        synthCategory.addItem("All preset banks",1);
+        for (size_t i=0;i<bgp::synthCategoryNames.size();++i)
+            synthCategory.addItem(bgp::synthCategoryNames[i],int(i)+2);
+        factoryBanks=std::move(banks);
+        for (int i=0;i<factoryBanks.size();++i)
+            synthCategory.addItem("Expansion / "+factoryBanks[i],i+int(bgp::synthCategoryNames.size())+2);
+        selectedFactory=-1;
+        synthCategory.setSelectedId(1,dontSendNotification);
+        if (install) {
+            updatePresets();
+            status.setText("Installed 1,100 factory synth presets",dontSendNotification);
+        }
+    }
+
+    void selectBrowserPreset(int index) {
+        if (index<builtInPresets) { changeSynth(index); return; }
+        const auto& preset=factoryPatches[size_t(index-builtInPresets)];
+        if (selectedFactory==index && studio.settings.synthPatch.enabled &&
+            studio.settings.synthPatch.values==preset.patch.values) return;
+        checkpoint();
+        selectedFactory=index;
+        studio.settings.promptPatch={};
+        studio.settings.synthVariation=0;
+        studio.settings.synthPatch=preset.patch;
+        synthDesigner.sync(studio.settings.synthPatch);
+        studio.publish(false);
+        synthPatch.setSelectedId(0,dontSendNotification);
+        showPromptPatch();
+        status.setText(preset.name+" / "+preset.bank,dontSendNotification);
+    }
     bool updatingBrowser=false;
     ListBox genreBrowser;
     bgp::StudioLook look;
@@ -2536,6 +2643,7 @@ private:
         browserLibrary.setVisible(!synthBrowser && !studio.isDemo());
         synthCategory.setVisible(synthBrowser);
         auditionPreset.setVisible(synthBrowser);
+        installSynthBank.setVisible(synthBrowser && !studio.isDemo());
         search.setTextToShowWhenEmpty(synthBrowser ? "Search presets..." : "Search sounds...",Colour(0xffada6a0));
         if (synthBrowser) {
             synthBrowserRows.clear();
@@ -2547,6 +2655,14 @@ private:
                     (String(bgp::synthPresetNames[size_t(i)]).containsIgnoreCase(filter) ||
                      String(bgp::synthCategoryNames[size_t(category)]).containsIgnoreCase(filter)))
                     synthBrowserRows.push_back(i);
+            }
+            const int expansion=bank-int(bgp::synthCategoryNames.size());
+            for (size_t i=0;i<factoryPatches.size();++i) {
+                const auto& preset=factoryPatches[i];
+                if ((bank<0 || (isPositiveAndBelow(expansion,factoryBanks.size()) && preset.bank==factoryBanks[expansion])) &&
+                    (preset.name.containsIgnoreCase(filter) || preset.bank.containsIgnoreCase(filter) ||
+                     preset.tags.containsIgnoreCase(filter)))
+                    synthBrowserRows.push_back(builtInPresets+int(i));
             }
         }
         refreshBrowserSelection(true);
@@ -2567,7 +2683,11 @@ private:
             genreBrowser.updateContent();
         }
         if (isSynthWorkspace()) {
-            const auto found=std::find(synthBrowserRows.begin(),synthBrowserRows.end(),studio.settings.synthSound);
+            if (selectedFactory>=builtInPresets &&
+                (!studio.settings.synthPatch.enabled ||
+                 studio.settings.synthPatch.values!=factoryPatches[size_t(selectedFactory-builtInPresets)].patch.values))
+                selectedFactory=-1;
+            const auto found=std::find(synthBrowserRows.begin(),synthBrowserRows.end(),selectedFactory>=0 ? selectedFactory : studio.settings.synthSound);
             if (found==synthBrowserRows.end()) genreBrowser.deselectAllRows();
             else genreBrowser.selectRow(int(found-synthBrowserRows.begin()));
         } else {
@@ -2616,6 +2736,7 @@ private:
     }
 
     void changeSynth(int patch) {
+        selectedFactory=-1;
         if (!isPositiveAndBelow(patch,int(bgp::synthPresetNames.size())) || (patch==studio.settings.synthSound && studio.settings.synthVariation==0 && !studio.settings.synthPatch.enabled && !studio.settings.promptPatch.active())) return;
         checkpoint();
         studio.settings.synthSound=patch;

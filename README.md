@@ -125,3 +125,9 @@ Open **FX Generator** in Studio or launch the HITMAKER Pedalboard plugin. **Gene
 The updated desktop installer includes Studio and standalone apps for all twelve suite plugins. On Windows, launch them from the desktop or Start menu. On macOS, use Applications or the desktop shortcuts created for the signed-in user when the Desktop folder is available. Standalone MIDI generators can audition their patterns through built-in sounds and export MIDI.
 
 In **Synthesizer**, choose a preset bank in the left browser, search within it, and use **Preview Preset** to hear the current sound without a MIDI controller. Switch to **Designer** or **FX Rack** to edit it.
+
+### Factory Synthesis expansion
+
+[Download the 1,100-patch Factory Synthesis bank](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/assets/synth/HITMAKER-Factory-Synthesis.json). In a compatible HITMAKER build, open **Synthesizer → Install Bank** and choose the JSON file. Choose an **Expansion** category in the left browser and use **Preview Preset** to audition sounds. Search terms include **Stab** and **String/Orchestra**.
+
+The bank contains original three-oscillator patches. Keys, brass and plucked instrument tones are synthesized. The motion bank uses per-note LFOs, and HITMAKER's separate Arp generator produces arpeggiated MIDI. This patch bank is separate from the sampled instrument library.

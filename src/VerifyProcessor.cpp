@@ -789,7 +789,8 @@ int main() {
         if (auto* button=dynamic_cast<juce::TextButton*>(child); button &&
             button->getButtonText()=="Generate from sample" && button->isVisible()) return 194;
     auto* presets = browserByName("Synth preset browser");
-    if (!presets || presets->getModel()->getNumRows()!=int(bgp::synthPresetNames.size())) return 167;
+    const bool verifyFactoryBank=juce::SystemStats::getEnvironmentVariable("BGP_VERIFY_SYNTH_BANK",{})=="1";
+    if (!presets || presets->getListBoxModel()->getNumRows()!=int(bgp::synthPresetNames.size())+(verifyFactoryBank ? 1100 : 0)) return 167;
     presets->selectRow(7);
     plugin->getStateInformation(state);
     patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
@@ -809,6 +810,17 @@ int main() {
     juce::MidiBuffer presetPreviewMidi;
     plugin->processBlock(presetPreviewAudio,presetPreviewMidi);
     if (presetPreviewAudio.getMagnitude(0,256)<=0.00001f) return 250;
+    if (verifyFactoryBank) {
+        bankFilter->setSelectedId(int(bgp::synthCategoryNames.size())+2,juce::sendNotificationSync);
+        if (presets->getListBoxModel()->getNumRows()!=100) return 251;
+        presets->selectRow(0);
+        plugin->getStateInformation(state);
+        const auto installedPatch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+        if (!installedPatch || !installedPatch->getBoolAttribute("customSynthEnabled") ||
+            !click("Preview Preset")) return 252;
+        plugin->processBlock(presetPreviewAudio,presetPreviewMidi);
+        if (presetPreviewAudio.getMagnitude(0,256)<=0.00001f) return 253;
+    }
     if (!click("HOME") || !browserByName("Genre browser") ||
         browserByName("Genre browser")->getModel()->getNumRows()!=int(bgp::genreNames.size())) return 169;
     bgp::GranularTexture texture;
