@@ -616,6 +616,7 @@ public:
         xml.setAttribute("pitchMotionattackMs",saved.pitchMotion.attackMs);
         xml.setAttribute("pitchMotionsustain",saved.pitchMotion.sustain);
         xml.setAttribute("pitchMotionreleaseMs",saved.pitchMotion.releaseMs);
+        xml.setAttribute("pitchMotionHoldCents",saved.pitchMotion.holdCents);
         xml.setAttribute("pitchMotionrange",saved.pitchMotion.range);
         xml.setAttribute("genre", saved.genre);
         xml.setAttribute("muted", int(saved.muted));
@@ -728,6 +729,8 @@ public:
         restored.pitchMotion.attackMs=jlimit(1,1000,xml->getIntAttribute("pitchMotionattackMs",restored.pitchMotion.attackMs));
         restored.pitchMotion.sustain=jlimit(0,100,xml->getIntAttribute("pitchMotionsustain",restored.pitchMotion.sustain));
         restored.pitchMotion.releaseMs=jlimit(1,2000,xml->getIntAttribute("pitchMotionreleaseMs",restored.pitchMotion.releaseMs));
+        restored.pitchMotion.holdCents=jlimit(0,bgp::PitchMotion::maxHoldCents,
+            xml->getIntAttribute("pitchMotionHoldCents",restored.pitchMotion.holdCents));
         restored.pitchMotion.range=jlimit(0,24,xml->getIntAttribute("pitchMotionrange",restored.pitchMotion.range));
         restored.genre = xml->getIntAttribute("genre", 0);
         restored.muted = unsigned(xml->getIntAttribute("muted", 0));
@@ -1472,7 +1475,7 @@ public:
             pitchLabels[i].setJustificationType(Justification::centred);
             slider.setName(spec.name);
             slider.setRange(spec.min,spec.max,1);
-            const char* units[]{" ms"," Hz"," ms","%"," ms"," st"};
+            const char* units[]{" ms"," Hz"," ms","%"," ms"," ct"," st"};
             slider.setTextValueSuffix(units[i]);
             slider.setSliderStyle(Slider::LinearHorizontal);
             slider.setTextBoxStyle(Slider::TextBoxRight,false,52,22);
@@ -2243,8 +2246,8 @@ public:
         put(playAll,595,327,410,102);
         put(portamento,242,507,114,28);
         for (size_t i=0;i<pitchControls.size();++i) {
-            put(pitchLabels[i],361+int(i)*107,492,104,17);
-            put(pitchControls[i],361+int(i)*107,509,104,26);
+            put(pitchLabels[i],361+int(i)*93,492,90,17);
+            put(pitchControls[i],361+int(i)*93,509,90,26);
         }
         put(synthPatch,1016,506,172,32); put(synthRegen,1195,506,180,32);
         put(genreSynthPreset,1016,433,155,24);
@@ -2413,13 +2416,14 @@ private:
     Slider strumTime;
     TextButton portamento{"Portamento"};
     struct PitchSpec { const char* name; int min,max; int bgp::PitchMotion::* field; };
-    static constexpr std::array<PitchSpec,6> pitchSpecs{{
+    static constexpr std::array<PitchSpec,7> pitchSpecs{{
         {"Glide",1,2000,&bgp::PitchMotion::glideMs},
         {"S&H Rate",1,40,&bgp::PitchMotion::holdRate},
         {"Attack",1,1000,&bgp::PitchMotion::attackMs},
         {"Sustain",0,100,&bgp::PitchMotion::sustain},
         {"Release",1,2000,&bgp::PitchMotion::releaseMs},
-        {"Range",0,24,&bgp::PitchMotion::range},
+        {"S&H Range",0,bgp::PitchMotion::maxHoldCents,&bgp::PitchMotion::holdCents},
+        {"Env Range",0,24,&bgp::PitchMotion::range},
     }};
     std::array<Slider,pitchSpecs.size()> pitchControls;
     std::array<Label,pitchSpecs.size()> pitchLabels;

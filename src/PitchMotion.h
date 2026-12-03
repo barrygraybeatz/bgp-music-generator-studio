@@ -6,8 +6,9 @@
 
 namespace bgp {
 struct PitchMotion {
+    static constexpr int maxHoldCents=100;
     bool enabled=false;
-    int glideMs=150, holdRate=12, attackMs=30, sustain=75, releaseMs=180, range=4;
+    int glideMs=150, holdRate=12, attackMs=30, sustain=75, releaseMs=180, holdCents=maxHoldCents, range=4;
 
     static double randomBipolar(uint32_t random) {
         random=(random^(random>>16))*0x85ebca6bu;
@@ -32,7 +33,7 @@ struct PitchMotion {
         const auto progress=age/glide;
         const auto held=randomBipolar(seed+(uint32_t(age*holdRate)+1u)*0x9e3779b9u);
         const auto fade=std::min(1.0,(1-progress)*8);
-        return (from-pitch)*(1-progress)+held*range*level*fade;
+        return (from-pitch)*(1-progress)+held*(std::clamp(holdCents,0,maxHoldCents)/100.0)*level*fade;
     }
 };
 }

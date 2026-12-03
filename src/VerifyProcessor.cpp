@@ -1147,7 +1147,16 @@ int main() {
         }
         return result;
     };
-    const bgp::PitchMotion motion;
+    bgp::PitchMotion motion;
+    for (const int cents : {0,35,100,150}) {
+        motion.holdCents=cents;
+        for (uint32_t seed=1;seed<=64;++seed)
+            for (int ms=0;ms<motion.glideMs;++ms) {
+                const auto modulation=motion.offset(60,60,seed,ms*.001,0);
+                if (std::abs(modulation)>std::min(cents,100)/100.0) return 247;
+            }
+    }
+    motion.holdCents=100;
     if (motion.offset(67,60,1,0,0)!=-7 ||
         motion.offset(60,60,1,.08,0)==motion.offset(67,67,2,.08,0) ||
         std::abs(motion.offset(67,60,1,.15,0))>1e-8 ||

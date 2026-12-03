@@ -104,7 +104,7 @@ To share BPM, key, scale and chords, choose the same **Link** letter in both plu
 
 ## Synthesizer pitch motion
 
-Open **Synthesizer → Designer** and turn on **Portamento**. Play a note, then play another pitch to hear it glide from the previous note. Each note draws its own stepped random values during the glide at the **S&H Rate**. **Attack**, **Sustain**, and **Release** shape that modulation. After the glide, a second envelope sweeps toward a new random target for that note and returns to its played pitch. **Range** bounds the random shifts above and below the glide or played pitch, in semitones. New notes use the current settings.
+Open **Synthesizer → Designer** and turn on **Portamento**. Play a note, then play another pitch to hear it glide from the previous note. Each note draws its own stepped random values during the glide at the **S&H Rate**. **Attack**, **Sustain**, and **Release** shape that modulation. After the glide, a second envelope sweeps toward a new random target for that note and returns to its played pitch. **S&H Range** sets the random pitch depth during the glide from 0 to 100 cents. At 100 cents, each note can shift up or down by one semitone around its glide. **Env Range** separately sets the second envelope’s depth in semitones. New notes use the current settings.
 
 ## Urban drum auditions
 
