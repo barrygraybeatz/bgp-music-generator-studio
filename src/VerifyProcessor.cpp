@@ -10,6 +10,7 @@
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name);
+juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name);
 
 int main() {
     juce::ScopedJuceInitialiser_GUI init;
@@ -785,9 +786,26 @@ int main() {
         || midiTab.getY()!=typeBeatTab.getY() || synthTab.getY()!=pedalsTab.getY() || pedalsTab.getY()!=chopsTab.getY()
         || synthTab.getY()-midiTab.getBottom()>4 || synthTab.getX()>=pedalsTab.getX()) return 193;
     if (!click("SYNTH")) return 166;
-    for (auto* child : editor->getChildren())
-        if (auto* button=dynamic_cast<juce::TextButton*>(child); button &&
-            button->getButtonText()=="Generate from sample" && button->isVisible()) return 194;
+    bool saveSynthPresetVisible=false;
+    for (auto* child : editor->getChildren()) {
+        auto* button=dynamic_cast<juce::TextButton*>(child);
+        if (!button || !button->isVisible()) continue;
+        const auto label=button->getButtonText();
+        if (label=="Generate from sample" || label=="DRAG MIDI" || label=="DRAG AUDIO"
+            || label=="EXPORT MIDI" || label=="EXPORT WAV") return 194;
+        if (label=="Save New Unique Preset" && button->getY()>editor->getHeight()*.88)
+            saveSynthPresetVisible=true;
+    }
+    if (!saveSynthPresetVisible) return 194;
+    if (const auto path=juce::SystemStats::getEnvironmentVariable("BGP_SYNTH_PREVIEW",{}); path.isNotEmpty()) {
+        juce::File file(path);
+        file.deleteFile();
+        auto stream=file.createOutputStream();
+        const auto synth=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"HITMAKER Synthesizer"));
+        const auto synthEditor=std::unique_ptr<juce::AudioProcessorEditor>(synth->createEditor());
+        if (!stream || !synthEditor || !juce::PNGImageFormat().writeImageToStream(
+            synthEditor->createComponentSnapshot(synthEditor->getLocalBounds()),*stream)) return 194;
+    }
     auto* presets = browserByName("Synth preset browser");
     const auto factoryBank=juce::SystemStats::getEnvironmentVariable("BGP_VERIFY_SYNTH_BANK",{});
     const int expectedFactoryPresets=factoryBank=="1" ? 1100 : factoryBank.getIntValue();

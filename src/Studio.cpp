@@ -1944,6 +1944,9 @@ public:
             studio.stopAudition(playbackScope());
             studio.hostSync.store(enabled);
         };
+        addChildComponent(saveSynthPreset);
+        saveSynthPreset.setTooltip("Save the current synth sound as a named preset.");
+        saveSynthPreset.onClick=[this] { chooseSynthPreset(false); };
         addAndMakeVisible(dragMidi);
         addAndMakeVisible(dragAudio);
         dragMidi.setTooltip("Hold and drag the current pattern to your DAW, or click to save MIDI.");
@@ -2345,6 +2348,7 @@ public:
             put(theoryKeys[size_t(pitch)],263+pitch*106,615,100,100);
         put(sampleDrop,21,906,345,36); put(sampleTempo,375,904,177,38);
         put(sampleTarget,562,906,166,36); put(sampleGenerate,737,906,210,36);
+        put(saveSynthPreset,650,906,300,36);
         put(dragMidi,960,906,175,36); put(dragAudio,1145,906,185,36);
         put(status,820,956,550,29);
         put(linkGroup,1000,251,125,31);
@@ -2886,10 +2890,16 @@ private:
             regenerate.setButtonText("REGEN ARP");
             variation.setVisible(false);
         }
-        wave.setVisible(!studio.producesMidi() && !studio.isDemo());
-        dragAudio.setVisible(!studio.producesMidi() && !studio.isDemo());
-        dragMidi.setVisible(tab!=19 && tab!=granularTab && !studio.isDemo());
-        midi.setVisible(tab!=19 && tab!=granularTab && !studio.isDemo());
+        const bool synthWorkspace=isSynthWorkspace();
+        const bool canExportAudio=!synthWorkspace && !studio.producesMidi() && !studio.isDemo();
+        const bool canExportMidi=!synthWorkspace && tab!=19 && tab!=granularTab && !studio.isDemo();
+        wave.setVisible(canExportAudio);
+        dragAudio.setVisible(canExportAudio);
+        dragMidi.setVisible(canExportMidi);
+        midi.setVisible(canExportMidi);
+        saveSynthPreset.setVisible(synthWorkspace);
+        save.setVisible(!synthWorkspace);
+        load.setButtonText(synthWorkspace ? "Load Preset" : "Load");
         if (tab == 13) {
             generate.setButtonText("MIX THAT HIT");
             generate.setTooltip("Mixer workspace");
@@ -3729,7 +3739,64 @@ private:
             status.setText("Drag unavailable in this host. Click the bar to save a file.",dontSendNotification);
     }
 
+    static bool isSynthPresetAttribute(const String& key) {
+        return key=="synthSound" || key=="synthVariation" || key=="synthEffects"
+            || key=="synthDrive" || key=="synthTone" || key=="polyRandom"
+            || key=="strumDirection" || key=="strumMs" || key.startsWith("prompt")
+            || key.startsWith("customSynth") || key.startsWith("synthFx")
+            || key.startsWith("pitchMotion");
+    }
+
+    void chooseSynthPreset(bool reading) {
+        const String extension=".hitmakersynth";
+        chooser=std::make_unique<FileChooser>(reading ? "Load Synth Preset" : saveSynthPreset.getButtonText(),
+            reading ? File{} : File::getSpecialLocation(File::userDocumentsDirectory).getNonexistentChildFile("HITMAKER Preset",extension),
+            "*"+extension);
+        const Component::SafePointer<Editor> safe(this);
+        chooser->launchAsync(FileBrowserComponent::canSelectFiles | (reading ? FileBrowserComponent::openMode
+            : FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting),
+            [safe,reading,extension](const FileChooser& browser) {
+                auto file=browser.getResult();
+                if (!safe || file==File{}) return;
+                MemoryBlock data;
+                safe->studio.getStateInformation(data);
+                auto project=AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()));
+                if (!project) return;
+                bool success=false;
+                if (reading) {
+                    const auto preset=file.getSize()<=65536 ? XmlDocument::parse(file) : nullptr;
+                    if (preset && preset->hasTagName("HitmakerSynthPreset") && preset->hasAttribute("synthSound")) {
+                        for (int i=0;i<preset->getNumAttributes();++i) {
+                            const auto key=preset->getAttributeName(i);
+                            if (isSynthPresetAttribute(key)) project->setAttribute(key,preset->getAttributeValue(i));
+                        }
+                        AudioProcessor::copyXmlToBinary(*project,data);
+                        success=safe->studio.restore(data.getData(),int(data.getSize()));
+                        if (success) {
+                            safe->history.clear();
+                            safe->future.clear();
+                            safe->syncSettings();
+                        }
+                    }
+                } else {
+                    XmlElement preset("HitmakerSynthPreset");
+                    for (int i=0;i<project->getNumAttributes();++i) {
+                        const auto key=project->getAttributeName(i);
+                        if (isSynthPresetAttribute(key)) preset.setAttribute(key,project->getAttributeValue(i));
+                    }
+                    if (!file.hasFileExtension(extension)) file=file.withFileExtension(extension);
+                    success=file.replaceWithText(preset.toString());
+                }
+                safe->status.setText(success ? (reading ? "Synth preset loaded" : "Synth preset saved")
+                                             : "Synth preset operation failed",dontSendNotification);
+            });
+    }
+
     void selectFile(TextButton* button) {
+        if (button==&load && isSynthWorkspace()) {
+            chooseSynthPreset(true);
+            return;
+        }
         const bool reading = button == &load;
         const String suffix = button == &midi ? ".mid" : button == &wave ? ".wav" : ".bgp";
         chooser = std::make_unique<FileChooser>(button->getButtonText(), File{}, "*" + suffix);
@@ -3830,6 +3897,7 @@ private:
     TextButton play{"Play"}, stop{"Stop"}, save{"Save"},
                load{"Load"}, wave{"EXPORT WAV"}, undo{"Undo"}, redo{"Redo"};
     TextButton midi{"EXPORT MIDI"};
+    TextButton saveSynthPreset{"Save New Unique Preset"};
     ExportDragButton dragMidi{"DRAG MIDI"},dragAudio{"DRAG AUDIO"};
     ToggleButton loop{"Loop"}, hostSync{"Host Sync"};
     TextButton basslineTab{"BASSLINE"},eightOhEightTab{"808"};

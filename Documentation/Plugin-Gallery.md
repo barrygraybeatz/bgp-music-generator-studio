@@ -1,6 +1,6 @@
 # HITMAKER Plugin Gallery
 
-Screenshots of all 9 plugins. The Chords and Synthesizer images show the current source build with strumming controls. Synthesizer also shows a Tape and Grain preset.
+Screenshots of all 9 plugins. The Chords and Synthesizer images show the current source build with strumming controls. The Synthesizer screenshot shows its dedicated preset save control.
 
 ![All 9 HITMAKER plugins](images/suite/suite-overview-9.jpg)
 
