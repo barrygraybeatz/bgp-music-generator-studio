@@ -202,3 +202,8 @@ For a strummed chord, choose Strum Low to High or Strum High to Low,
 set the spacing, then generate. The MIDI export keeps the staggered
 note starts. In Synthesizer, turn on strum to spread simultaneous
 incoming MIDI notes in the chosen direction. Strum is off by default.
+
+Synthesizer pitch motion
+Open Synthesizer, select Designer, and enable Portamento. S&H Range sets
+the independent random pitch movement of each note during glide from
+0 to 100 cents. Env Range controls the second envelope after the glide.

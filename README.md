@@ -5,15 +5,17 @@ A suite of DAW plugins for generating and editing music, plus standalone Studio 
 ## Download the latest verified desktop bundle
 
 <!-- suite-qa-download -->
-[Download the complete Windows and macOS QA bundle](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-qa-desktop-9f8fc93/HITMAKER-QA-Complete-Download.zip)
+[Download the complete Windows and macOS QA bundle](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-qa-desktop-721c0bb/HITMAKER-QA-Complete-Download.zip)
 
 <!-- suite-qa-release -->
-[Release details and SHA-256 checksum](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-qa-desktop-9f8fc93)
+[Release details and SHA-256 checksum](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-qa-desktop-721c0bb)
 
 <!-- suite-qa-factory -->
-[Download the updated factory drum library](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/6fc63b2392c0dbfb78fb09e41f94e118b1be7b4a/BGP_Factory_Sound_Library_v1.0.zip)
+[Download the updated factory drum library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-qa-desktop-721c0bb/BGP_Factory_Sound_Library_v1.0.zip)
 
 The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, both standalone apps, 200 factory drum kits, and the installation guide. The desktop installers are unsigned QA builds. Commercial signing, notarization, and hands-on DAW verification are pending.
+
+The new polyphonic Portamento controls are in the source and awaiting the next desktop bundle.
 
 ## Free demo
 
@@ -33,7 +35,9 @@ Try melody generation by genre, key, and scale. Edit notes in the piano roll, pr
 
 ### Genre sounds and reference workflow
 
-Choose from 200 synthesized drum kits across 40 genres, with 16 sounds per kit. Bassline 808 and Synthesizer share 80 genre-specific low-end presets. In Studio, drop a WAV, AIFF or MIDI reference at the bottom to generate a melody, bassline, drum pattern or percussion part. The bottom **Drag MIDI** and **Drag Audio** bars export the available formats for each workspace.
+[Electronic drum library](media/libraries/HITMAKER-Electronic-Drums.zip) · [Live acoustic drum library](media/libraries/HITMAKER-Live-Drums.zip) · [Install instructions and credits](Documentation/Recorded-Drum-Libraries.md)
+
+Choose from 200 factory drum kits across 40 genres, with 16 sounds per kit. Bassline 808 and Synthesizer share 80 genre-specific low-end presets. In Studio, drop a WAV, AIFF or MIDI reference at the bottom to generate a melody, bassline, drum pattern or percussion part. The bottom **Drag MIDI** and **Drag Audio** bars export the available formats for each workspace.
 
 ## Sound banks and audio demos
 

@@ -9,7 +9,7 @@
 | Hip-Hop | 94 | [Play Kit 2 - West Coast](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-hip-hop) | Pocket · West Coast · East Coast · Down South · Underground |
 | Trap | 145 | [Play Kit 5 - Hard Trap](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-trap) | Deep Trap · Urban Trap · Trap Dubstep · Cloud Trap · Hard Trap |
 | Boom Bap | 88 | [Play Kit 3 - Warm Tape](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-boom-bap) | Signature · Dry Attack · Warm Tape · Bright Snap · Deep Room |
-| Drill | 144 | [Play the new audition with recorded strings and sliding 808s](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-drill) | Brooklyn Night · Concrete Snap · Cold Room · Subway Pressure · Midnight Pocket |
+| Drill | 144 | [Play the drums-only NY Drill audition](../media/auditions/NY-Drill-144-Drums-Only.mp3) | Brooklyn Night · Concrete Snap · Cold Room · Subway Pressure · Midnight Pocket |
 | R&B | 76 | [Play Kit 5 - Deep Room](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-r-b) | Signature · Dry Attack · Warm Tape · Bright Snap · Deep Room |
 | Neo Soul | 82 | [Play Kit 3 - Warm Tape](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-neo-soul) | Signature · Dry Attack · Warm Tape · Bright Snap · Deep Room |
 | Soul | 104 | [Play Kit 3 - Warm Tape](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-soul) | Signature · Dry Attack · Warm Tape · Bright Snap · Deep Room |
@@ -46,3 +46,5 @@
 | Folk | 84 | [Play Kit 5 - Deep Room](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-folk) | Signature · Dry Attack · Warm Tape · Bright Snap · Deep Room |
 | Classical | 94 | [Play Kit 5 - Deep Room](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-classical) | Signature · Dry Attack · Warm Tape · Bright Snap · Deep Room |
 | Cinematic | 96 | [Play Kit 5 - Deep Room](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#drums-cinematic) | Signature · Dry Attack · Warm Tape · Bright Snap · Deep Room |
+
+[Trap at 130 BPM](../media/auditions/Trap-130.mp3) · [Old-school Boom Bap at 92 BPM](../media/auditions/Boom-Bap-92.mp3) · [Electronic and live drum library downloads](Recorded-Drum-Libraries.md)
