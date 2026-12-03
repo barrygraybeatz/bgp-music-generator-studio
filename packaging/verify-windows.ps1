@@ -53,9 +53,6 @@ Assert-SameFile 'build/HitmakerPedalboard_artefacts/Release/Standalone/HITMAKER 
 $modules = @{
     Midi = 'MIDI Generator'
     Melody = 'Melody Generator'
-    Hybrid = 'Hybrid Generator'
-    Flex = 'Flex Generator'
-    TypeBeat = 'Type Beat Generator'
     Chords = 'Chords'
     Arp = 'Arp'
     Bass = 'Bassline 808'

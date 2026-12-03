@@ -6,7 +6,7 @@ user="$(stat -f %Su /dev/console)"
 home="$(dscl . -read "/Users/$user" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //')"
 [[ "$home" == /* ]] || exit 0
 for name in 'BGP_Music_Generator_Studio' 'HITMAKER Pedalboard' 'HITMAKER MIDI Generator' 'HITMAKER Melody Generator' \
-    'HITMAKER Hybrid Generator' 'HITMAKER Flex Generator' 'HITMAKER Type Beat Generator' 'HITMAKER Chords' \
+    'HITMAKER Chords' \
     'HITMAKER Arp' 'HITMAKER Bassline 808' 'HITMAKER Drum Machine' 'HITMAKER Sampler' 'HITMAKER Synthesizer'; do
   app="/Applications/$name.app"
   [[ -d "$app" ]] || continue

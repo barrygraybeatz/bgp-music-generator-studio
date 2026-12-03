@@ -47,7 +47,7 @@ public:
         if (workspace==1) settings.mask=bgp::roleBit(bgp::chords);
         if (workspace==melodyWorkspace || isDemo()) settings.mask=bgp::roleBit(bgp::melody);
         if (workspace==3) settings.mask=hybridRoles;
-        if (workspace==4 || workspace==5) settings.mask=bgp::midiRoles;
+        if (workspace==2 || workspace==4 || workspace==5) settings.mask=bgp::midiRoles;
         if (workspace==6) { settings.mask=bgp::roleBit(bgp::bass); settings.bassVoicing=bgp::automaticGenreBass; }
         if (workspace==8) settings.mask=bgp::roleBit(bgp::drums);
         if (workspace==11) settings.mask=bgp::roleBit(bgp::melody);
@@ -2274,7 +2274,7 @@ public:
                 int x=243;
                 for (int tab : tabs) { put(nav[size_t(tab)],x,251,170,31); x+=180; }
             };
-            if (studio.workspace==2) putTabs({11,3,4,5});
+            if (studio.workspace==Studio::melodyWorkspace) putTabs({2,3,4,5});
             else if (studio.workspace==8) putTabs({8,9,10,12});
             else if (studio.workspace==6) {
                 put(basslineTab,243,251,170,31);
@@ -2732,8 +2732,8 @@ private:
     unsigned scopeForTab() const {
         if (studio.producesMidi() && (activeTab==4 || activeTab==5))
             return activeTab==4 ? studio.settings.flexMask & bgp::midiRoles : bgp::midiRoles;
-        if (studio.workspace==Studio::melodyWorkspace || studio.isDemo()) return bgp::roleBit(bgp::melody);
-        if (studio.workspace==3) return Studio::hybridRoles;
+        if ((studio.workspace==Studio::melodyWorkspace && activeTab==2) || studio.isDemo()) return bgp::roleBit(bgp::melody);
+        if (studio.workspace==3 || (studio.workspace==Studio::melodyWorkspace && activeTab==3)) return Studio::hybridRoles;
         if (studio.workspace==1) return bgp::roleBit(bgp::chords);
         if (studio.workspace==6) return bgp::roleBit(bgp::bass);
         if (studio.workspace==11) return bgp::roleBit(bgp::melody);
@@ -2802,7 +2802,7 @@ private:
 
     void selectTab(int tab,bool stopOnChange=true) {
         if (studio.workspace>=0 && tab!=studio.initialTab() &&
-            !(studio.workspace==2 && (tab==11 || tab==3 || tab==4 || tab==5)) &&
+            !(studio.workspace==Studio::melodyWorkspace && (tab==3 || tab==4 || tab==5)) &&
             !(studio.workspace==8 && (tab==9 || tab==10 || tab==12)) &&
             !(studio.workspace==17 && tab==soundPromptTab)) return;
         if (tab==18) {
@@ -2824,7 +2824,8 @@ private:
             nav[size_t(i)].setColour(TextButton::buttonColourId,Colour(i==(tab==soundPromptTab ? 17 : activeTab) ? 0xff790c09 : 0xff171717));
             if (studio.workspace>=0)
                 nav[size_t(i)].setVisible((i==studio.initialTab() && studio.workspace!=2 && studio.workspace!=6) ||
-                    (studio.workspace==2 && (i==11 || i==3 || i==4 || i==5)) ||
+                    (studio.workspace==2 && i==11) ||
+                    (studio.workspace==Studio::melodyWorkspace && (i==3 || i==4 || i==5)) ||
                     (studio.workspace==8 && (i==9 || i==10 || i==12)));
         }
         const int modes[]={1,2,3,4,0,0,5,1,6,6,7,1,0,0,0,0,0,0,0,0,0,0,0};
@@ -2878,8 +2879,8 @@ private:
             midiGenerator.setVisible(studio.workspace!=11 && studio.workspace!=2);
         }
         if (studio.workspace==1 && tab==1) generate.setButtonText("GENERATE CHORDS");
-        if (studio.workspace==Studio::melodyWorkspace || studio.isDemo()) generate.setButtonText("GENERATE MELODY");
-        if (studio.workspace==3) generate.setButtonText("GENERATE HYBRID");
+        if ((studio.workspace==Studio::melodyWorkspace && tab==2) || studio.isDemo()) generate.setButtonText("GENERATE MELODY");
+        if (studio.workspace==3 || (studio.workspace==Studio::melodyWorkspace && tab==3)) generate.setButtonText("GENERATE HYBRID");
         if (studio.workspace==6) syncBassTab();
         if (studio.workspace==11) {
             regenerate.setButtonText("REGEN ARP");
@@ -2933,7 +2934,7 @@ private:
         const unsigned masks[]{bgp::midiRoles,1,2,7,8,16,32};
         if (activeTab==4) return studio.producesMidi() ? studio.settings.flexMask & bgp::midiRoles : studio.settings.flexMask;
         const auto scope=scopeForTab();
-        return scope==bgp::midiRoles ? masks[jlimit(0,6,mode.getSelectedId()-1)] : scope;
+        return scope==bgp::midiRoles && activeTab!=5 ? masks[jlimit(0,6,mode.getSelectedId()-1)] : scope;
     }
     void updateFlex() {
         const auto mask=studio.settings.flexMask;

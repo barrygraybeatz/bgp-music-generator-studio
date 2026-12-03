@@ -1,12 +1,12 @@
 HITMAKER MUSIC GENERATOR SUITE
 
 The suite installer adds separate DAW plugins for MIDI Generator,
-Melody Generator, Hybrid Generator, Flex Generator, Type Beat Generator,
+Melody Generator,
 Chords, Arp, Bassline 808, Drum Machine, Sampler, Synthesizer and
 Pedalboard (Effect Generator). Existing Studio projects can still open
 using the original Studio plugin ID.
 
-MIDI Generator, Melody, Hybrid, Flex, Type Beat, and Chords send MIDI
+MIDI Generator, Melody, and Chords send MIDI
 and produce no audio. Set up
 your DAW's MIDI routing from a generator to HITMAKER Synthesizer. In FL
 Studio, match the generator's MIDI output port to the synth's MIDI input
@@ -14,8 +14,9 @@ port in the plugin wrappers. Arp, Bassline 808, Drum Machine, Sampler and
 Synthesizer play audio. Insert Pedalboard on an audio mixer track.
 
 Open Melody Generator and click Generate Melody for the melody lane.
-Hybrid generates chords, melody and counter-melody. Flex generates
-the MIDI lanes you select. Type Beat blends two style presets. Use
+In Melody Generator, select Hybrid, Flex, or Type Beat. Hybrid generates
+chords, melody and counter-melody. Flex generates the selected MIDI lanes.
+Type Beat blends two style presets. Use
 Drag MIDI or Export MIDI to bring the pattern into your project.
 
 To share the key, scale, genre, BPM, pattern length and chords, choose

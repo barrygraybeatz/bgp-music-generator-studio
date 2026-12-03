@@ -22,9 +22,6 @@ Source: "..\build\HitmakerPedalboard_artefacts\Release\VST3\HITMAKER Pedalboard.
 
 Source: "..\build\HitmakerMidi_artefacts\Release\VST3\HITMAKER MIDI Generator.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER MIDI Generator.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build\HitmakerMelody_artefacts\Release\VST3\HITMAKER Melody Generator.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Melody Generator.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\build\HitmakerHybrid_artefacts\Release\VST3\HITMAKER Hybrid Generator.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Hybrid Generator.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\build\HitmakerFlex_artefacts\Release\VST3\HITMAKER Flex Generator.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Flex Generator.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\build\HitmakerTypeBeat_artefacts\Release\VST3\HITMAKER Type Beat Generator.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Type Beat Generator.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build\HitmakerChords_artefacts\Release\VST3\HITMAKER Chords.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Chords.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build\HitmakerArp_artefacts\Release\VST3\HITMAKER Arp.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Arp.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build\HitmakerBass_artefacts\Release\VST3\HITMAKER Bassline 808.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Bassline 808.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -34,9 +31,6 @@ Source: "..\build\HitmakerSynth_artefacts\Release\VST3\HITMAKER Synthesizer.vst3
 
 Source: "..\build\HitmakerMidi_artefacts\Release\Standalone\HITMAKER MIDI Generator.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\HitmakerMelody_artefacts\Release\Standalone\HITMAKER Melody Generator.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\build\HitmakerHybrid_artefacts\Release\Standalone\HITMAKER Hybrid Generator.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\build\HitmakerFlex_artefacts\Release\Standalone\HITMAKER Flex Generator.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\build\HitmakerTypeBeat_artefacts\Release\Standalone\HITMAKER Type Beat Generator.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\HitmakerChords_artefacts\Release\Standalone\HITMAKER Chords.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\HitmakerArp_artefacts\Release\Standalone\HITMAKER Arp.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\HitmakerBass_artefacts\Release\Standalone\HITMAKER Bassline 808.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -53,12 +47,6 @@ Name: "{group}\HITMAKER MIDI Generator"; Filename: "{app}\HITMAKER MIDI Generato
 Name: "{commondesktop}\HITMAKER MIDI Generator"; Filename: "{app}\HITMAKER MIDI Generator.exe"
 Name: "{group}\HITMAKER Melody Generator"; Filename: "{app}\HITMAKER Melody Generator.exe"
 Name: "{commondesktop}\HITMAKER Melody Generator"; Filename: "{app}\HITMAKER Melody Generator.exe"
-Name: "{group}\HITMAKER Hybrid Generator"; Filename: "{app}\HITMAKER Hybrid Generator.exe"
-Name: "{commondesktop}\HITMAKER Hybrid Generator"; Filename: "{app}\HITMAKER Hybrid Generator.exe"
-Name: "{group}\HITMAKER Flex Generator"; Filename: "{app}\HITMAKER Flex Generator.exe"
-Name: "{commondesktop}\HITMAKER Flex Generator"; Filename: "{app}\HITMAKER Flex Generator.exe"
-Name: "{group}\HITMAKER Type Beat Generator"; Filename: "{app}\HITMAKER Type Beat Generator.exe"
-Name: "{commondesktop}\HITMAKER Type Beat Generator"; Filename: "{app}\HITMAKER Type Beat Generator.exe"
 Name: "{group}\HITMAKER Chords"; Filename: "{app}\HITMAKER Chords.exe"
 Name: "{commondesktop}\HITMAKER Chords"; Filename: "{app}\HITMAKER Chords.exe"
 Name: "{group}\HITMAKER Arp"; Filename: "{app}\HITMAKER Arp.exe"
