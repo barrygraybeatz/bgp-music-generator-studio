@@ -23,7 +23,9 @@ with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED,compresslevel=3) as result:
                 assert pad not in pads[folder] and len(data)<=300000
                 pads[folder].add(pad)
                 result.writestr(root+folder+'/'+name,data)
-    result.writestr(root+'Provenance.txt','\n\n'.join(credits))
+    provenance='\n\n'.join(dict.fromkeys(credits)).encode('utf-8')
+    assert len(provenance)<=150000, 'Provenance exceeds the existing library installer limit'
+    result.writestr(root+'Provenance.txt',provenance)
 assert len(pads)==207 and all(p==set(range(1,17)) for p in pads.values())
 with zipfile.ZipFile(output) as z:
     assert z.testzip() is None and len(z.namelist())==3313

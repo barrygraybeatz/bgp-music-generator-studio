@@ -248,6 +248,7 @@ def build(root):
     hashes=set()
     samples,credits=source_bank()
     source_uses=[]
+    source_ids={}
     for genre,name in enumerate(genres):
         for variant in range(5):
             label,_=profile(genre,variant)
@@ -259,7 +260,8 @@ def build(root):
                 if recorded is not None:
                     signal, member = recorded
                     pcm=sourced_hit(signal,name,variant,pad)
-                    source_uses.append(f"{kit.relative_to(root)}/{pad+1:02d} {name}.wav\t{member}")
+                    source_id=source_ids.setdefault(member,len(source_ids)+1)
+                    source_uses.append(f"{kit.relative_to(root)}/{pad+1:02d} {name}.wav\t{source_id}")
                 elif name=="Amapiano" and pad==15:
                     pcm=log_drum(variant)
                 else:
@@ -287,7 +289,9 @@ def build(root):
         for name,content in credits.items():
             provenance.write(f"\n--- {name} ---\n".encode())
             provenance.write(content)
-        provenance.write(("\nFactory WAV\tSource archive member\n"+"\n".join(source_uses)+"\n").encode())
+        source_catalog="\n".join(f"{index}\t{member}" for member,index in source_ids.items())
+        provenance.write(("\nSource ID\tSource archive member\n"+source_catalog+
+            "\n\nFactory WAV\tSource ID\n"+"\n".join(source_uses)+"\n").encode())
     print(f"{len(source_uses)} factory WAVs use documented CC0 recordings")
     print(f"Rendered {len(hashes)} unique PCM one-shots in {len(genres)*5} kits")
 
