@@ -109,7 +109,7 @@ public:
 
     void paint(juce::Graphics& g) override {
         using namespace juce;
-        g.fillAll(Colour(0xff15110e));
+        g.fillAll(StudioLook::surfaceFor(*this,Colour(0xff15110e),.13f));
         g.setColour(Colour(0xffd4af37));
         g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1), 7, 1);
         g.setColour(Colour(0xff080808));

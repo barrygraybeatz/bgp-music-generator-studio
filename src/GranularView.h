@@ -139,7 +139,7 @@ public:
 
     void paint(juce::Graphics& g) override {
         using namespace juce;
-        g.fillAll(Colour(0xff100d0c));
+        g.fillAll(StudioLook::surfaceFor(*this,Colour(0xff100d0c),.13f));
         StudioLook::strokeGold(g,getLocalBounds().toFloat().reduced(1),6,1.3f);
         g.setColour(Colour(0xff050405));
         g.fillRoundedRectangle(waveform.toFloat(),5);

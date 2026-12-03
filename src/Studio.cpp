@@ -990,7 +990,7 @@ public:
         studio.publish();
     }
     void paint(Graphics& g) override {
-        g.fillAll(Colour(0xff080808));
+        g.fillAll(bgp::StudioLook::surfaceFor(*this,Colour(0xff080808),.09f));
         const auto area = grid();
         const float step = float(area.getWidth()) / (studio.settings.bars * 16);
         const float row = float(area.getHeight()) / pitches;
@@ -1325,16 +1325,13 @@ public:
         switch (studio.workspace) {
             case 1: look.setAccent(Colour(0xff9874dc)); break;
             case 2: look.setAccent(Colour(0xff26a5e8)); break;
-            case Studio::melodyWorkspace: {
-                constexpr std::array<uint32_t,4> choices{0xff32cdd9,0xff79adff,0xffe778a9,0xfff0aa59};
-                look.setAccent(Colour(choices[size_t(Random::getSystemRandom().nextInt(int(choices.size())))]));
-                break;
-            }
+            case Studio::melodyWorkspace: look.setAccent(Colour(0xff79adff)); break;
             case 6: look.setAccent(Colour(0xffe53359)); break;
             case 8: look.setAccent(Colour(0xffde8a37)); break;
             case 11: look.setAccent(Colour(0xff27bf9b)); break;
             case 17: look.setAccent(Colour(0xffce65c5)); break;
             case 19: look.setAccent(Colour(0xffa4b853)); break;
+            default: look.setAccent(look.accent); break;
         }
         setLookAndFeel(&look);
         addChildComponent(chops);
@@ -2130,7 +2127,7 @@ public:
         loadReference(File(files[0]));
     }
     void paint(Graphics& g) override {
-        g.fillAll(Colour(0xff000000));
+        g.fillAll(look.surface(Colour(0xff050505),.10f));
         Graphics::ScopedSaveState state(g);
         g.addTransform(AffineTransform::scale(getWidth()/1600.0f,getHeight()/1000.0f));
         panel(g,{5,5,1590,130});
@@ -2429,8 +2426,11 @@ private:
     void drawHeader(Graphics& g) {
         Graphics::ScopedSaveState headerState(g);
         g.setOpacity(1.0f);
-        if (masthead.isValid())
+        if (masthead.isValid()) {
             g.drawImage(masthead,7,7,1586,126,0,222,masthead.getWidth(),245);
+            g.setColour(look.accent.withAlpha(.13f));
+            g.fillRoundedRectangle(7.f,7.f,1586.f,126.f,7.f);
+        }
         const auto font = Font(FontOptions(Font::getDefaultSerifFontName(),72.0f,Font::bold));
         GlyphArrangement letters;
         letters.addFittedText(font,"HITMAKER",480,10,643,77,Justification::centred,1);
@@ -2450,7 +2450,7 @@ private:
         g.setGradientFill(metal);
         g.fillPath(outline);
         const Rectangle<float> plaque(480,81,640,47);
-        ColourGradient halo(Colour(0xafff2b0a),800,124,Colours::transparentBlack,800,137,true);
+        ColourGradient halo(look.accent.withAlpha(.68f),800,124,Colours::transparentBlack,800,137,true);
         g.setGradientFill(halo);
         g.fillEllipse(482.0f,119.0f,636.0f,16.0f);
         ColourGradient badge(look.accent,0,81,look.accent.darker(2.8f),0,128,false);
@@ -2646,21 +2646,16 @@ private:
         return box.toFloat().transformedBy(AffineTransform::scale(getWidth()/1600.0f,getHeight()/1000.0f)).getSmallestIntegerContainer();
     }
     void panel(Graphics& g,Rectangle<float> box) const {
-        const bool melody=studio.workspace==Studio::melodyWorkspace;
         const auto shade=[&](uint32_t base,float mix) {
-            const Colour original(base);
-            return melody ? original.interpolatedWith(look.accent,mix) : original;
+            return look.surface(Colour(base),mix);
         };
         ColourGradient enamel(shade(0xff292827,.22f),0,box.getY(),shade(0xff080808,.06f),0,box.getBottom(),false);
         enamel.addColour(0.14,shade(0xff161514,.18f));
         enamel.addColour(0.50,shade(0xff0c0b0b,.08f));
         g.setGradientFill(enamel);
         g.fillRoundedRectangle(box,7);
-        if (melody) {
-            g.setColour(look.accent.withAlpha(.8f));
-            g.drawRoundedRectangle(box.reduced(0.8f),7,1.6f);
-        } else bgp::StudioLook::strokeGold(g,box.reduced(0.8f),7,1.6f);
-        g.setColour(Colour(0x507f633c));
+        bgp::StudioLook::strokeGold(g,box.reduced(0.8f),7,1.2f);
+        g.setColour(look.accent.withAlpha(.60f));
         g.drawRoundedRectangle(box.reduced(3),5,0.6f);
     }
     static void caption(Graphics& g,const String& text,Rectangle<int> box,float height,

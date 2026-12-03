@@ -95,7 +95,7 @@ public:
 
     void paint(juce::Graphics& g) override {
         using namespace juce;
-        g.fillAll(Colour(0xff0b090d));
+        g.fillAll(look.surface(Colour(0xff0b090d),.13f));
         auto title=getLocalBounds().removeFromTop(header).reduced(18,5);
         g.setColour(Colour(0xfff5d991));
         g.setFont(FontOptions(27).withStyle("Bold"));
@@ -111,7 +111,7 @@ public:
         g.setFont(FontOptions(11));
         for (size_t slot=0;slot<order.size();++slot) {
             const auto strip=rail(slot);
-            g.setColour(int(slot/3)==page ? Colour(0xff403e78) : Colour(0xff211824));
+            g.setColour(int(slot/3)==page ? look.surface(Colour(0xff151222),.44f) : look.surface(Colour(0xff151222),.15f));
             g.fillRoundedRectangle(strip.toFloat(),4);
             g.setColour(Colour(0xfff5d991));
             g.drawFittedText(pedalNames[order[slot]],strip.reduced(3),Justification::centred,1);
@@ -164,7 +164,7 @@ public:
             controlLabel(card.drive,pedalControlNames[i]);
         }
         const auto rack=rackBounds();
-        g.setColour(Colour(0xff171219));
+        g.setColour(look.surface(Colour(0xff171219),.15f));
         g.fillRoundedRectangle(rack.toFloat(),8);
         StudioLook::strokeGold(g,rack.toFloat().reduced(0.5f),8,1);
         g.setColour(Colour(0xfff5d991));

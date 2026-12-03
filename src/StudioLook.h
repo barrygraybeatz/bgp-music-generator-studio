@@ -34,6 +34,20 @@ public:
         setColour(juce::ScrollBar::thumbColourId,accent);
         setColour(juce::Slider::thumbColourId,accent);
         setColour(juce::PopupMenu::highlightedBackgroundColourId,accent.darker(1.0f));
+        const auto recess=surface(juce::Colour(0xff080808),.11f);
+        setColour(juce::ComboBox::backgroundColourId,recess);
+        setColour(juce::TextEditor::backgroundColourId,recess);
+        setColour(juce::Slider::textBoxBackgroundColourId,recess);
+        setColour(juce::PopupMenu::backgroundColourId,recess);
+        setColour(juce::ListBox::backgroundColourId,recess);
+    }
+    juce::Colour surface(juce::Colour base,float amount) const {
+        return base.interpolatedWith(accent,amount);
+    }
+    static juce::Colour surfaceFor(juce::Component& component,juce::Colour base,float amount) {
+        if (const auto* theme=dynamic_cast<const StudioLook*>(&component.getLookAndFeel()))
+            return theme->surface(base,amount);
+        return base;
     }
     juce::Colour accent{0xfff0321c};
     const juce::Colour ink{0xfff1eee9}, edge{0xff9b732c};
@@ -51,12 +65,12 @@ public:
             g.setColour(accent.withAlpha(0.58f));
             g.drawRoundedRectangle(box.expanded(0.7f),radius,main ? 7.0f : 2.5f);
         }
-        ColourGradient face(active ? (highlighted ? accent.brighter(0.2f) : accent) : Colour(0xff444240),
-                            0,box.getY(),active ? accent.darker(2.0f) : Colour(0xff111010),
+        ColourGradient face(active ? (highlighted ? accent.brighter(0.2f) : accent) : surface(Colour(0xff444240),.21f),
+                            0,box.getY(),active ? accent.darker(2.0f) : surface(Colour(0xff111010),.09f),
                             0,box.getBottom(),false);
-        face.addColour(0.42,active ? accent.darker(0.5f) : Colour(0xff22201f));
-        face.addColour(0.54,active ? accent.darker(2.0f) : Colour(0xff080808));
-        if (down) g.setColour(active ? accent.darker(1.5f) : Colour(0xff111111));
+        face.addColour(0.42,active ? accent.darker(0.5f) : surface(Colour(0xff22201f),.16f));
+        face.addColour(0.54,active ? accent.darker(2.0f) : surface(Colour(0xff080808),.10f));
+        if (down) g.setColour(active ? accent.darker(1.5f) : surface(Colour(0xff111111),.14f));
         else g.setGradientFill(face);
         g.fillRoundedRectangle(box,radius);
         strokeGold(g,box,radius,main ? 3.8f : 1.15f);
@@ -110,7 +124,7 @@ public:
         g.setGradientFill(ColourGradient(Colour(0xffffe896),box.getTopLeft(),Colour(0xff875511),box.getBottomRight(),false));
         g.fillEllipse(box);
         const auto face = box.reduced(d*0.07f);
-        g.setGradientFill(ColourGradient(Colour(0xff343434),face.getTopLeft(),Colour(0xff090909),face.getBottomRight(),false));
+        g.setGradientFill(ColourGradient(surface(Colour(0xff343434),.19f),face.getTopLeft(),surface(Colour(0xff090909),.08f),face.getBottomRight(),false));
         g.fillEllipse(face);
         const auto centre = face.getCentre();
         const auto angle = start + position*(end-start);

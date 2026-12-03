@@ -1105,17 +1105,39 @@ int main() {
         bgp::fitBassToChords(bass,context->chords);
         if (bass.front().pitch!=41) return 221;
     }
-    for (const int workspace : {8,17,19}) {
-        const auto module=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(workspace,workspace==8 ? "HITMAKER Drum Machine" : workspace==17 ? "HITMAKER Synthesizer" : "HITMAKER Sampler"));
-        const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(module->createEditor());
-        if (const auto folder=juce::SystemStats::getEnvironmentVariable("BGP_HEADER_PREVIEWS",{}); folder.isNotEmpty()) {
-            const auto target=juce::File(folder).getChildFile(workspace==8 ? "drums.png"
-                : workspace==17 ? "synth-current.png" : "sampler.png");
+    if (const auto folder=juce::SystemStats::getEnvironmentVariable("BGP_TINT_PREVIEWS",{}); folder.isNotEmpty()) {
+        struct Preview { int workspace; const char* product; const char* file; const char* tab=nullptr; };
+        const Preview previews[]{
+            {2,"MIDI Generator","midi"}, {102,"Melody Generator","melody-mode-melody"},
+            {102,"Melody Generator","melody-mode-hybrid","HYBRID"}, {102,"Melody Generator","melody-mode-flex","FLEX"},
+            {102,"Melody Generator","melody-mode-type-beat","TYPE BEAT"},
+            {1,"Chords","chords-current"}, {11,"Arp","arp"}, {6,"Bassline 808","bass"},
+            {8,"Drum Machine","drums"}, {19,"Sampler","sampler"}, {17,"Synthesizer","synth-current"}
+        };
+        for (const auto& item : previews) {
+            const auto name=juce::String("HITMAKER ")+item.product;
+            const auto module=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(item.workspace,name.toRawUTF8()));
+            const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(module->createEditor());
+            if (item.tab) {
+                bool opened=false;
+                for (auto* child : editor->getChildren())
+                    if (auto* button=dynamic_cast<juce::TextButton*>(child); button && button->getButtonText()==item.tab) {
+                        button->onClick();
+                        opened=true;
+                        break;
+                    }
+                if (!opened) return 224;
+            }
+            const auto target=juce::File(folder).getChildFile(juce::String(item.file)+".png");
             target.deleteFile();
             auto stream=target.createOutputStream();
             if (!stream || !juce::PNGImageFormat().writeImageToStream(
                 editor->createComponentSnapshot(editor->getLocalBounds()),*stream)) return 224;
         }
+    }
+    for (const int workspace : {8,17,19}) {
+        const auto module=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(workspace,"Header test"));
+        const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(module->createEditor());
         for (auto* item : editor->getChildren()) {
             if (!item->isVisible()) continue;
             if (item->getName()=="Genre" || item->getName()=="Scale") return 224;

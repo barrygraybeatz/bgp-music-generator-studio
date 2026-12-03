@@ -100,7 +100,7 @@ public:
 
     void paint(juce::Graphics& g) override {
         using namespace juce;
-        g.fillAll(Colour(0xff100d0c));
+        g.fillAll(StudioLook::surfaceFor(*this,Colour(0xff100d0c),.13f));
         const char* titles[]{"OSCILLATORS A / B / C","AMPLITUDE ENVELOPE","MODULATION"};
         for (size_t i=0; i<panels.size(); ++i) {
             StudioLook::strokeGold(g,panels[i].toFloat(),5,1);
