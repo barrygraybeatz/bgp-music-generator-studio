@@ -5,7 +5,7 @@ A suite of DAW plugins for generating and editing music, plus a standalone Studi
 ## Download the latest verified desktop bundle
 
 <!-- suite-qa-download -->
-[Download the complete Windows and macOS QA bundle](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-qa-desktop-00c3611/HITMAKER-QA-Complete-Download.zip)
+[HITMAKER Complete Download for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-qa-desktop-00c3611/HITMAKER-QA-Complete-Download.zip)
 
 <!-- suite-qa-release -->
 [Release details and SHA-256 checksum](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-qa-desktop-00c3611)
@@ -13,7 +13,7 @@ A suite of DAW plugins for generating and editing music, plus a standalone Studi
 <!-- suite-qa-factory -->
 [Download all 207 drum kits in one ZIP](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/libraries/HITMAKER-All-Sounds.zip)
 
-The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, standalone editions of the full suite, 207 drum kits, and the installation guide. The desktop installers are unsigned QA builds. Commercial signing, notarization, and hands-on DAW verification are pending.
+The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, standalone editions of the full suite, 207 drum kits, and the installation guide. The desktop installers are unsigned. Commercial signing, notarization, and hands-on DAW verification are pending.
 
 The verified bundle includes polyphonic Portamento. The separate Factory Synthesis expansion and Poly Randomizer need a newer build. Check the release notes for expansion support.
 
