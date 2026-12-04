@@ -48,6 +48,58 @@ struct SynthPatch {
         return result;
     }
 
+    enum SoundType { bassSound, leadSound, padSound, pluckSound, keysSound, soundTypeCount };
+    inline static constexpr std::array<const char*,soundTypeCount> soundTypeNames{
+        "Bass","Lead","Pad","Pluck","Keys"};
+
+    static SynthPatch generateSound(int genre,SoundType type,uint32_t seed) {
+        struct Recipe {
+            int first,second,third,cutoff,attack,decay,sustain,release,motion;
+        };
+        constexpr std::array<Recipe,soundTypeCount> recipes{{
+            {triangle,saw,sine,42,6,260,68,145,14},
+            {saw,phaseDistortion,triangle,78,8,220,76,205,21},
+            {wavetable,supersaw,triangle,60,330,600,81,870,40},
+            {triangle,fm,sine,73,3,180,18,180,12},
+            {fm,sine,additive,70,7,480,37,360,14},
+        }};
+        enum Color { warm, dark, bright, spacious, electric };
+        constexpr std::array<Color,40> colors{
+            warm,dark,warm,dark,warm,warm,warm,spacious,bright,warm,
+            spacious,bright,warm,bright,bright,bright,warm,bright,bright,electric,
+            warm,spacious,electric,dark,spacious,electric,electric,dark,warm,warm,
+            warm,bright,bright,bright,dark,electric,warm,warm,spacious,spacious,
+        };
+        auto recipe=recipes[size_t(type)];
+        switch (colors[size_t(std::clamp(genre,0,39))]) {
+            case warm: recipe.cutoff-=12; recipe.second=type==keysSound ? additive : triangle; break;
+            case dark: recipe.cutoff-=22; recipe.second=type==bassSound ? square : phaseDistortion; break;
+            case bright: recipe.cutoff+=10; recipe.second=type==padSound ? supersaw : fm; break;
+            case spacious: recipe.release+=125; recipe.motion+=14; recipe.second=wavetable; break;
+            case electric: recipe.cutoff+=8; recipe.second=type==bassSound ? phaseDistortion : supersaw; break;
+        }
+        SynthPatch patch;
+        patch.enabled=true;
+        auto& v=patch.values;
+        v[waveA]=recipe.first;
+        v[waveB]=recipe.second;
+        v[waveC]=recipe.third;
+        v[blend]=33+int(16*randomBipolar(seed,21));
+        v[levelC]=type==bassSound ? 33 : 14+int(9*randomBipolar(seed,22));
+        v[detune]=type==bassSound ? 0 : 10+int(6*randomBipolar(seed,23));
+        v[detuneC]=type==bassSound ? 0 : -7;
+        v[cutoff]=recipe.cutoff;
+        v[attack]=recipe.attack;
+        v[decay]=recipe.decay;
+        v[sustain]=recipe.sustain;
+        v[release]=recipe.release;
+        v[lfoRate]=type==padSound ? 8 : 22;
+        v[lfoDepth]=recipe.motion;
+        v[lfoDepth2]=type==padSound ? 12 : 4;
+        v[lfoDepth3]=type==leadSound ? 8 : 0;
+        return patch.randomized(seed,42);
+    }
+
     static double wave(int shape, double phase, int harmonics, double rolloff = 1e9,
                        double age=0.0,double velocity=0.8) {
         const auto partial=[&](int n,double p) {

@@ -89,7 +89,8 @@ extern const std::array<const char*, 40> genreNames;
 int genreTempo(int genre);
 int genreSound(int genre);
 inline constexpr int genreBassStart=115,genre808Start=155,tapePresetStart=195,beatPresetStart=203,drillPresetStart=209,bassChoiceCount=84,automaticGenreBass=-2;
-inline constexpr std::array<const char*,212> synthPresetNames{
+inline constexpr int recordedTubaPreset=212, firstUnitraPreset=213, firstWaveEditPreset=216;
+inline constexpr std::array<const char*,225> synthPresetNames{
     "Warm Keys", "Dark Keys", "Vintage Organ", "Wide Pad", "Glass Bell",
     "Soft Pluck", "Brass Lead", "Hollow Reed", "Slow Strings", "Electric Keys",
     "Sub Pulse", "Metallic Hit", "Studio Grand", "Felt Upright", "Bright Concert",
@@ -138,7 +139,11 @@ inline constexpr std::array<const char*,212> synthPresetNames{
     "Dust Felt Keys","Mothlight EP","Oxide Chord Pad","Violet Cassette",
     "Pocket Tape Pluck","Flicker Bell","Silver Grain Keys","Half-Speed Haze",
     "Late Night EP","Velour Chord Pad","Smoke Bell","Amber Soul Keys","Afterhours Pluck","Low Room Sub",
-    "Shadow Bow Ensemble","Night Stair Piano","Cold Iron Chime",
+    "Shadow Bow Ensemble","Night Stair Piano","Cold Iron Chime","Recorded Tuba",
+    "Unitra Full Organ","Unitra Tremolo Organ","Unitra Bass Organ",
+    "Additive Signal Lead","Asymmetric Circuit Lead","Analog Horizon Pad",
+    "AM Sine Cloud Pad","Acid Ring Bass","FM Pulse Bass",
+    "Kimura Additive Bell","Kimura Pulse Lead","Kimura Saw Motion Pad",
 };
 inline constexpr std::array<const char*,16> synthCategoryNames{
     "Pianos","Keys","Strings","Brass","Guitars","Basses","808s","Woodwinds and Flutes","Synth Leads","Organs, Bells and Plucks","Pads and Atmospheres","Arpeggios and Sequences","Init","Tape and Grain","Beatmaker Essentials","Brooklyn Drill"

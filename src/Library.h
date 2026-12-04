@@ -1,5 +1,6 @@
 #pragma once
 #include "Sampler.h"
+#include "Engine.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 namespace bgp {
@@ -7,12 +8,24 @@ struct LibraryKit {
     juce::String name;
     juce::File directory;
 };
+struct RecordedInstrument {
+    struct Zone { int pitch; Sample sample; };
+    std::vector<Zone> zones;
+    std::array<size_t,128> nearest{};
+    std::array<double,128> ratios{};
+    double play(int pitch,double age,double release,double velocity) const noexcept;
+};
+
+using RecordedBank = std::array<RecordedInstrument,synthPresetNames.size()>;
+
 class Library {
 public:
     Library();
     static juce::Result installFactoryArchive(const juce::File& archive, const juce::File& destination);
     static std::vector<LibraryKit> scan(const juce::File& root);
+    static juce::File padFile(const juce::File& directory,int pad);
     std::unique_ptr<Kit> readKit(const juce::File& directory, juce::String& error);
+    std::unique_ptr<RecordedBank> readRecordedBank(const juce::File& root);
     bool readSample(const juce::File&, Sample&, juce::String& error);
 private:
     juce::AudioFormatManager formats;

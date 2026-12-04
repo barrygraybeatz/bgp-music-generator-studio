@@ -6,6 +6,7 @@
 #include "SampleChops.h"
 #include "Granular.h"
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
@@ -73,6 +74,58 @@ int main() {
         for (int j = 0; j < 256; ++j) source.setSample(0,j,0.1f + i * 0.01f);
         if (!writer->writeFromAudioSampleBuffer(source,0,256)) return 11;
     }
+    {
+        const auto instrument=directory.getChildFile("Recorded Instruments").getChildFile("Recorded Tuba");
+        if (instrument.createDirectory().failed() ||
+            !kit.getChildFile("15 Test.wav").copyFileTo(instrument.getChildFile("60.wav"))) return 190;
+
+        auto synth=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"Recorded instrument test"));
+        synth->prepareToPlay(48000,256);
+        juce::MemoryBlock saved, stateWithBank;
+        synth->getStateInformation(saved);
+        auto patch=juce::AudioProcessor::getXmlFromBinary(saved.getData(),int(saved.getSize()));
+        patch->setAttribute("libraryRoot",directory.getFullPathName());
+        patch->setAttribute("synthSound",bgp::recordedTubaPreset);
+        juce::AudioProcessor::copyXmlToBinary(*patch,stateWithBank);
+        synth->setStateInformation(stateWithBank.getData(),int(stateWithBank.getSize()));
+
+        juce::MidiBuffer notes;
+        juce::AudioBuffer<float> rendered(2,256);
+        notes.addEvent(juce::MidiMessage::noteOn(1,60,juce::uint8(110)),0);
+        synth->processBlock(rendered,notes);
+        if (rendered.getMagnitude(0,256)<.001f) return 191;
+
+        patch->removeAttribute("libraryRoot");
+        juce::AudioProcessor::copyXmlToBinary(*patch,stateWithBank);
+        synth->setStateInformation(stateWithBank.getData(),int(stateWithBank.getSize()));
+        notes.clear();
+        notes.addEvent(juce::MidiMessage::noteOn(1,60,juce::uint8(110)),0);
+        synth->processBlock(rendered,notes);
+        if (rendered.getMagnitude(0,256)>.00001f) return 192;
+    }
+    if (const auto* rootPath=std::getenv("HITMAKER_VERIFY_EXPANSION")) {
+        const juce::File root(rootPath);
+        bgp::Library expansionLibrary;
+        const auto bank=expansionLibrary.readRecordedBank(root);
+        if (!bank) return 193;
+        for (int i=bgp::firstUnitraPreset;i<int(bgp::synthPresetNames.size());++i) {
+            const auto& instrument=(*bank)[size_t(i)];
+            if (instrument.zones.size()<3) return 194;
+            double peak=0;
+            for (int frame=1;frame<8000;++frame)
+                peak=std::max(peak,std::abs(instrument.play(60,frame/32000.,0,.8)));
+            if (peak<.0001 || !std::isfinite(peak)) return 195;
+        }
+        const auto kits=bgp::Library::scan(root);
+        if (kits.size()!=3) return 196;
+        for (const auto& item:kits) {
+            juce::String problem;
+            auto loaded=expansionLibrary.readKit(item.directory,problem);
+            if (!loaded || std::any_of(loaded->pads.begin(),loaded->pads.end(),
+                [](const auto& pad) { return pad.mono.empty(); })) return 197;
+        }
+        std::cout << "Expansion: playable sampled synth presets and three complete drum kits verified\n";
+    }
     auto found = bgp::Library::scan(directory);
     if (found.size() != 1 || found[0].directory != kit) return 12;
     bgp::Library library;
@@ -108,6 +161,42 @@ int main() {
         drumModule->getStateInformation(restored);
         const auto selected=juce::AudioProcessor::getXmlFromBinary(restored.getData(),int(restored.getSize()));
         if (!selected || selected->getStringAttribute("kitFolder")!=alternate.getFullPathName()) return 18;
+        auto drumClick=[&](const char* label) {
+            for (auto* item:drumEditor->getChildren())
+                if (auto* button=dynamic_cast<juce::TextButton*>(item);
+                    button && button->isVisible() && button->getButtonText()==label) {
+                    button->onClick();
+                    return true;
+                }
+            return false;
+        };
+        drumModule->prepareToPlay(44100,256);
+        const auto snapshot=[&] {
+            juce::MemoryBlock data;
+            drumModule->getStateInformation(data);
+            return juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()));
+        };
+        if (!drumClick("Generate Drum Kit")) return 198;
+        const auto firstKit=snapshot();
+        if (!firstKit || firstKit->getStringAttribute("sample0")!=kit.getChildFile("01 Test.wav").getFullPathName())
+            return 199;
+        for (int i=0;i<16;++i)
+            if (!juce::File(firstKit->getStringAttribute("sample"+juce::String(i))).existsAsFile()) return 200;
+        if (!drumClick("1  Kick")) return 201;
+        juce::AudioBuffer<float> audition(2,256);
+        juce::MidiBuffer input;
+        drumModule->processBlock(audition,input);
+        if (std::abs(audition.getSample(0,0)-.0275f)>.001f) return 202;
+        if (!drumClick("Generate Drum Kit")) return 203;
+        const auto secondKit=snapshot();
+        if (!secondKit || secondKit->getStringAttribute("sample0")!=alternate.getChildFile("01 Test.wav").getFullPathName()
+            || firstKit->getNumChildElements()!=secondKit->getNumChildElements()) return 204;
+        for (int i=0;i<firstKit->getNumChildElements();++i)
+            if (!firstKit->getChildElement(i)->isEquivalentTo(secondKit->getChildElement(i),true)) return 205;
+        if (!drumClick("Undo") || snapshot()->getStringAttribute("sample0")!=firstKit->getStringAttribute("sample0"))
+            return 206;
+        if (!drumClick("Redo") || snapshot()->getStringAttribute("sample0")!=secondKit->getStringAttribute("sample0"))
+            return 207;
         if (!alternate.deleteRecursively()) return 18;
     }
     auto aiff = directory.getChildFile("Replacement.aiff");
@@ -295,7 +384,7 @@ int main() {
             return 99;
         }
         const auto installedKits=bgp::Library::scan(destination.getChildFile("Factory Sound Library")).size();
-        if ((installedKits!=200 && installedKits!=207)
+        if ((installedKits!=200 && installedKits!=207 && installedKits!=211)
             || bgp::Library::installFactoryArchive(juce::File(archive),destination).wasOk()) return 100;
         std::cout << "Official factory archive installed, decoded, and existing library protected\n";
     }
@@ -1145,6 +1234,44 @@ int main() {
                 editor->createComponentSnapshot(editor->getLocalBounds()),*stream)) return 224;
         }
     }
+    {
+        const auto synth=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"Generated sound test"));
+        const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(synth->createEditor());
+        juce::ComboBox* soundGenre=nullptr;
+        juce::ComboBox* soundType=nullptr;
+        juce::Button* generateSound=nullptr;
+        for (auto* control:editor->getChildren()) {
+            if (control->getName()=="Sound generation genre") soundGenre=dynamic_cast<juce::ComboBox*>(control);
+            if (control->getName()=="Sound type") soundType=dynamic_cast<juce::ComboBox*>(control);
+            if (auto* button=dynamic_cast<juce::Button*>(control);
+                button && button->getButtonText()=="GENERATE SOUND") generateSound=button;
+        }
+        if (!soundGenre || !soundType || !generateSound || !generateSound->isVisible()) return 192;
+        soundGenre->setSelectedId(4,juce::dontSendNotification);
+        soundType->setSelectedId(bgp::SynthPatch::bassSound+1,juce::dontSendNotification);
+        generateSound->onClick();
+        juce::MemoryBlock firstPatch;
+        synth->getStateInformation(firstPatch);
+        const auto first=juce::AudioProcessor::getXmlFromBinary(firstPatch.getData(),int(firstPatch.getSize()));
+        if (!first || !first->getBoolAttribute("customSynthEnabled") ||
+            first->getIntAttribute("customSynth0")!=bgp::SynthPatch::triangle) return 193;
+        soundType->setSelectedId(bgp::SynthPatch::padSound+1,juce::dontSendNotification);
+        generateSound->onClick();
+        juce::MemoryBlock secondPatch;
+        synth->getStateInformation(secondPatch);
+        const auto second=juce::AudioProcessor::getXmlFromBinary(secondPatch.getData(),int(secondPatch.getSize()));
+        if (!second || second->getIntAttribute("customSynth0")!=bgp::SynthPatch::wavetable ||
+            first->getNumChildElements()!=second->getNumChildElements()) return 194;
+        synth->prepareToPlay(48000,256);
+        juce::AudioBuffer<float> preview(2,256);
+        juce::MidiBuffer events;
+        double peak=0;
+        for (int block=0;block<32;++block) {
+            synth->processBlock(preview,events);
+            peak=std::max(peak,double(preview.getMagnitude(0,256)));
+        }
+        if (!std::isfinite(peak) || peak<.001) return 195;
+    }
     for (const int workspace : {8,17,19}) {
         const auto module=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(workspace,"Header test"));
         const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(module->createEditor());
@@ -1161,8 +1288,10 @@ int main() {
         juce::Button* generate=nullptr;
         juce::ToggleButton* keyLock=nullptr;
         juce::ToggleButton* scaleLock=nullptr;
+        juce::ComboBox* keyMenu=nullptr;
         juce::ComboBox* scaleMenu=nullptr;
         for (auto* item : interface->getChildren()) {
+            if (item->getName()=="Key") keyMenu=dynamic_cast<juce::ComboBox*>(item);
             if (item->getName()=="Scale") scaleMenu=dynamic_cast<juce::ComboBox*>(item);
             if (auto* button=dynamic_cast<juce::Button*>(item)) {
                 if (button->getButtonText()==(workspace==1 ? "GENERATE CHORDS" : "GENERATE MIDI")) generate=button;
@@ -1172,6 +1301,12 @@ int main() {
         }
         if (!generate || !keyLock || !scaleLock || !scaleMenu || keyLock->getToggleState()
             || scaleLock->getToggleState() || !scaleMenu->getItemText(1).startsWith("Minor")) return 224;
+        const juce::StringArray expectedKeys{"C","C# / Db","D","D# / Eb","E","F",
+                                             "F# / Gb","G","G# / Ab","A","A# / Bb","B / Cb"};
+        if (!keyMenu || keyMenu->getNumItems()!=expectedKeys.size()) return 224;
+        for (int pitchClass=0;pitchClass<expectedKeys.size();++pitchClass)
+            if (keyMenu->getItemText(pitchClass)!=expectedKeys[pitchClass] ||
+                keyMenu->getItemId(pitchClass)!=pitchClass+1) return 224;
         auto snapshot=[&] {
             juce::MemoryBlock data;
             generator->getStateInformation(data);

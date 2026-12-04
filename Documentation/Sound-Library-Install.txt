@@ -30,3 +30,40 @@ Listening Previews contains MP3 auditions and their source notes. The
 Freesound Pianet and recorded brass and violin audition tracks are demos.
 The archive does not install these audition tracks as playable synth patches.
 No new plugin installers are included in this release.
+
+CC0 Recorded Instruments
+------------------------
+Extract HITMAKER-Recorded-Instruments.zip into the existing Factory Sound
+Library so that Recorded Instruments is directly inside the chosen library.
+In the updated Synthesizer, choose Locate Factory Sound Library and select
+that parent folder. If the folder was already selected before extraction,
+reopen the plug-in instance.
+
+Select a mapped factory preset with its default patch settings to hear the
+recorded notes. Choose a synth variation or edit the patch for synthesized
+sound design. If the add-on is missing, Recorded Tuba requires installation
+and the original mapped presets use their existing synth voices.
+
+Sources.tsv in the add-on links every WAV to its original CC0 recording.
+The recordings are mono 32 kHz keyboard zones, with a single recorded
+dynamic per zone. Existing drum kits install separately from the plug-in.
+
+Unitra B-11 organ add-on
+-----------------------
+Extract HITMAKER-Unitra-B11.zip into the same Factory Sound Library folder.
+Choose Unitra Full Organ, Unitra Tremolo Organ, or Unitra Bass Organ under
+Organs, Bells and Plucks in the updated Synthesizer. Reopen the plugin if
+the library location was already selected. These three presets play the
+recorded organ voices through HITMAKER's sample zones and effects.
+See Unitra-LICENSE.txt and Unitra-Sources.tsv for source and license details.
+
+Wavetable presets and analog drum expansion
+-------------------------------------------
+Extract HITMAKER-Wavetable-Presets.zip and HITMAKER-606-Drum-Kits.zip
+into the selected Factory Sound Library folder. The updated Synthesizer
+shows nine WaveEdit and Kimura presets across Synth Leads, Pads and
+Atmospheres, Basses, and Organs, Bells and Plucks. They are four-second
+sampled renders with built-in wavetable motion.
+Rescan the Drum Machine or Drum Generator's sound library to find Deep,
+Classic and Bright Analog 606 under Analog Drum Machines.
+Each archive includes its source and license information.

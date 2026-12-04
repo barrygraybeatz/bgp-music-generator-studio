@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <optional>
 
 namespace {
 using namespace juce;
@@ -56,7 +57,19 @@ public:
         if (workspace==19) { settings.mask=0; chopWorkspace.store(true); }
         audition.store(workspace<0 ? bgp::midiRoles : settings.mask);
         pattern = bgp::generate(settings);
+        if (workspace==17) {
+            const auto saved=libraryLocationFile().loadFileAsString().trim();
+            if (File::isAbsolutePath(saved) && File(saved).isDirectory()) {
+                libraryRoot=File(saved);
+                publishKit();
+            }
+        }
         publish();
+    }
+
+    static File libraryLocationFile() {
+        return File::getSpecialLocation(File::userApplicationDataDirectory)
+            .getChildFile("HITMAKER MIDI Generator Studio").getChildFile("factory-library-path.txt");
     }
     const int workspace;
     const String productName;
@@ -121,6 +134,13 @@ public:
     }
 
     void publishKit() {
+        if (libraryRoot!=recordedRoot) {
+            auto bank=libraryRoot.isDirectory() ? library.readRecordedBank(libraryRoot) : nullptr;
+            const SpinLock::ScopedLockType guard(exchange);
+            pendingRecorded.swap(bank);
+            recordedRoot=libraryRoot;
+            ++recordedRevision;
+        }
         auto next = selectedKit ? std::make_unique<bgp::Kit>(*selectedKit) : nullptr;
         {
             const SpinLock::ScopedLockType guard(exchange);
@@ -192,6 +212,10 @@ public:
                     appliedChops = chopRevision;
                     chopPad = -1;
                 }
+                if (recordedRevision!=appliedRecorded) {
+                    activeRecorded.swap(pendingRecorded);
+                    appliedRecorded=recordedRevision;
+                }
                 requestedChop = chopTrigger.exchange(-1);
                 if (appliedGranular != granularRevision) {
                     activeGranular.swap(pendingGranular);
@@ -238,7 +262,12 @@ public:
         if (!chopMode || stopped != chopStop) chopPad = -1;
         chopStop = stopped;
         if (chopMode && requestedChop >= 0) startChop(requestedChop, 1.0f);
-        const auto voiceTail = [this](int role, double fallback) {
+        const auto* recorded=activeRecorded && !activeSettings.synthPatch.enabled
+            && !activeSettings.promptPatch.active() && activeSettings.synthVariation==0
+            ? &(*activeRecorded)[size_t(activeSettings.synthSound)] : nullptr;
+        if (recorded && recorded->zones.empty()) recorded=nullptr;
+        const auto voiceTail = [this,recorded](int role, double fallback) {
+            if (recorded && role==bgp::synth) return .14;
             return bgp::renderVoiceTail(activeSettings,role,fallback);
         };
         const bool externalKeys= !chopMode && (scope & (bgp::midiRoles|bgp::roleBit(bgp::synth)))!=0;
@@ -420,6 +449,7 @@ public:
                     const auto* pad = activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
                     if ((pad || released < voiceTail(n.role,0.21)) && (mix[n.role][0] || mix[n.role][1])) {
                         auto sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
+                                          : recorded && n.role==bgp::synth ? recorded->play(n.pitch,age,released,n.velocity/127.0)
                                           : bgp::renderVoice(activeSettings,n.role,n.pitch,age,released,n.velocity/127.0,rate,n.slideFrom);
                         auto& bus=n.role==bgp::drums ? drumBus(drumRoute[n.pitch]) : roles[n.role];
                         bus[0] += sample * mix[n.role][0];
@@ -442,7 +472,9 @@ public:
                 const bool motion=keyboardRole==bgp::synth && key.motion.enabled;
                 const auto* patch=keyboardRole==bgp::synth && key.patch.enabled ? &key.patch : nullptr;
                 const bool modulated=motion || (keyboardRole==bgp::synth && key.pitchRatio!=1);
-                auto sample = bgp::renderVoice(activeSettings,keyboardRole,pitch,key.age,key.release,key.velocity,rate,-1,
+                const bool playRecording=recorded && keyboardRole==bgp::synth && !patch;
+                auto sample = playRecording ? recorded->play(pitch,modulated ? key.phaseAge : key.age,key.release,key.velocity)
+                    : bgp::renderVoice(activeSettings,keyboardRole,pitch,key.age,key.release,key.velocity,rate,-1,
                                                 modulated ? key.phaseAge : -1,patch);
                 if (modulated)
                     key.phaseAge+=key.pitchRatio*(motion ?
@@ -457,7 +489,8 @@ public:
             if (synthPreviewAge>=0) {
                 constexpr double gate=.65;
                 const auto released=std::max(0.0,synthPreviewAge-gate);
-                const auto sample=bgp::renderVoice(activeSettings,bgp::synth,60,synthPreviewAge,released,.72,rate);
+                const auto sample=recorded ? recorded->play(60,synthPreviewAge,released,.72)
+                    : bgp::renderVoice(activeSettings,bgp::synth,60,synthPreviewAge,released,.72,rate);
                 roles[bgp::synth][0]+=sample*mix[bgp::synth][0];
                 roles[bgp::synth][1]+=sample*mix[bgp::synth][1];
                 synthPreviewAge+=1/rate;
@@ -848,6 +881,9 @@ private:
     std::array<PendingStrum,128> pendingStrum{};
     std::array<int,128> lastSynthKey{};
     SpinLock exchange;
+    File recordedRoot;
+    std::unique_ptr<bgp::RecordedBank> pendingRecorded,activeRecorded;
+    uint64_t recordedRevision=0,appliedRecorded=0;
     std::unique_ptr<bgp::Kit> pendingKit, activeKit;
     std::unique_ptr<bgp::ChopBank> pendingChops, activeChops;
     std::unique_ptr<bgp::GranularStack> pendingGranular, activeGranular;
@@ -1434,6 +1470,16 @@ public:
                     synthPatch.addItem(bgp::synthPresetNames[size_t(preset)],preset+1);
         }
         addChildComponent(genreSynthPreset);
+        addChildComponent(synthDesignGenre);
+        addChildComponent(synthDesignType);
+        synthDesignGenre.setName("Sound generation genre");
+        synthDesignType.setName("Sound type");
+        for (auto* name:bgp::genreNames)
+            synthDesignGenre.addItem(name,synthDesignGenre.getNumItems()+1);
+        for (auto* name:bgp::SynthPatch::soundTypeNames)
+            synthDesignType.addItem(name,synthDesignType.getNumItems()+1);
+        synthDesignGenre.setSelectedId(1,dontSendNotification);
+        synthDesignType.setSelectedId(bgp::SynthPatch::keysSound+1,dontSendNotification);
         genreSynthPreset.onClick=[this] { changeSynth(bgp::genreSynthPreset(genre.getSelectedId()-1)); };
         synthPatch.setName("Synth preset");
         synthPatch.onChange=[this] { changeSynth(synthPatch.getSelectedId()-1); };
@@ -1661,6 +1707,17 @@ public:
         };
         pads.front().selected=true;
         addChildComponent(drumSounds);
+        addChildComponent(kitGenre);
+        addChildComponent(kitStyle);
+        addChildComponent(generateKit);
+        kitGenre.setName("Kit genre");
+        kitStyle.setName("Kit style");
+        for (auto* name:bgp::genreNames) kitGenre.addItem(name,kitGenre.getNumItems()+1);
+        kitGenre.setSelectedId(1,dontSendNotification);
+        kitStyle.addItemList({"Genre Blend","Electronic","Recorded Live"},1);
+        kitStyle.setSelectedId(1,dontSendNotification);
+        generateKit.setTooltip("Build a fresh 16-pad kit from the installed sound library.");
+        generateKit.onClick=[this] { buildDrumKit(); };
         addChildComponent(drumGrid);
         addChildComponent(drumLaneBank);
         drumLaneBank.setName("Drum Lane Bank");
@@ -1720,7 +1777,7 @@ public:
         preview.onClick = [this] { triggerPad(samplePad.getSelectedId() - 1); };
         importSample.onClick = [this] { chooseSample(); };
         if (studio.libraryRoot==File{}) {
-            const auto saved=libraryLocationFile().loadFileAsString();
+            const auto saved=Studio::libraryLocationFile().loadFileAsString().trim();
             if (File::isAbsolutePath(saved) && File(saved).isDirectory()) {
                 studio.libraryRoot=File(saved);
                 studio.publishKit();
@@ -1728,10 +1785,11 @@ public:
         }
         scanLibrary();
         genre.setName("Genre");
+        key.setName("Key");
         scale.setName("Scale");
         bars.setName("Bars");
-        StringArray keys{"C","C♯","D","E♭","E","F","F♯","G","A♭","A","B♭","B"};
-        key.addItemList(keys, 1);
+        key.addItemList({"C","C# / Db","D","D# / Eb","E","F",
+                         "F# / Gb","G","G# / Ab","A","A# / Bb","B / Cb"},1);
         for (auto* name : bgp::scaleNames) scale.addItem(name, scale.getNumItems() + 1);
         mode.addItemList({"Full Beat","Chords","Melody","Hybrid","Bass and 808","Drum Generator",
                           "Percussion Generator"}, 1);
@@ -1887,10 +1945,12 @@ public:
         styleBlend.setRange(0,100,1);
         styleBlend.setTextValueSuffix("%");
         styleBlend.onValueChange=[this] { updateStyle(); };
+        const StringArray noteNames{"C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"};
         for (int pitch=0;pitch<12;++pitch) {
             auto& note=theoryKeys[size_t(pitch)];
             addChildComponent(note);
-            note.setButtonText(keys[pitch]);
+            note.setButtonText(noteNames[pitch]);
+            note.setTooltip(key.getItemText(pitch));
             note.onClick=[this,pitch] { studio.theoryPreview.store(60+pitch); };
         }
         addAndMakeVisible(keyLock);
@@ -1949,6 +2009,7 @@ public:
         redo.onClick = [this] { restoreHistory(future, history); };
         generate.onClick = [this] {
             if (activeTab==13) return;
+            if (activeTab==17 && studio.workspace==17) { generateSynthSound(); return; }
             if (activeTab == 11 && midiGenerator.getSelectedId() == 1) {
                 generateMidiArp();
                 return;
@@ -2309,7 +2370,12 @@ public:
         }
         put(synthPatch,1016,506,172,32); put(synthRegen,1195,506,180,32);
         put(genreSynthPreset,1016,433,155,24);
+        put(synthDesignGenre,1016,433,190,28);
+        put(synthDesignType,1212,433,155,28);
         put(drumSounds,1016,431,230,28);
+        put(kitGenre,641,471,200,30);
+        put(kitStyle,849,471,172,30);
+        put(generateKit,1029,471,205,30);
         put(tripletHats,1251,431,119,28);
         put(drumBar,1320,508,245,29);
         if (workspace==2) {
@@ -2619,6 +2685,7 @@ private:
     std::array<TextButton,4> beatSections{TextButton{"Edit MIDI"},TextButton{"Edit Drums"},
                                          TextButton{"Edit Percussion"},TextButton{"Edit Synth"}};
     TextButton genreSynthPreset{"Genre Preset"};
+    ComboBox synthDesignGenre,synthDesignType;
     ComboBox synthPatch, primaryStyle, secondaryStyle;
     Slider styleBlend;
     std::array<ToggleButton,bgp::tracks> flexParts;
@@ -2912,6 +2979,10 @@ private:
         granularView.keyboardActive(tab==granularTab);
         studio.granularKeyboardEnabled.store(tab==granularTab);
         midi.setEnabled(tab!=granularTab);
+        if (tab==17 && studio.workspace==17) {
+            generate.setButtonText("GENERATE SOUND");
+            generate.setTooltip("Create an editable synth patch for the selected genre and sound type.");
+        }
         if (tab==soundPromptTab) {
             generate.setButtonText("GENERATE SOUND");
             generate.setTooltip("Build a playable synth patch from the description.");
@@ -3237,7 +3308,8 @@ private:
                rescan{"Rescan"}, verify{"Verify Selected"}, loadKit{"Load Kit"}, clearKit{"Built-in Drums"},
                importSample{"Import WAV / AIFF"}, preview{"Preview Pad"};
     Label libraryTitle, libraryStatus;
-    ComboBox factoryKit, samplePad, drumSounds, drumOutput;
+    ComboBox factoryKit, samplePad, drumSounds, drumOutput,kitGenre,kitStyle;
+    TextButton generateKit{"Generate Drum Kit"};
     void syncPadOutput() {
         const int drum=samplePad.getSelectedId()-1;
         const int chop=chops.selectedPad();
@@ -3347,12 +3419,18 @@ private:
             component->setVisible(page == 1);
         factoryKit.setVisible(page==1 || page==2);
         loadKit.setVisible(page==1 || page==2);
-        for (auto* component : std::initializer_list<Component*>{&synthPatch,&synthRegen,&genreSynthPreset})
-            component->setVisible(page==5);
+        synthPatch.setVisible(page==5);
+        synthRegen.setVisible(page==5);
+        genreSynthPreset.setVisible(page==5 && studio.workspace!=17);
+        synthDesignGenre.setVisible(page==5 && studio.workspace==17);
+        synthDesignType.setVisible(page==5 && studio.workspace==17);
         for (auto* component : std::initializer_list<Component*>{&effectEnable,&effectDrive,&effectTone,
              &drumEffectEnable,&drumEffectDrive,&drumEffectTone,&auditionDrums})
             component->setVisible(page==6);
         drumSounds.setVisible(activeTab==8 || activeTab==9);
+        kitGenre.setVisible(page==2);
+        kitStyle.setVisible(page==2);
+        generateKit.setVisible(page==2);
         tripletHats.setVisible(activeTab==7 || activeTab==8 || activeTab==9);
         drumGrid.setVisible(page==2);
         drumBar.setVisible(page==2);
@@ -3464,6 +3542,86 @@ private:
         changeDrumLaneBank(3);
         status.setText(hatVoice.getText()+" | "+hatRhythm.getText(),dontSendNotification);
     }
+    void buildDrumKit() {
+        const int index=kitGenre.getSelectedId()-1;
+        const int style=kitStyle.getSelectedId();
+        if (!isPositiveAndBelow(index,int(bgp::genreNames.size()))) return;
+        const auto prefix=String(index+1).paddedLeft('0',2)+" ";
+        const String genreName(bgp::genreNames[size_t(index)]);
+        std::vector<const bgp::LibraryKit*> matches, preferred;
+        for (const auto& kit:kits) {
+            const auto group=kit.name.upToFirstOccurrenceOf(" / ",false,false);
+            const bool electronic=group.startsWith("41 ") || group=="Analog Drum Machines" ||
+                group=="Indexed Drum Machines";
+            const bool live=group.startsWith("42 ") || group=="Live Acoustic";
+            if ((style==1 && group.startsWith(prefix)) || (style==2 && electronic) ||
+                (style==3 && live)) {
+                matches.push_back(&kit);
+                if (kit.name.containsIgnoreCase(genreName)) preferred.push_back(&kit);
+            }
+        }
+        if (matches.empty()) {
+            libraryStatus.setText("No installed kits for this selection. Locate the sound library or choose a different style.",
+                                  dontSendNotification);
+            return;
+        }
+        auto generated=std::make_unique<bgp::Kit>();
+        std::array<File,16> sources;
+        String error;
+        bool changed=false;
+        const auto* current=studio.settings.drumSound==0 ? studio.selectedKit.get() : nullptr;
+        for (int pad=0;pad<int(sources.size());++pad) {
+            const auto& choices=pad<8 && preferred.size()>1 ? preferred : matches;
+            Array<File> files;
+            auto previous=studio.customSamples[size_t(pad)];
+            if (previous==File{} && studio.kitFolder.isDirectory())
+                previous=bgp::Library::padFile(studio.kitFolder,pad);
+            for (const auto* kit:choices) {
+                const auto file=bgp::Library::padFile(kit->directory,pad);
+                if (file!=File{}) files.addIfNotAlreadyThere(file);
+            }
+            if (files.size()>1) files.removeFirstMatchingValue(previous);
+            if (files.isEmpty()) {
+                libraryStatus.setText("No playable library sample for pad "+String(pad+1),dontSendNotification);
+                return;
+            }
+            auto& sample=generated->pads[size_t(pad)];
+            bool different=false;
+            while (!files.isEmpty()) {
+                const auto pick=Random::getSystemRandom().nextInt(files.size());
+                const auto source=files[pick];
+                files.remove(pick);
+                if (!studio.library.readSample(source,sample,error)) {
+                    libraryStatus.setText(error,dontSendNotification);
+                    return;
+                }
+                sources[size_t(pad)]=source;
+                different=!current || sample.rate!=current->pads[size_t(pad)].rate ||
+                    sample.mono!=current->pads[size_t(pad)].mono;
+                if (different) break;
+            }
+            changed|=different;
+        }
+        if (!changed) {
+            libraryStatus.setText("No different hits found. Try another genre or kit style.",dontSendNotification);
+            return;
+        }
+        checkpoint(true);
+        studio.selectedKit=std::move(generated);
+        studio.customSamples=sources;
+        studio.kitFolder=File{};
+        studio.settings.drumSound=0;
+        studio.publishKit();
+        studio.publish(false);
+        factoryKit.setSelectedId(0,dontSendNotification);
+        drumSounds.setSelectedId(1,dontSendNotification);
+        const auto label=genreName+" / "+kitStyle.getText()+" kit";
+        status.setText("Generated "+label,dontSendNotification);
+        libraryStatus.setText(label,dontSendNotification);
+        if (!studio.playing.load() && !studio.hostSync.load()) triggerPad(samplePad.getSelectedId()-1);
+        repaint();
+    }
+
     void loadSelectedKit() {
         const int selected=factoryKit.getSelectedId()-1;
         if (!isPositiveAndBelow(selected,int(kits.size()))) return;
@@ -3510,12 +3668,8 @@ private:
         libraryStatus.setText(kits.empty() ? "Install the factory ZIP, or locate an existing library. Built-in sounds are ready."
                              : String(int(kits.size())) + " kits available.",dontSendNotification);
     }
-    static File libraryLocationFile() {
-        return File::getSpecialLocation(File::userApplicationDataDirectory)
-            .getChildFile("HITMAKER MIDI Generator Studio").getChildFile("factory-library-path.txt");
-    }
     void saveLibraryLocation() {
-        const auto file=libraryLocationFile();
+        const auto file=Studio::libraryLocationFile();
         if (file.getParentDirectory().createDirectory().wasOk())
             file.replaceWithText(studio.libraryRoot.getFullPathName());
     }
@@ -3580,7 +3734,7 @@ private:
                 studio.libraryRoot = root;
                 studio.publishKit();
                 scanLibrary();
-                if (!kits.empty()) saveLibraryLocation();
+                if (!kits.empty() || root.getChildFile("Recorded Instruments").isDirectory()) saveLibraryLocation();
             });
     }
     void chooseSample() {
@@ -3617,16 +3771,34 @@ private:
     TextButton addMixerChannel{"Add Channel"};
     ComboBox midiGenerator,arpSource,arpDirection,arpRate;
     std::unique_ptr<SliderParameterAttachment> mixerMasterAttachment;
-    struct Edit { bgp::Settings settings; bgp::Pattern pattern; };
+    struct KitEdit { File folder; std::array<File,16> sources; };
+    struct Edit { bgp::Settings settings; bgp::Pattern pattern; std::optional<KitEdit> kit; };
     std::vector<Edit> history, future;
-    void checkpoint() {
+    std::optional<KitEdit> captureKit(bool capture) const {
+        return capture ? std::optional<KitEdit>{{studio.kitFolder,studio.customSamples}} : std::nullopt;
+    }
+    void checkpoint(bool includeKit=false) {
         if (history.size() == 64) history.erase(history.begin());
-        history.push_back({studio.settings,studio.pattern});
+        history.push_back({studio.settings,studio.pattern,captureKit(includeKit)});
         future.clear();
     }
     void restoreHistory(std::vector<Edit>& from, std::vector<Edit>& to) {
         if (from.empty()) return;
-        to.push_back({studio.settings,studio.pattern});
+        const auto kit=from.back().kit;
+        to.push_back({studio.settings,studio.pattern,captureKit(kit.has_value())});
+        if (kit) {
+            studio.kitFolder=kit->folder;
+            studio.customSamples=kit->sources;
+            String error;
+            studio.selectedKit=kit->folder.isDirectory() ? studio.library.readKit(kit->folder,error) : nullptr;
+            for (size_t pad=0;pad<kit->sources.size();++pad) {
+                if (!kit->sources[pad].existsAsFile()) continue;
+                if (!studio.selectedKit) studio.selectedKit=std::make_unique<bgp::Kit>();
+                studio.library.readSample(kit->sources[pad],studio.selectedKit->pads[pad],error);
+            }
+            studio.publishKit();
+            scanLibrary();
+        }
         studio.settings = from.back().settings;
         studio.pattern = std::move(from.back().pattern);
         from.pop_back();
@@ -3886,6 +4058,27 @@ private:
     TextButton synthDesignPage{"Designer"},synthPromptPage{"Sound Prompt"};
     TextEditor soundDescription;
     Label promptResult;
+
+    void generateSynthSound() {
+        checkpoint();
+        auto& settings=studio.settings;
+        const auto seed=uint32_t(Random::getSystemRandom().nextInt());
+        const auto type=bgp::SynthPatch::SoundType(synthDesignType.getSelectedId()-1);
+        settings.synthPatch=bgp::SynthPatch::generateSound(synthDesignGenre.getSelectedId()-1,type,seed);
+        settings.promptPatch={};
+        settings.synthVariation=0;
+        selectedFactory=-1;
+        synthDesigner.sync(settings.synthPatch);
+        refreshBrowserSelection();
+        studio.publish(false);
+        if (!studio.playing.load() && !studio.hostSync.load()) {
+            studio.audition.store(bgp::roleBit(bgp::synth));
+            studio.previewSynth.store(true);
+        }
+        status.setText(synthDesignGenre.getText()+" / "+synthDesignType.getText()+" generated",
+                       dontSendNotification);
+        generate.hit();
+    }
 
     void regenerateSynth() {
         checkpoint();

@@ -192,6 +192,7 @@ int main(int argc, char** argv) {
     std::array<int,synthCategoryNames.size()> categories{};
     for (int patch=0;patch<int(synthPresetNames.size());++patch) {
         ++categories[size_t(synthPresetCategory(patch))];
+        if (patch>=recordedTubaPreset) continue;
         double energy=0, difference=0;
         for (int i=1;i<=4096;++i) {
             const auto age=i/44100.0;
@@ -204,8 +205,8 @@ int main(int argc, char** argv) {
         if (energy<0.01 || difference<0.01) return 11;
     }
     for (size_t i=0;i<9;++i)
-        if (categories[i]!=(i==5 || i==6 ? 50 : 10)) return 12;
-    if (categories[10]!=10 || categories[11]!=8 || categories[12]!=1 || categories[13]!=8 || categories[14]!=6 || categories[15]!=3) return 14;
+        if (categories[i]!=(i==5 ? 52 : i==6 ? 50 : i==3 ? 11 : i==8 ? 13 : 10)) return 12;
+    if (categories[10]!=13 || categories[11]!=8 || categories[12]!=1 || categories[13]!=8 || categories[14]!=6 || categories[15]!=3) return 14;
     for (int patch=tapePresetStart;patch<beatPresetStart;++patch) {
         Settings tape;
         tape.synthSound=patch;

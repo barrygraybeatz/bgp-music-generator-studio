@@ -449,6 +449,12 @@ int synthPresetCategory(int preset) {
     constexpr int originalCategories[]{keys,keys,textures,textures,textures,textures,brass,textures,strings,keys,bassPreset,textures};
     if (preset<0 || preset>=int(synthPresetNames.size())) return textures;
     if (preset<12) return originalCategories[preset];
+    if (preset==recordedTubaPreset) return 3;
+    if (preset>=firstWaveEditPreset) {
+        constexpr int categories[]{8,8,10,10,5,5,9,8,10};
+        return categories[preset-firstWaveEditPreset];
+    }
+    if (preset>=firstUnitraPreset) return 9;
     if (preset>=drillPresetStart) return 15;
     if (preset>=beatPresetStart) return 14;
     if (preset>=tapePresetStart) return 13;
@@ -584,6 +590,7 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
     if (designer && designer->enabled)
         return designer->render(frequencies[pitch], age, releaseAge, velocity, sampleRate,phaseAge);
     const int patch = role == bass ? 1 : sound >= 0 ? sound : genreSound(genre);
+    if (role==synth && patch>=recordedTubaPreset) return 0;
     if (role==synth && patch>=tapePresetStart && patch<drillPresetStart)
         return tapeVoice(patch,frequencies[pitch],age,releaseAge,velocity,variation,sampleRate,phaseAge>=0 ? phaseAge : age);
     const double phase = tau * frequencies[pitch] * (phaseAge>=0 ? phaseAge : age);

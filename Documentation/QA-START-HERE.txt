@@ -66,12 +66,15 @@ QA tester bundle
    the bundle. Code signing, notarization and hands-on DAW validation are
    pending for commercial distribution.
 
-4. FACTORY DRUM KITS
+4. FACTORY DRUM KITS AND RECORDED SYNTH PRESETS
    If you see "Install factory sounds?" on Home, click it, or open
    Library > Install Factory Sounds. Select BGP_Factory_Sound_Library_v1.0.zip
    from this bundle, then choose where to put the library. Pick a writable
    folder such as Documents/HITMAKER, or a folder on an external drive.
-   HITMAKER creates a "Factory Sound Library" folder there and checks the kits.
+   HITMAKER creates a "Factory Sound Library" folder and checks the kits
+   and sampled synth presets. To upgrade, choose a new parent folder, or
+   extract into a new folder and point HITMAKER to it. Keep older samples
+   where they are if existing projects refer to their original paths.
 
    For manual installation, extract the entire "Factory Sound Library" folder
    from the ZIP and keep its internal folders intact. In HITMAKER, use
@@ -89,7 +92,10 @@ QA tester bundle
    Basses, 808s, Woodwinds and Flutes, and Synth Leads, plus pads, motion
    presets, an Init Sine patch, and other sounds. For an arpeggio or motion
    sequence, select its preset and click Generate Synth to write the notes.
-   Click Genre Preset for a suggested patch from your genre.
+   In the separate Synthesizer, choose a sound generation genre and type,
+   then click Generate Sound to audition a new editable patch.
+   Save it with Save New Unique Preset. The installed library also supplies
+   recorded acoustic, Unitra organ, and rendered wavetable presets.
    On Home, choose a patch in Sound, click
    Generate MIDI, and click Play. To hear all tracks, open Light Beat,
    click Generate Full Beat, then open All Together and click Play All.
@@ -104,6 +110,11 @@ QA tester bundle
    the Bar control, and click Play to hear the loop. Use Drum Sound to switch
    between the loaded kit and three built-in tones. Load Kit switches back
    to the selected factory kit. Export or drag MIDI into your DAW.
+
+   In Drum Machine or Drum Gen, select a Kit genre and style, then click
+   Generate Drum Kit to build 16 pads from the installed library. The
+   sequencer pattern stays in place. Generate Drums changes the pattern.
+   Undo and Redo restore the previous and next generated kits.
 
    Drum Machine and Drum Gen open the same pad bank and step sequencer.
    Click a pad to preview it and reveal its lane. Drop a WAV or AIFF on

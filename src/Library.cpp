@@ -18,7 +18,7 @@ Result Library::installFactoryArchive(const File& archive,const File& destinatio
     if (auto result=staging.createDirectory(); result.failed()) return result;
     struct Cleanup { File path; ~Cleanup() { path.deleteRecursively(); } } cleanup{staging};
     std::array<char,16384> block{};
-    int wavCount=0;
+    int drumWavCount=0, recordedWavCount=0;
     for (int index=0;index<zip.getNumEntries();++index) {
         const auto* entry=zip.getEntry(index);
         const auto& name=entry->filename;
@@ -30,8 +30,14 @@ Result Library::installFactoryArchive(const File& archive,const File& destinatio
             || !std::all_of(parts.begin(),parts.end(),[](const auto& part) { return File::createLegalFileName(part)==part; }))
             return Result::fail("The archive contains an invalid path.");
         if (directory) continue;
+        const bool recorded=parts[1]=="Recorded Instruments";
         const bool wav=parts.size()==4 && name.endsWithIgnoreCase(".wav");
-        if ((!wav && name!=folderName+"/Provenance.txt") || entry->uncompressedSize<=0 || entry->uncompressedSize>(wav ? 300000 : 150000))
+        const bool metadata=name==folderName+"/Provenance.txt" ||
+            (parts.size()==2 && parts[1].startsWith("606-") && parts[1].endsWith(".txt")) ||
+            (parts.size()==2 && parts[1].startsWith("Pearl-Studio-") && parts[1].endsWith(".txt")) ||
+            (recorded && parts.size()==3 && (parts[2].endsWith(".txt") || parts[2].endsWith(".tsv") || parts[2].endsWith(".md")));
+        const auto limit=wav ? (recorded || parts[1]=="Live Acoustic" ? 900000 : 300000) : 150000;
+        if ((!wav && !metadata) || entry->uncompressedSize<=0 || entry->uncompressedSize>limit)
             return Result::fail("The archive contains unexpected files.");
         auto file=staging.getChildFile(relative);
         if (file.exists() || file.getParentDirectory().createDirectory().failed())
@@ -48,16 +54,27 @@ Result Library::installFactoryArchive(const File& archive,const File& destinatio
         output->flush();
         if (output->getStatus().failed() || input->read(block.data(),1)!=0)
             return Result::fail("A factory sound has an invalid length.");
-        if (wav) ++wavCount;
+        if (wav) ++(recorded ? recordedWavCount : drumWavCount);
     }
     const auto installed=staging.getChildFile(folderName);
     const auto kits=scan(installed);
-    if ((kits.size()!=200 && kits.size()!=207) || size_t(wavCount)!=kits.size()*16)
+    const bool validDrums=recordedWavCount==0 ? (kits.size()==200 || kits.size()==207) : kits.size()==211;
+    if (!validDrums || size_t(drumWavCount)!=kits.size()*16)
         return Result::fail("The factory sound archive is incomplete.");
     Library library;
     String error;
     for (const auto& kit : kits)
         if (!library.readKit(kit.directory,error)) return Result::fail(error);
+    if (recordedWavCount>0) {
+        const auto bank=library.readRecordedBank(installed);
+        int instruments=0, zones=0;
+        if (bank) for (const auto& instrument:*bank) {
+            if (instrument.zones.size()>=3) ++instruments;
+            zones+=int(instrument.zones.size());
+        }
+        if (instruments!=29 || zones!=recordedWavCount)
+            return Result::fail("The recorded instrument bank is incomplete or unreadable.");
+    }
     if (target.exists() || target.isSymbolicLink() || !installed.moveFileTo(target))
         return Result::fail("Could not move the factory library into the selected folder.");
     return Result::ok();
@@ -75,6 +92,40 @@ std::vector<LibraryKit> Library::scan(const File& root) {
         return a.name.compareNatural(b.name) < 0;
     });
     return kits;
+}
+
+double RecordedInstrument::play(int pitch,double age,double release,double velocity) const noexcept {
+    const auto& zone=zones[nearest[size_t(pitch)]];
+    const auto sourceAge=age*ratios[size_t(pitch)];
+    const auto remaining=double(zone.sample.mono.size())/zone.sample.rate-sourceAge;
+    const auto fade=std::min({1.0,sourceAge/.004,std::max(0.0,remaining/.015),std::max(0.0,1-release/.14)});
+    return .42*zone.sample.at(sourceAge)*velocity*fade;
+}
+
+std::unique_ptr<RecordedBank> Library::readRecordedBank(const File& root) {
+    const auto folder=root.getChildFile("Recorded Instruments");
+    if (!folder.isDirectory()) return {};
+    auto bank=std::make_unique<RecordedBank>();
+    for (size_t preset=0;preset<bank->size();++preset) {
+        auto& instrument=(*bank)[preset];
+        for (const auto& file:folder.getChildFile(synthPresetNames[preset]).findChildFiles(File::findFiles,false,"*.wav")) {
+            const auto name=file.getFileNameWithoutExtension();
+            if (name.isEmpty() || !name.containsOnly("0123456789") || name.length()>3) continue;
+            const int pitch=name.getIntValue();
+            if (pitch>127 || instrument.zones.size()>=128) continue;
+            String error;
+            Sample sample;
+            if (readSample(file,sample,error)) instrument.zones.push_back({pitch,std::move(sample)});
+        }
+        if (instrument.zones.empty()) continue;
+        for (int pitch=0;pitch<128;++pitch) {
+            const auto closest=std::min_element(instrument.zones.begin(),instrument.zones.end(),
+                [pitch](const auto& a,const auto& b) { return std::abs(a.pitch-pitch)<std::abs(b.pitch-pitch); });
+            instrument.nearest[size_t(pitch)]=size_t(closest-instrument.zones.begin());
+            instrument.ratios[size_t(pitch)]=std::exp2((pitch-closest->pitch)/12.0);
+        }
+    }
+    return bank;
 }
 
 bool Library::readSample(const File& file, Sample& sample, String& error) {
@@ -108,16 +159,21 @@ bool Library::readSample(const File& file, Sample& sample, String& error) {
     return true;
 }
 
+File Library::padFile(const File& directory,int pad) {
+    const auto matches=directory.findChildFiles(File::findFiles,false,
+        String(pad+1).paddedLeft('0',2)+" *.wav");
+    return matches.size()==1 ? matches[0] : File{};
+}
+
 std::unique_ptr<Kit> Library::readKit(const File& directory, String& error) {
     auto kit = std::make_unique<Kit>();
     for (size_t i = 0; i < kit->pads.size(); ++i) {
-        auto matches = directory.findChildFiles(File::findFiles, false,
-            String(int(i + 1)).paddedLeft('0', 2) + " *.wav");
-        if (matches.size() != 1) {
+        const auto source=padFile(directory,int(i));
+        if (source==File{}) {
             error = "Expected one sample for pad " + String(int(i + 1));
             return {};
         }
-        if (!readSample(matches[0], kit->pads[i], error)) return {};
+        if (!readSample(source, kit->pads[i], error)) return {};
     }
     return kit;
 }
