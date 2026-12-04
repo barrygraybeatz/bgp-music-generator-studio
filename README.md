@@ -5,13 +5,13 @@ A suite of DAW plugins for generating and editing music, plus a standalone Studi
 ## Download the latest verified desktop bundle
 
 <!-- suite-qa-download -->
-[Download HITMAKER Complete Download for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-22a0439/HITMAKER-Complete-Download.zip)
+[Download HITMAKER Complete Download for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-10b509b/HITMAKER-Complete-Download.zip)
 
 <!-- suite-qa-release -->
-[Release details and SHA-256 checksum](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-22a0439)
+[Release details and SHA-256 checksum](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-10b509b)
 
 <!-- suite-qa-factory -->
-[Download all 207 drum kits in one ZIP](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-sound-library-update/BGP_Factory_Sound_Library_v1.0.zip)
+[Download all 211 drum kits and 29 sampled synth presets](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-10b509b/BGP_Factory_Sound_Library_v1.0.zip)
 
 The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, standalone editions of the full suite, 207 drum kits, and the installation guide. The desktop installers are unsigned. Commercial signing, notarization, and hands-on DAW verification are pending.
 
