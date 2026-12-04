@@ -108,7 +108,16 @@ std::unique_ptr<RecordedBank> Library::readRecordedBank(const File& root) {
     auto bank=std::make_unique<RecordedBank>();
     for (size_t preset=0;preset<bank->size();++preset) {
         auto& instrument=(*bank)[preset];
-        for (const auto& file:folder.getChildFile(synthPresetNames[preset]).findChildFiles(File::findFiles,false,"*.wav")) {
+        auto instrumentFolder=folder.getChildFile(synthPresetNames[preset]);
+        if (!instrumentFolder.isDirectory()) {
+            // Installed sample packs may still use their original folder names.
+            constexpr const char* legacyOrgans[]{"Unitra Full Organ","Unitra Tremolo Organ","Unitra Bass Organ"};
+            if (preset>=firstUnitraPreset && preset<firstUnitraPreset+std::size(legacyOrgans))
+                instrumentFolder=folder.getChildFile(legacyOrgans[preset-firstUnitraPreset]);
+            else if (preset==22)
+                instrumentFolder=folder.getChildFile("Rhodes Velvet");
+        }
+        for (const auto& file:instrumentFolder.findChildFiles(File::findFiles,false,"*.wav")) {
             const auto name=file.getFileNameWithoutExtension();
             if (name.isEmpty() || !name.containsOnly("0123456789") || name.length()>3) continue;
             const int pitch=name.getIntValue();

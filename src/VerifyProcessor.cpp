@@ -1144,6 +1144,41 @@ int main() {
     for (auto* note : patch->getChildIterator())
         if (note->getIntAttribute("role")==bgp::melody && note->getIntAttribute("gateTicks")>0) hasArp=true;
     if (!hasArp) return 211;
+    const auto arpPhrase=[](const juce::XmlElement& document) {
+        std::vector<std::tuple<int,int,int,int>> notes;
+        for (const auto* n : document.getChildIterator())
+            if (n->getIntAttribute("role")==bgp::melody && n->getIntAttribute("gateTicks")>0)
+                notes.emplace_back(n->getIntAttribute("step"),n->getIntAttribute("pitch"),
+                                   n->getIntAttribute("offsetTicks"),n->getIntAttribute("gateTicks"));
+        return notes;
+    };
+    std::unique_ptr<juce::AudioProcessor> dedicatedArp(createHitmakerStudio(11,"HITMAKER Arp Generator"));
+    std::unique_ptr<juce::AudioProcessorEditor> arpEditor(dedicatedArp->createEditor());
+    const auto clickArp=[&](const juce::String& label) {
+        for (auto* control : arpEditor->getChildren())
+            if (auto* button=dynamic_cast<juce::Button*>(control);
+                button && button->getButtonText()==label && button->isVisible() && button->onClick) {
+                button->onClick();
+                return true;
+            }
+        return false;
+    };
+    juce::MemoryBlock arpState;
+    const auto readArp=[&] {
+        dedicatedArp->getStateInformation(arpState);
+        return juce::AudioProcessor::getXmlFromBinary(arpState.getData(),int(arpState.getSize()));
+    };
+    if (!clickArp("GENERATE ARP")) return 218;
+    auto dedicatedState=readArp();
+    if (!dedicatedState) return 218;
+    const auto initialArp=arpPhrase(*dedicatedState);
+    const int arpKey=dedicatedState->getIntAttribute("key");
+    const int arpScale=dedicatedState->getIntAttribute("scale");
+    if (initialArp.empty() || !clickArp("REGEN ARP")) return 219;
+    dedicatedState=readArp();
+    if (!dedicatedState || dedicatedState->getIntAttribute("key")!=arpKey ||
+        dedicatedState->getIntAttribute("scale")!=arpScale) return 220;
+    if (const auto next=arpPhrase(*dedicatedState); next.empty() || next==initialArp) return 221;
     plugin->setStateInformation(state.getData(),int(state.getSize()));
     auto testMixer=[&](bool routed,bool muted,bool distorted) {
         std::unique_ptr<juce::AudioProcessor> test(createPluginFilter());

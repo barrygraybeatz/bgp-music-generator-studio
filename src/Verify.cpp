@@ -71,6 +71,30 @@ int main(int argc, char** argv) {
         }
     }
     std::cout << "16 musically distinct phrases per MIDI part across all 40 genres verified\n";
+    {
+        Settings arp;
+        arp.mask=roleBit(chords);
+        const auto progression=generate(arp);
+        for (auto direction : {ArpDirection::up, ArpDirection::down, ArpDirection::bounce}) {
+            for (int spacing : {2*ticksPerStep, ticksPerStep, ticksPerTriplet}) {
+                MusicalPattern previous;
+                for (arp.seed=1;arp.seed<=16;++arp.seed) {
+                    MusicalPattern current;
+                    for (const auto& note : makeArpeggio(arp,progression,direction,spacing,int(arp.seed%24),true)) {
+                        if (!valid(arp,note) || note.startTick()%spacing || note.role!=melody) return 91;
+                        const bool inChord=std::any_of(progression.begin(),progression.end(),[&](const auto& tone) {
+                            return tone.step*ticksPerStep<=note.startTick() && note.startTick()<tone.endTick()
+                                && tone.pitch%12==note.pitch%12;
+                        });
+                        if (!inChord) return 92;
+                        current.insert({note.startTick(),note.pitch,note.gateTicks});
+                    }
+                    if (current.empty() || current==previous) return 93;
+                    previous=std::move(current);
+                }
+            }
+        }
+    }
     for (const int role : {drums, percussion}) {
         Settings part;
         part.mask = roleBit(role);

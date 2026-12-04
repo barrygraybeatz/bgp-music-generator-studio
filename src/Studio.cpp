@@ -3117,7 +3117,7 @@ private:
         constexpr int divisions[]{2*bgp::ticksPerStep,bgp::ticksPerStep,4*bgp::ticksPerStep/3};
         const auto direction=bgp::ArpDirection(jlimit(0,2,arpDirection.getSelectedId()-1));
         auto arpeggio=bgp::makeArpeggio(settings,chords,direction,divisions[jlimit(0,2,arpRate.getSelectedId()-1)],
-                                        !fresh && hasArp ? int(settings.seed%32) : 0);
+                                        hasArp ? int(settings.seed%24) : 0,hasArp);
         if (arpeggio.empty()) return;
         checkpoint();
         studio.settings.seed=settings.seed;

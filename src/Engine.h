@@ -82,7 +82,7 @@ using Pattern = std::vector<Note>;
 void fitBassToChords(Pattern& bass,const Pattern& chords);
 void addBassSlides(const Settings&,Pattern&);
 enum class ArpDirection { up, down, bounce };
-Pattern makeArpeggio(const Settings&,const Pattern&,ArpDirection,int spacingTicks,int startTone=0);
+Pattern makeArpeggio(const Settings&,const Pattern&,ArpDirection,int spacingTicks,int startTone=0,bool varyPhrase=false);
 extern const std::array<const char*, 28> scaleNames;
 extern const std::array<std::vector<int>, 28> scales;
 extern const std::array<const char*, 40> genreNames;
@@ -95,7 +95,7 @@ inline constexpr std::array<const char*,225> synthPresetNames{
     "Soft Pluck", "Brass Lead", "Hollow Reed", "Slow Strings", "Electric Keys",
     "Sub Pulse", "Metallic Hit", "Studio Grand", "Felt Upright", "Bright Concert",
     "Soft Grand", "Tape Piano", "Pop Grand", "Muted Upright", "Dark Room Piano",
-    "Hard Hammer", "Air Piano", "Rhodes Velvet", "Reed Electric", "Clav Snap",
+    "Hard Hammer", "Air Piano", "Warm Tine Electric Piano", "Reed Electric", "Clav Snap",
     "Dream Keys", "FM Chime Keys", "Worn EP", "Gospel Electric", "Solo Cello",
     "Chamber Violins", "Viola Section", "Low Ensemble", "Tremolo Strings", "Silk Ensemble",
     "Bright Violins", "Warm Quartet", "Swelling Strings", "Soft Trumpet", "Big Horns",
@@ -140,10 +140,10 @@ inline constexpr std::array<const char*,225> synthPresetNames{
     "Pocket Tape Pluck","Flicker Bell","Silver Grain Keys","Half-Speed Haze",
     "Late Night EP","Velour Chord Pad","Smoke Bell","Amber Soul Keys","Afterhours Pluck","Low Room Sub",
     "Shadow Bow Ensemble","Night Stair Piano","Cold Iron Chime","Recorded Tuba",
-    "Unitra Full Organ","Unitra Tremolo Organ","Unitra Bass Organ",
+    "Full Electronic Organ","Tremolo Electronic Organ","Bass Electronic Organ",
     "Additive Signal Lead","Asymmetric Circuit Lead","Analog Horizon Pad",
     "AM Sine Cloud Pad","Acid Ring Bass","FM Pulse Bass",
-    "Kimura Additive Bell","Kimura Pulse Lead","Kimura Saw Motion Pad",
+    "Additive Bell","Modulated Pulse Lead","Animated Saw Pad",
 };
 inline constexpr std::array<const char*,16> synthCategoryNames{
     "Pianos","Keys","Strings","Brass","Guitars","Basses","808s","Woodwinds and Flutes","Synth Leads","Organs, Bells and Plucks","Pads and Atmospheres","Arpeggios and Sequences","Init","Tape and Grain","Beatmaker Essentials","Brooklyn Drill"
