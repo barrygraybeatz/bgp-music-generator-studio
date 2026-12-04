@@ -1,0 +1,46 @@
+name: Assemble HITMAKER Windows test bundle
+on:
+  push:
+    branches: [build/hitmaker-windows-9851f3f]
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9851f3fec3fcaf5c772ae536071e7da09b04b82e
+      - name: Get verified installers and unchanged factory sounds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir bundle
+          gh run download 47267603136 -n BGP-Windows-development -D bundle
+          gh release download hitmaker-complete-fea411a -p BGP_Factory_Sound_Library_v1.0.zip
+          digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/hitmaker-complete-fea411a" --jq '.assets[] | select(.name=="BGP_Factory_Sound_Library_v1.0.zip") | .digest')
+          test "${digest#sha256:}" != "$digest"
+          printf '%s  %s\n' "${digest#sha256:}" BGP_Factory_Sound_Library_v1.0.zip | sha256sum -c -
+
+      - name: Verify and package Windows with sounds and presets
+        run: |
+          cp BGP_Factory_Sound_Library_v1.0.zip bundle/
+          cp Documentation/QA-START-HERE.txt bundle/START-HERE.txt
+          cp Documentation/HITMAKER-Instruction-Sheet.pdf bundle/
+          cp assets/synth/HITMAKER-Factory-Synthesis.json bundle/
+          cd bundle
+          sha256sum -c BGP_Windows_SHA256SUMS.txt
+          rm BGP_Windows_SHA256SUMS.txt
+          for archive in ./*.zip; do unzip -tq "$archive"; done
+          sha256sum ./*.zip HITMAKER-Factory-Synthesis.json > SHA256SUMS.txt
+          zip -0q ../HITMAKER-Windows-Test-Bundle.zip ./*.zip START-HERE.txt HITMAKER-Instruction-Sheet.pdf HITMAKER-Factory-Synthesis.json SHA256SUMS.txt
+          cd ..
+          unzip -tq HITMAKER-Windows-Test-Bundle.zip
+          sha256sum HITMAKER-Windows-Test-Bundle.zip > HITMAKER-Windows-Test-Bundle.sha256
+      - name: Publish Windows test bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create hitmaker-windows-test-9851f3f --target 9851f3fec3fcaf5c772ae536071e7da09b04b82e --prerelease --title 'HITMAKER Windows Test Bundle' --notes 'Windows x64 VST3 and standalone test builds, the factory sound library, 1,600 Factory Synthesis presets and installation instructions. Unsigned. Windows installer built and validated in Actions run 47267603136.' HITMAKER-Windows-Test-Bundle.zip HITMAKER-Windows-Test-Bundle.sha256
