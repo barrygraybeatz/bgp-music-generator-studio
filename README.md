@@ -19,6 +19,8 @@ The ZIP also includes the 1,600-preset Factory Synthesis expansion. Open Synthes
 
 ## Separate sound library update
 
+[Download the sound-type inventory](https://hitmaker-sound-previews.singlekey7.chatgpt.site/sound-list.csv). It lists 9,560 preset, sample, and drum-pad entries by sound type.
+
 [Browse the HITMAKER sound and drum kit catalog](https://hitmaker-zanderjaz-drum-kits.singlekey7.chatgpt.site/catalog.html). See instrument categories, all 211 factory kit names, 26 additional Hip-Hop kits, and 110 optional Zanderjaz source kits. The catalog includes a downloadable CSV.
 
 [Download the categorized Instrument Sounds expansion](https://hitmaker-instrument-sounds.singlekey7.chatgpt.site). It includes 2,434 rendered WAVs organized by instrument for HITMAKER Sampler.
@@ -53,14 +55,14 @@ Choose from 200 factory drum kits across 40 genres, with 16 sounds per kit. Bass
 
 [Try the sourced drum audition kits and see the genre references](Documentation/Sound-Sourcing.md).
 
-[Listen to all 55 previews in the browser](https://hitmaker-sound-previews.singlekey7.chatgpt.site).
+[Listen to 47 drum grooves and 18 instrument demos](https://hitmaker-sound-previews.singlekey7.chatgpt.site).
 
 - [Factory Drum Kits](Documentation/Drum-Kits.md) lists 200 kits by genre with a playable demo for each of the 40 genre banks. Install the drum kits from their separate WAV library ZIP.
 - [Synth Preset Banks](Documentation/Synth-Presets.md) lists 212 built-in presets across 16 banks, with a playable engine demo for each bank. Open the Synthesizer preset browser to use them.
 
 ## Beatmaker Essentials
 
-Six new synth presets cover soulful electric keys, soft pads, bells, plucks and sub bass. Updated factory kits for Hip-Hop, Trap, Boom Bap, Drill, R&B and Neo Soul use shorter kick punch, sharper snare transients and 808s with a clean sustained tail. [Hear the synth bank](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#synth-beatmaker-essentials) · [Hear the drum kits](Documentation/Drum-Kits.md)
+Six new synth presets cover soulful electric keys, soft pads, bells, plucks and sub bass. Updated factory kits for Hip-Hop, Trap, Boom Bap, Drill, R&B and Neo Soul use shorter kick punch, sharper snare transients and 808s with a clean sustained tail. [Hear the synth bank](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#synth) · [Hear the drum kits](Documentation/Drum-Kits.md)
 
 ## Tape and Grain synth presets
 
