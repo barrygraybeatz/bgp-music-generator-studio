@@ -1,0 +1,66 @@
+name: Assemble HITMAKER test bundle
+on:
+  push:
+    branches: [build/hitmaker-bundle-9851f3f]
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9851f3fec3fcaf5c772ae536071e7da09b04b82e
+      - name: Get verified installers and unchanged factory sounds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir bundle
+          gh run download 47267603136 -n BGP-Windows-development -D bundle
+          gh run download 47267603136 -n BGP-macOS-development -D bundle
+          gh release download hitmaker-complete-fea411a -p BGP_Factory_Sound_Library_v1.0.zip
+          digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/hitmaker-complete-fea411a" --jq '.assets[] | select(.name=="BGP_Factory_Sound_Library_v1.0.zip") | .digest')
+          test "${digest#sha256:}" != "$digest"
+          printf '%s  %s\n' "${digest#sha256:}" BGP_Factory_Sound_Library_v1.0.zip | sha256sum -c -
+      - name: Assemble and verify the complete ZIP
+        shell: bash
+        run: |
+          cd bundle
+          sha256sum -c BGP_Windows_SHA256SUMS.txt
+          rm BGP_Windows_SHA256SUMS.txt
+          cp ../BGP_Factory_Sound_Library_v1.0.zip .
+          for archive in ./*.zip; do unzip -tq "$archive"; done
+          cp ../Documentation/QA-START-HERE.txt START-HERE.txt
+          cp ../Documentation/HITMAKER-Instruction-Sheet.pdf .
+          cp ../media/HITMAKER-Genre-Workflow-Guide.mp4 .
+          cp ../assets/synth/HITMAKER-Factory-Synthesis.json .
+          sha256sum ./*.zip HITMAKER-Genre-Workflow-Guide.mp4 HITMAKER-Factory-Synthesis.json > SHA256SUMS.txt
+          zip -0q ../HITMAKER-Complete-Download.zip ./*.zip START-HERE.txt HITMAKER-Instruction-Sheet.pdf HITMAKER-Genre-Workflow-Guide.mp4 HITMAKER-Factory-Synthesis.json SHA256SUMS.txt
+          cd ..
+          unzip -tq HITMAKER-Complete-Download.zip
+          sha256sum HITMAKER-Complete-Download.zip > HITMAKER-Complete-Download.sha256
+      - name: Publish the verified installer bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          cat > QA-RELEASE.md <<'EOF'
+          Download **HITMAKER-Complete-Download.zip** and open **START-HERE.txt** for Windows and Mac installation, DAW scanning, standalone use, and choosing where to install the sounds.
+
+          The ZIP includes nine separate suite plugins, Studio and standalone apps for all nine plugins, Windows x64 VST3, macOS universal VST3 and Audio Unit, 211 factory, electronic, and live drum kits, 29 recorded and wavetable-backed synth presets, an instruction PDF, a silent video walkthrough, the 1,600-preset Factory Synthesis expansion, and checksums. Open Synthesizer → Install Bank to load the included JSON.
+
+          Browse and listen to the [Factory Drum Kits](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Drum-Kits.md) and [Synth Preset Banks](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Synth-Presets.md). The factory sound ZIP includes both the drum kits and the new recorded synth bank. Install it from Library or extract it and select the Factory Sound Library folder.
+
+          [See screenshots of all nine plugins](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Plugin-Gallery.md).
+
+          These unsigned desktop installers passed automated CI. Commercial signing, notarization, and hands-on DAW validation are pending.
+          EOF
+          printf '\n[Desktop CI and validation logs](%s/%s/actions/runs/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "47267603136" >> QA-RELEASE.md
+          tag="hitmaker-complete-9851f3f"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "The complete download for this commit is already published."
+          else
+            gh release create "$tag" --target 9851f3fec3fcaf5c772ae536071e7da09b04b82e --prerelease --title 'HITMAKER Complete Download' --notes-file QA-RELEASE.md HITMAKER-Complete-Download.zip HITMAKER-Complete-Download.sha256 BGP_Factory_Sound_Library_v1.0.zip
+          fi
