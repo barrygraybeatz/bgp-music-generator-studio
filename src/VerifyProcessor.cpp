@@ -1072,6 +1072,37 @@ int main() {
     plugin->processBlock(routedAudio,midi);
     if (routedAudio.getMagnitude(0,0,256)<0.001f) return 192;
     midi.clear();
+    {
+        const auto hipHopFlute=bgp::interpretSoundPrompt("hip hop flute");
+        const auto keysPrompt=bgp::interpretSoundPrompt("warm electric keys");
+        if (hipHopFlute.first!=bgp::concertFlutePreset || hipHopFlute.second>=0 ||
+            !keysPrompt.active()) return 229;
+        auto flute=directory.getChildFile("Recorded Instruments").getChildFile("Concert Flute");
+        if (flute.createDirectory().failed() ||
+            !kit.getChildFile("15 Test.wav").copyFileTo(flute.getChildFile("60.wav"))) return 230;
+        const auto renderFlute=[&](bool installBank) {
+            std::unique_ptr<juce::AudioProcessor> synth(createHitmakerStudio(17,"Prompt flute test"));
+            synth->prepareToPlay(48000,256);
+            juce::MemoryBlock saved;
+            synth->getStateInformation(saved);
+            auto patch=juce::AudioProcessor::getXmlFromBinary(saved.getData(),int(saved.getSize()));
+            patch->setAttribute("promptFirst",hipHopFlute.first);
+            patch->setAttribute("promptSecond",-1);
+            patch->setAttribute("libraryRoot",installBank ? directory.getFullPathName() : juce::String());
+            juce::AudioProcessor::copyXmlToBinary(*patch,saved);
+            synth->setStateInformation(saved.getData(),int(saved.getSize()));
+            juce::AudioBuffer<float> block(2,256);
+            juce::MidiBuffer notes;
+            notes.addEvent(juce::MidiMessage::noteOn(1,60,juce::uint8(108)),0);
+            synth->processBlock(block,notes);
+            return std::vector<float>(block.getReadPointer(0),block.getReadPointer(0)+256);
+        };
+        const auto recordedFlute=renderFlute(true);
+        const auto synthFlute=renderFlute(false);
+        if (recordedFlute==synthFlute ||
+            std::none_of(recordedFlute.begin(),recordedFlute.end(),[](float sample){ return sample>.001f; }))
+            return 231;
+    }
     const auto requested=bgp::interpretSoundPrompt("Trap flute sound with bells!");
     if (!requested.active() || requested.second<0 ||
         juce::String(bgp::synthPresetNames[requested.first])!="Breathy Flute" ||
@@ -1497,6 +1528,15 @@ int main() {
         if (maximum<.1 || difference<10) return 255;
     }
     const bgp::SynthPatch basePatch;
+    std::array<bool,bgp::SynthPatch::size> changed{};
+    for (uint32_t seed=1;seed<=64;++seed) {
+        const auto patch=basePatch.randomized(seed,90);
+        for (size_t i=0;i<changed.size();++i) {
+            if (patch.values[i]<bgp::SynthPatch::minimum[i] || patch.values[i]>bgp::SynthPatch::maximum[i]) return 232;
+            changed[i]=changed[i] || (patch.values[i]!=basePatch.values[i]);
+        }
+    }
+    if (!std::all_of(changed.begin(),changed.end(),[](bool value){ return value; })) return 233;
     const auto variation=basePatch.randomized(41,80);
     if (basePatch.randomized(41,0).values!=basePatch.values ||
         variation.values!=basePatch.randomized(41,80).values ||

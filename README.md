@@ -17,6 +17,12 @@ The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, stand
 
 The ZIP also includes the 1,600-preset Factory Synthesis expansion. Open Synthesizer → Install Bank to load it and Designer → Poly Randomizer for live per-note variation.
 
+## Arp and Create Sound
+
+The Arp Generator offers five note orders, six rates, and Straight, Syncopated, and Stutter rhythms. Regenerate changes the phrase in its current key and scale. [Compare two Arp takes](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#arp).
+
+In Synthesizer, **Sound Prompt** accepts instrument descriptions such as `hip hop flute`. When the recorded factory library is installed, the prompt uses the recorded flute. In **Designer**, **Regen Sound** varies oscillator shapes, mix, tuning, envelope, filter, and LFO controls.
+
 ## Separate sound library update
 
 [Download the sound-type inventory](https://hitmaker-sound-previews.singlekey7.chatgpt.site/sound-list.csv). It lists 9,560 preset, sample, and drum-pad entries by sound type.

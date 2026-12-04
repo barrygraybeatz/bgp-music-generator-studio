@@ -81,14 +81,16 @@ inline std::array<double,2> padOutputBalance(const Settings& s,int index) {
 using Pattern = std::vector<Note>;
 void fitBassToChords(Pattern& bass,const Pattern& chords);
 void addBassSlides(const Settings&,Pattern&);
-enum class ArpDirection { up, down, bounce };
-Pattern makeArpeggio(const Settings&,const Pattern&,ArpDirection,int spacingTicks,int startTone=0,bool varyPhrase=false);
+enum class ArpDirection { up, down, bounce, insideOut, random };
+enum class ArpRhythm { straight, syncopated, stutter };
+Pattern makeArpeggio(const Settings&,const Pattern&,ArpDirection,int spacingTicks,int startTone=0,bool varyPhrase=false,ArpRhythm rhythm=ArpRhythm::straight);
 extern const std::array<const char*, 28> scaleNames;
 extern const std::array<std::vector<int>, 28> scales;
 extern const std::array<const char*, 40> genreNames;
 int genreTempo(int genre);
 int genreSound(int genre);
 inline constexpr int genreBassStart=115,genre808Start=155,tapePresetStart=195,beatPresetStart=203,drillPresetStart=209,bassChoiceCount=84,automaticGenreBass=-2;
+inline constexpr int concertFlutePreset=76;
 inline constexpr int recordedTubaPreset=212, firstUnitraPreset=213, firstWaveEditPreset=216;
 inline constexpr std::array<const char*,225> synthPresetNames{
     "Warm Keys", "Dark Keys", "Vintage Organ", "Wide Pad", "Glass Bell",

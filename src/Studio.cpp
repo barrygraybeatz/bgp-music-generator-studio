@@ -1,3 +1,4 @@
+#include <string_view>
 #include <random>
 #include "Engine.h"
 #include "PedalboardView.h"
@@ -266,8 +267,36 @@ public:
             && !activeSettings.promptPatch.active() && activeSettings.synthVariation==0
             ? &(*activeRecorded)[size_t(activeSettings.synthSound)] : nullptr;
         if (recorded && recorded->zones.empty()) recorded=nullptr;
-        const auto voiceTail = [this,recorded](int role, double fallback) {
+        const auto& prompt=activeSettings.promptPatch;
+        const auto promptSample=[&](int preset) -> const bgp::RecordedInstrument* {
+            if (!activeRecorded || preset<0) return nullptr;
+            const auto& requested=(*activeRecorded)[size_t(preset)];
+            if (!requested.zones.empty()) return &requested;
+            // Styled flute prompts share the same recorded concert flute
+            // when a dedicated recording for that flute variant is absent.
+            if (std::string_view(bgp::synthPresetNames[size_t(preset)]).find("Flute")==std::string_view::npos) return nullptr;
+            const auto& concert=(*activeRecorded)[bgp::concertFlutePreset];
+            return concert.zones.empty() ? nullptr : &concert;
+        };
+        const auto* firstPrompt=promptSample(prompt.first);
+        const auto* secondPrompt=promptSample(prompt.second);
+        const bool usePromptSamples=prompt.active() && (firstPrompt || secondPrompt);
+        const auto renderPrompt=[&](int pitch,double age,double release,double velocity,double phaseAge=-1.0) {
+            const auto layer=[&](int preset,const bgp::RecordedInstrument* instrument) {
+                if (instrument) {
+                    const auto readTime=phaseAge>=0 ? phaseAge : age;
+                    return instrument->play(pitch,readTime*(1+0.0007*prompt.variation),release,velocity);
+                }
+                return bgp::voice(bgp::synth,pitch,age,release,velocity,activeSettings.genre,preset,prompt.variation,
+                                  nullptr,rate,phaseAge);
+            };
+            const auto first=layer(prompt.first,firstPrompt);
+            if (prompt.second<0) return first;
+            return first+(layer(prompt.second,secondPrompt)-first)*prompt.blend*.01;
+        };
+        const auto voiceTail = [this,recorded,usePromptSamples](int role, double fallback) {
             if (recorded && role==bgp::synth) return .14;
+            if (usePromptSamples && role==bgp::synth) fallback=std::max(fallback,.14);
             return bgp::renderVoiceTail(activeSettings,role,fallback);
         };
         const bool externalKeys= !chopMode && (scope & (bgp::midiRoles|bgp::roleBit(bgp::synth)))!=0;
@@ -450,6 +479,7 @@ public:
                     if ((pad || released < voiceTail(n.role,0.21)) && (mix[n.role][0] || mix[n.role][1])) {
                         auto sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
                                           : recorded && n.role==bgp::synth ? recorded->play(n.pitch,age,released,n.velocity/127.0)
+                                          : usePromptSamples && n.role==bgp::synth ? renderPrompt(n.pitch,age,released,n.velocity/127.0)
                                           : bgp::renderVoice(activeSettings,n.role,n.pitch,age,released,n.velocity/127.0,rate,n.slideFrom);
                         auto& bus=n.role==bgp::drums ? drumBus(drumRoute[n.pitch]) : roles[n.role];
                         bus[0] += sample * mix[n.role][0];
@@ -474,6 +504,7 @@ public:
                 const bool modulated=motion || (keyboardRole==bgp::synth && key.pitchRatio!=1);
                 const bool playRecording=recorded && keyboardRole==bgp::synth && !patch;
                 auto sample = playRecording ? recorded->play(pitch,modulated ? key.phaseAge : key.age,key.release,key.velocity)
+                    : usePromptSamples && keyboardRole==bgp::synth && !patch ? renderPrompt(pitch,key.age,key.release,key.velocity,modulated ? key.phaseAge : -1)
                     : bgp::renderVoice(activeSettings,keyboardRole,pitch,key.age,key.release,key.velocity,rate,-1,
                                                 modulated ? key.phaseAge : -1,patch);
                 if (modulated)
@@ -490,6 +521,7 @@ public:
                 constexpr double gate=.65;
                 const auto released=std::max(0.0,synthPreviewAge-gate);
                 const auto sample=recorded ? recorded->play(60,synthPreviewAge,released,.72)
+                    : usePromptSamples ? renderPrompt(60,synthPreviewAge,released,.72)
                     : bgp::renderVoice(activeSettings,bgp::synth,60,synthPreviewAge,released,.72,rate);
                 roles[bgp::synth][0]+=sample*mix[bgp::synth][0];
                 roles[bgp::synth][1]+=sample*mix[bgp::synth][1];
@@ -1817,16 +1849,19 @@ public:
             tile.setTooltip("Drag this effect to an insert slot.");
         }
         addChildComponent(addMixerChannel);
-        for (auto* control : std::initializer_list<Component*>{&arpSource,&arpDirection,&arpRate,&midiGenerator}) addChildComponent(control);
+        for (auto* control : std::initializer_list<Component*>{&arpSource,&arpDirection,&arpRate,&arpRhythm,&midiGenerator}) addChildComponent(control);
         arpSource.setName("Arp source");
         arpSource.addItemList({"From Chords","From Scratch"},1);
         arpSource.setSelectedId(1,dontSendNotification);
-        arpDirection.addItemList({"Up","Down","Up and Down"},1);
+        arpDirection.addItemList({"Up","Down","Up and Down","Inside Out","Random"},1);
         arpDirection.setSelectedId(1,dontSendNotification);
         arpDirection.setName("Arp direction");
-        arpRate.addItemList({"1/8","1/16","1/8 Triplets"},1);
+        arpRate.addItemList({"1/8","1/16","1/8 Triplets","1/32","1/16 Triplets","1/4"},1);
         arpRate.setSelectedId(2,dontSendNotification);
         arpRate.setName("Arp rate");
+        arpRhythm.setName("Arp rhythm");
+        arpRhythm.addItemList({"Straight","Syncopated","Stutter"},1);
+        arpRhythm.setSelectedId(1,dontSendNotification);
         midiGenerator.setName("MIDI generator");
         midiGenerator.addItemList({"Arpeggio", "MIDI Pattern"}, 1);
         midiGenerator.setSelectedId(1, dontSendNotification);
@@ -2345,6 +2380,7 @@ public:
         put(arpSource,442,470,148,28);
         put(arpDirection,600,470,134,28);
         put(arpRate,744,470,134,28);
+        put(arpRhythm,888,470,140,28);
         genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*0.024f)));
         const bool synthBrowser=isSynthWorkspace();
         put(genreBrowser,22,synthBrowser ? 324 : 248,191,synthBrowser ? 516 : 418);
@@ -2911,7 +2947,7 @@ private:
         const bool canStrum=usesChordOptions(tab) || isSynthWorkspace();
         strumDirection.setVisible(canStrum);
         strumTime.setVisible(canStrum);
-        for (auto* control : std::initializer_list<Component*>{&arpSource,&arpDirection,&arpRate,&midiGenerator})
+        for (auto* control : std::initializer_list<Component*>{&arpSource,&arpDirection,&arpRate,&arpRhythm,&midiGenerator})
             control->setVisible(tab==11);
         chordType.setVisible(usesChordOptions(tab));
         for (auto& control : parameters) control.setVisible(usesGenerationOptions(tab));
@@ -3053,9 +3089,9 @@ private:
         if (activeTab != 11) return;
         const auto arp = midiGenerator.getSelectedId() == 1;
         generate.setButtonText(arp ? "GENERATE ARP" : "GENERATE MIDI");
-        generate.setTooltip(arp ? "Generate an arpeggio using the selected source, direction and rate."
+        generate.setTooltip(arp ? "Generate an arpeggio using the selected source, direction, rate and rhythm."
                                 : "Generate a MIDI pattern.");
-        for (auto* option : {&arpSource, &arpDirection, &arpRate}) option->setEnabled(arp);
+        for (auto* option : {&arpSource, &arpDirection, &arpRate, &arpRhythm}) option->setEnabled(arp);
     }
     void receiveSuiteLink() {
         auto message=bgp::SuiteLink::receive(bgp::SuiteLink::location(linkGroup.getText()));
@@ -3114,10 +3150,12 @@ private:
             if (newKey) randomizeTonality(settings);
             chords=bgp::generate(settings);
         }
-        constexpr int divisions[]{2*bgp::ticksPerStep,bgp::ticksPerStep,4*bgp::ticksPerStep/3};
-        const auto direction=bgp::ArpDirection(jlimit(0,2,arpDirection.getSelectedId()-1));
-        auto arpeggio=bgp::makeArpeggio(settings,chords,direction,divisions[jlimit(0,2,arpRate.getSelectedId()-1)],
-                                        hasArp ? int(settings.seed%24) : 0,hasArp);
+        constexpr std::array<int,6> divisions{2*bgp::ticksPerStep,bgp::ticksPerStep,bgp::ticksPerTriplet,
+            bgp::ticksPerStep/2,bgp::ticksPerTriplet/2,bgp::ticksPerQuarter};
+        const auto direction=bgp::ArpDirection(jlimit(0,int(bgp::ArpDirection::random),arpDirection.getSelectedId()-1));
+        auto arpeggio=bgp::makeArpeggio(settings,chords,direction,divisions[size_t(jlimit(0,int(divisions.size())-1,arpRate.getSelectedId()-1))],
+                                        hasArp ? int(settings.seed%24) : 0,hasArp,
+                                        bgp::ArpRhythm(jlimit(0,2,arpRhythm.getSelectedId()-1)));
         if (arpeggio.empty()) return;
         checkpoint();
         studio.settings.seed=settings.seed;
@@ -3769,7 +3807,7 @@ private:
     bgp::MixerStrip masterStrip,groupStrip;
     std::array<bgp::MixerEffectTile,bgp::SynthRackSettings::size> mixerEffects;
     TextButton addMixerChannel{"Add Channel"};
-    ComboBox midiGenerator,arpSource,arpDirection,arpRate;
+    ComboBox midiGenerator,arpSource,arpDirection,arpRate,arpRhythm;
     std::unique_ptr<SliderParameterAttachment> mixerMasterAttachment;
     struct KitEdit { File folder; std::array<File,16> sources; };
     struct Edit { bgp::Settings settings; bgp::Pattern pattern; std::optional<KitEdit> kit; };
@@ -4101,11 +4139,6 @@ private:
             auto& patch=s.synthPatch;
             const auto seed=uint32_t(Random::getSystemRandom().nextInt());
             patch=patch.randomized(seed,90);
-            using Patch=bgp::SynthPatch;
-            auto& values=patch.values;
-            values[Patch::waveB]=(values[Patch::waveB]+1+int(seed%(Patch::shapeCount-1)))%Patch::shapeCount;
-            values[Patch::blend]=std::clamp(values[Patch::blend],32,65);
-            values[Patch::levelC]=std::min(values[Patch::levelC],38);
             synthDesigner.sync(patch);
             status.setText("New synth variation",dontSendNotification);
         } else {
@@ -4128,7 +4161,7 @@ private:
         synthDesigner.sync(studio.settings.synthPatch);
         studio.publish(false);
         studio.audition.store(bgp::roleBit(bgp::synth));
-        studio.theoryPreview.store(60);
+        studio.previewSynth.store(true);
         generate.hit();
         showPromptPatch();
     }

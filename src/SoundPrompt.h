@@ -8,6 +8,7 @@ inline PromptPatch interpretSoundPrompt(const juce::String& text) {
     words.removeEmptyStrings();
     const auto has=[&](const char* word) { return words.contains(word); };
     const bool trap=has("trap") || has("drill");
+    const bool hipHop=has("hiphop") || (has("hip") && has("hop"));
     const bool dark=has("dark") || has("moody");
     const bool soft=has("soft") || has("warm") || has("ambient");
     const bool bright=has("bright") || has("shimmering");
@@ -24,12 +25,12 @@ inline PromptPatch interpretSoundPrompt(const juce::String& text) {
     };
     for (const auto& word : words) {
         if (word=="flute" || word=="flutes" || word=="woodwind")
-            add(trap || soft || has("breathy") ? "Breathy Flute" : dark ? "Low Flute" : "Concert Flute");
+            add(trap || soft || has("breathy") ? "Breathy Flute" : dark && !hipHop ? "Low Flute" : "Concert Flute");
         else if (word=="bell" || word=="bells" || word=="chimes" || word=="chime")
             add(soft ? "FM Chime Keys" : "Glass Bell");
         else if (word=="piano" || word=="pianos")
             add(dark ? "Dark Room Piano" : soft ? "Felt Upright" : bright ? "Bright Concert" : "Studio Grand");
-        else if (word=="keys" || word=="rhodes") add(dark ? "Dark Keys" : "Rhodes Velvet");
+        else if (word=="keys" || word=="rhodes") add(dark ? "Dark Keys" : "Warm Tine Electric Piano");
         else if (word=="pad" || word=="pads" || word=="atmosphere" || word=="texture")
             add(dark ? "Dark Nebula" : bright ? "Glass Horizon" : "Velvet Wash");
         else if (word=="808" || word=="808s") add(dark || trap ? "Deep 808" : "Clean 808");

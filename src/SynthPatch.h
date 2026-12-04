@@ -44,7 +44,20 @@ struct SynthPatch {
         vary(attack,std::max(2,values[attack]/2));
         vary(decay,std::max(12,values[decay]/3));
         vary(release,std::max(12,values[release]/3));
-        vary(lfoDepth,20);
+        vary(sustain,22);
+        vary(levelC,24);
+        for (size_t lfo=0;lfo<rateControls.size();++lfo) {
+            vary(rateControls[lfo],std::max(10,values[rateControls[lfo]]/2));
+            vary(depthControls[lfo],24);
+        }
+        if (amount>=80) {
+            for (auto waveControl:waveControls) {
+                const int offset=1+int((randomBipolar(seed,uint32_t(waveControl))+1)*.5*(shapeCount-2));
+                result.values[waveControl]=(values[waveControl]+offset)%shapeCount;
+            }
+            for (auto target:targetControls)
+                if (randomBipolar(seed,uint32_t(target))>0) result.values[target]=1-values[target];
+        }
         return result;
     }
 

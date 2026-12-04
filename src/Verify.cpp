@@ -75,8 +75,8 @@ int main(int argc, char** argv) {
         Settings arp;
         arp.mask=roleBit(chords);
         const auto progression=generate(arp);
-        for (auto direction : {ArpDirection::up, ArpDirection::down, ArpDirection::bounce}) {
-            for (int spacing : {2*ticksPerStep, ticksPerStep, ticksPerTriplet}) {
+        for (auto direction : {ArpDirection::up, ArpDirection::down, ArpDirection::bounce, ArpDirection::insideOut, ArpDirection::random}) {
+            for (int spacing : {2*ticksPerStep, ticksPerStep, ticksPerTriplet, ticksPerStep/2, ticksPerTriplet/2, ticksPerQuarter}) {
                 MusicalPattern previous;
                 for (arp.seed=1;arp.seed<=16;++arp.seed) {
                     MusicalPattern current;
@@ -94,6 +94,16 @@ int main(int argc, char** argv) {
                 }
             }
         }
+    }
+    {
+        Settings arp;
+        const Pattern held{{0,64,60,100,chords},{0,64,64,100,chords},{0,64,67,100,chords}};
+        const auto center=makeArpeggio(arp,held,ArpDirection::insideOut,ticksPerStep);
+        const auto sync=makeArpeggio(arp,held,ArpDirection::up,ticksPerStep,0,false,ArpRhythm::syncopated);
+        const auto stutter=makeArpeggio(arp,held,ArpDirection::up,ticksPerStep,0,false,ArpRhythm::stutter);
+        if (center.size()!=64 || center[0].pitch!=64 || center[1].pitch!=67 || center[2].pitch!=60 ||
+            sync.size()>=center.size() || stutter.size()<=center.size()) return 94;
+        if (std::none_of(stutter.begin(),stutter.end(),[](const auto& n){return n.startTick()%ticksPerStep!=0;})) return 95;
     }
     for (const int role : {drums, percussion}) {
         Settings part;

@@ -928,13 +928,15 @@ void fitBassToChords(Pattern& bassNotes,const Pattern& harmony) {
         bassNote.pitch=std::clamp(bassNote.pitch+(difference>6 ? difference-12 : difference),0,127);
     }
 }
-Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDirection direction,int spacingTicks,int startTone,bool varyPhrase) {
+Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDirection direction,int spacingTicks,int startTone,bool varyPhrase,ArpRhythm rhythm) {
     if (!valid(settings) || spacingTicks<1) return {};
     Pattern result;
     const int total=settings.bars*stepsPerBar*ticksPerStep;
     std::vector<int> tones;
     int index=std::max(0,startTone);
     const int restSlot=1+int(settings.seed%6);
+    std::mt19937 random(settings.seed);
+    int previous=-1;
     for (int tick=0, slot=0;tick<total;tick+=spacingTicks,++slot) {
         std::vector<int> next;
         for (const auto& note : progression)
@@ -945,6 +947,7 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
         if (next!=tones) {
             tones=std::move(next);
             index=std::max(0,startTone);
+            previous=-1;
         }
         if (tones.empty()) continue;
         const int count=int(tones.size());
@@ -954,14 +957,29 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
             position=index%(2*count-2);
             if (position>=count) position=2*count-2-position;
         }
-        // Keep the chosen grid and chord tones, but move the rest and accents
-        // through the phrase as the user generates new takes.
-        if (varyPhrase && slot%8==restSlot) continue;
+        else if (direction==ArpDirection::insideOut) {
+            const int middle=(count-1)/2;
+            position=middle+(position%2 ? (position+1)/2 : -position/2);
+        } else if (direction==ArpDirection::random && count>1) {
+            position=std::uniform_int_distribution<int>(0,count-1-(previous>=0))(random);
+            if (previous>=0 && position>=previous) ++position;
+        }
+        // The note order and rhythm are independent. Rests do not consume a
+        // chord tone, and a ratchet repeats the current tone in its grid cell.
+        if (rhythm==ArpRhythm::syncopated ? (slot%8==2 || slot%8==6)
+                                          : (varyPhrase && slot%8==restSlot)) continue;
         const int gatePercent=varyPhrase ? (slot%4==int((settings.seed/6)%4) ? 88 : 58) : 75;
-        const auto gate=std::max(1,std::min(total-tick,spacingTicks*gatePercent/100));
         const auto velocity=std::clamp(((index%count==0 ? 99 : 82)*settings.velocity)/100,1,127);
-        result.push_back({tick/ticksPerStep,(tick%ticksPerStep+gate+ticksPerStep-1)/ticksPerStep,tones[size_t(position)],velocity,
-                          melody,tick%ticksPerStep,gate});
+        const int repeats=rhythm==ArpRhythm::stutter && slot%8==7 && spacingTicks>=2 && total-tick>spacingTicks/2 ? 2 : 1;
+        for (int hit=0;hit<repeats;++hit) {
+            const int interval=spacingTicks/repeats;
+            const int start=tick+hit*interval;
+            const auto gate=std::max(1,std::min(total-start,interval*gatePercent/100));
+            result.push_back({start/ticksPerStep,(start%ticksPerStep+gate+ticksPerStep-1)/ticksPerStep,
+                              tones[size_t(position)],hit==0 ? velocity : std::max(1,velocity*4/5),
+                              melody,start%ticksPerStep,gate});
+        }
+        previous=position;
         ++index;
     }
     return result;
