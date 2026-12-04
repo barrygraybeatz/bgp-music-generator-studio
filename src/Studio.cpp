@@ -2254,7 +2254,7 @@ public:
             caption(g,"Drag to an insert",{1367,544,200,25},14);
         } else if (workspace == 4) {
             caption(g,"PROJECT SETTINGS",{243,503,1330,35},22);
-        } else if (workspace == 5) {
+        } else if (workspace == 5 && studio.workspace!=17) {
             caption(g,synthRollToggle.getToggleState() ? "SYNTH PIANO ROLL" : synthFxToggle.getToggleState() ? "SYNTH EFFECTS" : "SYNTH DESIGNER",{242,503,161,34},17);
         } else if (workspace == 8) {
             caption(g,"SOUND PROMPT",{244,506,177,32},17,Justification::centredLeft);
@@ -2286,14 +2286,14 @@ public:
         granularView.setBounds(scaled({230, 503, 1358, 445}));
         synthDesigner.setBounds(scaled({235, 544, 1348, 280}));
         synthRackView.setBounds(synthDesigner.getBounds());
-        synthFxToggle.setBounds(scaled({1300,431,74,28}));
+        synthFxToggle.setBounds(scaled(studio.workspace==17 ? Rectangle<int>{1480,470,94,28} : Rectangle<int>{1300,431,74,28}));
         synthKeyboard.setBounds(scaled({247, 830, 1324, 53}));
         soundDescription.setBounds(scaled({248,566,620,36}));
         synthDesignPage.setBounds(scaled({244,470,149,28}));
         synthPromptPage.setBounds(scaled({400,470,159,28}));
         promptResult.setBounds(scaled({248,615,950,34}));
         synthKeyboard.setKeyWidth(std::max(14.0f,synthKeyboard.getWidth()/29.0f));
-        synthRollToggle.setBounds(scaled({1175, 431, 124, 28}));
+        synthRollToggle.setBounds(scaled(studio.workspace==17 ? Rectangle<int>{1341,470,129,28} : Rectangle<int>{1175,431,124,28}));
         auto put = [this](Component& c,int x,int y,int w,int h) { c.setBounds(scaled({x,y,w,h})); };
         put(save,18,17,68,31); put(load,91,17,68,31);
         put(playTop,1125,94,52,29); put(stopTop,1182,94,52,29); put(loopTop,1320,94,65,29);
