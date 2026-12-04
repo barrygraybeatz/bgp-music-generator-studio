@@ -19,6 +19,8 @@ The ZIP also includes the 1,600-preset Factory Synthesis expansion. Open Synthes
 
 ## Separate sound library update
 
+[Browse 110 Zanderjaz kits by genre](https://hitmaker-zanderjaz-drum-kits.singlekey7.chatgpt.site). Download the original ZIPs from Zanderjaz and use their WAV files in the Drum Machine or Sampler. Check the source usage terms before using the sounds in a release.
+
 [Download the updated HITMAKER sound library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-sound-library-update/HITMAKER-Sound-Library.zip) to get the 207-kit drum archive, the 1,600-preset synth bank, six extra presets, recorded trumpet source WAVs, and listening previews. [Installation instructions and checksums](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-sound-library-update).
 
 ## Free demo
