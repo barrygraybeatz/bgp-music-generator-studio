@@ -28,6 +28,57 @@ const std::array<const char*, 40> genreNames{
     "Techno","Trance","Dubstep","Drum and Bass","Jungle","Lo-Fi","Jazz","Blues",
     "Funk","Disco","Rock","Metal","Punk","Country","Folk","Classical","Cinematic"};
 namespace {
+struct DrumPhrase {
+    unsigned kick, backbeat, closedHat, openHat, rim, tom;
+};
+struct DrumGroove {
+    DrumPhrase first, second;
+    bool defined = false;
+    int backbeatPitch = 38;
+};
+constexpr DrumGroove drumGrooves[] {
+    {}, // Hip-Hop
+    {{0x1081, 0x0100, 0x5555, 0x0000, 0x0000, 0x0000}, {0x0401, 0x0100, 0x5555, 0x0000, 0x0000, 0x0000}, true}, // Trap
+    {{0x0641, 0x1010, 0x5555, 0x0000, 0x0000, 0x0000}, {0x4489, 0x1010, 0xd555, 0x0800, 0x0000, 0x0000}, true}, // Boom Bap
+    {{0x0841, 0x4100, 0x4949, 0x0000, 0x0000, 0x0000}, {0x2084, 0x2100, 0xe949, 0x0400, 0x0020, 0x0000}, true}, // Drill
+    {{0x4241, 0x1010, 0x5555, 0x0000, 0x0000, 0x0000}, {0x0909, 0x1010, 0xd555, 0x0040, 0x0800, 0x0000}, true, 39}, // R&B
+    {{0x0921, 0x1010, 0x5555, 0x0000, 0x0000, 0x0000}, {0x4211, 0x1010, 0x5555, 0x0800, 0x0000, 0x0000}, true}, // Neo Soul
+    {{0x5111, 0x1010, 0x5555, 0x0000, 0x0000, 0x0000}, {0x1519, 0x1010, 0x5555, 0x0000, 0x0000, 0x8000}, true}, // Soul
+    {{0x4545, 0x1010, 0xffff, 0x0000, 0x0000, 0x0000}, {0x4921, 0x1010, 0x1555, 0x0000, 0x0000, 0xe000}, true}, // Gospel
+    {{0x4441, 0x0000, 0x0000, 0x0000, 0x1088, 0x0000}, {0x2121, 0x0000, 0x0000, 0x0000, 0x1108, 0x0000}, true}, // Afrobeats
+    {{0x1111, 0x0000, 0x0000, 0x0000, 0x1010, 0x0000}, {0x1111, 0x0000, 0x0000, 0x0000, 0x1010, 0x0000}, true}, // Amapiano
+    {{0x1111, 0x0000, 0x0000, 0x4444, 0x0000, 0x0000}, {0x1111, 0x0000, 0x0000, 0x4444, 0x0000, 0x0000}, true}, // Afro House
+    {{0x4121, 0x2448, 0x4444, 0x0000, 0x0080, 0x0000}, {0x8481, 0x4848, 0x4444, 0x8000, 0x1000, 0x0000}, true, 39}, // Dancehall
+    {{0x0100, 0x0000, 0x5154, 0x0400, 0x0100, 0x0000}, {0x0100, 0x0000, 0x5454, 0x0000, 0x0100, 0x0000}, true}, // Reggae
+    {}, // Reggaeton
+    {}, // Latin
+    {{0x0000, 0x0000, 0x0000, 0x0000, 0x1511, 0xa549}, {0x0000, 0x0000, 0x0000, 0x0000, 0x1511, 0xa9a5}, true}, // Salsa
+    {{0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000}, {0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000}, true}, // Bachata
+    {{0x0141, 0x1010, 0x5555, 0x0000, 0x0000, 0x0000}, {0x0421, 0x1010, 0x5555, 0x0000, 0x0000, 0x0000}, true}, // Pop
+    {{0x4289, 0x1010, 0x4555, 0x0000, 0x0000, 0x0000}, {0x8921, 0x1010, 0xb755, 0x0000, 0x0000, 0x0000}, true}, // K-Pop
+    {{0x1111, 0x1010, 0x0000, 0x4444, 0x0000, 0x0000}, {0x0011, 0x7e10, 0x0000, 0x0044, 0x0000, 0x0000}, true}, // EDM
+    {}, // House
+    {{0x1111, 0x1010, 0x6666, 0x4040, 0x0000, 0x0000}, {0x1111, 0x1010, 0x6666, 0x4040, 0x0000, 0x0000}, true, 39}, // Deep House
+    {{0x1111, 0x1010, 0x8a8a, 0x4444, 0x2080, 0x0000}, {0x1111, 0x1010, 0x8a8a, 0x4444, 0x0408, 0x0000}, true, 39}, // Tech House
+    {{0x1111, 0x0000, 0xffff, 0x4444, 0x0000, 0x0808}, {0x1111, 0x0000, 0xffff, 0x4040, 0x0000, 0x0404}, true}, // Techno
+    {{0x1111, 0x1010, 0x8888, 0x4444, 0x0000, 0x0000}, {0x1111, 0xf510, 0x8888, 0x4444, 0x0000, 0x0000}, true}, // Trance
+    {{0x0841, 0x0100, 0x4451, 0x0000, 0x0000, 0x0000}, {0x0000, 0x0100, 0xa451, 0x4000, 0x0000, 0x0000}, true}, // Dubstep
+    {{0x0401, 0x1010, 0x5555, 0x0040, 0x0000, 0x0000}, {0x4401, 0x1010, 0x5555, 0x4000, 0x0000, 0x0000}, true}, // Drum and Bass
+    {{0x0485, 0x1010, 0x5555, 0x0080, 0x0000, 0x0000}, {0x2211, 0x0908, 0x5555, 0x2000, 0x0000, 0x0000}, true}, // Jungle
+    {{0x0241, 0x1010, 0x6565, 0x0000, 0x0000, 0x0000}, {0x4441, 0x1010, 0x6565, 0x0000, 0x8000, 0x0000}, true}, // Lo-Fi
+    {}, // Jazz
+    {{0x0191, 0x1010, 0x9999, 0x0000, 0x0000, 0x0000}, {0x0909, 0x1010, 0x9999, 0x0000, 0x0000, 0x8000}, true}, // Blues
+    {{0x2289, 0x1010, 0xffff, 0x0080, 0x0000, 0x0000}, {0x8541, 0x1010, 0xffff, 0x2000, 0x0000, 0x0000}, true}, // Funk
+    {{0x1111, 0x1010, 0x1111, 0x4444, 0x0000, 0x0000}, {0x1111, 0x1010, 0x1111, 0x4444, 0x0000, 0x8000}, true}, // Disco
+    {{0x0549, 0x1010, 0x5555, 0x0000, 0x0000, 0x0000}, {0x0941, 0x1010, 0x0555, 0x4000, 0x0000, 0xa000}, true}, // Rock
+    {{0xefef, 0x1010, 0x0000, 0x0000, 0x0000, 0x0000}, {0xffff, 0x1010, 0x0000, 0x0000, 0x0000, 0xb000}, true}, // Metal
+    {{0x4545, 0x1010, 0x5555, 0x0000, 0x0000, 0x0000}, {0x4921, 0x1010, 0x1555, 0x0000, 0x0000, 0xc000}, true}, // Punk
+    {{0x0101, 0x5010, 0x4444, 0x0000, 0x0000, 0x0000}, {0x0101, 0x5010, 0x4444, 0x4000, 0x0000, 0x0000}, true}, // Country
+    {}, // Folk
+    {{0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0141}, {0x0100, 0x0000, 0x0000, 0x0000, 0x0000, 0x4481}, true}, // Classical
+    {{0x0241, 0x0000, 0x0000, 0x0000, 0x0000, 0x4124}, {0x1121, 0x0000, 0x0000, 0x0000, 0x0000, 0xe444}, true}, // Cinematic
+};
+static_assert(std::size(drumGrooves)==std::tuple_size_v<decltype(genreNames)>);
 struct Genre {
     int tempo, progression, subdivision, melodyBias;
     unsigned kick, snare, percussion;
@@ -328,25 +379,45 @@ Pattern generate(const Settings& s) {
         }
         const unsigned kick=genre.kick ? genre.kick : s.mask==roleBit(drums) ? 0x0101u : 0u;
         const unsigned snare=genre.snare ? genre.snare : s.mask==roleBit(drums) ? 0x1000u : 0u;
-        const unsigned variant=(s.seed+(bar%4==3 ? 1u : 0u))%4;
-        if (kick || snare) {
-            if (!s.drumTriplets) {
-                constexpr std::array<unsigned,4> hats{0x5555,0x1515,0x5511,0x2525};
-                for (int step=0;step<stepsPerBar;++step)
-                    if (hats[variant] & (1u<<step))
-                        note(drums,start+step,1,42,step%4==0 ? 76 : 60);
-                if (bar%4==3 && (variant==0 || variant==2))
-                    note(drums,start+(variant==0 ? 11 : 15),1,46,71);
+        const auto& groove = drumGrooves[s.genre];
+        if (groove.defined) {
+            const auto& phrase = ((bar+int(s.seed&1u))%2==0) ? groove.first : groove.second;
+            for (int step=0;step<stepsPerBar;++step) {
+                const unsigned bit=1u<<step;
+                if (phrase.kick & bit) note(drums,start+step,1,36,step%4==0 ? 112 : 96);
+                if (phrase.backbeat & bit) note(drums,start+step,1,groove.backbeatPitch,step%4==0 ? 106 : 92);
+                if (!s.drumTriplets && (phrase.closedHat & bit) && !(phrase.openHat & bit))
+                    note(drums,start+step,1,42,step%4==0 ? 79 : step%2==0 ? 63 : 52);
+                if (!s.drumTriplets && (phrase.openHat & bit)) note(drums,start+step,1,46,69);
+                if (phrase.rim & bit) note(drums,start+step,1,37,58);
+                if (phrase.tom & bit) note(drums,start+step,1,45,72);
             }
-            if (variant==1 && !(snare & 0x0080u))
-                note(drums,start+7,1,39,69);
-            if (variant==2 && !(kick & 0x0800u))
-                note(drums,start+11,1,36,85);
-            if (bar%4==3 && variant>=2)
-                note(drums,start+13,1,variant==2 ? 37 : 45,67);
-            const int ghost=1+2*int(drumRandom()%8);
-            if (s.density>=50 && bar%2==1 && ghost!=11 && ((kick | snare) & (1u<<ghost))==0)
-                note(drums,start+ghost,1,s.complexity>=66 ? 37 : 36,54+int(drumRandom()%22));
+            if (complexity>=70 && s.density>=65 && bar%4==3 && s.genre!=1) {
+                const unsigned ghost=13u+2u*(drumRandom()&1u);
+                if (!((phrase.backbeat | phrase.rim) & (1u<<ghost)))
+                    note(drums,start+int(ghost),1,37,48);
+            }
+        } else {
+            const unsigned variant=(s.seed+(bar%4==3 ? 1u : 0u))%4;
+            if (kick || snare) {
+                if (!s.drumTriplets) {
+                    constexpr std::array<unsigned,4> hats{0x5555,0x1515,0x5511,0x2525};
+                    for (int step=0;step<stepsPerBar;++step)
+                        if (hats[variant] & (1u<<step))
+                            note(drums,start+step,1,42,step%4==0 ? 76 : 60);
+                    if (bar%4==3 && (variant==0 || variant==2))
+                        note(drums,start+(variant==0 ? 11 : 15),1,46,71);
+                }
+                if (variant==1 && !(snare & 0x0080u))
+                    note(drums,start+7,1,39,69);
+                if (variant==2 && !(kick & 0x0800u))
+                    note(drums,start+11,1,36,85);
+                if (bar%4==3 && variant>=2)
+                    note(drums,start+13,1,variant==2 ? 37 : 45,67);
+                const int ghost=1+2*int(drumRandom()%8);
+                if (s.density>=50 && bar%2==1 && ghost!=11 && ((kick | snare) & (1u<<ghost))==0)
+                    note(drums,start+ghost,1,s.complexity>=66 ? 37 : 36,54+int(drumRandom()%22));
+            }
         }
         (void)rhythm(); // Preserve the percussion engine's seeded sequence.
         constexpr std::array<std::array<int,2>,40> percussionVoice{{
@@ -364,8 +435,8 @@ Pattern generate(const Settings& s) {
             note(percussion,start+percussionAccent,1,voices[1],58);
         for (int step = 0; step < 16; ++step) {
             const unsigned bit = 1u << step;
-            if (kick & bit) note(drums, start + step, 1, 36, 107);
-            if (snare & bit) note(drums, start + step, 1, 38, 100);
+            if (!groove.defined && (kick & bit)) note(drums, start + step, 1, 36, 107);
+            if (!groove.defined && (snare & bit)) note(drums, start + step, 1, 38, 100);
             if (percussionSteps & bit) note(percussion,start+step,1,voices[(step%4!=0 && (step+bar)%3==0) ? 1 : 0],67+step);
         }
     }
