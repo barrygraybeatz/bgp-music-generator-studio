@@ -6,7 +6,7 @@ HITMAKER Synthesizer includes 225 built-in presets and supports the 1,600-patch 
 
 
 | Category | Sound type |
-| --- | --- | --- |
+| --- | --- |
 | Bass | Sub bass |
 | Brass | Trumpet |
 | Choir & Vocals | Choir |
