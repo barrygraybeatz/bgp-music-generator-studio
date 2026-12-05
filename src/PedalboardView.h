@@ -398,7 +398,7 @@ private:
                         const auto lower=silver ? Colour::fromFloatRGBA(light,light,light,1.f)
                                                         : Colour(0xff08080b);
                         colour=colour.interpolatedWith(lower,fade*(1.f-.72f*highlight));
-                        target.setPixelColour(x,y,colour.interpolatedWith(Colours::black,.10f));
+                        target.setPixelColour(x,y,colour.interpolatedWith(Colours::black,.17f));
                     }
                 }
             }
@@ -425,7 +425,7 @@ private:
             g.setImageResamplingQuality(Graphics::highResamplingQuality);
             g.drawImage(finish,face,RectanglePlacement::stretchToFit);
         }
-        const auto enamel=Colour(colors[pedal]).interpolatedWith(Colour(0xff15171c),.81f);
+        const auto enamel=Colour(colors[pedal]).interpolatedWith(Colour(0xff15171c),.83f);
         ColourGradient coat(enamel.withAlpha(.98f),face.getCentreX(),face.getY(),
                             Colour(0x29000000),face.getCentreX(),face.getBottom(),false);
         coat.addColour(.20,enamel.darker(.22f).withAlpha(.96f));
