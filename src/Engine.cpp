@@ -288,6 +288,28 @@ Pattern generate(const Settings& s) {
     constexpr int chordStarts[]{0,0,1,2,0,0,3,0};
     constexpr int chordGates[]{15,10,12,8,13,7,12,11};
     constexpr unsigned bassRhythms[]{0x0101,0x1041,0x0411,0x1201,0x4401,0x0021,0x0841,0x4101};
+    // Original rhythmic palettes informed by the analyzed arrangement parts.
+    // A seed still selects the phrase, while each style emphasizes its own pocket.
+    struct ArrangementPocket {
+        std::array<unsigned,4> lead, bass;
+        std::array<int,4> chordStart, chordGate;
+    };
+    constexpr ArrangementPocket westCoast{{0x4121,0x1450,0x4520,0x9410},
+        {0x0101,0x1001,0x0421,0x4101},{0,0,2,0},{13,8,11,12}};
+    constexpr ArrangementPocket soul{{0x5420,0x2481,0x4920,0xa401},
+        {0x0541,0x1441,0x1141,0x4501},{0,2,0,2},{10,12,7,11}};
+    constexpr ArrangementPocket rock{{0x5081,0x6161,0x3481,0xc141},
+        {0x0505,0x4505,0x0551,0x4145},{0,0,0,0},{15,12,10,14}};
+    constexpr ArrangementPocket country{{0x4110,0x5440,0x4821,0xa110},
+        {0x1111,0x9101,0x1151,0x1411},{0,2,0,2},{12,10,14,8}};
+    const ArrangementPocket* pocket=nullptr;
+    switch (s.genre) {
+        case 0: pocket=&westCoast; break; // Hip-Hop
+        case 6: case 32: pocket=&soul; break; // Soul and Disco
+        case 33: pocket=&rock; break;
+        case 36: pocket=&country; break;
+        default: break;
+    }
     const auto& genre = genres[s.genre];
     const unsigned phrase=(s.seed+3*(s.seed/16))%8;
     const auto& progression = progressions[(genre.progression+ s.seed%16)%16];
@@ -301,12 +323,16 @@ Pattern generate(const Settings& s) {
     for (int bar = 0; bar < s.bars; ++bar) {
         const int start=bar*stepsPerBar;
         const unsigned phraseBar=(phrase+(bar%4==3 ? 3u : 0u))%8;
+        const int pocketIndex=int(phraseBar%4);
+        const int chordStart=pocket ? pocket->chordStart[pocketIndex] : chordStarts[phraseBar];
+        const int chordGate=pocket ? pocket->chordGate[pocketIndex] : chordGates[phraseBar];
+        const unsigned bassMask=pocket && !s.bass808 ? pocket->bass[pocketIndex] : bassRhythms[phraseBar];
         const int root=progression[bar%4];
         const int inversion=int((phrase+unsigned(bar/2))%3);
         const auto chordNotes=out.size();
         for (int tone=0;tone<(complexity>=66 ? 4 : 3);++tone) {
             const int pitch=48+degree(root+tone*2)+(tone<inversion ? 12 : 0);
-            note(chords,start+chordStarts[phraseBar],chordGates[phraseBar],pitch,70+tone*3);
+            note(chords,start+chordStart,chordGate,pitch,70+tone*3);
             if (complexity>=74 && (phraseBar==1 || phraseBar==5))
                 note(chords,start+12,3,pitch,64+tone*3);
         }
@@ -328,10 +354,10 @@ Pattern generate(const Settings& s) {
                     tone.gateTicks=tone.length*ticksPerStep-tone.tickOffset;
                 }
             };
-            strum(start+chordStarts[phraseBar]);
+            strum(start+chordStart);
             strum(start+12);
         }
-        unsigned melodyMask=melodyRhythms[phraseBar];
+        unsigned melodyMask=pocket ? pocket->lead[pocketIndex] : melodyRhythms[phraseBar];
         if (density>=68) melodyMask|=melodyRhythms[(phraseBar+3)%8];
         const auto& contour=melodicContours[(phrase+unsigned(bar%2)*3)%8];
         int event=0;
@@ -361,10 +387,10 @@ Pattern generate(const Settings& s) {
         if (density>50)
             note(counter,start+14,2,72+degree(root+contour[3]),59);
         for (int step=0;step<stepsPerBar;++step) {
-            if (!(bassRhythms[phraseBar] & (1u<<step))) continue;
+            if (!(bassMask & (1u<<step))) continue;
             const int movement=step==0 ? 0 : step>=12 ? (phraseBar%2==0 ? 2 : 4) : int(phraseBar%3);
             int next=step+1;
-            while (next<stepsPerBar && !(bassRhythms[phraseBar] & (1u<<next))) ++next;
+            while (next<stepsPerBar && !(bassMask & (1u<<next))) ++next;
             const int available=shiftedStep(bass,start+next)-shiftedStep(bass,start+step);
             const int gate=s.bass808 ? (step==0 ? 10 : 5)+int(phraseBar%3) : (step==0 ? 5 : 2)+int(phraseBar%3);
             note(bass,start+step,std::min(gate,available),24+degree(root+movement),step==0 ? 100 : 84);
@@ -437,7 +463,8 @@ Pattern generate(const Settings& s) {
             const unsigned bit = 1u << step;
             if (!groove.defined && (kick & bit)) note(drums, start + step, 1, 36, 107);
             if (!groove.defined && (snare & bit)) note(drums, start + step, 1, 38, 100);
-            if (percussionSteps & bit) note(percussion,start+step,1,voices[(step%4!=0 && (step+bar)%3==0) ? 1 : 0],67+step);
+            if (percussionSteps & bit) note(percussion,start+step,1,voices[(step%4!=0 && (step+bar)%3==0) ? 1 : 0],
+                pocket ? (step%4==0 ? 87 : step%2==0 ? 71 : 57) : 67+step);
         }
     }
     return out;
@@ -1011,7 +1038,7 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
     for (int tick=0, slot=0;tick<total;tick+=spacingTicks,++slot) {
         std::vector<int> next;
         for (const auto& note : progression)
-            if (note.role==chords && note.step*ticksPerStep<=tick && tick<note.endTick())
+            if (note.role==chords && note.startTick()<=tick && tick<note.endTick())
                 next.push_back(note.pitch<60 ? note.pitch+12 : note.pitch);
         std::sort(next.begin(),next.end());
         next.erase(std::unique(next.begin(),next.end()),next.end());
@@ -1040,7 +1067,8 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
         if (rhythm==ArpRhythm::syncopated ? (slot%8==2 || slot%8==6)
                                           : (varyPhrase && slot%8==restSlot)) continue;
         const int gatePercent=varyPhrase ? (slot%4==int((settings.seed/6)%4) ? 88 : 58) : 75;
-        const auto velocity=std::clamp(((index%count==0 ? 99 : 82)*settings.velocity)/100,1,127);
+        const int emphasis=tick%ticksPerQuarter==0 ? 101 : tick%(ticksPerQuarter/2)==0 ? 89 : 79;
+        const auto velocity=std::clamp(((emphasis+(index%count==0 ? 4 : 0))*settings.velocity)/100,1,127);
         const int repeats=rhythm==ArpRhythm::stutter && slot%8==7 && spacingTicks>=2 && total-tick>spacingTicks/2 ? 2 : 1;
         for (int hit=0;hit<repeats;++hit) {
             const int interval=spacingTicks/repeats;
