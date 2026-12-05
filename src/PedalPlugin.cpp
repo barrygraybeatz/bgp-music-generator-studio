@@ -41,8 +41,8 @@ public:
             explicit Editor(PedalProcessor& owner) : AudioProcessorEditor(owner),view(owner.board,false) {
                 addAndMakeVisible(view);
                 setResizable(true,true);
-                setResizeLimits(950,480,2400,1400);
-                setSize(1440,710);
+                setResizeLimits(950,520,2400,1400);
+                setSize(1440,790);
             }
             void resized() override { view.setBounds(getLocalBounds()); }
             bgp::PedalboardView view;

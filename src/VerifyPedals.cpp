@@ -90,8 +90,8 @@ int main() {
     const auto source=juce::Desktop::getInstance().getMainMouseSource();
     const int railStart=presets->getRight()+26;
     const int railWidth=(view->getWidth()-railStart-15)/12;
-    const juce::Point<float> start{float(railStart),97.0f};
-    const juce::Point<float> end{float(railStart+3*railWidth),97.0f};
+    const juce::Point<float> start{float(railStart),142.0f};
+    const juce::Point<float> end{float(railStart+3*railWidth),142.0f};
     const auto now=juce::Time::getCurrentTime();
     const auto event=[&](juce::Point<float> pos,bool dragged) {
         return juce::MouseEvent(source,pos,juce::ModifierKeys::leftButtonModifier,
@@ -110,7 +110,7 @@ int main() {
     if (chain!=restored) return 12;
     const auto packed=reordered->getStringAttribute("pedalOrder").getLargeIntValue();
     const int rackWidth=std::clamp(view->getWidth()*21/100,145,340);
-    const juce::Point<float> thumbnail{float(view->getWidth()-rackWidth+1),183.0f};
+    const juce::Point<float> thumbnail{float(view->getWidth()-rackWidth+1),228.0f};
     juce::Component* firstEngage=nullptr;
     for (auto* child:view->getChildren())
         if (child->isVisible() && child->getTitle().endsWith(" Engage") &&
