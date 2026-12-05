@@ -622,7 +622,8 @@ int main() {
         if (control->getName()=="Hi-hat Type") hatVoice=dynamic_cast<juce::ComboBox*>(control);
         if (control->getName()=="Hi-hat Rhythm") hatRhythm=dynamic_cast<juce::ComboBox*>(control);
     }
-    if (!hatVoice || !hatRhythm || !hatVoice->isVisible() || !hatRhythm->isVisible()) return 116;
+    if (!hatVoice || !hatRhythm || !routeClick("Hi-Hats")
+        || !hatVoice->isVisible() || !hatRhythm->isVisible()) return 116;
     hatVoice->setSelectedId(3,juce::dontSendNotification);
     hatRhythm->setSelectedId(4,juce::dontSendNotification);
     const auto beforeHat=arrangement();
@@ -695,12 +696,15 @@ int main() {
         || corners[0].getY()!=corners[1].getY() || corners[2].getY()!=corners[3].getY()
         || corners[0].getX()!=corners[2].getX() || corners[1].getX()!=corners[3].getX()
         || corners[0].getY()<=corners[2].getY() || corners[0].getX()>=corners[1].getX()) return 136;
+    if (hatVoice->isVisible() || hatRhythm->isVisible() || !routeClick("Hi-Hats")
+        || !hatVoice->isVisible() || !hatRhythm->isVisible()) return 123;
     hatVoice->setSelectedId(3,juce::sendNotificationSync);
     hatRhythm->setSelectedId(6,juce::sendNotificationSync);
     if (!routeClick("Generate Hi-Hats") || !shot("drum-machine-triplets.png")) return 123;
     const auto tripletHat=arrangement();
     if (rest(*tripletPattern)!=rest(*tripletHat)) return 124;
-    if (!routeClick("DRUM GEN") || !routeClick("Triplet Hats")) return 125;
+    if (!routeClick("DRUM GEN") || !routeClick("Triplet Hats") || !routeClick("Drum Pads")
+        || hatVoice->isVisible() || hatRhythm->isVisible()) return 125;
     juce::ComboBox* laneBank=nullptr;
     for (auto* member:routedEditor->getChildren())
         if (member->getName()=="Drum Lane Bank") laneBank=dynamic_cast<juce::ComboBox*>(member);

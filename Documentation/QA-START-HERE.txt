@@ -119,8 +119,8 @@ QA tester bundle
    Drum Machine and Drum Gen open the same pad bank and step sequencer.
    Click a pad to preview it and reveal its lane. Drop a WAV or AIFF on
    that pad so its sequencer notes play the new sample. Use the bank
-   selector to see Pads 01-08, Pads 09-16, or the hi-hat lanes. In the
-   Hi-Hat Sequencer, choose Closed, Open, Pedal, or Alternating Hats, then
+   selector on the Drum Pads tab to see Pads 01-08 or Pads 09-16. Open the
+   Hi-Hats tab, choose Closed, Open, Pedal, or Alternating Hats, then
    pick a rhythm and click Generate Hi-Hats. This replaces only the chosen
    hat lane across the beat. Alternating Hats replaces all three hat lanes.
    Use the Bar selector and grid to edit individual steps.

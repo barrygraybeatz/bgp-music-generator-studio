@@ -1757,6 +1757,10 @@ public:
         drumLaneBank.addItemList({"Pads 01-08","Pads 09-16","Hi-Hats"},1);
         drumLaneBank.setSelectedId(1);
         drumLaneBank.onChange=[this] { changeDrumLaneBank(drumLaneBank.getSelectedId()); };
+        addChildComponent(drumPatternsTab);
+        addChildComponent(hiHatPatternsTab);
+        drumPatternsTab.onClick=[this] { changeDrumLaneBank(lastDrumPadBank); };
+        hiHatPatternsTab.onClick=[this] { changeDrumLaneBank(3); };
         addChildComponent(hatVoice);
         addChildComponent(hatRhythm);
         addChildComponent(generateHats);
@@ -2425,9 +2429,11 @@ public:
         put(houseMidi,641,621,246,29);
         put(importHouseMidi,895,621,144,29);
         if (workspace==2) {
-            put(hatVoice,643,662,241,30);
-            put(hatRhythm,895,662,271,30);
-            put(generateHats,1177,662,383,30);
+            put(drumPatternsTab,641,662,106,30);
+            put(hiHatPatternsTab,754,662,111,30);
+            put(hatVoice,877,662,181,30);
+            put(hatRhythm,1067,662,229,30);
+            put(generateHats,1305,662,255,30);
             put(drumGrid,641,705,919,162);
             put(drumLaneBank,1045,621,267,29);
             put(drumBar,1399,620,161,30);
@@ -3476,7 +3482,9 @@ private:
     }
     Slider drumBar;
     ComboBox hatVoice,hatRhythm,drumLaneBank;
+    TextButton drumPatternsTab{"Drum Pads"},hiHatPatternsTab{"Hi-Hats"};
     TextButton generateHats{"Generate Hi-Hats"};
+    int lastDrumPadBank=1;
     ToggleButton tripletHats{"Triplet Hats"};
     std::vector<bgp::LibraryKit> kits;
     int workspace = 0;
@@ -3580,8 +3588,7 @@ private:
         tripletHats.setVisible(activeTab==7 || activeTab==8 || activeTab==9);
         drumGrid.setVisible(page==2);
         drumBar.setVisible(page==2);
-        for (auto* component:std::initializer_list<Component*>{&drumLaneBank,&hatVoice,&hatRhythm,&generateHats})
-            component->setVisible(page==2);
+        updateDrumPatternTabs();
         importSample.setVisible(page == 2);
         drumOutput.setVisible(page==2);
         syncPadOutput();
@@ -3628,9 +3635,23 @@ private:
     }
     void changeDrumLaneBank(int id) {
         if (!isPositiveAndBelow(id-1,3)) return;
+        if (id!=3) lastDrumPadBank=id;
         drumLaneBank.setSelectedId(id,dontSendNotification);
         drumGrid.setLaneBank(id-1);
+        updateDrumPatternTabs();
         updateDrumGridTiming();
+    }
+    void updateDrumPatternTabs() {
+        const bool drumPage=drumGrid.isVisible();
+        const bool hatsSelected=drumLaneBank.getSelectedId()==3;
+        drumPatternsTab.setVisible(drumPage);
+        hiHatPatternsTab.setVisible(drumPage);
+        drumPatternsTab.setToggleState(!hatsSelected,dontSendNotification);
+        hiHatPatternsTab.setToggleState(hatsSelected,dontSendNotification);
+        drumLaneBank.setVisible(drumPage && !hatsSelected);
+        hatVoice.setVisible(drumPage && hatsSelected);
+        hatRhythm.setVisible(drumPage && hatsSelected);
+        generateHats.setVisible(drumPage && hatsSelected);
     }
     void updateDrumGridTiming() {
         drumGrid.preferTriplets=drumLaneBank.getSelectedId()==3
