@@ -120,19 +120,13 @@ jobs:
           pattern: BGP-*-development
           merge-multiple: true
           path: bundle
-      - name: Render the genre sound library
+      - name: Download the verified factory library
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          python3 -m venv "$RUNNER_TEMP/factory-python"
-          "$RUNNER_TEMP/factory-python/bin/pip" install numpy
-          "$RUNNER_TEMP/factory-python/bin/python" tools/factory.py "$RUNNER_TEMP/Factory Sound Library" --zip BGP_Factory_Sound_Library_v1.0.zip
-          python3 tools/merge_drum_libraries.py BGP_Factory_Sound_Library_v1.0.zip media/libraries/HITMAKER-Electronic-Drums.zip media/libraries/HITMAKER-Live-Drums.zip HITMAKER-All-Sounds.zip
-          if ! command -v ffmpeg >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg
-          fi
-          PATH="$RUNNER_TEMP/factory-python/bin:$PATH" bash tools/build_release_sounds.sh \
-            HITMAKER-All-Sounds.zip BGP_Factory_Sound_Library_v1.0.zip
+          gh release download hitmaker-complete-fea411a --pattern BGP_Factory_Sound_Library_v1.0.zip
+          unzip -tq BGP_Factory_Sound_Library_v1.0.zip
       - name: Assemble and verify the complete ZIP
         shell: bash
         run: |
@@ -160,9 +154,11 @@ jobs:
 
           The ZIP includes nine separate suite plugins, Studio and standalone apps for all nine plugins, Windows x64 VST3, macOS universal VST3 and Audio Unit, 211 factory, electronic, and live drum kits, 29 recorded and wavetable-backed synth presets, an instruction PDF, a silent video walkthrough, the 1,600-preset Factory Synthesis expansion, and checksums. Open Synthesizer → Install Bank to load the included JSON.
 
-          Browse and listen to the [Factory Drum Kits](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Drum-Kits.md) and [Synth Preset Banks](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Synth-Presets.md). The factory sound ZIP includes both the drum kits and the new recorded synth bank. Install it from Library or extract it and select the Factory Sound Library folder.
+          Browse the [Factory Drum Kits](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Drum-Kits.md) and [Synth Preset Banks](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Synth-Presets.md). The factory sound ZIP includes both the drum kits and the new recorded synth bank. Install it from Library or extract it and select the Factory Sound Library folder.
 
           [See screenshots of all nine plugins](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Plugin-Gallery.md).
+
+          This update adds 600 one-key riffs, swing and strum, MIDI import, riff piano-roll editing, and Beat Starters.
 
           These unsigned desktop installers passed automated CI. Commercial signing, notarization, and hands-on DAW validation are pending.
           EOF
@@ -173,44 +169,3 @@ jobs:
           else
             gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title 'HITMAKER Complete Download' --notes-file QA-RELEASE.md HITMAKER-Complete-Download.zip HITMAKER-Complete-Download.sha256 BGP_Factory_Sound_Library_v1.0.zip
           fi
-      - name: Refresh the repository download links
-        if: github.ref_name == 'main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          git fetch origin main
-          if [[ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]]; then
-            echo "A newer main commit is already present. Its desktop build owns the download links."
-            exit 0
-          fi
-          tag="hitmaker-complete-${GITHUB_SHA:0:7}"
-          gh release download "$tag" --pattern HITMAKER-Complete-Download.sha256 --dir "$RUNNER_TEMP"
-          python3 - "$tag" <<'PYTHON'
-          import os, sys
-          from pathlib import Path
-          tag=sys.argv[1]
-          root=f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/releases"
-          path=Path('README.md')
-          text=path.read_text()
-          pairs={
-              'suite-qa-download': f'[Download HITMAKER Complete Download for Windows and macOS]({root}/download/{tag}/HITMAKER-Complete-Download.zip)',
-              'suite-qa-factory': f'[Download all 211 drum kits and 29 sampled synth presets]({root}/download/{tag}/BGP_Factory_Sound_Library_v1.0.zip)',
-              'suite-qa-release': f'[Release details and SHA-256 checksum]({root}/tag/{tag})',
-          }
-          lines=text.splitlines()
-          for marker, line in pairs.items():
-              key=f"<!-- {marker} -->"
-              if lines.count(key)!=1:
-                  raise SystemExit(f'Missing unique download marker: {marker}')
-              lines[lines.index(key)+1]=line
-          pending='The verified bundle includes polyphonic Portamento. The separate Factory Synthesis expansion and Poly Randomizer need a newer build. Check the release notes for expansion support.'
-          ready='The ZIP also includes the 1,600-preset Factory Synthesis expansion. Open Synthesizer → Install Bank to load it and Designer → Poly Randomizer for live per-note variation.'
-          path.write_text((chr(10).join(lines)+chr(10)).replace(pending,ready))
-          PYTHON
-          if git diff --quiet -- README.md; then exit 0; fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add README.md
-          git commit -m "Point the front page at the verified desktop bundle"
-          git push origin HEAD:main

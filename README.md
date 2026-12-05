@@ -38,6 +38,14 @@ In Drum Generator or Drum Machine, open **Hi-Hats**, choose a hat type and rhyth
 
 The drum browser groups Deep House and Tech House under House, Jungle under Drum & Bass, Salsa and Bachata under Latin, and Metal and Punk under Rock / Metal. Reggaeton keeps its own entry. Folk, Classical, and Cinematic are available outside the main drum browser. Drum swing uses timing offsets within the grid, and Bachata plays its hand percussion in drum-only mode. The synth preset browser groups the existing banks under Keys & Pianos, Bass & 808s, Acoustic Instruments, Synth & Motion, Specialty Banks, and Expansion Banks.
 
+## One-key riffs and Beat Starters
+
+Choose **One-key riff bank** in the Synthesizer. Each of the 40 genre banks has 15 riffs. Riffs 5 and 8 swing, riffs 10 and 13 strum, and riff 15 combines both. Play or hold a key to trigger a phrase, and release and retrigger to advance through the bank. Triggering a different key transposes the notes while retaining the tempo and timing.
+
+Choose a riff number and **Edit Riff** to open the piano roll, or drag in a MIDI file. Imported pitched MIDI can contain chords and supports up to 16 bars. The synth follows the host BPM when available. Standalone playback uses the phrase BPM.
+
+Choose **Beat Starters** for 20 Melody + Bass pairs. **Edit Starter** opens the piano roll. To use the additional MIDI library, extract it, select **Locate MIDI Library**, and point to the extracted folder. Browse the Major, Minor, or Trap folders from the Beat Starters menu. Custom riffs and starters are saved separately with the project.
+
 ## Arp and Create Sound
 
 The Arp Generator offers five note orders, six rates, and Straight, Syncopated, and Stutter rhythms. Regenerate changes the phrase in its current key and scale.
