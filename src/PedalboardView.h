@@ -306,8 +306,10 @@ private:
     juce::Rectangle<int> box(size_t i) const {
         const int start=workspaceBounds().getX()+15;
         const int cell=(rackBounds().getX()-start-15)/3;
-        const int height=std::max(180,std::min({getHeight()-header-119,int(cell*1.5f),620}));
-        const int width=std::min(cell-25,int(height*0.64f));
+        const int availableHeight=std::max(180,std::min({getHeight()-header-119,int(cell*1.5f),620}));
+        const int fullWidth=std::min(cell-25,int(availableHeight*0.64f));
+        const int height=std::max(std::min(245,availableHeight),int(availableHeight*0.82f));
+        const int width=fullWidth*height/availableHeight;
         const int y=header+std::max(5,(getHeight()-header-106-height)/2);
         return {start+int(i)*cell+(cell-width)/2,y,width,height};
     }
