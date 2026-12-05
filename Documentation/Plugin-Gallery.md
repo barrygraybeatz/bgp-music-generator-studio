@@ -48,7 +48,7 @@ Open **Hi-Hats** to generate or edit hat rhythms within the drum sequencer. [Hea
 
 ### Pedalboard
 
-The black FX Generator carries the HITMAKER masthead and boxing-glove Generate button. The left sidebar lists all 30 factory presets and includes Random Factory, Save Preset, and Load Preset.
+The black FX Generator carries the HITMAKER masthead and boxing-glove Generate button. Each of the twelve pedals has its own liquid-chrome finish. The left sidebar lists all 30 factory presets and includes Random Factory, Save Preset, and Load Preset.
 
 ![HITMAKER Pedalboard plugin](images/suite/fx.jpg)
 

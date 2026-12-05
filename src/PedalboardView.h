@@ -50,7 +50,6 @@ public:
             addAndMakeVisible(card.mix);
             addAndMakeVisible(card.engage);
             card.engage.setButtonText("Engage");
-            card.engage.silver=silverFinish(i);
             card.engage.setTitle(juce::String(pedalNames[i])+" Engage");
             for (auto* slider : {&card.level,&card.mix,&card.drive}) {
                 slider->setLookAndFeel(&sliderHardware);
@@ -135,7 +134,7 @@ public:
                 g.setColour(Colours::black.withAlpha(0.075f));
                 g.fillRoundedRectangle(face.translated(3,depth).expanded(depth*0.26f),radius);
             }
-            drawEnclosure(g,face,base);
+            drawEnclosure(g,face,base.darker(1.1f));
             drawJacks(g,face);
             paintEnamel(g,face,i);
             ColourGradient rim(Colour(0xc2ffddb3),face.getTopLeft(),Colour(0xa0261317),
@@ -165,8 +164,10 @@ public:
             g.setFont(FontOptions(12).withStyle("Bold"));
             auto controlLabel=[&](const Slider& slider,const String& label) {
                 const auto text=slider.getBounds().withY(slider.getY()-12).withHeight(12);
-                g.setColour(Colour(silverFinish(i) ? 0xff171a20 : 0xffffeaca));
-                g.drawFittedText(label.toUpperCase(),text,Justification::centred,1);
+                g.setColour(Colour(0xb9000000));
+                g.fillRoundedRectangle(text.toFloat().reduced(2,0),2);
+                g.setColour(Colour(0xffffeaca));
+                g.drawFittedText(label.toUpperCase(),text.reduced(4,0),Justification::centred,1);
             };
             controlLabel(card.level,"Effect Strength");
             controlLabel(card.mix,"Wet / Dry");
@@ -335,8 +336,9 @@ private:
             if (box(i).contains(point)) return page*3+int(i);
         return -1;
     }
-    inline static constexpr uint32_t colors[]{0xff883e24,0xff255b59,0xff603879,0xff806124,0xff304d7f,0xff714350,
-            0xff86552f,0xff355c70,0xff75304e,0xff2a5d43,0xff484182,0xff834331};
+    inline static constexpr std::array<uint32_t,12> colors{
+        0xffdb3c35,0xff00aa88,0xff9532ef,0xffe39819,0xff1476ef,0xffeb287d,
+        0xffce5829,0xff099dd2,0xff99b021,0xff5baa25,0xff5545cc,0xffb58029};
     void drawThumbnail(juce::Graphics& g,juce::Rectangle<int> cell,size_t pedal) const {
         using namespace juce;
         auto available=cell.reduced(6,3);
@@ -346,7 +348,7 @@ private:
         const auto face=available.toFloat().withSizeKeepingCentre(w,h);
         const auto base=Colour(colors[pedal]);
         const auto radius=enclosureRadius(face);
-        drawEnclosure(g,face,base);
+        drawEnclosure(g,face,base.darker(1.1f));
         drawJacks(g,face);
         paintEnamel(g,face,pedal);
         drawFaceArt(g,face,pedal);
@@ -369,54 +371,75 @@ private:
     }
     static bool silverFinish(size_t pedal) { return pedal%2==1; }
 
+    static const juce::Image& liquidChrome(size_t pedal) {
+        using namespace juce;
+        static const auto finishes=[] {
+            constexpr std::array<uint32_t,12> secondary{
+                0xffff9151,0xff80efc1,0xff647bff,0xffffdd77,0xff46dafa,0xffff9ab0,
+                0xffffa55f,0xff7fbffa,0xffcaef54,0xff40df9d,0xffbc79ff,0xffffca69};
+            const auto chrome=ImageCache::getFromMemory(HitmakerArtwork::fxliquidchrome_jpg,
+                                                       HitmakerArtwork::fxliquidchrome_jpgSize);
+            std::array<Image,12> images;
+            if (!chrome.isValid()) return images;
+            const auto width=chrome.getWidth(), height=chrome.getHeight();
+            const Image::BitmapData source(chrome,Image::BitmapData::readOnly);
+            for (size_t i=0;i<images.size();++i) {
+                const Colour base(colors[i]), accent(secondary[i]);
+                const bool silver=silverFinish(i);
+                images[i]=Image(Image::RGB,width,height,false);
+                Image::BitmapData target(images[i],Image::BitmapData::writeOnly);
+                for (int y=0;y<height;++y) {
+                    const float vertical=float(y)/height;
+                    const auto body=base.interpolatedWith(accent,std::clamp((vertical-.18f)*.85f,0.f,.65f));
+                    const float fade=std::clamp((vertical-.50f)*1.25f,0.f,.60f);
+                    const auto ink=Colour(0xff06070d).interpolatedWith(body,.15f);
+                    for (int x=0;x<width;++x) {
+                        const int sx=i%2 ? width-1-x : x;
+                        const int sy=i%4>=2 ? height-1-y : y;
+                        const float light=source.getPixelColour(sx,sy).getFloatRed();
+                        auto colour=light<.65f ? ink.interpolatedWith(body,light/.65f)
+                                               : body.interpolatedWith(Colours::white,(light-.65f)/.35f*.84f);
+                        const auto lower=silver ? Colour::fromFloatRGBA(light,light,light,1.f)
+                                                        : Colour(0xff08080b);
+                        colour=colour.interpolatedWith(lower,fade);
+                        target.setPixelColour(x,y,colour);
+                    }
+                }
+            }
+            return images;
+        }();
+        return finishes[pedal];
+    }
+
     static void paintEnamel(juce::Graphics& g,juce::Rectangle<float> face,size_t pedal) {
         using namespace juce;
-        constexpr uint32_t upperColors[]{0xffb47754,0xff679789,0xffa17bb2,0xffbb9d56,0xff6d90c0,0xffbb7b88,
-            0xffbd8a50,0xff7da5b4,0xffbc6f8d,0xff70a47a,0xff8c83bb,0xffbd7b56};
-        const auto radius=enclosureRadius(face);
-        const auto top=Colour(upperColors[pedal]);
-        const bool silver=silverFinish(pedal);
-        ColourGradient enamel(top.brighter(0.10f),face.getX(),face.getY(),
-                             Colour(silver ? 0xff8a929e : 0xff08070b),face.getX(),face.getBottom(),false);
-        enamel.addColour(0.23,top.darker(0.13f));
-        enamel.addColour(0.47,top.interpolatedWith(Colour(silver ? 0xffc6ccd4 : 0xff28222a),0.48f));
-        enamel.addColour(0.72,Colour(silver ? 0xffd7dce4 : 0xff221a27));
-        enamel.addColour(0.91,Colour(silver ? 0xffaeb6c0 : 0xff110b15));
-        g.setGradientFill(enamel);
-        g.fillRoundedRectangle(face,radius);
-        paintFinish(g,face,radius,pedal);
         Graphics::ScopedSaveState state(g);
+        const auto radius=enclosureRadius(face);
         Path outline;
         outline.addRoundedRectangle(face,radius);
         g.reduceClipRegion(outline);
-        const auto x=face.getX(), y=face.getY(), width=face.getWidth(), height=face.getHeight();
-        // Broad softbox reflection across the clear coat, with a narrow, brighter edge.
-        ColourGradient clearCoat(Colour(0xb5fff7e9),x+width*.12f,y,
-                                 Colour(0x00fff7e9),x+width*.45f,y+height*.49f,false);
-        clearCoat.addColour(.28,Colour(0x57fff6e8));
-        clearCoat.addColour(.67,Colour(0x1cffece0));
-        g.setGradientFill(clearCoat);
-        Path reflection;
-        reflection.startNewSubPath(face.getTopLeft());
-        reflection.lineTo(face.getTopRight());
-        reflection.lineTo(face.getRight(),y+height*.16f);
-        reflection.cubicTo(x+width*.74f,y+height*.25f,x+width*.29f,y+height*.30f,x,y+height*.50f);
-        reflection.closeSubPath();
-        g.fillPath(reflection);
-
-        auto shoulder=face.reduced(std::clamp(width*.022f,1.2f,5.f));
-        ColourGradient edge(Colour(0xeafffdf5),shoulder.getTopLeft(),
+        g.setColour(Colour(colors[pedal]).darker(.65f));
+        g.fillRect(face);
+        const auto& finish=liquidChrome(pedal);
+        if (finish.isValid()) {
+            g.setImageResamplingQuality(Graphics::highResamplingQuality);
+            g.drawImage(finish,face,RectanglePlacement::stretchToFit);
+        }
+        ColourGradient shade(Colour(0x79000000),face.getCentreX(),face.getY(),
+                             Colour(0x5c000000),face.getCentreX(),face.getBottom(),false);
+        shade.addColour(.19,Colour(0x92000000));
+        shade.addColour(.4,Colour(0x44000000));
+        shade.addColour(.68,Colour(0x2c000000));
+        g.setGradientFill(shade);
+        g.fillRect(face);
+        const auto shoulder=face.reduced(std::clamp(face.getWidth()*.022f,1.2f,5.f));
+        ColourGradient edge(Colour(0xfafffff9),shoulder.getTopLeft(),
                             Colour(0x26777783),shoulder.getBottomRight(),false);
-        edge.addColour(.20,Colour(0xb8fff4e2));
-        edge.addColour(.55,Colour(0x2affedeb));
-        edge.addColour(.87,Colour(silver ? 0x84ffffff : 0x736a594d));
+        edge.addColour(.28,Colour(0xb8fff4e2));
+        edge.addColour(.72,Colour(0x29ffedeb));
+        edge.addColour(.91,Colour(silverFinish(pedal) ? 0x94ffffff : 0x736a594d));
         g.setGradientFill(edge);
-        g.drawRoundedRectangle(shoulder,std::max(1.f,radius-3),std::clamp(width*.009f,.6f,2.1f));
-
-        const auto kick=face.getBottomRight()-Point<float>(width*.17f,height*.063f);
-        g.setGradientFill(ColourGradient(Colour(silver ? 0x72ffffff : 0x49b58adb),kick,
-                                       Colours::transparentBlack,kick+Point<float>(width*.48f,0),true));
-        g.fillRect(face.withTrimmedTop(height*.76f));
+        g.drawRoundedRectangle(shoulder,std::max(1.f,radius-3),std::clamp(face.getWidth()*.009f,.6f,2.1f));
     }
 
     static float enclosureRadius(juce::Rectangle<float> face) {
@@ -604,35 +627,6 @@ private:
         return n^(n>>16);
     }
 
-    static void paintFinish(juce::Graphics& g,juce::Rectangle<float> face,float radius,size_t pedal) {
-        using namespace juce;
-        static const auto powder=[] {
-            constexpr int tile=160;
-            Image texture(Image::ARGB,tile,tile,true);
-            for (int y=0;y<tile;++y)
-                for (int x=0;x<tile;++x) {
-                    const auto hash=grainHash(unsigned(y*tile+x)+19u);
-                    texture.setPixelAt(x,y,((hash&1u) ? Colours::white : Colours::black)
-                        .withAlpha(float((hash>>2)&63u)*0.00145f));
-                }
-            return texture;
-        }();
-        Graphics::ScopedSaveState state(g);
-        Path outline;
-        outline.addRoundedRectangle(face,radius);
-        g.reduceClipRegion(outline);
-        const auto hotspot=face.getTopLeft()+Point<float>(face.getWidth()*0.26f,face.getHeight()*0.12f);
-        g.setGradientFill(ColourGradient(Colour(0x36ffe4be),hotspot,Colours::transparentBlack,
-                                       hotspot+Point<float>(face.getWidth()*0.83f,face.getHeight()*0.51f),true));
-        g.fillRect(face);
-        g.setTiledImageFill(powder,int(face.getX())+int(pedal)*11,int(face.getY()),0.22f);
-        g.fillRect(face);
-        g.setColour(Colour(0x31ffefd0));
-        g.drawRoundedRectangle(face.reduced(3),std::max(1.f,radius-2),1);
-        g.setColour(Colour(0x68231a22));
-        g.drawRoundedRectangle(face.reduced(1.6f),radius,1.2f);
-    }
-
     static void paintWear(juce::Graphics& g,juce::Rectangle<float> face,size_t pedal) {
         using namespace juce;
         const auto seed=unsigned((pedal+1)*997);
@@ -757,7 +751,6 @@ private:
     };
 
     struct Footswitch final : juce::ToggleButton {
-        bool silver=false;
         void paintButton(juce::Graphics& g,bool hover,bool down) override {
             using namespace juce;
             auto area=getLocalBounds().toFloat();
@@ -793,7 +786,7 @@ private:
             }
             g.setColour(Colour(getToggleState() ? 0xffffae65 : 0xff733c37));
             g.fillEllipse(lamp);
-            g.setColour(Colour(silver ? 0xff171a20 : 0xffffedc6));
+            g.setColour(Colour(0xffffedc6));
             g.setFont(FontOptions(10).withStyle("Bold"));
             g.drawText("ENGAGE",area.toNearestInt().removeFromBottom(14),Justification::centred);
         }
