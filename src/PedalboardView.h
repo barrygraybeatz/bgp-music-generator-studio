@@ -106,7 +106,7 @@ public:
             StudioLook::strokeGold(g,bounds.reduced(.7f),8,1.3f);
         };
         drawPanel({5,5,getWidth()-10,130});
-        drawInstrumentMasthead(g,{0,0,float(getWidth()),140},masthead,"FX GENERATOR");
+        drawInstrumentMasthead(g,{0,0,float(getWidth()),140},masthead,"FX GENERATOR",Colour(0xff222223));
         drawPanel(presetPanel());
         const auto workspace=workspaceBounds();
         drawPanel(workspace.withTrimmedBottom(99));

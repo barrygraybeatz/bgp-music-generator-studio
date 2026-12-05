@@ -16,7 +16,8 @@ inline void loadGloveArtwork(HitmakerGenerateButton& button) {
 }
 
 inline void drawHitmakerMasthead(juce::Graphics& g,juce::Rectangle<float> bounds,const juce::Image& masthead,
-                                juce::Colour accent,const juce::String& subtitleText) {
+                                juce::Colour accent,const juce::String& subtitleText,
+                                juce::Colour artworkTint=juce::Colours::transparentBlack) {
     using namespace juce;
     Graphics::ScopedSaveState headerState(g);
     g.addTransform(AffineTransform::scale(bounds.getWidth()/1600.0f,bounds.getHeight()/140.0f)
@@ -24,7 +25,7 @@ inline void drawHitmakerMasthead(juce::Graphics& g,juce::Rectangle<float> bounds
     g.setOpacity(1.0f);
     if (masthead.isValid()) {
         g.drawImage(masthead,7,7,1586,126,0,222,masthead.getWidth(),245);
-        g.setColour(accent.withAlpha(.13f));
+        g.setColour((artworkTint.isTransparent() ? accent : artworkTint).withAlpha(.13f));
         g.fillRoundedRectangle(7.f,7.f,1586.f,126.f,7.f);
     }
     const auto font = Font(FontOptions(Font::getDefaultSerifFontName(),72.0f,Font::bold));
@@ -74,9 +75,11 @@ inline void drawHitmakerMasthead(juce::Graphics& g,juce::Rectangle<float> bounds
     g.fillPath(subtitlePath);
 }
 
+inline const juce::Colour instrumentMastheadTint{0xffa4b853};
 inline void drawInstrumentMasthead(juce::Graphics& g,juce::Rectangle<float> bounds,
-                                  const juce::Image& masthead,const juce::String& moduleName) {
-    drawHitmakerMasthead(g,bounds,masthead,juce::Colour(0xffa4b853),moduleName);
+                                  const juce::Image& masthead,const juce::String& moduleName,
+                                  juce::Colour plaqueColour=instrumentMastheadTint) {
+    drawHitmakerMasthead(g,bounds,masthead,plaqueColour,moduleName,instrumentMastheadTint);
 }
 
 }
