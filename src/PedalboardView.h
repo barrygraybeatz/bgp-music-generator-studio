@@ -137,11 +137,8 @@ public:
             drawEnclosure(g,face,base.darker(1.1f));
             drawJacks(g,face);
             paintEnamel(g,face,i);
-            ColourGradient rim(Colour(0xc2ffddb3),face.getTopLeft(),Colour(0xa0261317),
-                               face.getBottomRight(),false);
-            rim.addColour(0.58,Colour(0x278e674e));
-            g.setGradientFill(rim);
-            g.drawRoundedRectangle(face.reduced(1.1f),radius-1,2.1f);
+            g.setColour(Colour(0x33040405));
+            g.drawRoundedRectangle(insetFace(face),radius-2,1.2f);
             const auto screwInset=std::max(13.f,radius*0.60f);
             for (float x : {face.getX()+screwInset,face.getRight()-screwInset})
                 for (float y : {face.getY()+screwInset,face.getBottom()-screwInset}) drawScrew(g,x,y);
@@ -347,13 +344,11 @@ private:
         const float w=std::min(float(available.getWidth()-8),0.64f*h);
         const auto face=available.toFloat().withSizeKeepingCentre(w,h);
         const auto base=Colour(colors[pedal]);
-        const auto radius=enclosureRadius(face);
         drawEnclosure(g,face,base.darker(1.1f));
         drawJacks(g,face);
         paintEnamel(g,face,pedal);
         drawFaceArt(g,face,pedal);
-        g.setColour(Colour(0xa6e6bd87));
-        g.drawRoundedRectangle(face.reduced(0.5f),radius-0.5f,0.7f);
+
         drawBadge(g,face.withHeight(h*0.15f).translated(0,h*0.10f).reduced(w*0.27f,0),pedal);
         const float knob=w*0.29f;
         const auto cap=Rectangle<float>(knob,knob).withCentre({face.getCentreX(),face.getY()+h*0.53f});
@@ -397,11 +392,13 @@ private:
                         const int sx=i%2 ? width-1-x : x;
                         const int sy=i%4>=2 ? height-1-y : y;
                         const float light=source.getPixelColour(sx,sy).getFloatRed();
-                        auto colour=light<.65f ? ink.interpolatedWith(body,light/.65f)
-                                               : body.interpolatedWith(Colours::white,(light-.65f)/.35f*.84f);
+                        const float reflection=std::clamp((light-.48f)/.52f,0.f,1.f);
+                        const float highlight=reflection*reflection;
+                        auto colour=ink.interpolatedWith(body,std::min(1.f,light/.53f))
+                                       .interpolatedWith(Colours::white,highlight*.96f);
                         const auto lower=silver ? Colour::fromFloatRGBA(light,light,light,1.f)
                                                         : Colour(0xff08080b);
-                        colour=colour.interpolatedWith(lower,fade);
+                        colour=colour.interpolatedWith(lower,fade*(1.f-.72f*highlight));
                         target.setPixelColour(x,y,colour);
                     }
                 }
@@ -411,8 +408,12 @@ private:
         return finishes[pedal];
     }
 
+    static juce::Rectangle<float> insetFace(juce::Rectangle<float> face) {
+        return face.reduced(face.getWidth()*.027f,face.getHeight()*.027f);
+    }
     static void paintEnamel(juce::Graphics& g,juce::Rectangle<float> face,size_t pedal) {
         using namespace juce;
+        face=insetFace(face);
         Graphics::ScopedSaveState state(g);
         const auto radius=enclosureRadius(face);
         Path outline;
@@ -428,8 +429,8 @@ private:
         ColourGradient shade(Colour(0x79000000),face.getCentreX(),face.getY(),
                              Colour(0x5c000000),face.getCentreX(),face.getBottom(),false);
         shade.addColour(.19,Colour(0x92000000));
-        shade.addColour(.4,Colour(0x44000000));
-        shade.addColour(.68,Colour(0x2c000000));
+        shade.addColour(.4,Colour(0x33000000));
+        shade.addColour(.68,Colour(0x22000000));
         g.setGradientFill(shade);
         g.fillRect(face);
         const auto shoulder=face.reduced(std::clamp(face.getWidth()*.022f,1.2f,5.f));
@@ -448,36 +449,27 @@ private:
 
     static void drawEnclosure(juce::Graphics& g,juce::Rectangle<float> face,juce::Colour base) {
         using namespace juce;
-        const float depth=std::clamp(face.getWidth()*0.08f,3.f,25.f);
-        const auto radius=enclosureRadius(face);
-        const auto rear=face.translated(-depth,-depth*.72f);
-        Path silhouette;
-        silhouette.addRoundedRectangle(rear,radius);
-        Path wall;
-        wall.addRoundedRectangle(face,radius);
-        silhouette.addPath(wall);
-        silhouette.addQuadrilateral(rear.getX(),rear.getY()+radius,face.getX(),face.getY()+radius,
-                                    face.getX(),face.getBottom()-radius,rear.getX(),rear.getBottom()-radius);
-        ColourGradient metal(base.brighter(.20f),rear.getTopLeft(),base.darker(2.65f),face.getBottomRight(),false);
-        metal.addColour(.13,base.brighter(.10f));
-        metal.addColour(.28,base.darker(.65f));
-        metal.addColour(.82,Colour(0xff252228));
-        g.setGradientFill(metal);
-        g.fillPath(silhouette);
-        g.setColour(Colour(0xb2252328));
-        g.drawRoundedRectangle(rear.reduced(depth*.14f),radius-depth*.14f,std::clamp(depth*.1f,.4f,1.7f));
-        ColourGradient edge(Colour(0xcdfff2d3),rear.getTopLeft(),Colour(0x18554f50),rear.getBottomRight(),false);
-        edge.addColour(.32,Colour(0x50ffe9cc));
-        g.setGradientFill(edge);
-        g.drawRoundedRectangle(rear.reduced(.6f),radius-.6f,std::clamp(depth*.065f,.4f,1.15f));
+        static const auto shell=ImageCache::getFromMemory(HitmakerArtwork::fxenclosureshell_png,
+                                                          HitmakerArtwork::fxenclosureshell_pngSize);
+        if (!shell.isValid()) {
+            g.setColour(base);
+            g.fillRoundedRectangle(face,enclosureRadius(face));
+            return;
+        }
+        // Map the rendered front plane to the interactive pedal face.
+        const Rectangle<float> front(.1651425f,.1347087f,.7610399f,.7718447f);
+        const float width=face.getWidth()/front.getWidth(), height=face.getHeight()/front.getHeight();
+        const Rectangle<float> body(face.getX()-width*front.getX(),face.getY()-height*front.getY(),width,height);
+        g.setOpacity(1.f);
+        g.drawImage(shell,body,RectanglePlacement::stretchToFit);
     }
 
     static void drawJacks(juce::Graphics& g,juce::Rectangle<float> face) {
         using namespace juce;
         const float scale=std::clamp(face.getWidth()/240.f,.35f,1.25f);
         const float shoulder=face.getY()+face.getHeight()*.34f;
-        for (const float x : {face.getX(),face.getRight()}) {
-            auto jack=Rectangle<float>(18*scale,24*scale).withCentre({x,shoulder});
+        for (const float x : {face.getX()-4*scale,face.getRight()}) {
+            auto jack=Rectangle<float>(19*scale,26*scale).withCentre({x,shoulder});
             g.setColour(Colour(0xdd0b090a));
             g.fillRoundedRectangle(jack.expanded(2*scale).translated(0,2*scale),3*scale);
             ColourGradient sleeve(Colour(0xffe0ddd3),jack.getTopLeft(),Colour(0xff25262a),jack.getBottomLeft(),false);
@@ -672,25 +664,18 @@ private:
 
     static void rotaryCap(juce::Graphics& g,juce::Rectangle<float> bounds,juce::Colour finish,float angle) {
         using namespace juce;
-        const auto centre=bounds.getCentre();
-        g.setColour(Colour(0xb5000000));
-        g.fillEllipse(bounds.expanded(1).translated(1,3));
-        const auto skirt=bounds.reduced(0.5f);
-        g.setColour(Colour(0xff121217));
-        g.fillEllipse(skirt);
-        for (int groove=0;groove<36;++groove) {
-            const auto a=float(groove)*MathConstants<float>::twoPi/36.f;
-            const auto radius=skirt.getWidth()*0.5f;
-            g.setColour(groove%2==0 ? Colour(0xff55525a) : Colour(0xff24232b));
-            g.drawLine(Line<float>(centre.getPointOnCircumference(radius*0.88f,a),
-                                   centre.getPointOnCircumference(radius,a)),0.85f);
-        }
-        auto top=bounds.reduced(bounds.getWidth()*0.075f).translated(0,-bounds.getHeight()*0.024f);
-        steel(g,top);
-        g.setColour(finish.withAlpha(0.74f));
-        g.fillEllipse(top.reduced(0.65f));
-        g.setColour(Colours::white.withAlpha(0.38f));
-        g.drawEllipse(top.reduced(0.5f),0.7f);
+        static const auto knob=ImageCache::getFromMemory(HitmakerArtwork::fxmetalknob_png,
+                                                          HitmakerArtwork::fxmetalknob_pngSize);
+        g.setColour(Colour(0x78000000));
+        g.fillEllipse(bounds.expanded(2).translated(2,4));
+        if (knob.isValid()) {
+            g.setOpacity(1.f);
+            g.drawImage(knob,bounds,RectanglePlacement::stretchToFit);
+        } else steel(g,bounds);
+        const auto top=bounds.reduced(bounds.getWidth()*.12f,bounds.getHeight()*.15f)
+                             .translated(0,-bounds.getHeight()*.065f);
+        g.setColour(finish.withAlpha(.17f));
+        g.fillEllipse(top);
         const auto radius=top.getWidth()*0.5f;
         const auto pointer=Line<float>(top.getCentre().getPointOnCircumference(radius*0.50f,angle),
                                        top.getCentre().getPointOnCircumference(radius*0.88f,angle));
