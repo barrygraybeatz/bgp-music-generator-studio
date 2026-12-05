@@ -1,5 +1,6 @@
 #include <string_view>
 #include <random>
+#include "HouseMidiBank.h"
 #include "Engine.h"
 #include "PedalboardView.h"
 #include "SuiteLink.h"
@@ -1816,6 +1817,12 @@ public:
             }
         }
         scanLibrary();
+        addChildComponent(houseMidi);
+        addChildComponent(importHouseMidi);
+        houseMidi.setName("House MIDI groove");
+        houseMidi.setTooltip("Choose a House MIDI pattern, then press Generate Drums.");
+        importHouseMidi.onClick=[this] { chooseHouseMidi(); };
+        refreshHouseMidiBank();
         genre.setName("Genre");
         key.setName("Key");
         scale.setName("Scale");
@@ -1829,6 +1836,7 @@ public:
         for (auto* name : bgp::genreNames) genre.addItem(name, genre.getNumItems() + 1);
         genre.onChange = [this] {
             studio.settings.genre=std::max(0,genre.getSelectedId()-1);
+            updateHouseMidiVisibility();
             tempo.setValue(bgp::genreTempo(genre.getSelectedId()-1));
             refreshBrowserSelection();
             if ((scopeForTab() & bgp::midiRoles) && !soundLock.getToggleState())
@@ -2414,6 +2422,8 @@ public:
         put(generateKit,1029,471,205,30);
         put(tripletHats,1251,431,119,28);
         put(drumBar,1320,508,245,29);
+        put(houseMidi,641,621,246,29);
+        put(importHouseMidi,895,621,144,29);
         if (workspace==2) {
             put(hatVoice,643,662,241,30);
             put(hatRhythm,895,662,271,30);
@@ -3219,6 +3229,13 @@ private:
             randomizeTonality(s);
         if (studio.workspace==17 && activeTab==17 && newKey) varySynthSound();
         auto generated=bgp::generate(s);
+        if (referenceRole<0 && isHouseGenre() && (s.mask & bgp::roleBit(bgp::drums))) {
+            const int id=houseMidi.getSelectedId();
+            if (id>=2 && !houseGrooves.empty()) {
+                const auto index=id==2 ? size_t(s.seed)%houseGrooves.size() : size_t(id-3);
+                if (index<houseGrooves.size()) bgp::applyHouseMidi(generated,houseGrooves[index],s.bars);
+            }
+        }
         if (referenceRole>=0) applyReferenceGroove(generated,s.bars,s.tempo);
         if (studio.workspace==6) {
             bgp::fitBassToChords(generated,studio.pattern);
@@ -3247,6 +3264,96 @@ private:
         drumGrid.repaint();
         roll.repaint();
         repaint();
+    }
+    ComboBox houseMidi;
+    TextButton importHouseMidi{"Import MIDI…"};
+    std::vector<bgp::HouseGroove> houseGrooves;
+
+    bool isHouseGenre() const {
+        const auto id=genre.getSelectedId();
+        return isPositiveAndBelow(id-1,int(bgp::genreNames.size()))
+            && String(bgp::genreNames[size_t(id-1)])=="House";
+    }
+
+    void updateHouseMidiVisibility() {
+        const bool show=isHouseGenre() && (activeTab==8 || activeTab==9);
+        houseMidi.setVisible(show);
+        importHouseMidi.setVisible(show && !studio.isDemo());
+    }
+
+    static File houseMidiDirectory() {
+        return Studio::libraryLocationFile().getSiblingFile("House MIDI");
+    }
+
+    static std::optional<bgp::HouseGroove> readHouseMidi(const File& file) {
+        if (file.getSize()<=0 || file.getSize()>2*1024*1024) return {};
+        auto stream=file.createInputStream();
+        MidiFile midi;
+        if (!stream || !midi.readFrom(*stream) || midi.getTimeFormat()<=0) return {};
+        constexpr int maxTicks=16*bgp::ticksPerBar;
+        bgp::HouseGroove groove{file.getFileNameWithoutExtension().toStdString(),1,{}};
+        for (int track=0;track<midi.getNumTracks();++track) {
+            for (const auto* event : *midi.getTrack(track)) {
+                const auto& note=event->message;
+                const double time=note.getTimeStamp()*bgp::ticksPerQuarter/midi.getTimeFormat();
+                if (!note.isNoteOn() || !std::isfinite(time) || time<0 || time>=maxTicks) continue;
+                const int tick=roundToInt(time);
+                if (tick>=maxTicks || groove.hits.size()>=4096) return {};
+                groove.hits.push_back({tick,note.getNoteNumber(),note.getVelocity()});
+                groove.bars=std::max(groove.bars,1+tick/bgp::ticksPerBar);
+            }
+        }
+        if (groove.hits.empty()) return {};
+        std::stable_sort(groove.hits.begin(),groove.hits.end(),
+                         [](const auto& a,const auto& b) { return a.tick<b.tick; });
+        return groove;
+    }
+
+    void refreshHouseMidiBank() {
+        const String selected=houseMidi.getText();
+        houseGrooves=bgp::houseMidiBank;
+        auto files=houseMidiDirectory().findChildFiles(File::findFiles,false,"*.mid;*.midi");
+        files.sort();
+        for (const auto& file:files) {
+            if (auto groove=readHouseMidi(file)) {
+                const auto prior=std::find_if(houseGrooves.begin(),houseGrooves.end(),
+                    [&](const auto& entry) { return entry.name==groove->name; });
+                if (prior==houseGrooves.end()) houseGrooves.push_back(std::move(*groove));
+                else *prior=std::move(*groove);
+            }
+        }
+        houseMidi.clear(dontSendNotification);
+        houseMidi.addItem("House MIDI • Generator",1);
+        houseMidi.addItem("House MIDI • Random",2);
+        for (size_t i=0;i<houseGrooves.size();++i)
+            houseMidi.addItem(String(houseGrooves[i].name),int(i)+3);
+        int selection=1;
+        for (int i=0;i<houseMidi.getNumItems();++i)
+            if (houseMidi.getItemText(i)==selected) selection=houseMidi.getItemId(i);
+        houseMidi.setSelectedId(selection,dontSendNotification);
+    }
+
+    void chooseHouseMidi() {
+        chooser=std::make_unique<FileChooser>("Import House drum MIDI",File{},"*.mid;*.midi");
+        const Component::SafePointer<Editor> safe(this);
+        chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles |
+                             FileBrowserComponent::canSelectMultipleItems,
+            [safe](const FileChooser& browser) {
+                if (!safe) return;
+                const auto directory=houseMidiDirectory();
+                if (directory.createDirectory().failed()) {
+                    safe->status.setText("Could not create the House MIDI bank",dontSendNotification);
+                    return;
+                }
+                int count=0;
+                for (const auto& file:browser.getResults()) {
+                    if (!readHouseMidi(file)) continue;
+                    const auto target=directory.getChildFile(file.getFileName());
+                    if (file==target || file.copyFileTo(target)) ++count;
+                }
+                safe->refreshHouseMidiBank();
+                safe->status.setText("Imported "+String(count)+" House MIDI grooves",dontSendNotification);
+            });
     }
     void chooseReferenceSample() {
         chooser=std::make_unique<FileChooser>("Choose an audio or MIDI reference",File{},"*.wav;*.aif;*.aiff;*.mid;*.midi");
@@ -3466,6 +3573,7 @@ private:
              &drumEffectEnable,&drumEffectDrive,&drumEffectTone,&auditionDrums})
             component->setVisible(page==6);
         drumSounds.setVisible(activeTab==8 || activeTab==9);
+        updateHouseMidiVisibility();
         kitGenre.setVisible(page==2);
         kitStyle.setVisible(page==2);
         generateKit.setVisible(page==2);
@@ -3886,6 +3994,7 @@ private:
         if (studio.workspace==6) syncBassTab();
         hostSync.setToggleState(studio.hostSync.load(),dontSendNotification);
         genre.setSelectedId(studio.settings.genre + 1,dontSendNotification);
+        updateHouseMidiVisibility();
         refreshBrowserSelection();
         key.setSelectedId(studio.settings.key + 1,dontSendNotification);
         keyLock.setToggleState(studio.settings.keyLocked,dontSendNotification);
