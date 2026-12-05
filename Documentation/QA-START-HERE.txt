@@ -117,12 +117,14 @@ QA tester bundle
    Undo and Redo restore the previous and next generated kits.
 
    Drum Machine and Drum Gen open the same pad bank and step sequencer.
+   The dedicated Drum Machine plugin opens directly to its drum controls.
+   Use Factory Library to manage sounds and Back to Drums to return.
    Click a pad to preview it and reveal its lane. Drop a WAV or AIFF on
    that pad so its sequencer notes play the new sample. Use the bank
    selector on the Drum Pads tab to see Pads 01-08 or Pads 09-16. Open the
-   Hi-Hats tab, choose Closed, Open, Pedal, or Alternating Hats, then
+   Hi-Hats tab, choose Closed, Open, or Pedal Hats, then
    pick a rhythm and click Generate Hi-Hats. This replaces only the chosen
-   hat lane across the beat. Alternating Hats replaces all three hat lanes.
+   hat lane across the beat and preserves the other hi-hat lanes.
    Use the Bar selector and grid to edit individual steps.
 
    In Drum Gen or Light Beat, turn on Triplet Hats before generating for

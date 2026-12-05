@@ -622,7 +622,7 @@ int main() {
         if (control->getName()=="Hi-hat Type") hatVoice=dynamic_cast<juce::ComboBox*>(control);
         if (control->getName()=="Hi-hat Rhythm") hatRhythm=dynamic_cast<juce::ComboBox*>(control);
     }
-    if (!hatVoice || !hatRhythm || !routeClick("Hi-Hats")
+    if (!hatVoice || hatVoice->getNumItems()!=3 || !hatRhythm || !routeClick("Hi-Hats")
         || !hatVoice->isVisible() || !hatRhythm->isVisible()) return 116;
     hatVoice->setSelectedId(3,juce::dontSendNotification);
     hatRhythm->setSelectedId(4,juce::dontSendNotification);
@@ -1348,6 +1348,10 @@ int main() {
         for (auto* item : editor->getChildren()) {
             if (!item->isVisible()) continue;
             if (item->getName()=="Genre" || item->getName()=="Scale") return 224;
+            if (workspace==8)
+                if (const auto* button=dynamic_cast<juce::TextButton*>(item); button &&
+                    button->isVisible() && (button->getButtonText()=="DRUM GEN" || button->getButtonText()=="PERCUSSION"
+                                           || button->getButtonText()=="DRUM MACHINE")) return 224;
             if (auto* button=dynamic_cast<juce::ToggleButton*>(item); button &&
                 (button->getButtonText()=="Lock Key" || button->getButtonText()=="Lock Scale")) return 224;
         }
