@@ -1,6 +1,5 @@
 # HITMAKER oscillator designs
 
-[Play the three original synth sketches](../media/auditions/HITMAKER-Oscillator-Designs.mp3).
 
 | Time | Sketch | Designer setup |
 | --- | --- | --- |

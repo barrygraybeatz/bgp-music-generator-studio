@@ -29,15 +29,14 @@ The ZIP also includes the 1,600-preset Factory Synthesis expansion. Open Synthes
 
 The Pedalboard uses slim, near-black 3D enclosures with tinted liquid-chrome faces. Choose a factory preset on the left, swap pedals in the center, or use **Generate Unique Effect** to create a new chain setting. [See the FX Generator screenshot](Documentation/images/suite/fx.jpg).
 
-## Hi-Hat Generator and new audio demos
+## Hi-Hat Generator
 
 In Drum Generator or Drum Machine, open **Hi-Hats**, choose a hat type and rhythm, then click **Generate Hi-Hats**. Choose closed, open, or pedal hats and rhythms including offbeats, rolls, and triplets. Generate replaces only the chosen lane. Hi-Hat Presets set the rhythm and Tune, Reverb, Delay, and Level for that lane. The dedicated Drum Generator opens directly to its drum controls. In the House genre, the **House MIDI groove** selector offers reference patterns and a random selection.
 
-[Play the synth, hi-hat, and House MIDI demos](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#new-auditions).
 
 ## Arp and Create Sound
 
-The Arp Generator offers five note orders, six rates, and Straight, Syncopated, and Stutter rhythms. Regenerate changes the phrase in its current key and scale. [Compare two Arp takes](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#arp).
+The Arp Generator offers five note orders, six rates, and Straight, Syncopated, and Stutter rhythms. Regenerate changes the phrase in its current key and scale.
 
 In Synthesizer, **Sound Prompt** accepts instrument descriptions such as `hip hop flute`. When the recorded factory library is installed, the prompt uses the recorded flute. In **Designer**, **Regen Sound** varies oscillator shapes, mix, tuning, envelope, filter, and LFO controls.
 
@@ -51,7 +50,7 @@ In Synthesizer, **Sound Prompt** accepts instrument descriptions such as `hip ho
 
 [Browse 110 Zanderjaz kits by genre](https://hitmaker-zanderjaz-drum-kits.singlekey7.chatgpt.site). Download the original ZIPs from Zanderjaz and use their WAV files in the Drum Machine or Sampler. Check the source usage terms before using the sounds in a release.
 
-[Download the updated HITMAKER sound library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-sounds-aeb5beb/HITMAKER-Sound-Library.zip) to get the 207-kit drum archive, the 1,600-preset synth bank, six extra presets, recorded trumpet source WAVs, and listening previews. [Installation instructions and checksums](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-sounds-aeb5beb).
+[Download the updated HITMAKER sound library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-sounds-aeb5beb/HITMAKER-Sound-Library.zip) to get the 207-kit drum archive, the 1,600-preset synth bank, six extra presets, and recorded trumpet source WAVs. [Installation instructions and checksums](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-sounds-aeb5beb).
 
 ## Free demo
 
@@ -75,18 +74,17 @@ Try melody generation by genre, key, and scale. Edit notes in the piano roll, pr
 
 Choose from 211 kits in the current factory library, with 16 sounds per kit. Bassline 808 and Synthesizer share 80 genre-specific low-end presets. In Studio, drop a WAV, AIFF or MIDI reference at the bottom to generate a melody, bassline, drum pattern or percussion part. The bottom **Drag MIDI** and **Drag Audio** bars export the available formats for each workspace.
 
-## Sound banks and audio demos
+## Sound banks
 
 [Try the sourced drum audition kits and see the genre references](Documentation/Sound-Sourcing.md).
 
-[Listen to 47 drum grooves and 18 instrument demos](https://hitmaker-sound-previews.singlekey7.chatgpt.site).
 
-- [Factory Drum Kits](Documentation/Drum-Kits.md) lists the core 200 kits by genre with a playable demo for each of the 40 genre banks. Install the drum kits from their separate WAV library ZIP.
-- [Synth Preset Banks](Documentation/Synth-Presets.md) lists 212 built-in presets across 16 banks, with a playable engine demo for each bank. Open the Synthesizer preset browser to use them.
+- [Factory Drum Kits](Documentation/Drum-Kits.md) lists the core 200 kits by genre. Install the drum kits from their separate WAV library ZIP.
+- [Synth Preset Banks](Documentation/Synth-Presets.md) lists 225 built-in presets across 16 banks. Open the Synthesizer preset browser to use them.
 
 ## Beatmaker Essentials
 
-Six new synth presets cover soulful electric keys, soft pads, bells, plucks and sub bass. Updated factory kits for Hip-Hop, Trap, Boom Bap, Drill, R&B and Neo Soul use shorter kick punch, sharper snare transients and 808s with a clean sustained tail. [Hear the synth bank](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#synth) · [Hear the drum kits](Documentation/Drum-Kits.md)
+Six new synth presets cover soulful electric keys, soft pads, bells, plucks and sub bass. Updated factory kits for Hip-Hop, Trap, Boom Bap, Drill, R&B and Neo Soul use shorter kick punch, sharper snare transients and 808s with a clean sustained tail. · [Browse drum kits](Documentation/Drum-Kits.md)
 
 ## Tape and Grain synth presets
 
@@ -144,12 +142,6 @@ To share BPM, key, scale and chords, choose the same **Link** letter in both plu
 ## Synthesizer pitch motion
 
 Open **Synthesizer → Designer** and turn on **Portamento**. Play a note, then play another pitch to hear it glide from the previous note. Each note draws its own stepped random values during the glide at the **S&H Rate**. **Attack**, **Sustain**, and **Release** shape that modulation. After the glide, a second envelope sweeps toward a new random target for that note and returns to its played pitch. **S&H Range** sets the random pitch depth during the glide from 0 to 100 cents. At 100 cents, each note can shift up or down by one semitone around its glide. **Env Range** separately sets the second envelope’s depth in semitones. New notes use the current settings.
-
-## Urban drum auditions
-
-[Trap · 130 BPM](media/auditions/Trap-130.mp3) · [Boom Bap · 92 BPM](media/auditions/Boom-Bap-92.mp3) · [NY Drill · 144 BPM · Drums only](media/auditions/NY-Drill-144-Drums-Only.mp3)
-
-[Recording credits and references](Documentation/Sound-Sourcing.md)
 
 ## FX Generator presets
 
