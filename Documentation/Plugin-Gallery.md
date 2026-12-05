@@ -34,6 +34,8 @@ Open **Hi-Hats** to generate or edit hat rhythms within the drum sequencer. [Hea
 
 ![HITMAKER Drum Machine plugin](images/suite/drums.jpg)
 
+![HITMAKER Studio Drum Machine workspace with Hi-Hats selected and pedal triplets visible](images/suite/hi-hats.jpg)
+
 ### Sampler
 
 ![HITMAKER Sampler plugin](images/suite/sampler.jpg)
