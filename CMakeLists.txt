@@ -31,7 +31,7 @@ if(BGP_DESKTOP)
   target_sources(BGPStudio PRIVATE src/Studio.cpp src/StudioEntry.cpp src/Library.cpp)
   target_compile_definitions(BGPStudio PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
   juce_add_binary_data(HitmakerArtwork HEADER_NAME HitmakerArtwork.h NAMESPACE HitmakerArtwork
-    SOURCES assets/hitmaker-masthead.png assets/hitmaker-glove.png assets/hitmaker-glove-impact.png assets/fx-liquid-chrome.jpg
+    SOURCES assets/hitmaker-masthead.png assets/hitmaker-glove.png assets/hitmaker-glove-impact.png assets/fx-liquid-chrome.jpg)
   set_target_properties(HitmakerArtwork PROPERTIES POSITION_INDEPENDENT_CODE ON)
   target_link_libraries(BGPStudio PRIVATE bgp_core HitmakerArtwork juce::juce_audio_utils)
   set(suite_formats Standalone VST3)
