@@ -10,20 +10,24 @@ A suite of DAW plugins for generating and editing music, plus a standalone Studi
 
 Includes the unsigned Windows installer, VST3s, standalone apps, factory sounds, the 1,600-preset synth bank, and installation instructions.
 
-### Complete Windows and macOS bundle
+### macOS installer and earlier cross-platform bundle
 
 <!-- suite-qa-download -->
-[Download HITMAKER Complete Download for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-9851f3f/HITMAKER-Complete-Download.zip)
+[Download the earlier bundle for macOS or Windows](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-9851f3f/HITMAKER-Complete-Download.zip)
 
 <!-- suite-qa-release -->
 [Release details and SHA-256 checksum](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-9851f3f)
 
 <!-- suite-qa-factory -->
-[Download all 211 drum kits and 29 sampled synth presets](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-9851f3f/BGP_Factory_Sound_Library_v1.0.zip)
+[Download all 211 drum kits and 29 sampled synth presets](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-fea411a/BGP_Factory_Sound_Library_v1.0.zip)
 
 The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, standalone editions of the full suite, 211 drum kits, and the installation guide. The desktop installers are unsigned. Commercial signing, notarization, and hands-on DAW verification are pending.
 
 The ZIP also includes the 1,600-preset Factory Synthesis expansion. Open Synthesizer → Install Bank to load it and Designer → Poly Randomizer for live per-note variation.
+
+## FX Generator
+
+The Pedalboard uses slim, near-black 3D enclosures with tinted liquid-chrome faces. Choose a factory preset on the left, swap pedals in the center, or use **Generate Unique Effect** to create a new chain setting. [See the FX Generator screenshot](Documentation/images/suite/fx.jpg).
 
 ## Hi-Hat Generator and new audio demos
 
@@ -47,7 +51,7 @@ In Synthesizer, **Sound Prompt** accepts instrument descriptions such as `hip ho
 
 [Browse 110 Zanderjaz kits by genre](https://hitmaker-zanderjaz-drum-kits.singlekey7.chatgpt.site). Download the original ZIPs from Zanderjaz and use their WAV files in the Drum Machine or Sampler. Check the source usage terms before using the sounds in a release.
 
-[Download the updated HITMAKER sound library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-sounds-aeb5beb/HITMAKER-Sound-Library.zip) to get the 211-kit drum archive, the 1,600-preset synth bank, six extra presets, recorded trumpet source WAVs, and listening previews. [Installation instructions and checksums](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-sounds-aeb5beb).
+[Download the updated HITMAKER sound library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-sounds-aeb5beb/HITMAKER-Sound-Library.zip) to get the 207-kit drum archive, the 1,600-preset synth bank, six extra presets, recorded trumpet source WAVs, and listening previews. [Installation instructions and checksums](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-sounds-aeb5beb).
 
 ## Free demo
 
@@ -67,9 +71,9 @@ Try melody generation by genre, key, and scale. Edit notes in the piano roll, pr
 
 ### Genre sounds and reference workflow
 
-[Install instructions for all 207 kits](Documentation/Recorded-Drum-Libraries.md)
+[Factory library installation instructions](Documentation/Recorded-Drum-Libraries.md)
 
-Choose from 200 factory drum kits across 40 genres, with 16 sounds per kit. Bassline 808 and Synthesizer share 80 genre-specific low-end presets. In Studio, drop a WAV, AIFF or MIDI reference at the bottom to generate a melody, bassline, drum pattern or percussion part. The bottom **Drag MIDI** and **Drag Audio** bars export the available formats for each workspace.
+Choose from 211 kits in the current factory library, with 16 sounds per kit. Bassline 808 and Synthesizer share 80 genre-specific low-end presets. In Studio, drop a WAV, AIFF or MIDI reference at the bottom to generate a melody, bassline, drum pattern or percussion part. The bottom **Drag MIDI** and **Drag Audio** bars export the available formats for each workspace.
 
 ## Sound banks and audio demos
 
@@ -77,7 +81,7 @@ Choose from 200 factory drum kits across 40 genres, with 16 sounds per kit. Bass
 
 [Listen to 47 drum grooves and 18 instrument demos](https://hitmaker-sound-previews.singlekey7.chatgpt.site).
 
-- [Factory Drum Kits](Documentation/Drum-Kits.md) lists 200 kits by genre with a playable demo for each of the 40 genre banks. Install the drum kits from their separate WAV library ZIP.
+- [Factory Drum Kits](Documentation/Drum-Kits.md) lists the core 200 kits by genre with a playable demo for each of the 40 genre banks. Install the drum kits from their separate WAV library ZIP.
 - [Synth Preset Banks](Documentation/Synth-Presets.md) lists 212 built-in presets across 16 banks, with a playable engine demo for each bank. Open the Synthesizer preset browser to use them.
 
 ## Beatmaker Essentials

@@ -215,7 +215,7 @@ SHA256SUMS.txt covers the three inner archives and the walkthrough video.
 
 SOUND BANKS AND STRUMMING
 
-The separate drum WAV pack includes 200 factory kits. Synthesizer's
+The current factory sound library includes 211 drum kits. Synthesizer's
 209 presets are built in. Browse the full lists and hear a demo for
 each bank in the GitHub documentation.
 
