@@ -306,7 +306,7 @@ private:
         const int availableHeight=std::max(180,std::min({getHeight()-header-119,int(cell*1.5f),620}));
         const int fullWidth=std::min(cell-25,int(availableHeight*0.64f));
         const int height=std::max(std::min(245,availableHeight),int(availableHeight*0.82f));
-        const int width=fullWidth*height/availableHeight;
+        const int width=juce::roundToInt(fullWidth*height*.91f/availableHeight);
         const int y=header+std::max(5,(getHeight()-header-106-height)/2);
         return {start+int(i)*cell+(cell-width)/2,y,width,height};
     }
@@ -340,7 +340,7 @@ private:
         auto available=cell.reduced(6,3);
         const auto label=available.removeFromBottom(16);
         const float h=float(std::min(available.getHeight()-5,99));
-        const float w=std::min(float(available.getWidth()-8),0.64f*h);
+        const float w=std::min(float(available.getWidth()-8),0.59f*h);
         const auto face=available.toFloat().withSizeKeepingCentre(w,h);
         const auto base=Colour(colors[pedal]);
         drawEnclosure(g,face,base.darker(1.1f));
