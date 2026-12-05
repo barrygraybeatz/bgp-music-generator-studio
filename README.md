@@ -4,6 +4,14 @@ A suite of DAW plugins for generating and editing music, plus a standalone Studi
 
 ## Download the latest verified desktop bundle
 
+### Windows test bundle with Hi-Hat Presets and Pedalboard
+
+[Download the latest Windows x64 test bundle](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-windows-test-caf0e3f/HITMAKER-Windows-Test-Bundle.zip) · [Release details and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-windows-test-caf0e3f)
+
+Includes the unsigned Windows installer, VST3s, standalone apps, factory sounds, the 1,600-preset synth bank, and installation instructions.
+
+### Complete Windows and macOS bundle
+
 <!-- suite-qa-download -->
 [Download HITMAKER Complete Download for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-9851f3f/HITMAKER-Complete-Download.zip)
 
@@ -13,7 +21,7 @@ A suite of DAW plugins for generating and editing music, plus a standalone Studi
 <!-- suite-qa-factory -->
 [Download all 211 drum kits and 29 sampled synth presets](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-9851f3f/BGP_Factory_Sound_Library_v1.0.zip)
 
-The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, standalone editions of the full suite, 207 drum kits, and the installation guide. The desktop installers are unsigned. Commercial signing, notarization, and hands-on DAW verification are pending.
+The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, standalone editions of the full suite, 211 drum kits, and the installation guide. The desktop installers are unsigned. Commercial signing, notarization, and hands-on DAW verification are pending.
 
 The ZIP also includes the 1,600-preset Factory Synthesis expansion. Open Synthesizer → Install Bank to load it and Designer → Poly Randomizer for live per-note variation.
 
