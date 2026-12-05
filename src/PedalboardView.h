@@ -6,7 +6,8 @@ namespace bgp {
 class PedalboardView final : public juce::Component, private juce::Timer, private juce::ListBoxModel {
 public:
     explicit PedalboardView(Pedalboard& board,bool studio) : board(board),inStudio(studio) {
-        look.setAccent(juce::Colour(0xff3c9b88));
+        look.setAccent(juce::Colour(0xff434344));
+        look.setColour(juce::ScrollBar::thumbColourId,juce::Colour(0xffb48c50));
         setLookAndFeel(&look);
         if (studio) addAndMakeVisible(back);
         addAndMakeVisible(previous);
@@ -93,11 +94,11 @@ public:
 
     void paint(juce::Graphics& g) override {
         using namespace juce;
-        g.fillAll(look.surface(Colour(0xff080e0e),.13f));
+        g.fillAll(look.surface(Colour(0xff070707),.13f));
         const auto drawPanel=[&](Rectangle<int> area) {
             const auto bounds=area.toFloat();
-            ColourGradient enamel(look.surface(Colour(0xff152523),.28f),bounds.getTopLeft(),
-                                  look.surface(Colour(0xff070e0e),.12f),bounds.getBottomLeft(),false);
+            ColourGradient enamel(look.surface(Colour(0xff1d1d1e),.28f),bounds.getTopLeft(),
+                                  look.surface(Colour(0xff080808),.12f),bounds.getBottomLeft(),false);
             g.setGradientFill(enamel);
             g.fillRoundedRectangle(bounds,8);
             StudioLook::strokeGold(g,bounds.reduced(.7f),8,1.3f);
@@ -123,7 +124,7 @@ public:
         g.setFont(FontOptions(11));
         for (size_t slot=0;slot<order.size();++slot) {
             const auto strip=rail(slot);
-            g.setColour(int(slot/3)==page ? look.surface(Colour(0xff0e2221),.44f) : look.surface(Colour(0xff0e2221),.15f));
+            g.setColour(int(slot/3)==page ? look.surface(Colour(0xff151516),.44f) : look.surface(Colour(0xff151516),.15f));
             g.fillRoundedRectangle(strip.toFloat(),4);
             g.setColour(Colour(0xfff5d991));
             g.drawFittedText(pedalNames[order[slot]],strip.reduced(3),Justification::centred,1);
@@ -176,7 +177,7 @@ public:
             controlLabel(card.drive,pedalControlNames[i]);
         }
         const auto rack=rackBounds();
-        g.setColour(look.surface(Colour(0xff102323),.15f));
+        g.setColour(look.surface(Colour(0xff111112),.15f));
         g.fillRoundedRectangle(rack.toFloat(),8);
         StudioLook::strokeGold(g,rack.toFloat().reduced(0.5f),8,1);
         g.setColour(Colour(0xfff5d991));
