@@ -77,9 +77,12 @@ public:
             drawGlove(g,rightFacingGlove,{centre-separation-gloveWidth*0.5f,y-height*0.5f,gloveWidth,height});
             drawGlove(g,leftFacingGlove,{centre+separation-gloveWidth*0.5f,y-height*0.5f,gloveWidth,height});
         }
-        const auto label = area.withTrimmedTop(area.getHeight()*0.72f).reduced(7,3);
+        const auto compact=area.getHeight()<110;
+        const auto label=compact ? frame.withTrimmedTop(frame.getHeight()*0.70f).withTrimmedBottom(7).reduced(8,0)
+                                 : area.withTrimmedTop(area.getHeight()*0.72f).reduced(7,3);
+        const auto fontSize=compact ? label.getHeight()*0.90f : area.getHeight()*0.25f;
         g.setColour(Colour(0xfffff3d8));
-        g.setFont(FontOptions(jlimit(10.0f,30.0f,area.getHeight()*0.25f)).withStyle("Bold"));
+        g.setFont(FontOptions(jlimit(8.0f,30.0f,fontSize)).withStyle("Bold"));
         g.drawFittedText(getButtonText(),label.getSmallestIntegerContainer(),Justification::centred,1);
     }
 
