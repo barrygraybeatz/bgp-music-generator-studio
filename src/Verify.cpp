@@ -123,6 +123,15 @@ int main(int argc, char** argv) {
     {
         Settings hats;
         hats.swing=65;
+        const Sample sample{{0.3f,0.2f,0.1f},100};
+        const Note closed{0,1,42,127,drums}, open{0,1,46,127,drums};
+        const auto untouched=renderDrumNote(hats,open,&sample,0.01,0.1,44100);
+        hats.hatSounds[0]={12,50,0,100};
+        if (renderDrumNote(hats,closed,&sample,0.01,0.1,44100)>=untouched
+            || renderDrumNote(hats,closed,&sample,0.027,0.1,44100)<=0
+            || renderDrumNote(hats,open,&sample,0.01,0.1,44100)!=untouched) return 22;
+        hats.hatSounds[0].level=0;
+        if (renderDrumNote(hats,closed,&sample,0.001,0.1,44100)!=0) return 22;
         for (int v=0;v<4;++v) {
             const auto voice=HatVoice(v);
             std::set<std::set<int>> rhythms;

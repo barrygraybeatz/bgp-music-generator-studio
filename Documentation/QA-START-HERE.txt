@@ -125,6 +125,10 @@ QA tester bundle
    Hi-Hats tab, choose Closed, Open, or Pedal Hats, then
    pick a rhythm and click Generate Hi-Hats. This replaces only the chosen
    hat lane across the beat and preserves the other hi-hat lanes.
+   Optional Hi-Hat Presets set the rhythm and sound controls for the
+   selected lane. Tune, Reverb, Delay, and Level apply to that lane in
+   playback and audio exports. The MIDI export keeps the original notes
+   and timing.
    Use the Bar selector and grid to edit individual steps.
 
    In Drum Gen or Light Beat, turn on Triplet Hats before generating for

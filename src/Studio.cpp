@@ -466,19 +466,25 @@ public:
                 while (first < activeCount) {
                     auto n = active[first];
                     const auto* pad = activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
-                    const auto duration = pad ? pad->mono.size() / pad->rate : n.durationTicks()*stepSize/(bgp::ticksPerStep*rate) + voiceTail(n.role,0.21);
+                    const double held=n.durationTicks()*stepSize/(bgp::ticksPerStep*rate);
+                    const auto duration = bgp::rhythmic(n.role) ? bgp::drumNoteDuration(activeSettings,n,pad,held) : held+voiceTail(n.role,0.21);
                     if (frame < int64_t(n.startTick()*stepSize/bgp::ticksPerStep + duration * rate)) break;
                     ++first;
                 }
                 for (int j = first; j < activeCount; ++j) {
                     auto n = active[j];
                     double age = ((frame - int64_t(n.startTick()*stepSize/bgp::ticksPerStep)) / rate);
-                    double released = std::max(0.0, age - n.durationTicks()*stepSize/(bgp::ticksPerStep*rate));
+                    const double held = n.durationTicks()*stepSize/(bgp::ticksPerStep*rate);
+                    double released = std::max(0.0, age - held);
                     if (age < 0) break;
                     if (!(scope & bgp::roleBit(n.role))) continue;
                     const auto* pad = activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
-                    if ((pad || released < voiceTail(n.role,0.21)) && (mix[n.role][0] || mix[n.role][1])) {
-                        auto sample = pad ? 0.25 * pad->at(age) * n.velocity / 127.0
+                    const bool shapedHat=n.role==bgp::drums && bgp::hatLane(n.pitch)>=0;
+                    const bool sounding=shapedHat ? age<bgp::drumNoteDuration(activeSettings,n,pad,held)
+                                                  : pad || released<voiceTail(n.role,0.21);
+                    if (sounding && (mix[n.role][0] || mix[n.role][1])) {
+                        auto sample = shapedHat ? bgp::renderDrumNote(activeSettings,n,pad,age,held,rate)
+                                          : pad ? 0.25 * pad->at(age) * n.velocity / 127.0
                                           : recorded && n.role==bgp::synth ? recorded->play(n.pitch,age,released,n.velocity/127.0)
                                           : usePromptSamples && n.role==bgp::synth ? renderPrompt(n.pitch,age,released,n.velocity/127.0)
                                           : bgp::renderVoice(activeSettings,n.role,n.pitch,age,released,n.velocity/127.0,rate,n.slideFrom);
@@ -532,13 +538,18 @@ public:
             if (previewing >= 0) {
                 const auto* pad = activeKit && activeSettings.drumSound==0 ? &activeKit->pads[size_t(previewing)] : nullptr;
                 if (pad && pad->mono.empty()) pad = nullptr;
-                const double signal = pad ? 0.25 * pad->at(previewAge)
+                const bgp::Note note{0,1,bgp::Kit::notes[size_t(previewing)],127,bgp::drums};
+                const bool hat=bgp::hatLane(note.pitch)>=0;
+                const double signal = hat ? bgp::renderDrumNote(activeSettings,note,pad,previewAge,0.14,rate)
+                    : pad ? 0.25 * pad->at(previewAge)
                     : bgp::voice(bgp::drums,bgp::Kit::notes[size_t(previewing)],previewAge,0,1,activeSettings.genre,activeSettings.drumSound);
                 auto& bus=drumBus(activeSettings.drumOutput[size_t(previewing)]);
                 bus[0]+=signal*mix[bgp::drums][0]*std::sqrt(2.0);
                 bus[1]+=signal*mix[bgp::drums][1]*std::sqrt(2.0);
                 previewAge += 1 / rate;
-                if (previewAge >= (pad ? pad->mono.size() / pad->rate : 0.35)) previewing = -1;
+                const auto duration=hat ? bgp::drumNoteDuration(activeSettings,note,pad,0.14)
+                                        : pad ? pad->mono.size()/pad->rate : 0.35;
+                if (previewAge>=duration) previewing=-1;
             }
             if (renderGranular && granularPlaying.load(std::memory_order_relaxed) && granularAge < bgp::GranularTexture::duration) {
                 const auto grain = activeGranular->at(granularAge);
@@ -661,6 +672,14 @@ public:
             xml.setAttribute("chopOut"+String(pad),saved.chopOutput[pad]);
             xml.setAttribute("padMixerGain"+String(pad),saved.padGain[pad]);
             xml.setAttribute("padMixerPan"+String(pad),saved.padPan[pad]);
+        }
+        for (int lane=0;lane<int(saved.hatSounds.size());++lane) {
+            const auto prefix="hatSound"+String(lane);
+            const auto& shape=saved.hatSounds[size_t(lane)];
+            xml.setAttribute(prefix+"Tune",shape.tune);
+            xml.setAttribute(prefix+"Reverb",shape.reverb);
+            xml.setAttribute(prefix+"Delay",shape.delay);
+            xml.setAttribute(prefix+"Level",shape.level);
         }
         xml.setAttribute("drumTriplets",saved.drumTriplets);
         xml.setAttribute("masterVolumeDb",double(masterVolume->get()));
@@ -810,6 +829,14 @@ public:
             restored.chopOutput[pad]=jlimit(0,padOutputs,xml->getIntAttribute("chopOut"+String(pad)));
             restored.padGain[pad]=jlimit(0,150,xml->getIntAttribute("padMixerGain"+String(pad),100));
             restored.padPan[pad]=jlimit(-100,100,xml->getIntAttribute("padMixerPan"+String(pad),0));
+        }
+        for (int lane=0;lane<int(restored.hatSounds.size());++lane) {
+            const auto prefix="hatSound"+String(lane);
+            auto& shape=restored.hatSounds[size_t(lane)];
+            shape.tune=jlimit(-12,12,xml->getIntAttribute(prefix+"Tune"));
+            shape.reverb=jlimit(0,100,xml->getIntAttribute(prefix+"Reverb"));
+            shape.delay=jlimit(0,100,xml->getIntAttribute(prefix+"Delay"));
+            shape.level=jlimit(0,150,xml->getIntAttribute(prefix+"Level",100));
         }
         restored.drumDrive=xml->getIntAttribute("drumDrive",35);
         restored.drumTone=xml->getIntAttribute("drumTone",75);
@@ -1769,6 +1796,46 @@ public:
         hatVoice.setName("Hi-hat Type");
         hatVoice.addItemList({"Closed Hats","Open Hats","Pedal Hats"},1);
         hatVoice.setSelectedId(1);
+        hatVoice.onChange=[this] {
+            hatPreset.setSelectedId(0,dontSendNotification);
+            syncHatSound();
+        };
+        addChildComponent(hatPreset);
+        hatPreset.setName("Hi-hat preset");
+        hatPreset.setTextWhenNothingSelected("Hi-hat presets");
+        hatPreset.addItemList({"Dry Pocket","Open Club","Triplet Pressure","Tape Echo"},1);
+        hatPreset.onChange=[this] {
+            if (hatPreset.getSelectedId()==0) return;
+            struct Preset { bgp::HatRhythm rhythm; bgp::HatSound sound; };
+            constexpr Preset presets[]{
+                {bgp::HatRhythm::sixteenths,{0,0,0,94}},
+                {bgp::HatRhythm::offbeats,{2,16,0,90}},
+                {bgp::HatRhythm::triplets,{-2,0,0,89}},
+                {bgp::HatRhythm::syncopated,{-3,22,24,92}}
+            };
+            const auto& preset=presets[hatPreset.getSelectedId()-1];
+            checkpoint();
+            hatRhythm.setSelectedId(int(preset.rhythm)+1,sendNotificationSync);
+            studio.settings.hatSounds[size_t(hatVoice.getSelectedId()-1)]=preset.sound;
+            syncHatSound();
+            studio.publish(false);
+        };
+        for (size_t i=0;i<hatSoundControls.size();++i) {
+            auto& slider=hatSoundControls[i];
+            addChildComponent(slider);
+            slider.setName(hatSoundLabels[i]);
+            slider.setTooltip(String(hatSoundLabels[i])+" for the selected hi-hat only.");
+            slider.setSliderStyle(Slider::LinearHorizontal);
+            slider.setRange(i==0 ? -12 : 0,i==0 ? 12 : i==3 ? 150 : 100,1);
+            slider.setTextBoxStyle(Slider::TextBoxRight,false,54,20);
+            slider.setTextValueSuffix(i==0 ? " st" : "%");
+            slider.onDragStart=[this] { checkpoint(); };
+            slider.onValueChange=[this,i,&slider] {
+                studio.settings.hatSounds[size_t(hatVoice.getSelectedId()-1)].*hatSoundFields[i]=int(slider.getValue());
+                hatPreset.setSelectedId(0,dontSendNotification);
+                studio.publish(false);
+            };
+        }
         hatRhythm.setName("Hi-hat Rhythm");
         hatRhythm.addItemList({"Straight 8ths","Sixteenths","Offbeats","Syncopated","Rolls and Fills","Eighth-note Triplets"},1);
         hatRhythm.onChange=[this] {
@@ -2288,6 +2355,9 @@ public:
             caption(g,"PAD BANK",{258,515,260,26},17,Justification::centredLeft);
             caption(g,"DRUM SEQUENCER",{643,626,375,28},18,Justification::centredLeft);
             caption(g,"BAR",{1326,623,71,26},14);
+            if (generateHats.isVisible())
+                for (size_t i=0;i<hatSoundLabels.size();++i)
+                    caption(g,hatSoundLabels[i],{641+int(i)*232,704,61,28},14,Justification::centredLeft);
         }
         if (workspace==7) {
             caption(g,"SCALE & THEORY",{244,514,1322,40},30);
@@ -2454,8 +2524,12 @@ public:
             put(hatVoice,877,662,181,30);
             put(hatRhythm,1067,662,229,30);
             put(generateHats,1305,662,255,30);
-            put(drumGrid,641,705,919,162);
+            const bool hats=generateHats.isVisible();
+            put(drumGrid,641,hats ? 741 : 705,919,hats ? 126 : 162);
             put(drumLaneBank,1045,621,267,29);
+            put(hatPreset,1045,621,267,29);
+            for (size_t i=0;i<hatSoundControls.size();++i)
+                put(hatSoundControls[i],704+int(i)*232,704,153,28);
             put(drumBar,1399,620,161,30);
         }
         put(effectEnable,265,570,250,38);
@@ -3520,7 +3594,11 @@ private:
         studio.publish(false);
     }
     Slider drumBar;
-    ComboBox hatVoice,hatRhythm,drumLaneBank;
+    ComboBox hatVoice,hatRhythm,hatPreset,drumLaneBank;
+    std::array<Slider,4> hatSoundControls;
+    static constexpr std::array<const char*,4> hatSoundLabels{"Tune","Reverb","Delay","Level"};
+    static constexpr std::array<int bgp::HatSound::*,4> hatSoundFields{
+        &bgp::HatSound::tune,&bgp::HatSound::reverb,&bgp::HatSound::delay,&bgp::HatSound::level};
     TextButton drumPatternsTab{"Drum Pads"},hiHatPatternsTab{"Hi-Hats"};
     TextButton generateHats{"Generate Hi-Hats"};
     int lastDrumPadBank=1;
@@ -3679,6 +3757,13 @@ private:
         drumGrid.setLaneBank(id-1);
         updateDrumPatternTabs();
         updateDrumGridTiming();
+        resized();
+    }
+    void syncHatSound() {
+        if (hatVoice.getSelectedId()==0) return;
+        const auto& shape=studio.settings.hatSounds[size_t(hatVoice.getSelectedId()-1)];
+        for (size_t i=0;i<hatSoundControls.size();++i)
+            hatSoundControls[i].setValue(shape.*hatSoundFields[i],dontSendNotification);
     }
     void updateDrumPatternTabs() {
         const bool drumPage=drumGrid.isVisible();
@@ -3691,6 +3776,8 @@ private:
         hatVoice.setVisible(drumPage && hatsSelected);
         hatRhythm.setVisible(drumPage && hatsSelected);
         generateHats.setVisible(drumPage && hatsSelected);
+        hatPreset.setVisible(drumPage && hatsSelected);
+        for (auto& control:hatSoundControls) control.setVisible(drumPage && hatsSelected);
     }
     void updateDrumGridTiming() {
         drumGrid.preferTriplets=drumLaneBank.getSelectedId()==3
@@ -4077,6 +4164,8 @@ private:
         effectTone.setValue(settings.tone,dontSendNotification);
         drumSounds.setSelectedId(settings.drumSound+1,dontSendNotification);
         tripletHats.setToggleState(settings.drumTriplets,dontSendNotification);
+        hatPreset.setSelectedId(0,dontSendNotification);
+        syncHatSound();
         updateDrumGridTiming();
         drumBar.setRange(1,settings.bars,1);
         drumBar.setValue(jlimit(1,settings.bars,drumGrid.bar+1),dontSendNotification);

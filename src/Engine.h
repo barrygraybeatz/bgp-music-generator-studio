@@ -34,6 +34,12 @@ struct PromptPatch {
     int first=-1,second=-1,blend=30,variation=0;
     bool active() const { return first>=0; }
 };
+struct HatSound {
+    int tune=0, reverb=0, delay=0, level=100;
+    double ratio() const { return tune ? std::exp2(tune/12.0) : 1.0; }
+    double tail(int tempo) const { return std::max(delay ? 43.2/tempo : 0.0,reverb ? 0.173 : 0.0); }
+};
+
 struct Settings {
     bool keyLocked=false, scaleLocked=false;
     int key = 0, scale = 0, bars = 4, tempo = 96, density = 55, genre = 0;
@@ -51,6 +57,7 @@ struct Settings {
     SynthRackSettings synthRack;
     bool effects = false;
     int drumSound=0, bassVoicing=-1;
+    std::array<HatSound,3> hatSounds{};
     bool bass808=false;
     int bassSlideMode=0,bassSlideMs=125;
     std::array<int,16> drumOutput{}, chopOutput{};
@@ -158,6 +165,9 @@ bool valid(const Settings&, const Note&);
 enum class HatVoice { closed, open, pedal, alternating };
 enum class HatRhythm { eighths, sixteenths, offbeats, syncopated, rolls, triplets };
 bool matchesHatVoice(int pitch,HatVoice);
+inline int hatLane(int pitch) { return pitch==42 ? 0 : pitch==46 ? 1 : pitch==44 ? 2 : -1; }
+double drumNoteDuration(const Settings&,const Note&,const Sample*,double held);
+double renderDrumNote(const Settings&,const Note&,const Sample*,double age,double held,double rate);
 Pattern generateHats(const Settings&,HatVoice,HatRhythm);
 Pattern generateDrumLane(const Settings&,int pitch,HatRhythm);
 Pattern generate(const Settings&);

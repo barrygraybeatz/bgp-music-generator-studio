@@ -19,7 +19,7 @@ The ZIP also includes the 1,600-preset Factory Synthesis expansion. Open Synthes
 
 ## Hi-Hat Generator and new audio demos
 
-In Drum Generator or Drum Machine, open **Hi-Hats**, choose a hat type and rhythm, then click **Generate Hi-Hats**. Choose closed, open, pedal, or alternating hats and rhythms including offbeats, rolls, and triplets. The kick and snare stay in place. In the House genre, the **House MIDI groove** selector offers reference patterns and a random selection.
+In Drum Generator or Drum Machine, open **Hi-Hats**, choose a hat type and rhythm, then click **Generate Hi-Hats**. Choose closed, open, or pedal hats and rhythms including offbeats, rolls, and triplets. Generate replaces only the chosen lane. Hi-Hat Presets set the rhythm and Tune, Reverb, Delay, and Level for that lane. The dedicated Drum Generator opens directly to its drum controls. In the House genre, the **House MIDI groove** selector offers reference patterns and a random selection.
 
 [Play the synth, hi-hat, and House MIDI demos](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#new-auditions).
 
@@ -108,6 +108,8 @@ Chords and Arp already have separate entries. The original MIDI Generator remain
 | [Pedalboard](Documentation/images/suite/fx.jpg) | Processes external audio and creates effect chains with per-effect wet/dry and strength. |
 
 ## Plugin screenshots
+
+[Open the current gallery for all nine plugins](Documentation/Plugin-Gallery.md).
 
 ### Melody Generator
 

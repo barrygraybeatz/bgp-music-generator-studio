@@ -1121,6 +1121,40 @@ double renderVoiceTail(const Settings& s,int role,double fallback) {
     return fallback;
 }
 
+double drumNoteDuration(const Settings& s,const Note& note,const Sample* pad,double held) {
+    const double duration=pad ? pad->mono.size()/pad->rate : held+renderVoiceTail(s,note.role,0.21);
+    const auto lane=note.role==drums ? hatLane(note.pitch) : -1;
+    if (lane<0) return duration;
+    const auto& shape=s.hatSounds[size_t(lane)];
+    return duration/shape.ratio()+shape.tail(s.tempo);
+}
+
+double renderDrumNote(const Settings& s,const Note& note,const Sample* pad,double age,double held,double rate) {
+    const auto sampleAt=[&](double time) {
+        if (time<0) return 0.0;
+        const double velocity=note.velocity/127.0;
+        return pad ? 0.25*pad->at(time)*velocity
+            : renderVoice(s,note.role,note.pitch,time,std::max(0.0,time-held),velocity,rate,note.slideFrom);
+    };
+    const int lane=note.role==drums ? hatLane(note.pitch) : -1;
+    if (lane<0) return sampleAt(age);
+    const auto& shape=s.hatSounds[size_t(lane)];
+    const double ratio=shape.ratio();
+    double value=sampleAt(age*ratio);
+    if (shape.reverb) {
+        const double early=0.36*sampleAt((age-0.027)*ratio)+0.29*sampleAt((age-0.051)*ratio)
+                          +0.22*sampleAt((age-0.083)*ratio)+0.16*sampleAt((age-0.119)*ratio)
+                          +0.10*sampleAt((age-0.173)*ratio);
+        value += early*shape.reverb*0.006;
+    }
+    if (shape.delay) {
+        const double step=60.0/s.tempo*0.24;
+        for(int repeat=1;repeat<=3;++repeat)
+            value+=sampleAt((age-step*repeat)*ratio)*shape.delay*0.005/repeat;
+    }
+    return value*shape.level*0.01;
+}
+
 bool exportWave(const std::filesystem::path& path, const Settings& s, const Pattern& pattern, const Kit* kit, float masterGain) {
     if (!validPattern(s, pattern)) return false;
     constexpr int rate = 44100;
@@ -1128,9 +1162,12 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     const auto tail=std::max(renderVoiceTail(s,synth,0.25),renderVoiceTail(s,melody,0.25));
     int frames = int(step * s.bars * 16) + int(rate * std::max(0.25,tail));
     if (s.synthRack.wet[SynthRackSettings::delay] || s.synthRack.wet[SynthRackSettings::reverb]) frames+=2*rate;
-    if (kit) for (auto n : pattern) if (rhythmic(n.role))
-        if (const auto* sample = n.role==drums && s.drumSound!=0 ? nullptr : kit->forNote(n.pitch))
-            frames = std::max(frames, int(n.startTick()*step/ticksPerStep + sample->mono.size() * rate / sample->rate) + 1);
+    for (const auto& n : pattern) {
+        if (!rhythmic(n.role)) continue;
+        const auto* pad=kit && (n.role!=drums || s.drumSound==0) ? kit->forNote(n.pitch) : nullptr;
+        const double held=n.durationTicks()*step/(ticksPerStep*rate);
+        frames=std::max(frames,int(n.startTick()*step/ticksPerStep+drumNoteDuration(s,n,pad,held)*rate)+1);
+    }
     const auto mix=mixFor(s);
     const bool rackEnabled=s.synthRack.enabled();
     SynthRack synthRack;
@@ -1163,7 +1200,7 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
         const auto* sample=kit && rhythmic(note.role) && (note.role!=drums || s.drumSound==0) ? kit->forNote(note.pitch) : nullptr;
         const int start=int(note.startTick()*step/ticksPerStep);
         const double held=note.durationTicks()*step/(ticksPerStep*rate);
-        const double duration=sample ? sample->mono.size()/sample->rate
+        const double duration=rhythmic(note.role) ? drumNoteDuration(s,note,sample,held)
             : held+renderVoiceTail(s,note.role,0.21);
         ordered.push_back({note,start,start+int(duration*rate)+1,channel,held,sample});
     }
@@ -1201,7 +1238,7 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
             }
             const auto& note=event.note;
             const double age=double(frame-event.start)/rate;
-            const double sample=event.sample ? 0.25*event.sample->at(age)*note.velocity/127.0
+            const double sample=rhythmic(note.role) ? renderDrumNote(s,note,event.sample,age,event.held,rate)
                 : renderVoice(s,note.role,note.pitch,age,std::max(0.0,age-event.held),note.velocity/127.0,rate,note.slideFrom);
             for (size_t c=0;c<2;++c) channels[event.channel][c]+=sample*mix[note.role][c];
             ++it;

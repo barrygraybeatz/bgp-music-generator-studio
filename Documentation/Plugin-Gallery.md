@@ -1,6 +1,6 @@
 # HITMAKER Plugin Gallery
 
-Screenshots of all 9 plugins. The Chords and Synthesizer images show the current source build with strumming controls. The Synthesizer and Drum Machine screenshots show the new Generate Sound and Generate Drum Kit controls.
+Screenshots of the current build of all nine HITMAKER plugins. Click an image to open it full size.
 
 ![All 9 HITMAKER plugins](images/suite/suite-overview-9.jpg)
 
@@ -28,13 +28,15 @@ Hybrid, Flex, and Type Beat are available inside Melody Generator.
 
 ![HITMAKER Bassline 808 plugin](images/suite/bass.jpg)
 
-### Drum Machine
+### Drum Generator / Drum Machine
 
 Open **Hi-Hats** to generate or edit hat rhythms within the drum sequencer. [Hear four generated examples](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#new-hats).
 
 ![HITMAKER Drum Machine plugin](images/suite/drums.jpg)
 
-![HITMAKER Studio Drum Machine workspace with Hi-Hats selected and pedal triplets visible](images/suite/hi-hats.jpg)
+![HITMAKER Drum Generator with the Hi-Hats tab, sound controls, and closed triplets](images/suite/hi-hats.jpg)
+
+[Open the Hi-Hats screenshot full size](images/suite/hi-hats.jpg)
 
 ### Sampler
 
@@ -47,3 +49,7 @@ Open **Hi-Hats** to generate or edit hat rhythms within the drum sequencer. [Hea
 ### Pedalboard
 
 ![HITMAKER Pedalboard plugin](images/suite/fx.jpg)
+
+### Studio app
+
+![HITMAKER Music Generator Suite Studio](images/suite/studio.jpg)
