@@ -4,9 +4,9 @@ A suite of DAW plugins for generating and editing music, plus a standalone Studi
 
 ## Download the latest verified desktop bundle
 
-### Windows test bundle with Hi-Hat Presets and Pedalboard
+### Windows test bundle with grouped drum and synth menus
 
-[Download the latest Windows x64 test bundle](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-windows-test-caf0e3f/HITMAKER-Windows-Test-Bundle.zip) · [Release details and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-windows-test-caf0e3f)
+[Download the latest Windows x64 test bundle](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-windows-test-eb49f51/HITMAKER-Windows-Test-Bundle.zip) · [Release details and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-windows-test-eb49f51)
 
 Includes the unsigned Windows installer, VST3s, standalone apps, factory sounds, the 1,600-preset synth bank, and installation instructions.
 
@@ -36,7 +36,7 @@ In Drum Generator or Drum Machine, open **Hi-Hats**, choose a hat type and rhyth
 
 ## Drum and synth menus
 
-The drum browser groups Deep House and Tech House under House, Jungle under Drum & Bass, Salsa and Bachata under Latin, and Metal and Punk under Rock / Metal. Reggaeton keeps its own entry. The synth preset browser groups the existing banks under Keys & Pianos, Bass & 808s, Acoustic Instruments, Synth & Motion, Specialty Banks, and Expansion Banks.
+The drum browser groups Deep House and Tech House under House, Jungle under Drum & Bass, Salsa and Bachata under Latin, and Metal and Punk under Rock / Metal. Reggaeton keeps its own entry. Folk, Classical, and Cinematic are available outside the main drum browser. Drum swing uses timing offsets within the grid, and Bachata plays its hand percussion in drum-only mode. The synth preset browser groups the existing banks under Keys & Pianos, Bass & 808s, Acoustic Instruments, Synth & Motion, Specialty Banks, and Expansion Banks.
 
 ## Arp and Create Sound
 
