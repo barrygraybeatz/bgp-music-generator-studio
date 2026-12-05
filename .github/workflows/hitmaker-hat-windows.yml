@@ -1,0 +1,121 @@
+name: HITMAKER Windows 14ac579
+on:
+  push:
+    branches: [build/hitmaker-windows-14ac579]
+jobs:
+  desktop:
+    runs-on: windows-2022
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 14ac579023e965643f507ce973204f6987c8bdb8
+      - name: Configure Windows x64
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -A x64
+      - name: Build and test
+        run: |
+          cmake --build build --target bgp_verify_processor --config Release --parallel 3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/Release/bgp_verify_processor.exe
+          if ($LASTEXITCODE -ne 0) { throw "Processor test exit code $LASTEXITCODE" }
+          cmake --build build --config Release --parallel 3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build -C Release --output-on-failure
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          & $compiler packaging/windows.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate Windows installation and plugin
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./packaging/verify-windows.ps1
+      - name: Archive Windows development build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $products = 'build/BGPStudio_artefacts/Release'
+          New-Item -ItemType Directory -Path build/SuiteVST3 -Force | Out-Null
+          New-Item -ItemType Directory -Path build/SuiteStandalone -Force | Out-Null
+          foreach ($module in @('Midi','Melody','Chords','Arp','Bass','Drums','Sampler','Synth')) {
+            Copy-Item -Path "build/Hitmaker${module}_artefacts/Release/Standalone/*.exe" -Destination build/SuiteStandalone -ErrorAction Stop
+            Copy-Item -Path "build/Hitmaker${module}_artefacts/Release/VST3/*.vst3" -Destination build/SuiteVST3 -Recurse -ErrorAction Stop
+          }
+          Compress-Archive -LiteralPath @(
+            'BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe',
+            "$products/Standalone/BGP_Music_Generator_Studio.exe",
+            "$products/VST3/BGP_Music_Generator_Studio.vst3",
+            "build/HitmakerPedalboard_artefacts/Release/Standalone/HITMAKER Pedalboard.exe",
+            "build/HitmakerPedalboard_artefacts/Release/VST3/HITMAKER Pedalboard.vst3",
+            'Documentation/Windows-validation.md',
+            'build/SuiteVST3',
+            'build/SuiteStandalone',
+            'build/windows-validation'
+          ) -DestinationPath BGP_Music_Generator_Studio_Windows_Development.zip
+          $archive = Get-FileHash BGP_Music_Generator_Studio_Windows_Development.zip -Algorithm SHA256
+          "$($archive.Hash.ToLowerInvariant())  $(Split-Path $archive.Path -Leaf)" | Set-Content -Encoding ascii BGP_Windows_SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        with:
+          name: BGP-Windows-validation-logs
+          path: build/windows-validation/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BGP-${{ runner.os }}-development
+          path: |
+            BGP-*-development.zip
+            BGP_Music_Generator_Studio_Windows_Development.zip
+            BGP_Windows_SHA256SUMS.txt
+          if-no-files-found: error
+  package:
+    needs: desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 14ac579023e965643f507ce973204f6987c8bdb8
+      - uses: actions/download-artifact@v4
+        with:
+          name: BGP-Windows-development
+          path: bundle
+      - name: Get verified factory sounds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download hitmaker-complete-fea411a -p BGP_Factory_Sound_Library_v1.0.zip
+          digest=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/hitmaker-complete-fea411a" --jq '.assets[] | select(.name=="BGP_Factory_Sound_Library_v1.0.zip") | .digest')
+          test "${digest#sha256:}" != "$digest"
+          printf '%s  %s\n' "${digest#sha256:}" BGP_Factory_Sound_Library_v1.0.zip | sha256sum -c -
+
+      - name: Verify and package Windows with sounds and presets
+        run: |
+          cp BGP_Factory_Sound_Library_v1.0.zip bundle/
+          cp Documentation/QA-START-HERE.txt bundle/START-HERE.txt
+          cp Documentation/HITMAKER-Instruction-Sheet.pdf bundle/
+          cp assets/synth/HITMAKER-Factory-Synthesis.json bundle/
+          cd bundle
+          sha256sum -c BGP_Windows_SHA256SUMS.txt
+          rm BGP_Windows_SHA256SUMS.txt
+          for archive in ./*.zip; do unzip -tq "$archive"; done
+          sha256sum ./*.zip HITMAKER-Factory-Synthesis.json > SHA256SUMS.txt
+          zip -0q ../HITMAKER-Windows-Test-Bundle.zip ./*.zip START-HERE.txt HITMAKER-Instruction-Sheet.pdf HITMAKER-Factory-Synthesis.json SHA256SUMS.txt
+          cd ..
+          unzip -tq HITMAKER-Windows-Test-Bundle.zip
+          sha256sum HITMAKER-Windows-Test-Bundle.zip > HITMAKER-Windows-Test-Bundle.sha256
+      - name: Publish Windows test bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create hitmaker-windows-test-14ac579 --target 14ac579023e965643f507ce973204f6987c8bdb8 --prerelease --title 'HITMAKER Windows Test Bundle' --notes 'Windows x64 VST3 and standalone test builds, the factory sound library, 1,600 Factory Synthesis presets and installation instructions. Unsigned. Includes the updated HITMAKER branding, focused Drum Machine and hi-hat tools, Sampler, and black Pedalboard with a left preset browser.' HITMAKER-Windows-Test-Bundle.zip HITMAKER-Windows-Test-Bundle.sha256
