@@ -48,6 +48,8 @@ Open **Hi-Hats** to generate or edit hat rhythms within the drum sequencer. [Hea
 
 ### Pedalboard
 
+The left sidebar lists all 30 factory presets and includes Random Factory, Save Preset, and Load Preset.
+
 ![HITMAKER Pedalboard plugin](images/suite/fx.jpg)
 
 ### Studio app

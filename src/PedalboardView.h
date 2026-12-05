@@ -3,7 +3,7 @@
 #include "StudioLook.h"
 
 namespace bgp {
-class PedalboardView final : public juce::Component, private juce::Timer {
+class PedalboardView final : public juce::Component, private juce::Timer, private juce::ListBoxModel {
 public:
     explicit PedalboardView(Pedalboard& board,bool studio) : board(board),inStudio(studio) {
         look.setAccent(juce::Colour(0xff969ce8));
@@ -12,35 +12,32 @@ public:
         addAndMakeVisible(previous);
         addAndMakeVisible(next);
         addAndMakeVisible(presets);
+        presets.setName("Factory FX presets");
+        presets.setModel(this);
+        presets.setRowHeight(29);
+        presets.setColour(juce::ListBox::backgroundColourId,juce::Colours::transparentBlack);
         addAndMakeVisible(savePreset);
         addAndMakeVisible(openPreset);
         addAndMakeVisible(randomPreset);
         savePreset.onClick=[this] { choosePresetFile(true); };
         openPreset.onClick=[this] { choosePresetFile(false); };
         randomPreset.onClick=[this] {
-            const auto current=presets.getSelectedId();
-            auto choice=random.nextInt(int(Pedalboard::presetNames.size())-(current!=0))+1;
-            if (current!=0 && choice>=current) ++choice;
-            presets.setSelectedId(choice,juce::sendNotificationSync);
+            const auto current=presets.getSelectedRow();
+            auto choice=random.nextInt(getNumRows()-(current>=0));
+            if (current>=0 && choice>=current) ++choice;
+            presets.selectRow(choice);
         };
         addAndMakeVisible(roll);
         addAndMakeVisible(compare);
         roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff790c09));
         roll.setTooltip("Generate a new effect chain and vary every pedal’s controls.");
-        roll.onClick=[this] { this->board.rollChain(random); presets.setSelectedId(0,juce::dontSendNotification); showPage(0); };
+        roll.onClick=[this] { this->board.rollChain(random); presets.deselectAllRows(); showPage(0); };
         compare.setToggleState(board.isDryComparison(),juce::dontSendNotification);
         compare.onClick=[this] {
             this->board.setDryComparison(compare.getToggleState());
             updateComparisonText();
         };
         updateComparisonText();
-        presets.setTextWhenNothingSelected("Factory presets");
-        for (size_t i=0;i<Pedalboard::presetNames.size();++i)
-            presets.addItem(Pedalboard::presetNames[i],int(i)+1);
-        presets.onChange=[this] {
-            this->board.loadPreset(presets.getSelectedId()-1);
-            showPage(0);
-        };
         previous.onClick=[this] { showPage(page-1); };
         next.onClick=[this] { showPage(page+1); };
         for (size_t i=0;i<cards.size();++i) {
@@ -86,6 +83,7 @@ public:
         startTimerHz(8);
     }
     ~PedalboardView() override {
+        presets.setModel(nullptr);
         for (auto& card : cards)
             for (auto* slider : {&card.level,&card.mix,&card.drive}) slider->setLookAndFeel(nullptr);
         setLookAndFeel(nullptr);
@@ -96,15 +94,29 @@ public:
     void paint(juce::Graphics& g) override {
         using namespace juce;
         g.fillAll(look.surface(Colour(0xff0b090d),.13f));
-        auto title=getLocalBounds().removeFromTop(header).reduced(18,5);
+        const auto drawPanel=[&](Rectangle<int> area) {
+            const auto bounds=area.toFloat();
+            ColourGradient enamel(look.surface(Colour(0xff282528),.26f),bounds.getTopLeft(),
+                                  look.surface(Colour(0xff0a0809),.12f),bounds.getBottomLeft(),false);
+            g.setGradientFill(enamel);
+            g.fillRoundedRectangle(bounds,8);
+            StudioLook::strokeGold(g,bounds.reduced(.7f),8,1.3f);
+        };
+        drawPanel({12,10,getWidth()-24,61});
+        drawPanel(presetPanel());
+        const auto workspace=workspaceBounds();
+        drawPanel(workspace.withTrimmedBottom(58));
+        drawPanel(workspace.withY(workspace.getBottom()-46).withHeight(46));
+        const auto title=Rectangle<int>(inStudio ? 152 : 27,16,getWidth()-(inStudio ? 174 : 54),48);
         g.setColour(Colour(0xfff5d991));
-        g.setFont(FontOptions(27).withStyle("Bold"));
-        g.drawText("HITMAKER   /   FX GENERATOR",title.removeFromTop(33),Justification::centred);
-        g.setColour(Colour(0xffb5adb6));
+        g.setFont(FontOptions(25).withStyle("Bold"));
+        g.drawFittedText("HITMAKER FX GENERATOR",title.withHeight(27),Justification::centredLeft,1);
+        g.setColour(Colour(0xffc7b8aa));
         g.setFont(FontOptions(12));
-        g.drawText(inStudio ? "Studio output  /  Drag pedals to reorder the signal chain"
-                            : "Music Generator Suite  /  Audio input",
-            title.removeFromTop(29),Justification::centred);
+        g.drawFittedText("MUSIC GENERATOR SUITE",title.withTrimmedTop(30),Justification::centredLeft,1);
+        g.setColour(Colour(0xfff5d991));
+        g.setFont(FontOptions(16).withStyle("Bold"));
+        g.drawFittedText("FACTORY PRESETS",presetPanel().reduced(10,7).withHeight(28),Justification::centredLeft,1);
         constexpr const char* types[]{"OVERDRIVE","TONE FILTER","BIT CRUSHER","TREMOLO","CHORUS","TAPE MODULATION",
             "STEREO DELAY","REVERB","REVERSE","BUFFER REPEAT","GRANULAR","HALF SPEED"};
         const auto order=board.order();
@@ -193,7 +205,7 @@ public:
         targetSlot=dragSlot;
         dragFromRack=rackBounds().contains(event.getPosition());
         dragging=false;
-        if (dragSlot>=0 && event.y<110) showPage(dragSlot/3);
+        if (dragSlot>=0 && event.y<header) showPage(dragSlot/3);
     }
     void mouseDrag(const juce::MouseEvent& event) override {
         if (dragSlot<0) return;
@@ -221,15 +233,23 @@ public:
     }
 
     void resized() override {
-        back.setBounds(17,13,120,30);
-        roll.setBounds(getWidth()/2-198,getHeight()-43,198,32);
-        compare.setBounds(getWidth()/2+7,getHeight()-42,145,30);
-        presets.setBounds(getWidth()-176,13,159,29);
-        randomPreset.setBounds(getWidth()-176,43,159,24);
-        savePreset.setBounds(17,43,106,24);
-        openPreset.setBounds(129,43,106,24);
-        previous.setBounds(20,getHeight()-39,104,25);
-        next.setBounds(getWidth()-124,getHeight()-39,104,25);
+        back.setBounds(21,25,120,29);
+        auto browser=presetPanel().reduced(9,8);
+        browser.removeFromTop(30);
+        auto actions=browser.removeFromBottom(63);
+        randomPreset.setBounds(actions.removeFromTop(27));
+        actions.removeFromTop(5);
+        savePreset.setBounds(actions.removeFromLeft((actions.getWidth()-6)/2));
+        openPreset.setBounds(actions.withTrimmedLeft(6));
+        presets.setBounds(browser.withTrimmedBottom(7));
+        auto footer=workspaceBounds().withY(getHeight()-58).withHeight(46).reduced(9,7);
+        const int buttonWidth=std::min(102,footer.getWidth()/6);
+        previous.setBounds(footer.removeFromLeft(buttonWidth));
+        next.setBounds(footer.removeFromRight(buttonWidth));
+        const int centerWidth=std::min(365,footer.getWidth()-12);
+        auto center=footer.withSizeKeepingCentre(centerWidth,footer.getHeight());
+        roll.setBounds(center.removeFromLeft(center.getWidth()*3/5));
+        compare.setBounds(center.withTrimmedLeft(7));
         const auto order=board.order();
         displayedOrder=order;
         for (auto& card:cards) {
@@ -273,21 +293,30 @@ private:
         resized();
         repaint();
     }
-    static constexpr int header=110;
+    static constexpr int header=124;
+    juce::Rectangle<int> presetPanel() const {
+        return {12,79,std::clamp(getWidth()/6,145,240),getHeight()-91};
+    }
+    juce::Rectangle<int> workspaceBounds() const {
+        const int x=presetPanel().getRight()+9;
+        return {x,79,getWidth()-x-12,getHeight()-91};
+    }
     juce::Rectangle<int> rail(size_t i) const {
-        const int width=(getWidth()-32)/12;
-        return {16+int(i)*width,72,width-2,27};
+        const auto workspace=workspaceBounds().reduced(8,0);
+        const int width=workspace.getWidth()/12;
+        return {workspace.getX()+int(i)*width,87,width-2,27};
     }
     juce::Rectangle<int> box(size_t i) const {
-        const int cell=(rackBounds().getX()-44)/3;
-        const int height=std::max(210,std::min({getHeight()-header-68,int(cell*1.42f),620}));
-        const int width=std::min(cell-30,int(height*0.59f));
-        const int y=header+std::max(8,(getHeight()-header-58-height)/2);
-        return {27+int(i)*cell+(cell-width)/2,y,width,height};
+        const int start=workspaceBounds().getX()+10;
+        const int cell=(rackBounds().getX()-start-8)/3;
+        const int height=std::max(180,std::min({getHeight()-header-80,int(cell*1.5f),620}));
+        const int width=std::min(cell-18,int(height*0.68f));
+        const int y=header+std::max(5,(getHeight()-header-67-height)/2);
+        return {start+int(i)*cell+(cell-width)/2,y,width,height};
     }
     bool isDisplayed(int slot) const { return slot/3==page; }
     juce::Rectangle<int> rackBounds() const {
-        const int width=std::clamp(getWidth()*24/100,180,350);
+        const int width=std::clamp(getWidth()*21/100,145,340);
         return {getWidth()-width-19,header+7,width,getHeight()-header-64};
     }
     size_t rackSlot(size_t thumbnail) const {
@@ -803,7 +832,7 @@ private:
                         AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"FX Generator","Could not save the preset.");
                 } else if (auto xml=XmlDocument::parse(file); xml && xml->hasTagName("HitmakerFxPreset")) {
                     safe->board.restore(*xml);
-                    safe->presets.setSelectedId(0,dontSendNotification);
+                    safe->presets.deselectAllRows();
                     safe->showPage(0);
                 } else {
                     AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"FX Generator","Choose a valid HITMAKER FX preset.");
@@ -811,7 +840,24 @@ private:
             });
     }
 
-    juce::ComboBox presets;
+    int getNumRows() override { return int(Pedalboard::presetNames.size()); }
+    void paintListBoxItem(int row,juce::Graphics& g,int width,int height,bool selected) override {
+        if (!juce::isPositiveAndBelow(row,getNumRows())) return;
+        const auto bounds=juce::Rectangle<float>(0,1,float(width),float(height-2));
+        g.setColour(look.surface(juce::Colour(selected ? 0xff712d17 : 0xff211e1c),.26f));
+        g.fillRoundedRectangle(bounds,4);
+        if (selected) StudioLook::strokeGold(g,bounds.reduced(.5f),4,1);
+        g.setColour(juce::Colour(selected ? 0xffffe5b0 : 0xffe3d3bc));
+        g.setFont(juce::FontOptions(13).withStyle(selected ? "Bold" : "Regular"));
+        g.drawFittedText(Pedalboard::presetNames[size_t(row)],{8,1,width-13,height-2},
+                         juce::Justification::centredLeft,1);
+    }
+    void selectedRowsChanged(int row) override {
+        if (!juce::isPositiveAndBelow(row,getNumRows())) return;
+        board.loadPreset(row);
+        showPage(0);
+    }
+    juce::ListBox presets;
     juce::TextButton savePreset{"Save Preset"},openPreset{"Load Preset"},randomPreset{"Random Factory"};
     std::unique_ptr<juce::FileChooser> presetChooser;
     juce::TextButton roll{"Generate Unique Effect"};

@@ -140,6 +140,9 @@ QA tester bundle
    Fills adds short sixteenth-note triplet bursts to the hat pattern.
 
 6. PEDALBOARD
+   Pick one of the 30 factory presets in the left sidebar. Use Random
+   Factory to audition another preset, or Save Preset and Load Preset
+   for your own effects chains.
    Click PEDALBOARD in Studio to open the full effects view. Engage pedals
    individually. Effect Strength adjusts the wet signal level in dB.
    Wet / Dry blends the original and processed signals. The third slider

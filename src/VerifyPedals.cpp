@@ -65,14 +65,14 @@ int main() {
     parameters[36]->setValueNotifyingHost(parameters[36]->getDefaultValue());
     std::unique_ptr<juce::AudioProcessorEditor> editor(plugin->createEditor());
     auto* view=editor->getChildComponent(0);
-    juce::ComboBox* presets=nullptr;
+    juce::ListBox* presets=nullptr;
     int visibleSliders=0;
     for (auto* child:view->getChildren()) {
-        if (auto* box=dynamic_cast<juce::ComboBox*>(child)) presets=box;
+        if (auto* box=dynamic_cast<juce::ListBox*>(child)) presets=box;
         if (child->isVisible() && dynamic_cast<juce::Slider*>(child)) ++visibleSliders;
     }
-    if (!presets || presets->getNumItems()!=30 || visibleSliders!=9) return 8;
-    presets->setSelectedId(4,juce::sendNotificationSync);
+    if (!presets || !presets->getListBoxModel() || presets->getListBoxModel()->getNumRows()!=30 || presets->getX()>40 || visibleSliders!=9) return 8;
+    presets->selectRow(3);
     if (parameters[5*3]->getValue()!=1 || parameters[6*3]->getValue()!=1
         || parameters[8*3]->getValue()!=1 || parameters[11*3]->getValue()!=1
         || parameters[1*3]->getValue()!=0) return 9;
@@ -88,8 +88,10 @@ int main() {
             editor->createComponentSnapshot(editor->getLocalBounds()),*stream)) return 11;
     }
     const auto source=juce::Desktop::getInstance().getMainMouseSource();
-    const juce::Point<float> start{28.0f,81.0f};
-    const juce::Point<float> end{float(28+3*((view->getWidth()-32)/12)),81.0f};
+    const int railStart=presets->getRight()+26;
+    const int railWidth=(view->getWidth()-railStart-15)/12;
+    const juce::Point<float> start{float(railStart),97.0f};
+    const juce::Point<float> end{float(railStart+3*railWidth),97.0f};
     const auto now=juce::Time::getCurrentTime();
     const auto event=[&](juce::Point<float> pos,bool dragged) {
         return juce::MouseEvent(source,pos,juce::ModifierKeys::leftButtonModifier,
@@ -101,15 +103,20 @@ int main() {
     plugin->getStateInformation(chain);
     const auto reordered=juce::AudioProcessor::getXmlFromBinary(chain.getData(),int(chain.getSize()));
     if (!reordered || (reordered->getStringAttribute("pedalOrder").getLargeIntValue()&0xffff)!=0x5b86) return 13;
-    presets->setSelectedId(1,juce::sendNotificationSync);
+    presets->selectRow(0);
     plugin->setStateInformation(chain.getData(),int(chain.getSize()));
     juce::MemoryBlock restored;
     plugin->getStateInformation(restored);
     if (chain!=restored) return 12;
     const auto packed=reordered->getStringAttribute("pedalOrder").getLargeIntValue();
-    const int rackWidth=std::clamp(view->getWidth()*24/100,180,350);
-    const juce::Point<float> thumbnail{float(view->getWidth()-rackWidth+1),165.0f};
-    const juce::Point<float> visiblePedal{150.0f,190.0f};
+    const int rackWidth=std::clamp(view->getWidth()*21/100,145,340);
+    const juce::Point<float> thumbnail{float(view->getWidth()-rackWidth+1),183.0f};
+    juce::Component* firstEngage=nullptr;
+    for (auto* child:view->getChildren())
+        if (child->isVisible() && child->getTitle().endsWith(" Engage") &&
+            (!firstEngage || child->getX()<firstEngage->getX())) firstEngage=child;
+    if (!firstEngage) return 14;
+    const auto visiblePedal=firstEngage->getBounds().getCentre().toFloat();
     view->mouseDown(event(thumbnail,false));
     view->mouseDrag(event(visiblePedal,true));
     view->mouseUp(event(visiblePedal,true));
@@ -131,7 +138,11 @@ int main() {
             return button && button->getButtonText()==label;
         })) return 26;
     }
-    if (presets->getItemText(29)!="Violet Decay") return 27;
+    const auto previousPreset=presets->getSelectedRow();
+    for (auto* control:view->getChildren())
+        if (auto* button=dynamic_cast<juce::TextButton*>(control); button && button->getButtonText()=="Random Factory")
+            button->onClick();
+    if (presets->getSelectedRow()<0 || presets->getSelectedRow()==previousPreset) return 27;
     std::array<float,36> before{};
     if (parameters.size()!=48) return 22;
     for (int pedal=0;pedal<12;++pedal) {
