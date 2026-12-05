@@ -4,26 +4,16 @@ A suite of DAW plugins for generating and editing music, plus a standalone Studi
 
 ## Download the latest verified desktop bundle
 
-### Windows test bundle with grouped drum and synth menus
+### Windows and macOS test bundle
 
-[Download the latest Windows x64 test bundle](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-windows-test-eb49f51/HITMAKER-Windows-Test-Bundle.zip) · [Release details and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-windows-test-eb49f51)
+[Download HITMAKER for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-cb3f210/HITMAKER-Complete-Download.zip) · [Release and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-cb3f210)
 
-Includes the unsigned Windows installer, VST3s, standalone apps, factory sounds, the 1,600-preset synth bank, and installation instructions.
+Includes unsigned Windows x64 and macOS universal installers, VST3s, macOS Audio Units, standalone apps, factory sounds, the 1,600-preset synth bank, and setup instructions.
 
-### macOS installer and earlier cross-platform bundle
+[Download the Beat Starters MIDI library](https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.zip) · [Beat Starters SHA-256](https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.sha256)
+The library preserves 12,867 source files. The Synthesizer imports pitched MIDI up to 16 bars and 4,096 notes. Longer files and percussion-only MIDI can be opened separately in your DAW.
 
-<!-- suite-qa-download -->
-[Download the earlier bundle for macOS or Windows](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-9851f3f/HITMAKER-Complete-Download.zip)
-
-<!-- suite-qa-release -->
-[Release details and SHA-256 checksum](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-9851f3f)
-
-<!-- suite-qa-factory -->
-[Download all 211 drum kits and 29 sampled synth presets](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-fea411a/BGP_Factory_Sound_Library_v1.0.zip)
-
-The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, standalone editions of the full suite, 211 drum kits, and the installation guide. The desktop installers are unsigned. Commercial signing, notarization, and hands-on DAW verification are pending.
-
-The ZIP also includes the 1,600-preset Factory Synthesis expansion. Open Synthesizer → Install Bank to load it and Designer → Poly Randomizer for live per-note variation.
+[Download the factory sound library separately](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-cb3f210/BGP_Factory_Sound_Library_v1.0.zip)
 
 ## FX Generator
 
