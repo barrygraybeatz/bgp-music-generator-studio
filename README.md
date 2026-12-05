@@ -17,6 +17,12 @@ The ZIP includes Windows x64 VST3s, universal macOS VST3s and Audio Units, stand
 
 The ZIP also includes the 1,600-preset Factory Synthesis expansion. Open Synthesizer → Install Bank to load it and Designer → Poly Randomizer for live per-note variation.
 
+## Hi-Hat Generator and new audio demos
+
+In Drum Generator or Drum Machine, open **Hi-Hats**, choose a hat type and rhythm, then click **Generate Hi-Hats**. Choose closed, open, pedal, or alternating hats and rhythms including offbeats, rolls, and triplets. The kick and snare stay in place. In the House genre, the **House MIDI groove** selector offers reference patterns and a random selection.
+
+[Play the synth, hi-hat, and House MIDI demos](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#new-auditions).
+
 ## Arp and Create Sound
 
 The Arp Generator offers five note orders, six rates, and Straight, Syncopated, and Stutter rhythms. Regenerate changes the phrase in its current key and scale. [Compare two Arp takes](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#arp).

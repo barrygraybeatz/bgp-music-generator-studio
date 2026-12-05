@@ -4,6 +4,8 @@ HITMAKER Synthesizer includes 225 built-in presets and supports the 1,600-patch 
 
 [Download Instrument Sounds](https://hitmaker-instrument-sounds.singlekey7.chatgpt.site) · [Browse sounds by type](https://hitmaker-sound-previews.singlekey7.chatgpt.site/sound-list.html) · [Download the full sound list](https://hitmaker-sound-previews.singlekey7.chatgpt.site/sound-list.csv)
 
+[Audition four presets rendered by the HITMAKER synth engine](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#new-synth).
+
 | Category | Sound type | Preview |
 | --- | --- | --- |
 | Bass | Sub bass | [Play sound](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#synth-bass) |

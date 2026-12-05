@@ -30,6 +30,8 @@ Hybrid, Flex, and Type Beat are available inside Melody Generator.
 
 ### Drum Machine
 
+Open **Hi-Hats** to generate or edit hat rhythms within the drum sequencer. [Hear four generated examples](https://hitmaker-sound-previews.singlekey7.chatgpt.site/#new-hats).
+
 ![HITMAKER Drum Machine plugin](images/suite/drums.jpg)
 
 ### Sampler
