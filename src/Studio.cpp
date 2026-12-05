@@ -2642,9 +2642,12 @@ private:
     }
     void drawHeader(Graphics& g) {
         const bool dedicatedDrums=isDedicatedDrumEditor();
-        bgp::drawHitmakerMasthead(g,{0,dedicatedDrums ? 100.f : 0.f,1600,140},masthead,look.accent,
-            studio.workspace==Studio::melodyWorkspace ? "MELODY GENERATOR" :
-            studio.workspace==19 ? "SAMPLER" : dedicatedDrums ? "DRUM MACHINE" : "MUSIC GENERATOR SUITE");
+        const Rectangle<float> area{0,dedicatedDrums ? 100.f : 0.f,1600,140};
+        if (dedicatedDrums || studio.workspace==19)
+            bgp::drawInstrumentMasthead(g,area,masthead,dedicatedDrums ? "DRUM MACHINE" : "SAMPLER");
+        else
+            bgp::drawHitmakerMasthead(g,area,masthead,look.accent,
+                studio.workspace==Studio::melodyWorkspace ? "MELODY GENERATOR" : "MUSIC GENERATOR SUITE");
     }
     Image masthead;
     ComboBox chordMode, chordType, strumDirection;

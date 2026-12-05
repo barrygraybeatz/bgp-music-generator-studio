@@ -42,7 +42,7 @@ public:
                 addAndMakeVisible(view);
                 setResizable(true,true);
                 setResizeLimits(950,520,2400,1400);
-                setSize(1440,790);
+                setSize(1600,830);
             }
             void resized() override { view.setBounds(getLocalBounds()); }
             bgp::PedalboardView view;

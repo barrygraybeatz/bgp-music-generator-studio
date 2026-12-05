@@ -105,8 +105,8 @@ public:
             g.fillRoundedRectangle(bounds,8);
             StudioLook::strokeGold(g,bounds.reduced(.7f),8,1.3f);
         };
-        drawPanel({12,9,getWidth()-24,110});
-        drawHitmakerMasthead(g,{11,5,float(getWidth()-22),119},masthead,look.accent,"FX GENERATOR");
+        drawPanel({5,5,getWidth()-10,130});
+        drawInstrumentMasthead(g,{0,0,float(getWidth()),140},masthead,"FX GENERATOR");
         drawPanel(presetPanel());
         const auto workspace=workspaceBounds();
         drawPanel(workspace.withTrimmedBottom(99));
@@ -290,18 +290,18 @@ private:
         resized();
         repaint();
     }
-    static constexpr int header=169;
+    static constexpr int header=185;
     juce::Rectangle<int> presetPanel() const {
-        return {12,124,std::clamp(getWidth()/6,145,240),getHeight()-136};
+        return {12,140,std::clamp(getWidth()/6,145,240),getHeight()-152};
     }
     juce::Rectangle<int> workspaceBounds() const {
         const int x=presetPanel().getRight()+9;
-        return {x,124,getWidth()-x-12,getHeight()-136};
+        return {x,140,getWidth()-x-12,getHeight()-152};
     }
     juce::Rectangle<int> rail(size_t i) const {
         const auto workspace=workspaceBounds().reduced(8,0);
         const int width=workspace.getWidth()/12;
-        return {workspace.getX()+int(i)*width,132,width-2,27};
+        return {workspace.getX()+int(i)*width,148,width-2,27};
     }
     juce::Rectangle<int> box(size_t i) const {
         const int start=workspaceBounds().getX()+15;

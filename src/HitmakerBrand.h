@@ -74,4 +74,9 @@ inline void drawHitmakerMasthead(juce::Graphics& g,juce::Rectangle<float> bounds
     g.fillPath(subtitlePath);
 }
 
+inline void drawInstrumentMasthead(juce::Graphics& g,juce::Rectangle<float> bounds,
+                                  const juce::Image& masthead,const juce::String& moduleName) {
+    drawHitmakerMasthead(g,bounds,masthead,juce::Colour(0xffa4b853),moduleName);
+}
+
 }
