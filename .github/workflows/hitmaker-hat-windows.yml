@@ -17,7 +17,12 @@ jobs:
         run: cmake -S . -B build -A x64
       - name: Build and test
         run: |
+          cmake --build build --target bgp_verify_processor --config Release --parallel 3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/Release/bgp_verify_processor.exe
+          if ($LASTEXITCODE -ne 0) { throw "Processor test exit code $LASTEXITCODE" }
           cmake --build build --config Release --parallel 3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ctest --test-dir build -C Release --output-on-failure
       - name: Build Windows installer
         if: runner.os == 'Windows'
