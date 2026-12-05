@@ -34,6 +34,10 @@ The Pedalboard uses slim, near-black 3D enclosures with tinted liquid-chrome fac
 In Drum Generator or Drum Machine, open **Hi-Hats**, choose a hat type and rhythm, then click **Generate Hi-Hats**. Choose closed, open, or pedal hats and rhythms including offbeats, rolls, and triplets. Generate replaces only the chosen lane. Hi-Hat Presets set the rhythm and Tune, Reverb, Delay, and Level for that lane. The dedicated Drum Generator opens directly to its drum controls. In the House genre, the **House MIDI groove** selector offers reference patterns and a random selection.
 
 
+## Drum and synth menus
+
+The drum browser groups Deep House and Tech House under House, Jungle under Drum & Bass, Salsa and Bachata under Latin, and Metal and Punk under Rock / Metal. Reggaeton keeps its own entry. The synth preset browser groups the existing banks under Keys & Pianos, Bass & 808s, Acoustic Instruments, Synth & Motion, Specialty Banks, and Expansion Banks.
+
 ## Arp and Create Sound
 
 The Arp Generator offers five note orders, six rates, and Straight, Syncopated, and Stutter rhythms. Regenerate changes the phrase in its current key and scale.

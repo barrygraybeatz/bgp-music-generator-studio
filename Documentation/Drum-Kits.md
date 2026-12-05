@@ -1,5 +1,7 @@
 # Factory Drum Kits
 
+In the drum genre browser, open House, Drum & Bass, Latin, or Rock / Metal to choose related grooves. Reggaeton remains a separate choice.
+
 The factory library contains 211 kits in 47 genre and kit-type folders. Each preview uses pads from the published factory archive.
 
 [Download and install the factory library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-sounds-aeb5beb) · [Browse all kit names](https://hitmaker-zanderjaz-drum-kits.singlekey7.chatgpt.site/catalog.html#factory) · [Download the sound-type list](https://hitmaker-sound-previews.singlekey7.chatgpt.site/sound-list.csv)

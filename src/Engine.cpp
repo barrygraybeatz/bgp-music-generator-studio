@@ -257,10 +257,11 @@ Pattern generate(const Settings& s) {
     std::mt19937 drumRandom(s.seed ^ 0x327fa931u);
     std::mt19937 expression(s.seed ^ 0xe5e0b611u);
     const auto shiftedStep=[&](int role,int step) {
-        return step+(role!=chords && step%4==2 && s.swing>=50 ? 1 : 0);
+        return step+(role!=chords && role!=drums && step%4==2 && s.swing>=50 ? 1 : 0);
     };
     auto note = [&](int role, int step, int length, int pitch, int velocity) {
         const int lastStep = (step / stepsPerBar + 1)*stepsPerBar-1;
+        const int drumSwing=role==drums && step%4==2 ? s.swing*ticksPerStep/200 : 0;
         step=shiftedStep(role,step);
         if (!rhythmic(role)) {
             pitch = std::clamp(pitch + 12*(s.octave-4),0,127);
@@ -272,7 +273,8 @@ Pattern generate(const Settings& s) {
         if (spread) velocity += int(expression() % (2*spread+1))-spread;
         if (!(s.mask & roleBit(role))) return;
         out.push_back({step,std::min(length,lastStep-step+1),pitch,
-                       std::clamp(velocity*s.velocity/100,1,127),role});
+                       std::clamp(velocity*s.velocity/100,1,127),role,
+                       drumSwing,drumSwing ? ticksPerStep-drumSwing : 0});
     };
     // Pair harmonic phrases with independent rhythmic motifs so changing a seed
     // can change roots, voicings and timing even with humanization turned off.
@@ -454,16 +456,19 @@ Pattern generate(const Settings& s) {
             {56,82},{56,37},{45,56},{37,56},{76,82},{75,82},{76,60},{45,76}
         }};
         const auto& voices=percussionVoice[s.genre];
+        // Bachata's factory groove uses hand percussion. Keep those voices
+        // audible in the drum-only generator as well.
+        const int percussionRole=s.genre==16 && s.mask==roleBit(drums) ? drums : percussion;
         const auto percussionSteps=genre.percussion ? genre.percussion
             : (s.mask & roleBit(percussion)) ? 0x0101u : 0u;
         const int percussionAccent=1+2*int(rhythm()%8);
         if (percussionSteps && !(percussionSteps & (1u << percussionAccent)))
-            note(percussion,start+percussionAccent,1,voices[1],58);
+            note(percussionRole,start+percussionAccent,1,voices[1],58);
         for (int step = 0; step < 16; ++step) {
             const unsigned bit = 1u << step;
             if (!groove.defined && (kick & bit)) note(drums, start + step, 1, 36, 107);
             if (!groove.defined && (snare & bit)) note(drums, start + step, 1, 38, 100);
-            if (percussionSteps & bit) note(percussion,start+step,1,voices[(step%4!=0 && (step+bar)%3==0) ? 1 : 0],
+            if (percussionSteps & bit) note(percussionRole,start+step,1,voices[(step%4!=0 && (step+bar)%3==0) ? 1 : 0],
                 pocket ? (step%4==0 ? 87 : step%2==0 ? 71 : 57) : 67+step);
         }
     }

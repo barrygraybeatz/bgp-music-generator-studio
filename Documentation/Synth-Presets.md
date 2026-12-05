@@ -1,5 +1,7 @@
 # Synth Presets and Instrument Sounds
 
+In Synthesizer, open the category menu to browse the grouped factory banks or select Expansion Banks for installed add-ons. All Preset Banks searches across the library.
+
 HITMAKER Synthesizer includes 225 built-in presets and supports the 1,600-patch Factory Synthesis expansion through **Install Bank**.
 
 [Download Instrument Sounds](https://hitmaker-instrument-sounds.singlekey7.chatgpt.site) · [Browse sounds by type](https://hitmaker-sound-previews.singlekey7.chatgpt.site/sound-list.html) · [Download the full sound list](https://hitmaker-sound-previews.singlekey7.chatgpt.site/sound-list.csv)

@@ -1652,10 +1652,7 @@ public:
         addChildComponent(installSynthBank);
         installSynthBank.onClick=[this] { chooseFactoryBank(); };
         synthCategory.setName("Synth preset category");
-        synthCategory.addItem("All preset banks",1);
-        for (size_t i=0;i<bgp::synthCategoryNames.size();++i)
-            synthCategory.addItem(bgp::synthCategoryNames[i],int(i)+2);
-        synthCategory.setSelectedId(1,dontSendNotification);
+        updateSynthCategoryMenu();
         if (!studio.isDemo() && factoryBankFile().existsAsFile()) readFactoryBank(factoryBankFile(),false);
         synthCategory.onChange=[this] { updatePresets(); };
         auditionPreset.onClick=[this] {
@@ -1902,7 +1899,7 @@ public:
         mode.addItemList({"Full Beat","Chords","Melody","Hybrid","Bass and 808","Drum Generator",
                           "Percussion Generator"}, 1);
         mode.setSelectedId(1);
-        for (auto* name : bgp::genreNames) genre.addItem(name, genre.getNumItems() + 1);
+        updateGenreMenu();
         genre.onChange = [this] {
             studio.settings.genre=std::max(0,genre.getSelectedId()-1);
             updateHouseMidiVisibility();
@@ -2618,7 +2615,54 @@ public:
     }
 
 private:
-    int getNumRows() override { return isSynthWorkspace() ? int(synthBrowserRows.size()) : int(bgp::genreNames.size()); }
+    // Keep the engine IDs stable for saved projects and library folders.
+    struct DrumGenreGroup { int parent; const char* name; std::array<int,2> grooves; };
+    static constexpr DrumGenreGroup drumGenreGroups[]{
+        {20,"House",{21,22}}, {26,"Drum & Bass",{27,-1}},
+        {14,"Latin",{15,16}}, {33,"Rock / Metal",{34,35}}
+    };
+    bool usesDrumGenreMenu() const { return activeTab==8 || activeTab==9 || activeTab==10; }
+    static int drumGenreParent(int index) {
+        for (const auto& group:drumGenreGroups)
+            if (index>=0 && std::find(group.grooves.begin(),group.grooves.end(),index)!=group.grooves.end())
+                return group.parent;
+        return index;
+    }
+    static const DrumGenreGroup* drumGenreGroup(int index) {
+        for (const auto& group:drumGenreGroups)
+            if (group.parent==index) return &group;
+        return nullptr;
+    }
+    static bool isMainDrumGenre(int index) {
+        return index!=37 && index!=38 && index!=39 && drumGenreParent(index)==index;
+    }
+    static PopupMenu drumGrooveMenu(const DrumGenreGroup& group) {
+        PopupMenu menu;
+        menu.addItem(group.parent+1,bgp::genreNames[size_t(group.parent)]);
+        for (const int groove:group.grooves)
+            if (groove>=0) menu.addItem(groove+1,bgp::genreNames[size_t(groove)]);
+        return menu;
+    }
+    void updateGenreMenu() {
+        const bool grouped=usesDrumGenreMenu();
+        const int selected=studio.settings.genre;
+        genre.clear(dontSendNotification);
+        genreRows.clear();
+        for (int index=0;index<int(bgp::genreNames.size());++index) {
+            if (grouped && !isMainDrumGenre(index)) continue;
+            genreRows.push_back(index);
+            if (const auto* group=grouped ? drumGenreGroup(index) : nullptr)
+                genre.getRootMenu()->addSubMenu(group->name,drumGrooveMenu(*group));
+            else
+                genre.addItem(bgp::genreNames[size_t(index)],index+1);
+        }
+        if (grouped && (selected==37 || selected==38 || selected==39)) {
+            genre.addItem(bgp::genreNames[size_t(selected)],selected+1);
+            genre.setItemEnabled(selected+1,false);
+        }
+        genre.setSelectedId(selected+1,dontSendNotification);
+    }
+    int getNumRows() override { return isSynthWorkspace() ? int(synthBrowserRows.size()) : int(genreRows.size()); }
     void paintListBoxItem(int row,Graphics& g,int width,int height,bool selected) override {
         if (!isPositiveAndBelow(row,getNumRows())) return;
         if (selected) {
@@ -2630,16 +2674,43 @@ private:
         g.drawLine(8,height*0.35f,14,height*0.35f,2);
         g.setColour(Colour(0xfff7f2ed));
         g.setFont(FontOptions(float(std::min(17,height-4))));
-        g.drawFittedText(isSynthWorkspace() ? browserPresetName(synthBrowserRows[size_t(row)]) : bgp::genreNames[size_t(row)],26,0,width-29,height,Justification::centredLeft,1);
+        if (isSynthWorkspace()) {
+            g.drawFittedText(browserPresetName(synthBrowserRows[size_t(row)]),26,0,width-29,height,Justification::centredLeft,1);
+            return;
+        }
+        const int index=genreRows[size_t(row)];
+        const auto* group=usesDrumGenreMenu() ? drumGenreGroup(index) : nullptr;
+        g.drawFittedText(group ? String(group->name)+"  ›" : String(bgp::genreNames[size_t(index)]),
+                         26,0,width-29,height,Justification::centredLeft,1);
     }
     void selectedRowsChanged(int row) override {
         if (updatingBrowser || !isPositiveAndBelow(row,getNumRows())) return;
         if (isSynthWorkspace()) selectBrowserPreset(synthBrowserRows[size_t(row)]);
-        else genre.setSelectedId(row+1);
+        else {
+            const int index=genreRows[size_t(row)];
+            if (!usesDrumGenreMenu() || !drumGenreGroup(index)) genre.setSelectedId(index+1);
+        }
     }
     void listBoxItemClicked(int row,const MouseEvent&) override {
-        if (isSynthWorkspace() && isPositiveAndBelow(row,getNumRows())) selectBrowserPreset(synthBrowserRows[size_t(row)]);
+        activateGenreBrowserRow(row);
     }
+    void activateGenreBrowserRow(int row) {
+        if (!isPositiveAndBelow(row,getNumRows())) return;
+        if (isSynthWorkspace()) selectBrowserPreset(synthBrowserRows[size_t(row)]);
+        else if (usesDrumGenreMenu()) {
+            if (const auto* group=drumGenreGroup(genreRows[size_t(row)])) {
+                auto menu=drumGrooveMenu(*group);
+                menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&genreBrowser),
+                    [editor=Component::SafePointer<Editor>(this)](int id) {
+                        if (!editor || !editor->usesDrumGenreMenu()) return;
+                        if (id>0) editor->genre.setSelectedId(id);
+                        editor->refreshBrowserSelection();
+                    });
+            }
+        }
+    }
+    void returnKeyPressed(int row) override { activateGenreBrowserRow(row); }
+
     void drawHeader(Graphics& g) {
         const bool dedicatedDrums=isDedicatedDrumEditor();
         const Rectangle<float> area{0,dedicatedDrums ? 100.f : 0.f,1600,140};
@@ -2744,19 +2815,38 @@ private:
             }
         }
         factoryPatches=std::move(patches);
-        synthCategory.clear(dontSendNotification);
-        synthCategory.addItem("All preset banks",1);
-        for (size_t i=0;i<bgp::synthCategoryNames.size();++i)
-            synthCategory.addItem(bgp::synthCategoryNames[i],int(i)+2);
         factoryBanks=std::move(banks);
-        for (int i=0;i<factoryBanks.size();++i)
-            synthCategory.addItem("Expansion / "+factoryBanks[i],i+int(bgp::synthCategoryNames.size())+2);
         selectedFactory=-1;
-        synthCategory.setSelectedId(1,dontSendNotification);
+        updateSynthCategoryMenu();
         if (install) {
             updatePresets();
             status.setText("Installed "+String(int(factoryPatches.size()))+" factory synth presets",dontSendNotification);
         }
+    }
+
+    void updateSynthCategoryMenu() {
+        synthCategory.clear(dontSendNotification);
+        synthCategory.addItem("All preset banks",1);
+        auto& root=*synthCategory.getRootMenu();
+        const auto addGroup=[&](const char* title,std::initializer_list<int> categories) {
+            PopupMenu menu;
+            for (const int category:categories)
+                menu.addItem(category+2,bgp::synthCategoryNames[size_t(category)]);
+            root.addSubMenu(title,menu);
+        };
+        addGroup("Keys & Pianos",{0,1,9});
+        addGroup("Bass & 808s",{5,6});
+        addGroup("Acoustic Instruments",{2,3,4,7});
+        addGroup("Synth & Motion",{8,10,11});
+        addGroup("Specialty Banks",{13,14,15});
+        synthCategory.addItem(bgp::synthCategoryNames[12],14);
+        if (!factoryBanks.isEmpty()) {
+            PopupMenu expansions;
+            for (int i=0;i<factoryBanks.size();++i)
+                expansions.addItem(i+int(bgp::synthCategoryNames.size())+2,factoryBanks[i]);
+            root.addSubMenu("Expansion Banks",expansions);
+        }
+        synthCategory.setSelectedId(1,dontSendNotification);
     }
 
     void selectBrowserPreset(int index) {
@@ -2777,6 +2867,7 @@ private:
     }
     bool updatingBrowser=false;
     ListBox genreBrowser;
+    std::vector<int> genreRows;
     bgp::StudioLook look;
     static constexpr int granularTab = 20, allTogetherTab = 21, soundPromptTab = 22;
     const std::array<const char*,22> navNames{"HOME","CHORDS","MELODY","HYBRID","FLEX","TYPE BEAT","BASS/808","LIGHT BEAT",
@@ -2904,7 +2995,11 @@ private:
             if (found==synthBrowserRows.end()) genreBrowser.deselectAllRows();
             else genreBrowser.selectRow(int(found-synthBrowserRows.begin()));
         } else {
-            genreBrowser.selectRow(genre.getSelectedId()-1);
+            const int index=genre.getSelectedId()-1;
+            const int parent=usesDrumGenreMenu() ? drumGenreParent(index) : index;
+            const auto found=std::find(genreRows.begin(),genreRows.end(),parent);
+            if (found==genreRows.end()) genreBrowser.deselectAllRows();
+            else genreBrowser.selectRow(int(found-genreRows.begin()));
         }
     }
     unsigned scopeForTab() const {
@@ -2999,7 +3094,12 @@ private:
             return;
         }
         const bool changed=tab!=activeTab;
+        const bool wasGrouped=usesDrumGenreMenu();
         activeTab=tab;
+        if (wasGrouped!=usesDrumGenreMenu()) {
+            updateGenreMenu();
+            refreshBrowserSelection(true);
+        }
         const bool showHeader=showsGenerationHeader();
         for (auto* control : std::initializer_list<Component*>{&genre,&key,&scale,&keyLock,&scaleLock,&octaveMenu,&soundLock})
             control->setVisible(showHeader);
@@ -4093,7 +4193,7 @@ private:
         if (studio.workspace>=0 && !studio.isDemo()) linkGroup.setSelectedId(studio.linkGroup,dontSendNotification);
         if (studio.workspace==6) syncBassTab();
         hostSync.setToggleState(studio.hostSync.load(),dontSendNotification);
-        genre.setSelectedId(studio.settings.genre + 1,dontSendNotification);
+        updateGenreMenu();
         updateHouseMidiVisibility();
         refreshBrowserSelection();
         key.setSelectedId(studio.settings.key + 1,dontSendNotification);
