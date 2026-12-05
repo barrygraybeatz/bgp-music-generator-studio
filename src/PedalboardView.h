@@ -144,10 +144,10 @@ public:
                 for (float y : {face.getY()+screwInset,face.getBottom()-screwInset}) drawScrew(g,x,y);
             drawFaceArt(g,face,i);
             paintWear(g,face,i);
-            auto name=bounds.withTrimmedTop(int(face.getHeight()*0.135f)).reduced(14,0)
-                            .removeFromTop(int(face.getHeight()*0.095f));
-            auto type=name.withY(name.getBottom()).withHeight(std::max(12,int(face.getHeight()*0.043f)));
-            auto badge=face.withHeight(face.getHeight()*0.082f).translated(0,face.getHeight()*0.038f);
+            auto name=bounds.withTrimmedTop(int(face.getHeight()*.605f)).reduced(14,0)
+                            .removeFromTop(int(face.getHeight()*.095f));
+            auto type=name.withY(name.getBottom()).withHeight(std::max(12,int(face.getHeight()*.040f)));
+            auto badge=face.withHeight(face.getHeight()*.059f).translated(0,face.getHeight()*.54f);
             drawBadge(g,badge.withSizeKeepingCentre(badge.getHeight()*1.5f,badge.getHeight()),i);
             g.setFont(FontOptions(std::clamp(face.getWidth()*0.089f,15.f,31.f)).withStyle("Bold"));
             g.setColour(Colour(0x91000000));
@@ -161,9 +161,7 @@ public:
             g.setFont(FontOptions(12).withStyle("Bold"));
             auto controlLabel=[&](const Slider& slider,const String& label) {
                 const auto text=slider.getBounds().withY(slider.getY()-12).withHeight(12);
-                g.setColour(Colour(0xb9000000));
-                g.fillRoundedRectangle(text.toFloat().reduced(2,0),2);
-                g.setColour(Colour(0xffffeaca));
+                g.setColour(Colour(0xfff1e8d7));
                 g.drawFittedText(label.toUpperCase(),text.reduced(4,0),Justification::centred,1);
             };
             controlLabel(card.level,"Effect Strength");
@@ -257,8 +255,9 @@ public:
             auto& card=cards[order[size_t(page)*3+slot]];
             auto area=box(slot).reduced(12,10);
             const int height=area.getHeight();
-            area.removeFromTop(int(height*0.29f));
-            card.engage.setBounds(area.removeFromBottom(std::clamp(int(height*0.18f),37,78)));
+            card.engage.setBounds(area.removeFromBottom(std::clamp(int(height*.18f),37,78)));
+            area.removeFromTop(int(height*.105f));
+            area=area.removeFromTop(int(height*.38f));
             auto dial=area.removeFromLeft(area.getWidth()*2/5);
             card.drive.setBounds(dial.withTrimmedTop(13).reduced(2,0));
             area.removeFromLeft(8);
@@ -349,9 +348,9 @@ private:
         paintEnamel(g,face,pedal);
         drawFaceArt(g,face,pedal);
 
-        drawBadge(g,face.withHeight(h*0.15f).translated(0,h*0.10f).reduced(w*0.27f,0),pedal);
+        drawBadge(g,face.withHeight(h*.12f).translated(0,h*.57f).reduced(w*.27f,0),pedal);
         const float knob=w*0.29f;
-        const auto cap=Rectangle<float>(knob,knob).withCentre({face.getCentreX(),face.getY()+h*0.53f});
+        const auto cap=Rectangle<float>(knob,knob).withCentre({face.getCentreX(),face.getY()+h*.27f});
         const auto& dial=cards[pedal].drive;
         const auto travel=dial.getRotaryParameters();
         const auto angle=travel.startAngleRadians
@@ -426,12 +425,14 @@ private:
             g.setImageResamplingQuality(Graphics::highResamplingQuality);
             g.drawImage(finish,face,RectanglePlacement::stretchToFit);
         }
-        ColourGradient shade(Colour(0x79000000),face.getCentreX(),face.getY(),
-                             Colour(0x5c000000),face.getCentreX(),face.getBottom(),false);
-        shade.addColour(.19,Colour(0x92000000));
-        shade.addColour(.4,Colour(0x33000000));
-        shade.addColour(.68,Colour(0x22000000));
-        g.setGradientFill(shade);
+        const auto enamel=Colour(colors[pedal]).interpolatedWith(Colour(0xff15171c),.76f);
+        ColourGradient coat(enamel.withAlpha(.98f),face.getCentreX(),face.getY(),
+                            Colour(0x29000000),face.getCentreX(),face.getBottom(),false);
+        coat.addColour(.20,enamel.darker(.22f).withAlpha(.96f));
+        coat.addColour(.44,enamel.darker(.76f).withAlpha(.92f));
+        coat.addColour(.60,Colour(0x3e050507));
+        coat.addColour(.80,Colour(0x17050508));
+        g.setGradientFill(coat);
         g.fillRect(face);
         const auto shoulder=face.reduced(std::clamp(face.getWidth()*.022f,1.2f,5.f));
         ColourGradient edge(Colour(0xfafffff9),shoulder.getTopLeft(),
