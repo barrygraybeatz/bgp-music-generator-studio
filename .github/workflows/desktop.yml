@@ -167,10 +167,10 @@ jobs:
           for archive in ./*.zip; do unzip -tq "$archive"; done
           cp ../Documentation/QA-START-HERE.txt START-HERE.txt
           cp ../Documentation/HITMAKER-Instruction-Sheet.pdf .
-          cp ../media/HITMAKER-Genre-Workflow-Guide.mp4 .
+          cp ../media/HITMAKER-Genre-Workflow-Guide.mp4 ../media/HITMAKER-Synthesizer-Guide.mp4 ../Documentation/HITMAKER-Synth-Guide.md .
           cp ../assets/synth/HITMAKER-Factory-Synthesis.json .
-          sha256sum ./*.zip HITMAKER-Genre-Workflow-Guide.mp4 HITMAKER-Factory-Synthesis.json > SHA256SUMS.txt
-          zip -0q ../HITMAKER-Complete-Download.zip ./*.zip START-HERE.txt HITMAKER-Instruction-Sheet.pdf HITMAKER-Genre-Workflow-Guide.mp4 HITMAKER-Factory-Synthesis.json SHA256SUMS.txt
+          sha256sum ./*.zip HITMAKER-Genre-Workflow-Guide.mp4 HITMAKER-Synthesizer-Guide.mp4 HITMAKER-Synth-Guide.md HITMAKER-Factory-Synthesis.json > SHA256SUMS.txt
+          zip -0q ../HITMAKER-Complete-Download.zip ./*.zip START-HERE.txt HITMAKER-Instruction-Sheet.pdf HITMAKER-Genre-Workflow-Guide.mp4 HITMAKER-Synthesizer-Guide.mp4 HITMAKER-Synth-Guide.md HITMAKER-Factory-Synthesis.json SHA256SUMS.txt
           cd ..
           unzip -tq HITMAKER-Complete-Download.zip
           sha256sum HITMAKER-Complete-Download.zip > HITMAKER-Complete-Download.sha256
@@ -182,7 +182,7 @@ jobs:
           cat > QA-RELEASE.md <<'EOF'
           Download **HITMAKER-Complete-Download.zip** and open **START-HERE.txt** for Windows and Mac installation, DAW scanning, standalone use, and choosing where to install the sounds.
 
-          The ZIP includes nine separate suite plugins, Studio and standalone apps for all nine plugins, Windows x64 VST3, macOS universal VST3 and Audio Unit, 211 factory, electronic, and live drum kits, 29 recorded and wavetable-backed synth presets, an instruction PDF, a silent video walkthrough, the 1,600-preset Factory Synthesis expansion, and checksums. Open Synthesizer → Install Content and choose a drive or folder. The plugin uses that shared library for Sounds, Presets, and MIDIs.
+          The ZIP includes nine separate suite plugins, Studio and standalone apps for all nine plugins, Windows x64 VST3, macOS universal VST3 and Audio Unit, 211 factory, electronic, and live drum kits, 29 recorded and wavetable-backed synth presets, an instruction PDF, the Synthesizer instruction video and written guide, the 1,600-preset Factory Synthesis expansion, and checksums. Open Synthesizer → Install Content and choose a drive or folder. The plugin uses that shared library for Sounds, Presets, and MIDIs.
 
           Browse the [Factory Drum Kits](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Drum-Kits.md) and [Synth Preset Banks](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Synth-Presets.md). The factory sound ZIP includes both the drum kits and the new recorded synth bank. Install it from Library or extract it and select the Factory Sound Library folder.
 
@@ -197,5 +197,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "The complete download for this commit is already published."
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title 'HITMAKER Complete Download' --notes-file QA-RELEASE.md HITMAKER-Complete-Download.zip HITMAKER-Complete-Download.sha256 BGP_Factory_Sound_Library_v1.0.zip
+            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title 'HITMAKER Complete Download' --notes-file QA-RELEASE.md HITMAKER-Complete-Download.zip HITMAKER-Complete-Download.sha256 BGP_Factory_Sound_Library_v1.0.zip media/HITMAKER-Synthesizer-Guide.mp4 Documentation/HITMAKER-Synth-Guide.md
           fi

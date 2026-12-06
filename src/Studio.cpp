@@ -269,12 +269,29 @@ public:
         ++chopRevision;
     }
 
+    static constexpr int waveformBins=96;
+    using Waveform=std::array<std::pair<float,float>,waveformBins>;
     std::array<bool,bgp::synthPresetNames.size()> recordedSources{};
+    std::array<Waveform,bgp::synthPresetNames.size()> recordedWaveforms{};
     void publishKit() {
         if (libraryRoot!=recordedRoot) {
             auto bank=libraryRoot.isDirectory() ? library.readRecordedBank(libraryRoot) : nullptr;
-            for (size_t i=0;i<recordedSources.size();++i)
+            for (size_t i=0;i<recordedSources.size();++i) {
                 recordedSources[i]=bank && !(*bank)[i].zones.empty();
+                if (!recordedSources[i]) continue;
+                const auto& instrument=(*bank)[i];
+                const auto& samples=instrument.zones[instrument.nearest[60]].sample.mono;
+                for (size_t n=0;n<waveformBins;++n) {
+                    const auto first=samples.begin()+samples.size()*n/waveformBins;
+                    const auto last=samples.begin()+samples.size()*(n+1)/waveformBins;
+                    if (first==last) {
+                        recordedWaveforms[i][n]={};
+                        continue;
+                    }
+                    const auto [low,high]=std::minmax_element(first,last);
+                    recordedWaveforms[i][n]={*low,*high};
+                }
+            }
             const SpinLock::ScopedLockType guard(exchange);
             pendingRecorded.swap(bank);
             recordedRoot=libraryRoot;
@@ -1787,6 +1804,50 @@ private:
     std::array<TextButton,8> laneButtons;
 };
 
+class PresetWaveform final : public juce::Component {
+public:
+    explicit PresetWaveform(const Studio& owner):studio(owner) {
+        setInterceptsMouseClicks(false,false);
+    }
+    void paint(juce::Graphics& g) override {
+        using namespace juce;
+        const auto& settings=studio.settings;
+        const size_t index=size_t(settings.synthSound);
+        const bool recorded=studio.recordedSources[index] && !settings.synthPatch.enabled &&
+                            !settings.promptPatch.active() && settings.synthVariation==0;
+        auto area=getLocalBounds().toFloat().reduced(1);
+        g.setColour(Colour(0xff171313));
+        g.fillRoundedRectangle(area,4);
+        g.setColour(Colour(0xffe6bc67));
+        g.setFont(FontOptions(11.0f));
+        g.drawText(recorded ? "Source waveform · Sample" : "Source waveform · Synth",
+                   area.removeFromTop(18).reduced(5,0),Justification::centredLeft);
+        area=area.reduced(5,3);
+        g.setColour(Colour(0xff5e4534));
+        g.drawHorizontalLine(roundToInt(area.getCentreY()),area.getX(),area.getRight());
+        g.setColour(Colour(0xffe6bc67));
+        for (int bin=0;bin<Studio::waveformBins;++bin) {
+            float low=0,high=0;
+            if (recorded) {
+                std::tie(low,high)=studio.recordedWaveforms[index][size_t(bin)];
+            } else {
+                for (int j=0;j<4;++j) {
+                    const double age=.03+(bin*4+j)/12000.0;
+                    const auto sample=float(bgp::renderVoice(settings,bgp::synth,60,age,0,.85,48000));
+                    low=std::min(low,sample);
+                    high=std::max(high,sample);
+                }
+            }
+            const float x=area.getX()+area.getWidth()*float(bin)/Studio::waveformBins;
+            const float centre=area.getCentreY();
+            const float scale=area.getHeight()*.48f;
+            g.drawLine(x,centre-jlimit(-1.0f,1.0f,high)*scale,x,centre-jlimit(-1.0f,1.0f,low)*scale+.5f);
+        }
+    }
+private:
+    const Studio& studio;
+};
+
 class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, public DragAndDropContainer, private ListBoxModel, private MidiKeyboardStateListener {
 public:
     explicit Editor(Studio& p) : AudioProcessorEditor(p), studio(p), roll(p), drumGrid(p), chops(p.library) {
@@ -2024,6 +2085,7 @@ public:
         addChildComponent(auditionPreset);
         addChildComponent(installSynthBank);
         addChildComponent(synthRiffMode);
+        addChildComponent(presetWaveform);
         addChildComponent(chordScaleMenu);
         addChildComponent(chordPlayMenu);
         addChildComponent(learnChord);
@@ -2798,8 +2860,12 @@ public:
             caption(g,"CHORD MODE",{248,466,126,36},15,Justification::centredLeft);
             caption(g,"CHORD TYPE",{579,466,126,36},15,Justification::centredLeft);
         }
-        if (activeTab!=17) caption(g,"SOUNDS",{23,678,188,29},17);
-        if (usesGenerationOptions(activeTab))
+        if (!isSynthWorkspace()) caption(g,"SOUNDS",{23,678,188,29},17);
+        if (isSynthWorkspace() && !studio.isDemo()) {
+            panel(g,{242,309,330,144});
+            caption(g,"ONE-KEY CHORDS",{255,317,300,24},18,Justification::centredLeft);
+            caption(g,"Choose a scale, then play one key",{255,421,300,20},13,Justification::centredLeft);
+        } else if (usesGenerationOptions(activeTab))
             caption(g,"PARAMETERS",{244,304,350,19},15,Justification::centredLeft);
         if (activeTab==5) {
             caption(g,"PRIMARY",{250,550,120,38},16);
@@ -2943,12 +3009,13 @@ public:
         genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*0.024f)));
         const bool synthBrowser=isSynthWorkspace();
         const int genreTop=synthBrowser ? 324 : isDedicatedDrumEditor() ? 339 : 248;
-        put(genreBrowser,22,genreTop,191,synthBrowser ? 450 : 666-genreTop);
+        put(genreBrowser,22,genreTop,191,synthBrowser ? 442 : 666-genreTop);
         put(synthCategory,22,286,191,29);
-        put(chordScaleMenu,22,780,107,27);
-        put(chordPlayMenu,133,780,80,27);
-        put(learnChord,22,812,120,27);
-        put(resetChord,146,812,67,27);
+        put(presetWaveform,22,772,191,64);
+        put(chordScaleMenu,255,348,145,29);
+        put(chordPlayMenu,410,348,148,29);
+        put(learnChord,255,384,145,29);
+        put(resetChord,410,384,148,29);
         put(auditionPreset,22,850,97,29);
         put(installSynthBank,122,850,91,29);
         put(synthRiffMode,22,882,191,24);
@@ -3358,6 +3425,7 @@ private:
         synthPatch.setSelectedId(0,dontSendNotification);
         showPromptPatch();
         status.setText(preset.name+" / "+preset.bank,dontSendNotification);
+        presetWaveform.repaint();
     }
     bool updatingBrowser=false;
     ListBox genreBrowser;
@@ -3458,6 +3526,8 @@ private:
         if (isDedicatedDrumEditor())
             browserLibrary.setButtonText(activeTab==12 ? "BACK TO DRUMS" : "FACTORY LIBRARY");
         synthCategory.setVisible(synthBrowser);
+        presetWaveform.setVisible(synthBrowser);
+        presetWaveform.repaint();
         auditionPreset.setVisible(synthBrowser);
         installSynthBank.setVisible(synthBrowser && !studio.isDemo());
         synthRiffMode.setVisible(synthBrowser && !studio.isDemo());
@@ -3575,6 +3645,7 @@ private:
         showSynthSound();
     }
     void showSynthSound() {
+        presetWaveform.repaint();
         const auto& s=studio.settings;
         const auto label=String("Synth sound: ")+bgp::synthPresetNames[size_t(s.synthSound)];
         status.setText(s.synthVariation==0 ? label : label+" / Variation "+String(s.synthVariation),
@@ -3590,7 +3661,7 @@ private:
     static bool usesChordOptions(int tab) {
         return tab==0 || tab==1 || tab==3 || tab==4 || tab==5 || tab==7;
     }
-    static bool usesGenerationOptions(int tab) { return tab<=11 || tab==17; }
+    static bool usesGenerationOptions(int tab) { return tab<=11; }
     static bool usesReferenceSample(int tab) { return tab==0 || tab==1 || tab==2 || tab==3 || tab==4 || tab==6 || tab==8 || tab==9 || tab==10 || tab==11; }
 
     void selectTab(int tab,bool stopOnChange=true) {
@@ -3690,6 +3761,10 @@ private:
             variation.setVisible(false);
         }
         const bool synthWorkspace=isSynthWorkspace();
+        if (synthWorkspace) {
+            regenerate.setVisible(false);
+            variation.setVisible(false);
+        }
         const bool canExportAudio=!synthWorkspace && !studio.producesMidi() && !studio.isDemo();
         const bool canExportMidi=!synthWorkspace && tab!=19 && tab!=granularTab && !studio.isDemo();
         wave.setVisible(canExportAudio);
@@ -5086,6 +5161,7 @@ private:
             });
     }
     Studio& studio;
+    PresetWaveform presetWaveform{studio};
     Roll roll;
     DrumGrid drumGrid;
     bgp::SampleChopsView chops;
@@ -5164,6 +5240,7 @@ private:
         showPromptPatch();
     }
     void showPromptPatch() {
+        presetWaveform.repaint();
         const auto& patch=studio.settings.promptPatch;
         if (!patch.active()) {
             promptResult.setText("Describe a sound, then press Generate Sound.",dontSendNotification);

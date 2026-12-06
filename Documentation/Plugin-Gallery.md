@@ -44,6 +44,8 @@ Open **Hi-Hats** to generate or edit hat rhythms within the drum sequencer.
 
 ### Synthesizer
 
+One-Key Chords supports C major and C minor, Learn and Lock, Block, Strum, and Arp. The preset browser shows the selected sound source and waveform. See the [Synthesizer guide](HITMAKER-Synth-Guide.md).
+
 ![HITMAKER Synthesizer plugin](images/suite/synth-current.jpg)
 
 ### Pedalboard
