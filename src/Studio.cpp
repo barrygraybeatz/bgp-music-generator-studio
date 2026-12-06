@@ -2095,7 +2095,7 @@ public:
         g.fillRoundedRectangle(area,4);
         g.setColour(Colour(0xffe6bc67));
         g.setFont(FontOptions(11.0f));
-        g.drawText(recorded ? "Source waveform · Sample" : "Source waveform · Synth",
+        g.drawText(recorded ? "Source waveform / Sample" : "Source waveform / Synth",
                    area.removeFromTop(18).reduced(5,0),Justification::centredLeft);
         area=area.reduced(5,3);
         g.setColour(Colour(0xff5e4534));
@@ -3517,7 +3517,7 @@ public:
             ? 485 : synthBrowser ? 324 : isDedicatedDrumEditor() ? 339 : 248;
         put(genreBrowser,22,genreTop,191,synthBrowser ? (studio.workspace==17 ? 356 : 442) : 666-genreTop);
         put(synthCategory,22,studio.workspace==17 ? 178 : 286,191,29);
-        if (studio.workspace==17) put(presetWaveform,578,309,427,143);
+        if (studio.workspace==17) put(presetWaveform,578,309,993,111);
         else put(presetWaveform,22,772,191,64);
         put(chordScaleMenu,255,348,145,29);
         put(chordPlayMenu,410,348,148,29);
@@ -3541,7 +3541,11 @@ public:
         else if (studio.workspace==2 || showsStudioArrangement() || studio.workspace==17) put(generate,30,237,173,188);
         else if (usesRingsideControls()) put(generate,283,307,145,147);
         else put(generate,595,307,410,147);
-        put(undo,1018,315,77,54); put(redo,1104,315,77,54);
+        if (studio.workspace==17) {
+            put(undo,1426,218,64,27); put(redo,1499,218,64,27);
+        } else {
+            put(undo,1018,315,77,54); put(redo,1104,315,77,54);
+        }
         put(regenerate,1190,315,177,54); put(variation,1376,315,195,54);
         if (showsStudioArrangement() || studio.workspace==17) {
             put(play,25,422,54,28); put(stop,85,422,54,28); put(loop,145,422,62,28);
@@ -3595,7 +3599,7 @@ public:
         put(drumEffectDrive,792,650,150,134); put(drumEffectTone,972,650,150,134);
         for (size_t i=0;i<beatSections.size();++i)
             put(beatSections[i],414+int(i)*255,506,243,32);
-        put(arrangementMode,1248,468,139,33);
+        put(arrangementMode,1429,468,143,33);
         put(draw,411,506,107,32); put(select,528,506,107,32); put(erase,645,506,107,32);
         put(quantize,762,506,128,32); put(snap,900,506,110,32); put(grid,1382,506,194,32);
         const bool hasOptions=activeTab==4 || activeTab==5;
@@ -5060,7 +5064,7 @@ private:
         arrangementMode.setVisible(studio.workspace<0 && activeTab==0);
         arrangementMode.setButtonText(arrangement ? "Piano Roll" : "Arrangement");
         roll.setVisible((page==0 && !arrangement) || (page==5 && synthRollToggle.getToggleState()));
-        for (auto* control : std::initializer_list<Component*>{&draw,&select,&erase,&quantize})
+        for (auto* control : std::initializer_list<Component*>{&draw,&select,&erase,&quantize,&snap,&grid})
             control->setVisible(!arrangement && ((page==0 && activeTab!=allTogetherTab) ||
                                                  (page==5 && synthRollToggle.getToggleState())));
         synthDesigner.setVisible(page==5 && !synthRollToggle.getToggleState() && !synthFxToggle.getToggleState());
