@@ -1,5 +1,7 @@
 #pragma once
 #include "StudioLook.h"
+#include "HitmakerArtwork.h"
+#include <array>
 
 namespace bgp {
 class HitmakerGenerateButton final : public juce::TextButton, private juce::Timer {
@@ -24,6 +26,7 @@ public:
         const auto diameter=std::min(area.getHeight(),area.getWidth())*(wide ? .93f : .96f);
         const auto center=wide ? Point<float>{area.getX()+diameter*.57f,area.getCentreY()} : area.getCentre();
         const auto rim=Rectangle<float>(diameter,diameter).withCentre(center);
+        if (compactLabel && !wide && paintArtwork(g,rim,highlighted,down)) return;
         const auto enamel=rim.reduced(diameter*.075f);
         ColourGradient brass(Colour(0xffffe0a5),rim.getTopLeft(),Colour(0xff47301d),rim.getBottomRight(),false);
         brass.addColour(.41,Colour(0xff8b5e37));
@@ -57,10 +60,6 @@ public:
                                 glint.getHeight()*.5f,0,-.71f,.12f,true);
         g.setColour(Colour(0xffffefd2).withAlpha(.88f));
         g.strokePath(highlight,PathStrokeType(std::max(1.f,diameter*.031f),PathStrokeType::curved,PathStrokeType::rounded));
-        if (compactLabel && !wide) {
-            paintBellHardware(g,center,diameter);
-            return;
-        }
         const auto label=wide ? area.withLeft(rim.getRight()+8).reduced(4,0)
                              : enamel.withSizeKeepingCentre(enamel.getWidth()*.85f,enamel.getHeight()*.56f);
         g.setColour(Colour(0xffffefd4));
@@ -69,42 +68,67 @@ public:
     }
 
 private:
-    static void paintBellHardware(juce::Graphics& g,juce::Point<float> centre,float diameter) {
+    static const juce::Image& bellArtwork(int finish) {
         using namespace juce;
-        const auto striker=Rectangle<float>(diameter*.172f,diameter*.172f).withCentre(centre.translated(0,diameter*.067f));
-        g.setColour(Colour(0xb2120703));
-        g.fillEllipse(striker.expanded(diameter*.015f).translated(0,diameter*.017f));
-        ColourGradient metal(Colour(0xffffe5b7),striker.getTopLeft(),Colour(0xff38221a),striker.getBottomRight(),false);
-        metal.addColour(.30,Colour(0xff8d602f));
-        metal.addColour(.48,Colour(0xffffe6b0));
-        metal.addColour(.76,Colour(0xffad7746));
-        g.setGradientFill(metal);
-        g.fillEllipse(striker);
-        g.setColour(Colour(0xff654624));
-        g.drawEllipse(striker.reduced(diameter*.011f),std::max(0.75f,diameter*.007f));
-        for (float angle : {0.f,MathConstants<float>::halfPi,-MathConstants<float>::halfPi}) {
-            const auto point=centre.translated(std::sin(angle)*diameter*.466f,-std::cos(angle)*diameter*.466f);
-            const auto screw=Rectangle<float>(diameter*.048f,diameter*.048f).withCentre(point);
-            g.setColour(Colour(0xff3a291b));
-            g.fillEllipse(screw);
-            g.setColour(Colour(0xffdfbc82));
-            g.fillEllipse(screw.reduced(diameter*.0045f));
-            g.setColour(Colour(0xff694b31));
-            g.drawLine(point.x-diameter*.01f,point.y+diameter*.01f,
-                       point.x+diameter*.01f,point.y-diameter*.01f,1.f);
+        static const auto bells=[] {
+            const auto source=ImageCache::getFromMemory(HitmakerArtwork::hitmakergeneratebell_png,
+                                                       HitmakerArtwork::hitmakergeneratebell_pngSize);
+            std::array<Image,3> result{source,{},{}};
+            if (!source.isValid()) return result;
+            static constexpr std::array<float,3> offsets{0.f,.092f,.29f};
+            for (int finishIndex=1;finishIndex<int(result.size());++finishIndex) {
+                auto target=source.createCopy();
+                Image::BitmapData pixels(target,Image::BitmapData::readWrite);
+                for (int y=0;y<target.getHeight();++y)
+                    for (int x=0;x<target.getWidth();++x) {
+                        const auto colour=pixels.getPixelColour(x,y);
+                        const auto hue=colour.getHue();
+                        if (colour.getSaturation()>.50f && (hue<.04f || hue>.91f))
+                            pixels.setPixelColour(x,y,colour.withRotatedHue(offsets[size_t(finishIndex)]));
+                    }
+                result[size_t(finishIndex)]=target;
+            }
+            return result;
+        }();
+        return bells[size_t(finish)];
+    }
+
+    bool paintArtwork(juce::Graphics& g,juce::Rectangle<float> rim,bool hover,bool down) const {
+        using namespace juce;
+        const auto hue=accent.getHue();
+        const auto& hardware=bellArtwork(hue>.16f && hue<.42f ? 2 : hue>=.055f && hue<=.16f ? 1 : 0);
+        if (!hardware.isValid()) return false;
+        const float diameter=rim.getWidth();
+        const auto offset=down ? diameter*.008f : 0.f;
+        rim=rim.translated(0,offset);
+        const auto centre=rim.getCentre();
+        g.setColour(Colour(0x80000000));
+        g.fillEllipse(rim.translated(0,diameter*.02f));
+        g.setImageResamplingQuality(Graphics::highResamplingQuality);
+        g.drawImage(hardware,rim);
+        const auto elapsed=Time::getMillisecondCounterHiRes()-pulseStart;
+        const auto pulse=pulseStart>=0 ? float(std::max(0.0,1.0-elapsed/440.0)) : 0.f;
+        if (hover || pulse>0) {
+            const auto glass=rim.reduced(diameter*.10f);
+            ColourGradient glow(accent.brighter(.45f).withAlpha(hover ? .12f+pulse*.15f : pulse*.15f),
+                                centre.translated(0,diameter*.23f),Colours::transparentBlack,
+                                centre.translated(0,-diameter*.34f),true);
+            g.setGradientFill(glow);
+            g.fillEllipse(glass);
         }
         const String title("GENERATE");
-        const float radius=diameter*.317f;
+        const float radius=diameter*.32f;
         const float size=jlimit(10.f,27.f,diameter*.134f);
         g.setFont(FontOptions(size).withStyle("Bold"));
         g.setColour(Colour(0xffffe6b5));
         for (int i=0;i<title.length();++i) {
             const float theta=(float(i)-3.5f)*.222f;
-            const auto where=centre.translated(std::sin(theta)*radius,diameter*.15f-std::cos(theta)*radius);
+            const auto where=centre.translated(std::sin(theta)*radius,diameter*.17f-std::cos(theta)*radius);
             Graphics::ScopedSaveState transform(g);
             g.addTransform(AffineTransform::rotation(theta,where.x,where.y));
             g.drawText(title.substring(i,i+1),Rectangle<float>(size,size*1.2f).withCentre(where),Justification::centred);
         }
+        return true;
     }
 
     juce::Colour accent{0xffbb1825};
