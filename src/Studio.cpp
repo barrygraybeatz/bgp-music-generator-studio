@@ -2594,9 +2594,10 @@ public:
         clearHatSound.setTooltip("Use the built-in preview sound again.");
         loadHatSound.onClick=[this] {
             chooser=std::make_unique<FileChooser>("Load Hat One-Shot",File{},"*.wav;*.aif;*.aiff");
+            const Component::SafePointer<Editor> editor(this);
             chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles,
-                [safe=Component::SafePointer<Editor>(this)](const FileChooser& dialog) {
-                    if (safe && dialog.getResult()!=File{}) safe->importHatOneShot(dialog.getResult());
+                [editor](const FileChooser& dialog) {
+                    if (editor && dialog.getResult()!=File{}) editor->importHatOneShot(dialog.getResult());
                 });
         };
         clearHatSound.onClick=[this] {
