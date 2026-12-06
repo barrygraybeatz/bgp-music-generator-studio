@@ -8,18 +8,31 @@ inline juce::Image loadMasthead() {
                                           HitmakerArtwork::hitmakermasthead_pngSize);
 }
 
-inline void loadGloveArtwork(HitmakerGenerateButton& button,bool graphite=false) {
-    const auto artwork=[graphite](const void* data,int size) {
-        auto image=juce::ImageCache::getFromMemory(data,size);
-        if (graphite && image.isValid()) {
-            image=image.createCopy();
-            image.desaturate();
+inline void loadGloveArtwork(HitmakerGenerateButton& button,juce::Colour accent) {
+    const auto artwork=[accent](const void* data,int size,int variant) {
+        const auto key=(juce::int64(0x484d4700+variant)<<32)|accent.getARGB();
+        if (auto cached=juce::ImageCache::getFromHashCode(key); cached.isValid()) return cached;
+        auto image=juce::ImageCache::getFromMemory(data,size).createCopy();
+        if (!image.isValid()) return image;
+        image.desaturate();
+        const auto hue=accent.getHue();
+        const auto saturation=accent.getSaturation();
+        juce::Image::BitmapData pixels(image,juce::Image::BitmapData::readWrite);
+        for (int y=0;y<pixels.height;++y) {
+            for (int x=0;x<pixels.width;++x) {
+                const auto colour=pixels.getPixelColour(x,y);
+                if (colour.isTransparent()) continue;
+                const auto brightness=colour.getFloatRed();
+                const auto leather=saturation*(1.f-.82f*brightness*brightness);
+                pixels.setPixelColour(x,y,juce::Colour::fromHSV(hue,leather,brightness,colour.getFloatAlpha()));
+            }
         }
+        juce::ImageCache::addImageToCache(image,key);
         return image;
     };
-    button.setGlove(artwork(HitmakerArtwork::hitmakerglove_png,HitmakerArtwork::hitmakerglove_pngSize));
-    button.setImpact(artwork(HitmakerArtwork::hitmakergloveimpact_png,HitmakerArtwork::hitmakergloveimpact_pngSize));
-    if (graphite) button.setFrameGlow(juce::Colour(0x505d6068));
+    button.setGlove(artwork(HitmakerArtwork::hitmakerglove_png,HitmakerArtwork::hitmakerglove_pngSize,0));
+    button.setImpact(artwork(HitmakerArtwork::hitmakergloveimpact_png,HitmakerArtwork::hitmakergloveimpact_pngSize,1));
+    button.setFrameGlow(accent.withAlpha(.25f));
 }
 
 inline void drawHitmakerMasthead(juce::Graphics& g,juce::Rectangle<float> bounds,const juce::Image& masthead,
@@ -32,7 +45,7 @@ inline void drawHitmakerMasthead(juce::Graphics& g,juce::Rectangle<float> bounds
     g.setOpacity(1.0f);
     if (masthead.isValid()) {
         g.drawImage(masthead,7,7,1586,126,0,222,masthead.getWidth(),245);
-        g.setColour((artworkTint.isTransparent() ? accent : artworkTint).withAlpha(.13f));
+        g.setColour((artworkTint.isTransparent() ? accent : artworkTint).withAlpha(.045f));
         g.fillRoundedRectangle(7.f,7.f,1586.f,126.f,7.f);
     }
     const auto font = Font(FontOptions(Font::getDefaultSerifFontName(),72.0f,Font::bold));
@@ -54,15 +67,17 @@ inline void drawHitmakerMasthead(juce::Graphics& g,juce::Rectangle<float> bounds
     g.setGradientFill(metal);
     g.fillPath(outline);
     const Rectangle<float> plaque(480,81,640,47);
-    ColourGradient halo(accent.withAlpha(.68f),800,124,Colours::transparentBlack,800,137,true);
+    ColourGradient halo(accent.withAlpha(.30f),800,124,Colours::transparentBlack,800,137,true);
     g.setGradientFill(halo);
     g.fillEllipse(482.0f,119.0f,636.0f,16.0f);
-    ColourGradient badge(accent,0,81,accent.darker(2.8f),0,128,false);
-    badge.addColour(0.42,accent.darker(1.1f));
-    badge.addColour(0.55,accent.darker(2.5f));
+    ColourGradient badge(Colour(0xff26272c).interpolatedWith(accent,.19f),0,81,Colour(0xff070708),0,128,false);
+    badge.addColour(.50,Colour(0xff17181b));
+    badge.addColour(.61,Colour(0xff0b0b0c));
     g.setGradientFill(badge);
     g.fillRoundedRectangle(plaque,18);
     StudioLook::strokeGold(g,plaque,18,2.3f);
+    g.setColour(accent.withAlpha(.80f));
+    g.drawRoundedRectangle(plaque.reduced(3),15,.75f);
     GlyphArrangement subtitle;
     subtitle.addFittedText(Font(FontOptions(Font::getDefaultSerifFontName(),39.0f,Font::bold | Font::italic)),
                            subtitleText,

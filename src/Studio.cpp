@@ -1719,9 +1719,8 @@ public:
             const auto y=yFor(lane);
             const bool selected=pitchAt(lane)==selectedPitch;
             const bool even=lane%2==0;
-            const auto laneColour=studio.workspace<0 ? (selected ? 0xff303136 : even ? 0xff1c1d20 : 0xff141518)
-                                                    : (selected ? 0xff3a2930 : even ? 0xff241a21 : 0xff19141c);
-            g.setColour(Colour(laneColour));
+            const auto laneColour=Colour(selected ? 0xff303136 : even ? 0xff1c1d20 : 0xff141518);
+            g.setColour(bgp::StudioLook::surfaceFor(*this,laneColour,selected ? .42f : .03f));
             g.fillRect(0.f,y,float(getWidth()),rowHeight-1);
             g.setColour(Colour(0xfff1d9a5));
             g.drawFittedText(laneLabel(lane),Rectangle<float>(4,y,view.getX()-6,rowHeight).getSmallestIntegerContainer(),
@@ -1731,7 +1730,7 @@ public:
             const float x=xFor(tick);
             const bool barLine=tick%bgp::ticksPerBar==0;
             const bool beatLine=tick%bgp::ticksPerQuarter==0;
-            g.setColour(Colour(barLine ? 0xff96713c : beatLine ? 0xff614c40 : studio.workspace<0 ? 0xff292b30 : 0xff382d38));
+            g.setColour(Colour(barLine ? 0xff96713c : beatLine ? 0xff614c40 : 0xff292b30));
             g.drawVerticalLine(roundToInt(x),view.getY(),view.getBottom());
             if (barLine && tick<start+span) {
                 g.setColour(Colour(0xfff4ce79));
@@ -1820,7 +1819,7 @@ public:
         const bool recorded=studio.recordedSources[index] && !settings.synthPatch.enabled &&
                             !settings.promptPatch.active() && settings.synthVariation==0;
         auto area=getLocalBounds().toFloat().reduced(1);
-        g.setColour(Colour(studio.workspace<0 ? 0xff141416 : 0xff171313));
+        g.setColour(Colour(0xff141416));
         g.fillRoundedRectangle(area,4);
         g.setColour(Colour(0xffe6bc67));
         g.setFont(FontOptions(11.0f));
@@ -1935,7 +1934,7 @@ public:
         };
         chops.trigger = [this](int pad) { studio.chopTrigger.store(pad); };
         masthead=bgp::loadMasthead();
-        bgp::loadGloveArtwork(generate,studio.workspace<0);
+        bgp::loadGloveArtwork(generate,look.accent);
         genreBrowser.setModel(this);
         genreBrowser.setName("Genre browser");
         addAndMakeVisible(genreBrowser);
@@ -3209,8 +3208,10 @@ private:
     void paintListBoxItem(int row,Graphics& g,int width,int height,bool selected) override {
         if (!isPositiveAndBelow(row,getNumRows())) return;
         if (selected) {
-            g.setColour(Colour(studio.workspace<0 ? 0xff3a3b40 : 0xff790c09));
+            g.setColour(look.surface(Colour(0xff24252a),.40f));
             g.fillRoundedRectangle(Rectangle<float>(1,1,float(width-2),float(height-2)),4);
+            g.setColour(look.accent);
+            g.fillRoundedRectangle(Rectangle<float>(2,3,2,float(height-6)),1);
         }
         g.setColour(Colour(0xffe6bc67));
         g.drawRoundedRectangle(Rectangle<float>(7,height*0.36f,12,height*0.43f),1,1);
@@ -3263,7 +3264,7 @@ private:
         const bool dedicatedDrums=isDedicatedDrumEditor();
         const Rectangle<float> area{0,dedicatedDrums ? 100.f : 0.f,1600,140};
         if (dedicatedDrums || studio.workspace==19)
-            bgp::drawInstrumentMasthead(g,area,masthead,dedicatedDrums ? "DRUM MACHINE" : "SAMPLER");
+            bgp::drawInstrumentMasthead(g,area,masthead,dedicatedDrums ? "DRUM MACHINE" : "SAMPLER",look.accent);
         else
             bgp::drawHitmakerMasthead(g,area,masthead,look.accent,
                 studio.workspace==Studio::melodyWorkspace ? "MELODY GENERATOR" : "MUSIC GENERATOR SUITE");
@@ -3486,9 +3487,9 @@ private:
         const auto shade=[&](uint32_t base,float mix) {
             return look.surface(Colour(base),mix);
         };
-        ColourGradient enamel(shade(0xff292827,.22f),0,box.getY(),shade(0xff080808,.06f),0,box.getBottom(),false);
-        enamel.addColour(0.14,shade(0xff161514,.18f));
-        enamel.addColour(0.50,shade(0xff0c0b0b,.08f));
+        ColourGradient enamel(shade(0xff202126,.08f),0,box.getY(),shade(0xff080808,.06f),0,box.getBottom(),false);
+        enamel.addColour(0.14,shade(0xff141519,.06f));
+        enamel.addColour(0.50,shade(0xff0a0a0b,.04f));
         g.setGradientFill(enamel);
         g.fillRoundedRectangle(box,7);
         bgp::StudioLook::strokeGold(g,box.reduced(0.8f),7,1.2f);

@@ -33,7 +33,7 @@ public:
         accent=colour;
         setColour(juce::ScrollBar::thumbColourId,accent);
         setColour(juce::Slider::thumbColourId,accent);
-        setColour(juce::PopupMenu::highlightedBackgroundColourId,accent.darker(1.0f));
+        setColour(juce::PopupMenu::highlightedBackgroundColourId,juce::Colour(0xff202126).interpolatedWith(accent,.25f));
         const auto recess=surface(juce::Colour(0xff080808),.11f);
         setColour(juce::ComboBox::backgroundColourId,recess);
         setColour(juce::TextEditor::backgroundColourId,recess);
@@ -42,7 +42,7 @@ public:
         setColour(juce::ListBox::backgroundColourId,recess);
     }
     juce::Colour surface(juce::Colour base,float amount) const {
-        return base.interpolatedWith(accent,amount);
+        return base.interpolatedWith(accent,amount*.28f);
     }
     static juce::Colour surfaceFor(juce::Component& component,juce::Colour base,float amount) {
         if (const auto* theme=dynamic_cast<const StudioLook*>(&component.getLookAndFeel()))
@@ -65,19 +65,19 @@ public:
             g.setColour(accent.withAlpha(0.58f));
             g.drawRoundedRectangle(box.expanded(0.7f),radius,main ? 7.0f : 2.5f);
         }
-        ColourGradient face(active ? (highlighted ? accent.brighter(0.2f) : accent) : surface(Colour(0xff444240),.21f),
-                            0,box.getY(),active ? accent.darker(2.0f) : surface(Colour(0xff111010),.09f),
-                            0,box.getBottom(),false);
-        face.addColour(0.42,active ? accent.darker(0.5f) : surface(Colour(0xff22201f),.16f));
-        face.addColour(0.54,active ? accent.darker(2.0f) : surface(Colour(0xff080808),.10f));
-        if (down) g.setColour(active ? accent.darker(1.5f) : surface(Colour(0xff111111),.14f));
+        const auto top=Colour(highlighted ? 0xff36373d : 0xff27282d);
+        ColourGradient face(active ? top.interpolatedWith(accent,.13f) : top,
+                            0,box.getY(),Colour(0xff070708),0,box.getBottom(),false);
+        face.addColour(.44,active ? Colour(0xff202126).interpolatedWith(accent,.08f) : Colour(0xff18191c));
+        face.addColour(.57,Colour(0xff0b0b0c));
+        if (down) g.setColour(Colour(0xff16171a).interpolatedWith(accent,active ? .18f : .04f));
         else g.setGradientFill(face);
         g.fillRoundedRectangle(box,radius);
         strokeGold(g,box,radius,main ? 3.8f : 1.15f);
         if (main) {
             g.setColour(Colour(0xffffca67));
             g.drawRoundedRectangle(box.reduced(4),radius-4,1.3f);
-            g.setColour(Colour(0xffe74b22));
+            g.setColour(accent);
             g.drawRoundedRectangle(box.reduced(7),radius-7,1);
         } else if (active) {
             g.setColour(accent.brighter(0.15f));

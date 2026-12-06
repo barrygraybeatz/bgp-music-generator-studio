@@ -31,7 +31,7 @@ public:
         };
         addAndMakeVisible(roll);
         roll.setButtonText("Generate Unique Effect");
-        loadGloveArtwork(roll);
+        loadGloveArtwork(roll,juce::Colour(0xffb48c50));
         addAndMakeVisible(compare);
         roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff790c09));
         roll.setTooltip("Generate a new effect chain and vary every pedal’s controls.");
@@ -823,7 +823,7 @@ private:
     void paintListBoxItem(int row,juce::Graphics& g,int width,int height,bool selected) override {
         if (!juce::isPositiveAndBelow(row,getNumRows())) return;
         const auto bounds=juce::Rectangle<float>(0,1,float(width),float(height-2));
-        g.setColour(look.surface(juce::Colour(selected ? 0xff712d17 : 0xff211e1c),.26f));
+        g.setColour(look.surface(juce::Colour(selected ? 0xff27282b : 0xff141416),.26f));
         g.fillRoundedRectangle(bounds,4);
         if (selected) StudioLook::strokeGold(g,bounds.reduced(.5f),4,1);
         g.setColour(juce::Colour(selected ? 0xffffe5b0 : 0xffe3d3bc));

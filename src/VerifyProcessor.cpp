@@ -329,18 +329,18 @@ int main() {
     if (!gloveButton) return 107;
     const auto gloveFrame=gloveButton->createComponentSnapshot(gloveButton->getLocalBounds());
     const auto width=gloveFrame.getWidth(), height=gloveFrame.getHeight();
-    const auto red=[](juce::Colour c) {
-        return c.getRed()>77 && c.getRed()>1.65*c.getGreen() && c.getRed()>1.6*c.getBlue();
+    const auto graphite=[](juce::Colour colour) {
+        return colour.getBrightness()>.10f && colour.getSaturation()<.17f;
     };
-    int redPixels=0, asymmetricPixels=0;
+    int glovePixels=0, asymmetricPixels=0;
     for (int y=height/8;y<height*3/5;++y)
         for (int x=width/7;x<width/2;++x) {
-            const auto left=red(gloveFrame.getPixelAt(x,y));
-            const auto right=red(gloveFrame.getPixelAt(width-1-x,y));
-            redPixels+=left || right;
+            const auto left=graphite(gloveFrame.getPixelAt(x,y));
+            const auto right=graphite(gloveFrame.getPixelAt(width-1-x,y));
+            glovePixels+=left || right;
             asymmetricPixels+=left!=right;
         }
-    if (redPixels<1000 || asymmetricPixels*12>redPixels) return 108;
+    if (glovePixels<1000 || asymmetricPixels*12>glovePixels) return 108;
     if (auto screenshot=juce::SystemStats::getEnvironmentVariable("BGP_EDITOR_PREVIEW",{}); screenshot.isNotEmpty()) {
         for (auto* component : editor->getChildren()) {
             if (component->getName()=="Genre") dynamic_cast<juce::ComboBox*>(component)->setSelectedId(2,juce::sendNotificationSync);

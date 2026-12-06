@@ -1,6 +1,6 @@
 # HITMAKER Plugin Gallery
 
-Screenshots of the current build of all nine HITMAKER plugins. Click an image to open it full size.
+All nine plugins use black panels with their own accent colors and matching boxing gloves. Click a screenshot to open it full size.
 
 ![All 9 HITMAKER plugins](images/suite/suite-overview-9.jpg)
 
@@ -56,6 +56,6 @@ The black FX Generator carries the HITMAKER masthead and boxing-glove Generate b
 
 ### Studio app
 
-The Studio workspace uses black and graphite panels, charcoal boxing gloves, and the gold HITMAKER masthead.
+Studio is the all-in-one app. It puts the generators, instruments, mixer, and effects in the same window, with graphite accents and the gold HITMAKER masthead.
 
 ![HITMAKER Music Generator Suite Studio](images/suite/studio.jpg)

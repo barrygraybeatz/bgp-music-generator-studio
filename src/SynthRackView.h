@@ -66,7 +66,7 @@ public:
     }
 
     void paint(juce::Graphics& g) override {
-        g.fillAll(juce::Colour(0xff100d0c));
+        g.fillAll(juce::Colour(0xff101012));
         StudioLook::strokeGold(g,getLocalBounds().toFloat().reduced(2),6,1.3f);
     }
 
