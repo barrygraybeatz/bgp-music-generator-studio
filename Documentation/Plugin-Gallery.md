@@ -2,7 +2,7 @@
 
 All nine plugins use black panels with their own accent colors on the plugin name and boxing gloves. Click a screenshot to open it full size.
 
-![All 9 HITMAKER plugins](images/suite/suite-overview-9.jpg)
+![All nine HITMAKER plugins, Studio, and Hi Hat Maker](images/suite/suite-overview-9.jpg)
 
 ### MIDI Generator
 
@@ -34,7 +34,7 @@ Open **Hi Hat Maker** to generate or edit hat rhythms within the drum sequencer.
 
 ![HITMAKER Drum Machine plugin](images/suite/drums.jpg)
 
-![HITMAKER Drum Generator with Hi Hat Maker, sound controls, and closed triplets](images/suite/hi-hats.jpg)
+![Hi Hat Maker with pitched piano roll, cowbell, triplet grid, and MIDI and WAV drag bars](images/suite/hi-hats.jpg)
 
 [Open the Hi Hat Maker screenshot full size](images/suite/hi-hats.jpg)
 
