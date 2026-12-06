@@ -4079,13 +4079,15 @@ private:
     void refreshHouseMidiBank() {
         const String selected=houseMidi.getText();
         houseGrooves=bgp::houseMidiBank;
-        auto files=legacyHouseMidiDirectory().findChildFiles(File::findFiles,false,"*.mid;*.midi");
+        Array<File> files;
         const auto content=bgp::contentRoot();
         if (content!=File{} && (studio.workspace<0 || studio.workspace==8)) {
             const auto installed=content.getChildFile("MIDIs/Uploaded MIDI/House");
-            files.insertArray(0,installed.findChildFiles(File::findFiles,false,"*.mid;*.midi"));
-            files.addArray(houseMidiDirectory().findChildFiles(File::findFiles,false,"*.mid;*.midi"));
+            files.addArray(installed.findChildFiles(File::findFiles,false,"*.mid;*.midi"));
         }
+        files.addArray(legacyHouseMidiDirectory().findChildFiles(File::findFiles,false,"*.mid;*.midi"));
+        if (content!=File{} && (studio.workspace<0 || studio.workspace==8))
+            files.addArray(houseMidiDirectory().findChildFiles(File::findFiles,false,"*.mid;*.midi"));
         for (const auto& file:files) {
             if (auto groove=readHouseMidi(file)) {
                 const auto prior=std::find_if(houseGrooves.begin(),houseGrooves.end(),
