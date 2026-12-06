@@ -31,7 +31,7 @@
 
 - With Chords Off, select a riff genre bank and hold one key. Retrigger to cycle variations. Press another key to transpose while keeping the riff tempo. Some takes include swing or strum.
 - Pick **Beat Starters** to access the included starter phrases. **Edit Riff** or **Edit Starter** opens the piano roll. Use **Import MIDI** to bring in your own clip. The editor supports phrases up to 16 bars.
-- To use the library in **MIDI Generator**, click **Browse or drop audio / MIDI**, choose a file under **MIDIs**, and generate a pattern from the loaded reference. The House and Trap folders contain the standalone reference clips available for this release, including 475 House files. Drum Machine also lists the installed House grooves directly in its House MIDI menu. You can also drop your own MIDI file here.
+- To use the library in **MIDI Generator**, click **Browse or drop audio / MIDI**, choose a file under **MIDIs**, and generate a pattern from the loaded reference. The House and Trap folders contain the standalone reference clips available for this release, including 468 playable House files. Drum Machine also lists the installed House grooves directly in its House MIDI menu. Eight original House uploads contained headers only and are in Incomplete Uploads. You can also drop your own MIDI file here.
 - Route the MIDI Generator's MIDI output to Synthesizer in your DAW. Save your generated MIDI from the generator and save sound presets from Synthesizer.
 
 ## Check your setup
