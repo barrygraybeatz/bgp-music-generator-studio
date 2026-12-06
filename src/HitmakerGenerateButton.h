@@ -104,6 +104,7 @@ private:
         const auto centre=rim.getCentre();
         g.setColour(Colour(0x80000000));
         g.fillEllipse(rim.translated(0,diameter*.02f));
+        g.setOpacity(1.f);
         g.setImageResamplingQuality(Graphics::highResamplingQuality);
         g.drawImage(hardware,rim);
         const auto elapsed=Time::getMillisecondCounterHiRes()-pulseStart;
