@@ -116,7 +116,7 @@ public:
             auto interior=panels[size_t(panelIndex)].reduced(8).withTrimmedTop(23);
             if (page==0) {
                 auto menus=interior.removeFromTop(26);
-                auto traces=interior.removeFromTop(interior.getHeight()/2);
+                auto traces=interior.removeFromTop(interior.getHeight()/3);
                 for (int i=0;i<3;++i) {
                     waveMenus[i].setVisible(true);
                     waveMenus[i].setBounds(menus.removeFromLeft(menus.getWidth()/(3-i)).reduced(3,0));

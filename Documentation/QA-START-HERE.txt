@@ -303,3 +303,11 @@ control beside the Oscillators, Filter, Envelope, and LFO pages.
 FX Generator places Generate beside the preset browser. Rotate the three
 controls on an active pedal to adjust its main parameter, wet level and mix.
 The footswitch toggles the effect. The rack still lets you swap in other pedals.
+
+COMPACT RACK VIEW
+Studio, Synthesizer and the FX Generator open in a short rack view.
+Select Full Controls for the full editor, then Rack View to return.
+The compact Studio view shows the arrangement and channel faders.
+The Synthesizer keeps the source waveform, editing pages, and keyboard in view.
+FX opens a new instance with Drive, Echo and Space in the first three slots.
+Previously saved FX chains restore their saved order.

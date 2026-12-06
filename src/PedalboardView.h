@@ -94,6 +94,18 @@ public:
     }
 
     juce::TextButton back{"Back to Studio"};
+    std::function<void(bool)> onRackMode;
+    void useCompactRack() {
+        addAndMakeVisible(layoutMode);
+        layoutMode.onClick=[this] {
+            compact=!compact;
+            layoutMode.setButtonText(compact ? "Full Controls" : "Rack View");
+            if (onRackMode) onRackMode(compact);
+            resized();
+            repaint();
+        };
+        compact=true;
+    }
 
     static juce::Colour fxAccent() { return juce::Colour(0xffb48c50); }
 
@@ -108,18 +120,24 @@ public:
             g.fillRoundedRectangle(bounds,8);
             StudioLook::strokeGold(g,bounds.reduced(.7f),8,1.3f);
         };
-        drawPanel({5,5,getWidth()-10,130});
-        drawRingsideMasthead(g,{0,0,float(getWidth()),140},"FX GENERATOR",fxAccent());
+        if (!compact) {
+            drawPanel({5,5,getWidth()-10,130});
+            drawRingsideMasthead(g,{0,0,float(getWidth()),140},"FX GENERATOR",fxAccent());
+        } else drawPanel(getLocalBounds().reduced(5));
         const auto left=bellPanel();
         drawPanel(left);
         drawRingsidePlate(g,left.reduced(8).toFloat());
+        if (compact) {
+            g.setColour(Colour(0xff221b15));
+            g.fillRect(left.withHeight(70).reduced(4));
+        }
         g.setColour(Colour(0xffffe5b9));
         g.setFont(FontOptions(16.f).withStyle("Bold"));
         g.drawFittedText("FX GENERATOR",left.withHeight(65).reduced(9),Justification::centred,1);
         drawPanel(presetPanel());
         const auto workspace=workspaceBounds();
-        drawPanel(workspace.withTrimmedBottom(99));
-        drawPanel(workspace.withY(workspace.getBottom()-92).withHeight(92));
+        drawPanel(compact ? workspace : workspace.withTrimmedBottom(99));
+        if (!compact) drawPanel(workspace.withY(workspace.getBottom()-92).withHeight(92));
         g.setColour(Colour(0xfff5d991));
         g.setFont(FontOptions(16).withStyle("Bold"));
         g.drawFittedText("FACTORY PRESETS",presetPanel().reduced(10,7).withHeight(28),Justification::centredLeft,1);
@@ -175,6 +193,7 @@ public:
             controlLabel(card.mix,"Wet / Dry");
             controlLabel(card.drive,pedalControlNames[i]);
         }
+        if (compact) return;
         const auto rack=rackBounds();
         g.setColour(look.surface(Colour(0xff111112),.15f));
         g.fillRoundedRectangle(rack.toFloat(),8);
@@ -242,7 +261,8 @@ public:
         savePreset.setBounds(actions.removeFromLeft((actions.getWidth()-6)/2));
         openPreset.setBounds(actions.withTrimmedLeft(6));
         presets.setBounds(browser.withTrimmedBottom(7));
-        auto footer=workspaceBounds().withY(getHeight()-104).withHeight(92).reduced(9,4);
+        auto footer=compact ? workspaceBounds().withY(getHeight()-48).withHeight(36).reduced(9,2)
+                           : workspaceBounds().withY(getHeight()-104).withHeight(92).reduced(9,4);
         const int buttonWidth=std::min(102,footer.getWidth()/6);
         previous.setBounds(footer.removeFromLeft(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
         next.setBounds(footer.removeFromRight(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
@@ -250,6 +270,7 @@ public:
         const int diameter=bell.getWidth();
         roll.setBounds(bell.removeFromTop(diameter+8));
         compare.setBounds(bell.removeFromTop(36).reduced(0,3));
+        layoutMode.setBounds(bellPanel().withY(bellPanel().getBottom()-41).withHeight(34).reduced(9,3));
         const auto order=board.order();
         displayedOrder=order;
         for (auto& card:cards) {
@@ -292,24 +313,32 @@ private:
         resized();
         repaint();
     }
+    juce::TextButton layoutMode{"Full Controls"};
+    bool compact=false;
     static constexpr int header=185;
     juce::Rectangle<int> bellPanel() const {
-        return {12,140,std::clamp(getWidth()/9,108,170),getHeight()-152};
+        const int top=compact ? 12 : 140;
+        const int width=compact ? std::clamp(getWidth()*15/100,126,241) : std::clamp(getWidth()/9,108,170);
+        return {12,top,width,getHeight()-top-12};
     }
     juce::Rectangle<int> presetPanel() const {
-        return {bellPanel().getRight()+8,140,std::clamp(getWidth()/8,125,207),getHeight()-152};
+        return {bellPanel().getRight()+8,bellPanel().getY(),std::clamp(getWidth()/8,125,207),bellPanel().getHeight()};
     }
     juce::Rectangle<int> workspaceBounds() const {
         const int x=presetPanel().getRight()+9;
-        return {x,140,getWidth()-x-12,getHeight()-152};
+        return {x,bellPanel().getY(),getWidth()-x-12,bellPanel().getHeight()};
     }
     juce::Rectangle<int> rail(size_t i) const {
         const auto workspace=workspaceBounds().reduced(8,0);
         const int width=workspace.getWidth()/12;
-        return {workspace.getX()+int(i)*width,148,width-2,27};
+        return {workspace.getX()+int(i)*width,compact ? 21 : 148,width-2,27};
     }
     juce::Rectangle<int> box(size_t i) const {
         const int start=workspaceBounds().getX()+15;
+        if (compact) {
+            const int width=(getWidth()-start-26)/3;
+            return {start+int(i)*width+3,62,width-15,getHeight()-124};
+        }
         const int cell=(rackBounds().getX()-start-15)/3;
         const int availableHeight=std::max(180,std::min({getHeight()-header-119,int(cell*1.5f),620}));
         const int height=std::min(availableHeight,std::max(155,juce::roundToInt(cell*1.25f)));
@@ -319,6 +348,7 @@ private:
     }
     bool isDisplayed(int slot) const { return slot/3==page; }
     juce::Rectangle<int> rackBounds() const {
+        if (compact) return {};
         const int width=std::clamp(getWidth()*15/100,125,236);
         return {getWidth()-width-19,header+7,width,getHeight()-header-111};
     }
@@ -684,7 +714,7 @@ private:
         } else steel(g,bounds);
         const auto top=bounds.reduced(bounds.getWidth()*.12f,bounds.getHeight()*.15f)
                              .translated(0,-bounds.getHeight()*.065f);
-        g.setColour(finish.withAlpha(.17f));
+        g.setColour(finish.withAlpha(.40f));
         g.fillEllipse(top);
         const auto radius=top.getWidth()*0.5f;
         const auto pointer=Line<float>(top.getCentre().getPointOnCircumference(radius*0.50f,angle),

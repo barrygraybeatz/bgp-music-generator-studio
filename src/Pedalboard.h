@@ -268,7 +268,7 @@ private:
         for (size_t i=0;i<updated.size();++i) bits|=uint64_t(updated[i])<<(i*4);
         packedOrder.store(bits);
     }
-    std::atomic<uint64_t> packedOrder{0xba9876543210};
+    std::atomic<uint64_t> packedOrder{0xba9854321760};
     Order processingOrder{};
     struct Slot {
         std::vector<std::array<double,2>> line;

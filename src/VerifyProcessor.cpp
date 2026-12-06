@@ -13,11 +13,26 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name);
 juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name);
 
+static juce::AudioProcessorEditor* detailedEditor(juce::AudioProcessor& processor) {
+    auto* editor=processor.createEditor();
+    for (auto* child:editor->getChildren())
+        if (auto* button=dynamic_cast<juce::TextButton*>(child); button && button->getButtonText()=="Full Controls") {
+            button->onClick();
+            break;
+        }
+    return editor;
+}
+
 int main() {
     juce::ScopedJuceInitialiser_GUI init;
     {
         std::unique_ptr<juce::AudioProcessor> studio(createHitmakerStudio(-1,"HITMAKER Music Generator Suite"));
         std::unique_ptr<juce::AudioProcessorEditor> editor(studio->createEditor());
+        if (editor->getHeight()!=450) return 249;
+        for (auto* child:editor->getChildren())
+            if (auto* button=dynamic_cast<juce::TextButton*>(child); button && button->getButtonText()=="Full Controls")
+                button->onClick();
+        if (editor->getHeight()!=1000) return 250;
         juce::Component* roll=nullptr;
         juce::TextButton* mode=nullptr;
         for (auto* child:editor->getChildren()) {
@@ -33,7 +48,7 @@ int main() {
 
     {
         std::unique_ptr<juce::AudioProcessor> arp(createHitmakerStudio(11,"HITMAKER Arp Generator"));
-        std::unique_ptr<juce::AudioProcessorEditor> editor(arp->createEditor());
+        std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*arp));
         juce::Component* roll=nullptr;
         for (auto* child:editor->getChildren())
             if (child->getName()=="MIDI Piano Roll" && child->isVisible()) roll=child;
@@ -87,7 +102,7 @@ int main() {
     }
     {
         std::unique_ptr<juce::AudioProcessor> drum(createHitmakerStudio(8,"HITMAKER Drum Machine"));
-        std::unique_ptr<juce::AudioProcessorEditor> editor(drum->createEditor());
+        std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*drum));
         juce::Component* grid=nullptr;
         bool opened=false;
         for (auto* child:editor->getChildren()) {
@@ -188,7 +203,7 @@ int main() {
     plugin->getStateInformation(state);
     xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), int(state.getSize()));
     if (!xml || xml->getIntAttribute("genre") != 7 || xml->getIntAttribute("gain1") != 81) return 4;
-    std::unique_ptr<juce::AudioProcessorEditor> editor(plugin->createEditor());
+    std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*plugin));
     auto click = [&](const char* label) {
         for (auto* member : editor->getChildren())
             if (auto* button = dynamic_cast<juce::TextButton*>(member);
@@ -301,7 +316,7 @@ int main() {
             !kit.getChildFile("15 Test.wav").copyFileTo(alternate.getChildFile("01 Test.wav"))) return 18;
         auto drumModule=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(8,"Kit selection test"));
         drumModule->setStateInformation(state.getData(),int(state.getSize()));
-        auto drumEditor=std::unique_ptr<juce::AudioProcessorEditor>(drumModule->createEditor());
+        auto drumEditor=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*drumModule));
         juce::ComboBox* kitMenu=nullptr;
         for (auto* item : drumEditor->getChildren())
             if (item->getName()=="Factory drum kit") kitMenu=dynamic_cast<juce::ComboBox*>(item);
@@ -573,7 +588,7 @@ int main() {
     }
     juce::AudioProcessor::copyXmlToBinary(*xml,restored);
     routed->setStateInformation(restored.getData(),int(restored.getSize()));
-    std::unique_ptr<juce::AudioProcessorEditor> routedEditor(routed->createEditor());
+    std::unique_ptr<juce::AudioProcessorEditor> routedEditor(detailedEditor(*routed));
     auto routeClick=[&](const char* name) {
         for (auto* member:routedEditor->getChildren())
             if (auto* b=dynamic_cast<juce::Button*>(member); b && b->getButtonText()==name && b->isVisible() && b->isEnabled()) {
@@ -1093,7 +1108,7 @@ int main() {
         file.deleteFile();
         auto stream=file.createOutputStream();
         const auto synth=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"HITMAKER Synthesizer"));
-        const auto synthEditor=std::unique_ptr<juce::AudioProcessorEditor>(synth->createEditor());
+        const auto synthEditor=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*synth));
         if (!stream || !synthEditor || !juce::PNGImageFormat().writeImageToStream(
             synthEditor->createComponentSnapshot(synthEditor->getLocalBounds()),*stream)) return 194;
     }
@@ -1359,7 +1374,7 @@ int main() {
         return notes;
     };
     std::unique_ptr<juce::AudioProcessor> dedicatedArp(createHitmakerStudio(11,"HITMAKER Arp Generator"));
-    std::unique_ptr<juce::AudioProcessorEditor> arpEditor(dedicatedArp->createEditor());
+    std::unique_ptr<juce::AudioProcessorEditor> arpEditor(detailedEditor(*dedicatedArp));
     const auto clickArp=[&](const juce::String& label) {
         for (auto* control : arpEditor->getChildren())
             if (auto* button=dynamic_cast<juce::Button*>(control);
@@ -1413,7 +1428,7 @@ int main() {
     {
         std::unique_ptr<juce::AudioProcessor> chords(createHitmakerStudio(1,"HITMAKER Chords"));
         std::unique_ptr<juce::AudioProcessor> synth(createHitmakerStudio(17,"HITMAKER Synthesizer"));
-        std::unique_ptr<juce::AudioProcessorEditor> chordEditor(chords->createEditor());
+        std::unique_ptr<juce::AudioProcessorEditor> chordEditor(detailedEditor(*chords));
         chords->prepareToPlay(48000,256);
         synth->prepareToPlay(48000,256);
         for (auto* control : chordEditor->getChildren())
@@ -1457,7 +1472,7 @@ int main() {
         for (const auto& item : previews) {
             const auto name=juce::String("HITMAKER ")+item.product;
             const auto module=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(item.workspace,name.toRawUTF8()));
-            const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(module->createEditor());
+            const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*module));
             if (item.tab) {
                 bool opened=false;
                 for (auto* child : editor->getChildren())
@@ -1477,7 +1492,7 @@ int main() {
     }
     {
         const auto synth=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"Generated sound test"));
-        const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(synth->createEditor());
+        const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*synth));
         juce::ComboBox* soundGenre=nullptr;
         juce::ComboBox* soundType=nullptr;
         juce::Button* generateSound=nullptr;
@@ -1515,7 +1530,7 @@ int main() {
     }
     for (const int workspace : {8,17,19}) {
         const auto module=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(workspace,"Header test"));
-        const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(module->createEditor());
+        const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*module));
         for (auto* item : editor->getChildren()) {
             if (!item->isVisible()) continue;
             if (item->getName()=="Genre" || item->getName()=="Scale") return 224;
@@ -1529,7 +1544,7 @@ int main() {
     }
     for (const auto workspace : {1,2}) {
         std::unique_ptr<juce::AudioProcessor> generator(createHitmakerStudio(workspace,"Generator test"));
-        std::unique_ptr<juce::AudioProcessorEditor> interface(generator->createEditor());
+        std::unique_ptr<juce::AudioProcessorEditor> interface(detailedEditor(*generator));
         juce::Button* generate=nullptr;
         juce::ToggleButton* keyLock=nullptr;
         juce::ToggleButton* scaleLock=nullptr;
@@ -1585,7 +1600,7 @@ int main() {
         generator->getStateInformation(saved);
         auto restored=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(workspace,"Restoration test"));
         restored->setStateInformation(saved.getData(),int(saved.getSize()));
-        std::unique_ptr<juce::AudioProcessorEditor> restoredEditor(restored->createEditor());
+        std::unique_ptr<juce::AudioProcessorEditor> restoredEditor(detailedEditor(*restored));
         bool restoredLock=false;
         for (auto* item : restoredEditor->getChildren())
             if (auto* control=dynamic_cast<juce::ToggleButton*>(item); control && control->getButtonText()=="Lock Key")
@@ -1601,7 +1616,7 @@ int main() {
     };
     for (const auto& module : midiModules) {
         std::unique_ptr<juce::AudioProcessor> generator(createHitmakerStudio(module.workspace,"MIDI module test"));
-        std::unique_ptr<juce::AudioProcessorEditor> editor(generator->createEditor());
+        std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*generator));
         if (module.tab!=nullptr) {
             juce::Button* mode=nullptr;
             for (auto* item : editor->getChildren())
@@ -1647,7 +1662,7 @@ int main() {
     }
     auto renderStrum=[](int direction,std::initializer_list<int> pitches,bool cancel,bool portamento=false,int polyAmount=0) {
         std::unique_ptr<juce::AudioProcessor> synth(createHitmakerStudio(17,"Synth strum test"));
-        std::unique_ptr<juce::AudioProcessorEditor> editor(synth->createEditor());
+        std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*synth));
         for (auto* component : editor->getChildren())
             if (auto* control=dynamic_cast<juce::ComboBox*>(component); control && control->getName()=="Strum direction")
                 control->setSelectedId(direction+1,juce::sendNotificationSync);
@@ -1741,7 +1756,7 @@ int main() {
         !std::equal(down.begin(),down.begin()+864,highOnly.begin())) return 239;
     {
         std::unique_ptr<juce::AudioProcessor> demo(createHitmakerStudio(103,"HITMAKER Free Demo"));
-        std::unique_ptr<juce::AudioProcessorEditor> editor(demo->createEditor());
+        std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*demo));
         juce::Button* generate=nullptr;
         for (auto* component : editor->getChildren()) {
             if (auto* button=dynamic_cast<juce::Button*>(component); button && button->isVisible()) {

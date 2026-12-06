@@ -2101,6 +2101,8 @@ public:
         g.setColour(Colour(0xff5e4534));
         g.drawHorizontalLine(roundToInt(area.getCentreY()),area.getX(),area.getRight());
         g.setColour(Colour(0xffe6bc67));
+        std::array<std::pair<float,float>,Studio::waveformBins> values{};
+        float peak=.10f;
         for (int bin=0;bin<Studio::waveformBins;++bin) {
             float low=0,high=0;
             if (recorded) {
@@ -2113,10 +2115,15 @@ public:
                     high=std::max(high,sample);
                 }
             }
-            const float x=area.getX()+area.getWidth()*float(bin)/Studio::waveformBins;
-            const float centre=area.getCentreY();
-            const float scale=area.getHeight()*.48f;
-            g.drawLine(x,centre-jlimit(-1.0f,1.0f,high)*scale,x,centre-jlimit(-1.0f,1.0f,low)*scale+.5f);
+            peak=std::max({peak,-low,high});
+            values[size_t(bin)]={low,high};
+        }
+        const float centre=area.getCentreY();
+        const float scale=area.getHeight()*.46f/peak;
+        for (size_t bin=0;bin<values.size();++bin) {
+            const auto [low,high]=values[bin];
+            const float x=area.getX()+area.getWidth()*float(bin)/values.size();
+            g.drawLine(x,centre-high*scale,x,centre-low*scale+1.f);
         }
     }
 private:
@@ -3142,6 +3149,11 @@ public:
             syncBassTab();
         }
         selectTab(studio.initialTab(),false);
+        if (studio.workspace<0 || studio.workspace==17) {
+            addAndMakeVisible(rackView);
+            rackView.onClick=[this] { setRackView(!compactRack); };
+            setRackView(true);
+        }
     }
     ~Editor() override {
         synthKeys.allNotesOff(0);
@@ -3202,6 +3214,89 @@ public:
             }
         loadReference(File(files[0]));
     }
+    bool rackLayoutActive() const {
+        return compactRack && (studio.workspace==17 ? activeTab==17 : studio.workspace<0 && activeTab==0);
+    }
+    void setRackView(bool enabled) {
+        compactRack=enabled;
+        rackView.setButtonText(enabled ? "Full Controls" : "Rack View");
+        if (studio.workspace<0) masterStrip.gain.setSliderStyle(
+            enabled ? Slider::LinearVertical : Slider::RotaryHorizontalVerticalDrag);
+        if (enabled && studio.workspace<0) {
+            arrangementMode.setToggleState(true,dontSendNotification);
+            setWorkspace(workspace);
+        }
+        setResizeLimits(800,enabled ? 240 : 500,3200,2000);
+        setSize(getWidth(),enabled ? 450 : 1000);
+        resized();
+        repaint();
+    }
+    Rectangle<int> rackBounds(Rectangle<int> area) const {
+        return area.toFloat().transformedBy(AffineTransform::scale(getWidth()/1600.f,getHeight()/450.f))
+                    .getSmallestIntegerContainer();
+    }
+    void paintCompactRack(Graphics& g) {
+        Graphics::ScopedSaveState clip(g);
+        g.addTransform(AffineTransform::scale(getWidth()/1600.f,getHeight()/450.f));
+        panel(g,{5,5,1590,440});
+        bgp::drawRingsidePlate(g,{31,10,250,430});
+        g.setColour(Colour(0xff181410));
+        Path blackPlate;
+        blackPlate.startNewSubPath(10,11);
+        blackPlate.lineTo(243,11);
+        blackPlate.lineTo(175,128);
+        blackPlate.lineTo(10,128);
+        blackPlate.closeSubPath();
+        g.fillPath(blackPlate);
+        caption(g,"H I T M A K E R",{25,23,187,30},16);
+        caption(g,studio.workspace==17 ? "SYNTHESIZER" : "STUDIO",{17,61,214,52},33);
+        if (studio.workspace<0) {
+            Graphics::ScopedSaveState timeline(g);
+            g.addTransform(AffineTransform::translation(-242,-508)
+                     .scaled(1292.f/1336.f,245.f/185.f).translated(293,47));
+            paintStudioArrangement(g);
+        } else {
+            caption(g,"PRESETS",{302,16,190,23},14,Justification::centredLeft);
+        }
+    }
+    void layoutCompactRack() {
+        for (auto* item : getChildren())
+            if (dynamic_cast<ResizableCornerComponent*>(item)==nullptr) item->setBounds({});
+        auto put=[this](Component& control,Rectangle<int> bounds) { control.setBounds(rackBounds(bounds)); };
+        put(generate,{39,129,192,195});
+        put(play,{30,333,64,40}); put(stop,{100,333,64,40}); put(loop,{170,333,76,40});
+        put(rackView,{44,391,181,36});
+        rackView.toFront(false);
+        if (studio.workspace<0) {
+            put(bars,{1314,12,123,28}); put(tempo,{1444,12,130,28});
+            auto area=rackBounds({293,300,1292,130});
+            masterStrip.setCompact(true);
+            masterStrip.setBounds(area.removeFromRight(area.getWidth()/8).reduced(2,0));
+            groupStrip.setBounds({});
+            mixerViewport.setBounds(area);
+            const auto width=area.getWidth()/bgp::tracks;
+            mixerViewport.setViewPosition(0,0);
+            mixerBank.setSize(width*bgp::tracks,area.getHeight());
+            for (int i=0;i<bgp::tracks;++i) {
+                mixer[i].setCompact(true);
+                mixer[i].setBounds(i*width,0,width,area.getHeight());
+            }
+        } else {
+            put(search,{299,42,208,28});
+            put(synthCategory,{299,75,208,29});
+            put(genreBrowser,{299,111,208,217});
+            put(auditionPreset,{299,336,101,28});
+            put(installSynthBank,{405,336,101,28});
+            put(presetWaveform,{520,15,1058,95});
+            put(synthDesigner,{520,115,1058,215});
+            put(synthKeyboard,{520,340,875,83});
+            synthKeyboard.setKeyWidth(std::max(14.f,synthKeyboard.getWidth()/29.f));
+            put(saveSynthPreset,{1410,370,158,40});
+        }
+    }
+    TextButton rackView{"Rack View"};
+    bool compactRack=false;
+
     bool showsStudioArrangement() const {
         return studio.workspace<0 && activeTab==0 && arrangementMode.getToggleState();
     }
@@ -3288,6 +3383,7 @@ public:
 
     void paint(Graphics& g) override {
         g.fillAll(look.surface(Colour(0xff050505),.10f));
+        if (rackLayoutActive()) { paintCompactRack(g); return; }
         Graphics::ScopedSaveState state(g);
         g.addTransform(layoutTransform());
         const bool dedicatedDrums=isDedicatedDrumEditor();
@@ -3639,6 +3735,11 @@ public:
         put(installPrompt,1343,906,229,36);
         if (!isHiHatMaker() && (workspace==1 || workspace==2)) layoutLibrary(scaled({240,506,1338,377}));
         if (workspace==3 || showsStudioArrangement()) layoutMixer();
+        if (rackLayoutActive()) layoutCompactRack();
+        else if (rackView.getParentComponent()==this) {
+            put(rackView,913,92,142,30);
+            rackView.toFront(false);
+        }
     }
 
     void setupMixerInserts(bgp::MixerStrip& strip,int channel) {
@@ -5783,7 +5884,8 @@ private:
         groupStrip.mute.setToggleState(settings.groupMute,dontSendNotification);
         groupStrip.showInserts(settings.channelFx[bgp::groupChannel]);
         masterStrip.showInserts(settings.channelFx[bgp::masterChannel]);
-        if (workspace==3 || showsStudioArrangement()) layoutMixer();
+        if (rackLayoutActive()) layoutCompactRack();
+        else if (workspace==3 || showsStudioArrangement()) layoutMixer();
     }
     bgp::Pattern exportedPattern() const {
         bgp::Pattern selected;
