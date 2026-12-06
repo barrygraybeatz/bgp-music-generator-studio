@@ -86,13 +86,13 @@ inline void drawHitmakerMasthead(juce::Graphics& g,juce::Rectangle<float> bounds
     subtitle.createPath(subtitlePath);
     auto subtitleShadow=subtitlePath;
     subtitleShadow.applyTransform(AffineTransform::translation(0,2));
-    g.setColour(Colour(0xff2b0800));
+    g.setColour(Colour(0xff050505));
     g.strokePath(subtitleShadow,PathStrokeType(4));
-    g.setColour(Colour(0xffffd578));
-    g.strokePath(subtitlePath,PathStrokeType(0.9f));
-    ColourGradient lettering(Colour(0xfffffff3),0,88,Colour(0xffffad33),0,122,false);
-    lettering.addColour(0.45,Colour(0xffffedb9));
-    lettering.addColour(0.63,Colour(0xffd88d22));
+    g.setColour(accent.interpolatedWith(Colours::white,.38f));
+    g.strokePath(subtitlePath,PathStrokeType(.9f));
+    ColourGradient lettering(accent.interpolatedWith(Colours::white,.56f),0,88,accent.darker(.32f),0,122,false);
+    lettering.addColour(.43,accent.interpolatedWith(Colours::white,.34f));
+    lettering.addColour(.64,accent);
     g.setGradientFill(lettering);
     g.fillPath(subtitlePath);
 }

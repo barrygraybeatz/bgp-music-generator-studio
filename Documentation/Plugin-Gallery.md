@@ -1,6 +1,6 @@
 # HITMAKER Plugin Gallery
 
-All nine plugins use black panels with their own accent colors and matching boxing gloves. Click a screenshot to open it full size.
+All nine plugins use black panels with their own accent colors on the top subtitle and boxing gloves. Click a screenshot to open it full size.
 
 ![All 9 HITMAKER plugins](images/suite/suite-overview-9.jpg)
 

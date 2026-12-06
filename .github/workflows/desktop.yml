@@ -196,7 +196,7 @@ jobs:
           [See screenshots of all nine plugins](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Plugin-Gallery.md).
 
           This update adds one-key C major and C minor chords, learnable voicings, Block, Strum and Arp playback, and a shared content installer with Beat Starters and uploaded MIDI references.
-          Studio and the nine suite plugins use a black base. Each plugin keeps its accent color, including on the boxing gloves and the impact animation.
+          Studio and the nine suite plugins use a black base. Each plugin keeps its accent color, including on the masthead subtitle, boxing gloves, and impact animation.
 
           These unsigned desktop installers passed automated CI. Commercial signing, notarization, and hands-on DAW validation are pending.
           EOF

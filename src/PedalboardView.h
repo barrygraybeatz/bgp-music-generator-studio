@@ -8,7 +8,7 @@ class PedalboardView final : public juce::Component, private juce::Timer, privat
 public:
     explicit PedalboardView(Pedalboard& board,bool studio) : board(board),inStudio(studio) {
         look.setAccent(juce::Colour(0xff434344));
-        look.setColour(juce::ScrollBar::thumbColourId,juce::Colour(0xffb48c50));
+        look.setColour(juce::ScrollBar::thumbColourId,fxAccent());
         setLookAndFeel(&look);
         if (studio) addAndMakeVisible(back);
         addAndMakeVisible(previous);
@@ -31,7 +31,7 @@ public:
         };
         addAndMakeVisible(roll);
         roll.setButtonText("Generate Unique Effect");
-        loadGloveArtwork(roll,juce::Colour(0xffb48c50));
+        loadGloveArtwork(roll,fxAccent());
         addAndMakeVisible(compare);
         roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff790c09));
         roll.setTooltip("Generate a new effect chain and vary every pedal’s controls.");
@@ -94,6 +94,8 @@ public:
 
     juce::TextButton back{"Back to Studio"};
 
+    static juce::Colour fxAccent() { return juce::Colour(0xffb48c50); }
+
     void paint(juce::Graphics& g) override {
         using namespace juce;
         g.fillAll(Colours::black);
@@ -106,7 +108,7 @@ public:
             StudioLook::strokeGold(g,bounds.reduced(.7f),8,1.3f);
         };
         drawPanel({5,5,getWidth()-10,130});
-        drawInstrumentMasthead(g,{0,0,float(getWidth()),140},masthead,"FX GENERATOR",Colour(0xff222223));
+        drawInstrumentMasthead(g,{0,0,float(getWidth()),140},masthead,"FX GENERATOR",fxAccent());
         drawPanel(presetPanel());
         const auto workspace=workspaceBounds();
         drawPanel(workspace.withTrimmedBottom(99));
