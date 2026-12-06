@@ -53,11 +53,21 @@ int main() {
         };
         resize(1.f,3.f);
         const auto stretched=state();
-        if (stretched==added || !stretched.contains("gateTicks=\"360\"")) return 226;
+        if (stretched==added || !stretched.contains("length=\"3\"")) return 226;
         resize(3.f,2.f);
-        if (!state().contains("gateTicks=\"240\"")) return 227;
+        if (!state().contains("length=\"2\"")) return 227;
         click(2);
         if (state()!=before) return 246;
+        juce::ComboBox* gridSize=nullptr;
+        for (auto* control:editor->getChildren())
+            if (control->getName()=="MIDI Grid Size") gridSize=dynamic_cast<juce::ComboBox*>(control);
+        if (!gridSize || gridSize->getNumItems()!=8) return 228;
+        gridSize->setSelectedId(8,juce::sendNotificationSync);
+        const auto now=juce::Time::getCurrentTime();
+        const juce::Point<float> triplet{startX+stepWidth*1.5f,point.y};
+        roll->mouseDown(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),triplet,
+            juce::ModifierKeys::leftButtonModifier,0,0,0,0,0,roll,roll,now,triplet,now,1,false));
+        if (!state().contains("tickOffset=\"40\"") || !state().contains("gateTicks=\"160\"")) return 229;
     }
     {
         std::unique_ptr<juce::AudioProcessor> drum(createHitmakerStudio(8,"HITMAKER Drum Machine"));

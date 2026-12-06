@@ -1442,22 +1442,31 @@ private:
     void resetPlayback() { frame = 0; first = 0; midiReset=true; }
 };
 
+namespace midiGrid {
+constexpr std::array<int,8> ticks{120,60,30,240,480,960,80,160};
+constexpr std::array<const char*,8> labels{
+    "1/16","1/32","1/64","1/8","1/4","1/2","1/16 Triplet","1/8 Triplet"
+};
+void populate(ComboBox& menu,int initial) {
+    for (size_t i=0;i<labels.size();++i) menu.addItem("Grid "+String(labels[i]),int(i)+1);
+    menu.setSelectedId(initial,dontSendNotification);
+}
+int selection(const ComboBox& menu) {
+    return ticks[size_t(jlimit(0,int(ticks.size())-1,menu.getSelectedId()-1))];
+}
+int snap(int tick,int spacing) { return roundToInt(double(tick)/spacing)*spacing; }
+void setStart(bgp::Note& note,int tick) {
+    note.step=tick/bgp::ticksPerStep;
+    note.tickOffset=tick%bgp::ticksPerStep;
+}
+}
+
 // Keep the note onset and any microtiming when changing its right edge.
 void resizeMidiGate(bgp::Note& note,int duration,int endTick) {
-    const int remaining=endTick-note.startTick();
-    if (remaining<=0) return;
-    const int gateLimit=note.role==bgp::chords ? bgp::ticksPerBar
-        : note.role==bgp::melody ? bgp::ticksPerQuarter
-        : note.role==bgp::drums ? bgp::ticksPerStep : 0;
-    duration=jlimit(1,remaining,duration);
-    if (gateLimit>0 && (duration<=gateLimit || remaining<bgp::ticksPerStep)) {
-        note.length=1;
-        note.gateTicks=std::min(duration,gateLimit);
-    } else {
-        note.length=jlimit(1,std::max(1,remaining/bgp::ticksPerStep),
-                          roundToInt(double(duration)/bgp::ticksPerStep));
-        note.gateTicks=0;
-    }
+    if (endTick<=note.startTick()) return;
+    duration=jlimit(1,endTick-note.startTick(),duration);
+    note.length=std::max(1,duration/bgp::ticksPerStep);
+    note.gateTicks=duration%bgp::ticksPerStep==0 ? 0 : duration;
 }
 
 class Roll final : public Component, private Timer {
@@ -1492,17 +1501,22 @@ public:
         repaint();
     }
     int editRole=bgp::melody;
-    int division = 1;
+    int gridTicks=bgp::ticksPerStep;
     bool snapping = true;
     void quantize() {
-        if (notesForEdit().empty() || division == 1) return;
-        if (!editingRiff) beforeEdit();
-        for (auto& n : notesForEdit()) {
-            if (!(shownRoles & bgp::roleBit(n.role))) continue;
-            n.step = std::min((n.step + division / 2) / division * division,
-                              barsForEdit() * 16 - n.length);
+        if (readOnly || notesForEdit().empty()) return;
+        bool changed=false;
+        const int end=barsForEdit()*bgp::ticksPerBar;
+        for (auto& note:notesForEdit()) {
+            if (!(shownRoles & bgp::roleBit(note.role))) continue;
+            const int latest=std::max(0,(end-note.durationTicks())/gridTicks*gridTicks);
+            const int tick=jlimit(0,latest,midiGrid::snap(note.startTick(),gridTicks));
+            if (tick==note.startTick()) continue;
+            if (!changed && !editingRiff) beforeEdit();
+            changed=true;
+            midiGrid::setStart(note,tick);
         }
-        publishEdit();
+        if (changed) { publishEdit(); repaint(); }
     }
     void paint(Graphics& g) override {
         g.fillAll(bgp::StudioLook::surfaceFor(*this,Colour(0xff080808),.09f));
@@ -1536,14 +1550,16 @@ public:
                 g.drawText("C" + String(pitch/12-1),2,y,area.getX()-6,height,Justification::centredRight);
             }
         }
-        for (int i = 0; i < barsForEdit() * 16; i += std::max(1,std::min(4,division))) {
-            const int x = area.getX()+int(i*step);
-            g.setColour(Colour(i%16 == 0 ? 0xff777777 : i%4 == 0 ? 0xff3d3d3d : 0xff242424));
+        const int end=barsForEdit()*bgp::ticksPerBar;
+        for (int tick=0;tick<end;tick+=gridTicks) {
+            const int x=area.getX()+roundToInt(tick*step/bgp::ticksPerStep);
+            const bool barLine=tick%bgp::ticksPerBar==0;
+            g.setColour(Colour(barLine ? 0xff777777 : tick%bgp::ticksPerQuarter==0 ? 0xff3d3d3d : 0xff242424));
             g.drawVerticalLine(x,float(area.getY()),float(getHeight()));
-            if (i%16 == 0) {
+            if (barLine) {
                 g.setColour(Colour(0xfff1eee9));
                 g.setFont(FontOptions(float(std::max(9,area.getY()-6))).withStyle("Bold"));
-                g.drawText(String(i/16+1),x+3,0,25,area.getY(),Justification::centredLeft);
+                g.drawText(String(tick/bgp::ticksPerBar+1),x+3,0,25,area.getY(),Justification::centredLeft);
             }
         }
         g.setColour(Colour(0xff4e4e4e));
@@ -1589,7 +1605,7 @@ public:
     void mouseDown(const MouseEvent& event) override {
         if (readOnly || event.x < grid().getX() || event.y < grid().getY()) return;
         if (event.y >= grid().getBottom()) {
-            const auto step = stepAt(event.x,false);
+            const auto step = tickAt(event.x)/bgp::ticksPerStep;
             if (notesForEdit().empty()) return;
             auto difference=[&](auto n) {
                 return (shownRoles & bgp::roleBit(n.role)) ? std::abs(n.step-step) : maxNotes;
@@ -1603,7 +1619,7 @@ public:
             publishEdit();
             return;
         }
-        originStep = stepAt(event.x,false);
+        originTick=tickAt(event.position.x);
         originPitch = pitchAt(event.y);
         selected = -1;
         edited = false;
@@ -1623,7 +1639,6 @@ public:
         } else if (found != notes.end()) {
             selected = int(found - notes.begin());
             original = *found;
-            resizeOriginX=event.position.x;
             const double ticksPerPixel=double(barsForEdit()*bgp::ticksPerBar)/area.getWidth();
             const double edge=std::min(original.durationTicks()*0.45,6.0*ticksPerPixel);
             resizing=event.mods.isShiftDown() || original.endTick()-tick<=edge;
@@ -1633,32 +1648,41 @@ public:
                 for (role=0;role<bgp::tracks && !(shownRoles & bgp::roleBit(role));++role) {}
             if (role>=bgp::tracks) return;
             if (!editingRiff) beforeEdit();
-            notes.push_back({stepAt(event.x),1,originPitch,96,role});
+            const int start=snapping ? originTick/gridTicks*gridTicks : originTick;
+            bgp::Note note{0,1,originPitch,96,role};
+            midiGrid::setStart(note,start);
+            resizeMidiGate(note,snapping ? gridTicks : bgp::ticksPerStep,barsForEdit()*bgp::ticksPerBar);
+            notes.push_back(note);
             publishEdit();
         }
         repaint();
     }
     void mouseDrag(const MouseEvent& event) override {
         if (readOnly || selected < 0 || selected >= int(notesForEdit().size())) return;
-        const int delta = stepAt(event.x) - originStep;
-        const int pitchDelta = pitchAt(event.y) - originPitch;
+        const int delta=tickAt(event.position.x)-originTick;
+        const int pitchDelta=pitchAt(event.y)-originPitch;
         const int endTick=barsForEdit()*bgp::ticksPerBar;
-        const int resizeGrid=std::max(1,division)*bgp::ticksPerStep;
-        const int resizeDelta=roundToInt((event.position.x-resizeOriginX)*endTick/
-                                       (std::max(1,grid().getWidth())*resizeGrid))*resizeGrid;
-        if (!edited) {
-            if (resizing ? resizeDelta==0 : !delta && !pitchDelta) return;
-            if (!editingRiff) beforeEdit();
-            edited = true;
-        }
-        auto& note = notesForEdit()[size_t(selected)];
-        note = original;
+        auto next=original;
         if (resizing) {
-            if (resizeDelta!=0) resizeMidiGate(note,original.durationTicks()+resizeDelta,endTick);
+            int end=original.endTick()+delta;
+            if (snapping && delta!=0) end=midiGrid::snap(end,gridTicks);
+            const int minimum=snapping ? (original.startTick()/gridTicks+1)*gridTicks : original.startTick()+1;
+            if (delta!=0) resizeMidiGate(next,std::max(minimum,end)-original.startTick(),endTick);
         } else {
-            note.step = jlimit(0,barsForEdit() * 16 - note.length,original.step + delta);
-            note.pitch = jlimit(0,127,original.pitch + pitchDelta);
+            int start=original.startTick()+delta;
+            int latest=endTick-original.durationTicks();
+            if (snapping && delta!=0) {
+                start=midiGrid::snap(start,gridTicks);
+                latest=latest/gridTicks*gridTicks;
+            }
+            midiGrid::setStart(next,jlimit(0,std::max(0,latest),start));
+            next.pitch=jlimit(0,127,original.pitch+pitchDelta);
         }
+        auto& note=notesForEdit()[size_t(selected)];
+        if (next.startTick()==note.startTick() && next.durationTicks()==note.durationTicks() && next.pitch==note.pitch) return;
+        if (!edited && !editingRiff) beforeEdit();
+        edited=true;
+        note=next;
         publishEdit();
         repaint();
     }
@@ -1673,9 +1697,8 @@ private:
     unsigned previousRoles=bgp::midiRoles;
     int previousRole=bgp::melody;
     bool previousReadOnly=false;
-    int selected = -1, originStep = 0, originPitch = 0;
+    int selected=-1,originTick=0,originPitch=0;
     bgp::Note original{};
-    float resizeOriginX=0.f;
     bool edited = false, resizing = false;
     static constexpr int pitches = 37;
     int highest = 81;
@@ -1686,10 +1709,9 @@ private:
     int pitchAt(int y) const {
         return jlimit(0,127,highest-(y-grid().getY())*pitches/std::max(1,grid().getHeight()));
     }
-    int stepAt(int x,bool snap = true) const {
-        const int steps = barsForEdit() * 16;
-        const int raw = jlimit(0,steps-1,(x-grid().getX())*steps/std::max(1,grid().getWidth()));
-        return snap && snapping ? raw/division*division : raw;
+    int tickAt(float x) const {
+        const int end=barsForEdit()*bgp::ticksPerBar;
+        return jlimit(0,end-1,int((x-grid().getX())*end/std::max(1,grid().getWidth())));
     }
     void timerCallback() override { repaint(); }
 };
@@ -1746,7 +1768,7 @@ public:
     void selectPad(int index) { selectedPitch=bgp::Kit::notes[size_t(index)]; repaint(); }
     void setHatVoice(bgp::HatVoice voice) { selectedHat=voice; repaint(); }
     int bar=0;
-    bool preferTriplets=false;
+    int gridTicks=bgp::ticksPerStep;
     std::function<void()> beforeEdit;
     std::function<void(int,const char*)> onGenerate;
 
@@ -1803,8 +1825,7 @@ public:
             g.drawFittedText(laneLabel(lane),Rectangle<float>(4,y,view.getX()-6,rowHeight).getSmallestIntegerContainer(),
                              Justification::centredLeft,1);
         }
-        const int gridStep=hatTimeline
-            ? (preferTriplets ? bgp::ticksPerTriplet : bgp::ticksPerStep)/2 : bgp::ticksPerStep;
+        const int gridStep=gridTicks;
         for (int tick=start;tick<=start+span;tick+=gridStep) {
             const float x=xFor(tick);
             const bool barLine=tick%bgp::ticksPerBar==0;
@@ -1888,10 +1909,11 @@ public:
         if (beforeEdit) beforeEdit();
         if (existing!=notes.end()) notes.erase(existing);
         else {
-            const bool hat=bgp::matchesHatVoice(pitch,bgp::HatVoice::alternating);
-            const int spacing=hat && preferTriplets ? bgp::ticksPerTriplet : bgp::ticksPerStep;
-            const int tick=start+int((where-start)/spacing)*spacing;
-            notes.push_back({tick/bgp::ticksPerStep,1,pitch,94,bgp::drums,tick%bgp::ticksPerStep});
+            const int tick=start+int((where-start)/gridTicks)*gridTicks;
+            bgp::Note note{0,1,pitch,94,bgp::drums};
+            midiGrid::setStart(note,tick);
+            resizeMidiGate(note,gridTicks,studio.settings.bars*bgp::ticksPerBar);
+            notes.push_back(note);
         }
         studio.publish();
         repaint();
@@ -1904,13 +1926,15 @@ public:
         if (hatResizeIndex>=0) {
             auto& notes=studio.pattern;
             if (!isPositiveAndBelow(hatResizeIndex,int(notes.size()))) return;
-            const int shift=roundToInt((where-hatResizeOrigin)/hatSpacing())*hatSpacing();
+            const int shift=where==hatResizeOrigin ? 0
+                : midiGrid::snap(roundToInt(hatResizeNote.endTick()+where-hatResizeOrigin),gridTicks)-hatResizeNote.endTick();
             if (shift==0 && !hatEditCheckpoint) return;
             if (!hatEditCheckpoint && beforeEdit) beforeEdit();
             hatEditCheckpoint=true;
             auto& note=notes[size_t(hatResizeIndex)];
             note=hatResizeNote;
-            if (shift!=0) resizeMidiGate(note,note.durationTicks()+shift,studio.settings.bars*bgp::ticksPerBar);
+            const int minimum=(note.startTick()/gridTicks+1)*gridTicks-note.startTick();
+            if (shift!=0) resizeMidiGate(note,std::max(minimum,note.durationTicks()+shift),studio.settings.bars*bgp::ticksPerBar);
             studio.publish();
             repaint();
             return;
@@ -1925,7 +1949,7 @@ private:
     float hatResizeOrigin=0.f;
     bgp::Note hatResizeNote{};
     bool hatEditErase=false,hatEditCheckpoint=false;
-    int hatSpacing() const { return (preferTriplets ? bgp::ticksPerTriplet : bgp::ticksPerStep)/2; }
+    int hatSpacing() const { return gridTicks; }
     int hatCell(float where,int start) const { return start+int((where-start)/hatSpacing())*hatSpacing(); }
     void editHatCells(int first,int last,float where) {
         const int pitch=bgp::hatVoicePitch(selectedHat);
@@ -1950,7 +1974,10 @@ private:
                 changed=true;
             } else if (!hatEditErase && existing==notes.end() && notes.size()<maxNotes) {
                 checkpointOnce();
-                notes.push_back({tick/bgp::ticksPerStep,1,pitch,94,bgp::drums,tick%bgp::ticksPerStep,spacing/2,-1,midiPitch});
+                bgp::Note note{0,1,pitch,94,bgp::drums,0,0,-1,midiPitch};
+                midiGrid::setStart(note,tick);
+                resizeMidiGate(note,spacing,studio.settings.bars*bgp::ticksPerBar);
+                notes.push_back(note);
                 changed=true;
             }
         }
@@ -2386,9 +2413,13 @@ public:
         quantize.onClick = [this] { roll.quantize(); };
         snap.setToggleState(true,dontSendNotification);
         snap.onClick = [this] { roll.snapping = snap.getToggleState(); };
-        grid.addItemList({"Grid 1/16","Grid 1/8","Grid 1/4","Grid 1/2"},1);
-        grid.setSelectedId(1);
-        grid.onChange = [this] { roll.division = 1 << std::max(0,grid.getSelectedId()-1); };
+        grid.setName("MIDI Grid Size");
+        midiGrid::populate(grid,1);
+        grid.onChange=[this] { roll.gridTicks=midiGrid::selection(grid); roll.repaint(); };
+        addChildComponent(drumGridSize);
+        drumGridSize.setName("Drum Grid Size");
+        midiGrid::populate(drumGridSize,1);
+        drumGridSize.onChange=[this] { updateDrumGridTiming(); };
         setTool(Roll::draw);
         sampleDrop.onClick = [this] { chooseReferenceSample(); };
         sampleDrop.setButtonText("Browse or drop audio / MIDI");
@@ -3300,7 +3331,8 @@ public:
             put(hatRhythm,236,536,239,36);
             put(hatPreset,487,536,250,36);
             put(hatKey,851,536,130,36);
-            put(hatScale,1080,536,478,36);
+            put(hatScale,1080,536,270,36);
+            put(drumGridSize,1363,536,195,36);
             put(drumBar,1370,484,188,30);
             for (size_t i=0;i<hatSoundControls.size();++i)
                 put(hatSoundControls[i],112+int(i)*290,833,194,32);
@@ -3309,6 +3341,7 @@ public:
             put(hiHatPatternsTab,641,662,134,30);
             put(drumGrid,641,705,919,162);
             put(drumLaneBank,1045,621,267,29);
+            put(drumGridSize,790,662,195,30);
             put(drumBar,1399,620,161,30);
         }
         put(effectEnable,265,570,250,38);
@@ -4644,7 +4677,7 @@ private:
         studio.publish(false);
     }
     Slider drumBar;
-    ComboBox hatVoice,hatRhythm,hatPreset,hatKey,hatScale,drumLaneBank;
+    ComboBox hatVoice,hatRhythm,hatPreset,hatKey,hatScale,drumLaneBank,drumGridSize;
     std::array<Slider,4> hatSoundControls;
     static constexpr std::array<const char*,4> hatSoundLabels{"Tune","Reverb","Delay","Level"};
     static constexpr std::array<int bgp::HatSound::*,4> hatSoundFields{
@@ -4708,7 +4741,7 @@ private:
             component->setVisible(activeTab==5);
         for (auto& note : theoryKeys) note.setVisible(page==7);
         for (auto* component : std::initializer_list<Component*>{&roll,&draw,&select,&erase,&quantize,&snap,&grid})
-            component->setVisible((page==0 && activeTab!=7 && activeTab!=allTogetherTab) || (page==5 && synthRollToggle.getToggleState()));
+            component->setVisible((page==0 && activeTab!=allTogetherTab) || (page==5 && synthRollToggle.getToggleState()));
 
         roll.setVisible(page==0 || (page==5 && synthRollToggle.getToggleState()));
         synthDesigner.setVisible(page==5 && !synthRollToggle.getToggleState() && !synthFxToggle.getToggleState());
@@ -4755,6 +4788,7 @@ private:
         tripletHats.setVisible(activeTab==7 || activeTab==8 || activeTab==9);
         drumGrid.setVisible(page==2);
         drumBar.setVisible(page==2);
+        drumGridSize.setVisible(page==2);
         importSample.setVisible(page == 2);
         drumOutput.setVisible(page==2);
         syncPadOutput();
@@ -4875,9 +4909,7 @@ private:
         for (auto& control:hatSoundControls) control.setVisible(drumPage && hatsSelected);
     }
     void updateDrumGridTiming() {
-        drumGrid.preferTriplets=drumLaneBank.getSelectedId()==3
-            ? hatRhythm.getSelectedId()==int(bgp::HatRhythm::triplets)+1
-            : studio.settings.drumTriplets;
+        drumGrid.gridTicks=midiGrid::selection(drumGridSize);
         drumGrid.repaint();
     }
     void generateIndividualDrum(int pitch,const char* name,bgp::HatRhythm rhythm) {

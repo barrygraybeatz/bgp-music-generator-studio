@@ -160,9 +160,8 @@ bool valid(const Settings& s, const Note& n) {
         && (n.slideFrom==-1 || (n.role==bass && n.slideFrom>=0 && n.slideFrom<128))
         && (n.hatMidiPitch==-1 || (n.role==drums && hatSoundLane(n.pitch)>=0
             && n.hatMidiPitch>=hatRootMidiPitch && n.hatMidiPitch<hatRootMidiPitch+hatPianoRollNotes))
-        && n.gateTicks>=0 && n.gateTicks<=(n.role==chords ? ticksPerBar : n.role==melody ? ticksPerQuarter : ticksPerStep)
-        && ((n.tickOffset==0 && n.gateTicks==0) ||
-            ((n.role==drums || n.role==melody || n.role==chords) && n.endTick()<=s.bars*ticksPerBar))
+        && n.gateTicks>=0 && n.gateTicks<=s.bars*ticksPerBar
+        && n.endTick()<=s.bars*ticksPerBar
         && n.pitch >= 0 && n.pitch <= 127
         && n.velocity >= 1 && n.velocity <= 127 && n.role >= 0 && n.role < tracks;
 }
