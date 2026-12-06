@@ -97,6 +97,11 @@ public:
         g.drawRoundedRectangle(box,radius,width);
     }
     void drawButtonText(juce::Graphics& g,juce::TextButton& button,bool highlighted,bool down) override {
+        const int transport=int(button.getProperties()["rackTransport"]);
+        if (transport==1 || transport==2) {
+            drawTransportSymbol(g,button,transport);
+            return;
+        }
         if (button.getButtonText()=="GEN") {
             g.setColour(juce::Colour(0xffffedcc));
             g.setFont(juce::FontOptions(juce::jlimit(8.f,13.f,button.getHeight()*0.36f)).withStyle("Bold"));
@@ -112,6 +117,45 @@ public:
         g.drawFittedText(button.getButtonText(),button.getLocalBounds().reduced(6),
                          juce::Justification::centred,1);
     }
+    void drawToggleButton(juce::Graphics& g,juce::ToggleButton& button,bool hover,bool down) override {
+        if (int(button.getProperties()["rackTransport"])!=3) {
+            LookAndFeel_V4::drawToggleButton(g,button,hover,down);
+            return;
+        }
+        drawButtonBackground(g,button,juce::Colour(0xff171717),hover,down);
+        drawTransportSymbol(g,button,3);
+    }
+
+    static void drawTransportSymbol(juce::Graphics& g,juce::Button& button,int kind) {
+        using namespace juce;
+        const auto bounds=button.getLocalBounds().toFloat();
+        const auto c=bounds.getCentre();
+        const float r=std::min(bounds.getWidth(),bounds.getHeight())*.21f;
+        g.setColour(Colour(0xffe6c797));
+        if (kind==1) {
+            Path triangle;
+            triangle.addTriangle(c.x-r*.72f,c.y-r,c.x+r,c.y,c.x-r*.72f,c.y+r);
+            g.fillPath(triangle);
+        } else if (kind==2) {
+            g.fillRect(Rectangle<float>(r*1.65f,r*1.65f).withCentre(c));
+        } else {
+            Path strokes;
+            for (float start : {-.57f,2.57f}) {
+                const float end=start+2.55f;
+                strokes.addCentredArc(c.x,c.y,r,r,0,start,end,true);
+                const auto tip=c.getPointOnCircumference(r,end);
+                const auto v=Point<float>(std::cos(end),std::sin(end));
+                const auto side=Point<float>(-v.y,v.x);
+                const auto a=tip-v*r*.52f+side*r*.33f;
+                const auto b=tip-v*r*.52f-side*r*.33f;
+                Path arrow;
+                arrow.addTriangle(tip.x,tip.y,a.x,a.y,b.x,b.y);
+                g.fillPath(arrow);
+            }
+            g.strokePath(strokes,PathStrokeType(1.7f));
+        }
+    }
+
     juce::Font getTextButtonFont(juce::TextButton& button,int height) override {
         return juce::Font(juce::FontOptions(juce::jlimit(9.0f,38.0f,height *
             (button.getButtonText() == "GENERATE MIDI" ? 0.47f : 0.43f))).withStyle("Bold"));

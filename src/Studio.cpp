@@ -3364,13 +3364,11 @@ public:
             g.setGradientFill(coating);
             g.fillPath(face);
             panel(g,{353,50,1229,380});
-            caption(g,"H I T M A K E R",{32,22,269,30},18);
+            bgp::drawRackWordmark(g,{66,18,200,28});
             const String title=studio.workspace==2 ? "MIDI\nGENERATOR" :
                 studio.workspace==Studio::melodyWorkspace ? "MELODY\nGENERATOR" :
                 studio.workspace==1 ? "CHORDS" : "ARP\nGENERATOR";
-            g.setColour(Colour(0xfff3dcb3));
-            g.setFont(FontOptions(43.f).withStyle("Bold Italic"));
-            g.drawFittedText(title,{29,57,270,86},Justification::centred,2);
+            bgp::drawRackTitle(g,title,{29,54,270,88},47,2);
             if (showsReferenceWaveform()) {
                 Graphics::ScopedSaveState strip(g);
                 g.addTransform(AffineTransform::translation(-240,-837).scaled(1215.f/1338,39.f/45).translated(360,339));
@@ -3388,12 +3386,10 @@ public:
             face.closeSubPath();
             g.setColour(Colour(0xff151411));
             g.fillPath(face);
-            caption(g,"H I T M A K E R",{29,29,176,25},15);
+            bgp::drawRackWordmark(g,{25,25,177,27});
             const String title=studio.workspace==6 ? "BASSLINE 808" : studio.workspace==19 ? "SAMPLER"
                 : isHiHatMaker() ? "HI HAT\nMAKER" : "DRUM\nMACHINE";
-            g.setColour(Colour(0xfff3dcb3));
-            g.setFont(FontOptions(35.f).withStyle("Bold Italic"));
-            g.drawFittedText(title,{22,76,181,146},Justification::centred,2);
+            bgp::drawRackTitle(g,title,{22,67,181,146},40,2);
             panel(g,{414,49,1168,380});
             if (studio.workspace==6) {
                 panel(g,{1165,10,413,109});
@@ -3411,8 +3407,8 @@ public:
         blackPlate.lineTo(10,128);
         blackPlate.closeSubPath();
         g.fillPath(blackPlate);
-        caption(g,"H I T M A K E R",{25,23,187,30},16);
-        caption(g,studio.workspace==17 ? "SYNTHESIZER" : "STUDIO",{17,61,214,52},33);
+        bgp::drawRackWordmark(g,{28,17,195,27});
+        bgp::drawRackTitle(g,studio.workspace==17 ? "SYNTHESIZER" : "STUDIO",{17,53,214,66},48);
         if (studio.workspace<0) {
             Graphics::ScopedSaveState timeline(g);
             g.addTransform(AffineTransform::translation(-242,-508)
@@ -3762,6 +3758,10 @@ public:
         }
     }
     void resized() override {
+        const bool useTransportSymbols=rackLayoutActive();
+        play.getProperties().set("rackTransport",useTransportSymbols ? 1 : 0);
+        stop.getProperties().set("rackTransport",useTransportSymbols ? 2 : 0);
+        loop.getProperties().set("rackTransport",useTransportSymbols ? 3 : 0);
         chops.setRackLayout(rackLayoutActive() && studio.workspace==19);
         drumGrid.setRackSteps(rackLayoutActive() && studio.workspace==8 && !isHiHatMaker());
         if (hasRhythmRack() || hasMidiRack()) {

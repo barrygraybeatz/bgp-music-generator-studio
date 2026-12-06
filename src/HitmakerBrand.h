@@ -19,6 +19,27 @@ inline void drawRingsidePlate(juce::Graphics& g,juce::Rectangle<float> area) {
     g.strokePath(plate,PathStrokeType(1));
 }
 
+inline void drawRackWordmark(juce::Graphics& g,juce::Rectangle<int> bounds) {
+    using namespace juce;
+    g.setColour(Colour(0xffead1a7));
+    g.setFont(FontOptions(float(bounds.getHeight())*.77f).withStyle("Bold Italic").withHorizontalScale(.82f));
+    const auto centre=float(bounds.getCentreX()), mid=float(bounds.getCentreY());
+    const auto gap=bounds.getWidth()*.255f;
+    for (float y : {mid-2.f,mid+2.f}) {
+        g.drawLine(float(bounds.getX()),y,centre-gap,y,1.f);
+        g.drawLine(centre+gap,y,float(bounds.getRight()),y,1.f);
+    }
+    g.drawFittedText("HITMAKER",bounds.withSizeKeepingCentre(int(gap*2),bounds.getHeight()),Justification::centred,1);
+}
+
+inline void drawRackTitle(juce::Graphics& g,const juce::String& title,juce::Rectangle<int> bounds,
+                          float size,int lines=1) {
+    using namespace juce;
+    g.setColour(Colour(0xfff3dcb3));
+    g.setFont(FontOptions(size).withStyle("Bold Italic").withHorizontalScale(.80f));
+    g.drawFittedText(title,bounds,Justification::centred,lines);
+}
+
 inline void drawRingsideMasthead(juce::Graphics& g,juce::Rectangle<float> bounds,
                                  const juce::String& module,juce::Colour accent) {
     using namespace juce;

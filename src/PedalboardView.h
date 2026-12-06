@@ -133,9 +133,10 @@ public:
             g.setColour(Colour(0xff221b15));
             g.fillRect(left.withHeight(70).reduced(4));
         }
-        g.setColour(Colour(0xffffe5b9));
-        g.setFont(FontOptions(16.f).withStyle("Bold"));
-        g.drawFittedText("FX GENERATOR",left.withHeight(65).reduced(9),Justification::centred,1);
+        if (compact) {
+            drawRackWordmark(g,left.withHeight(28).reduced(22,0));
+            drawRackTitle(g,"FX GENERATOR",left.withY(left.getY()+29).withHeight(35),29);
+        }
         drawPanel(presetPanel());
         const auto workspace=workspaceBounds();
         drawPanel(compact ? workspace : workspace.withTrimmedBottom(99));
@@ -176,7 +177,7 @@ public:
                             .removeFromTop(int(face.getHeight()*.12f));
             auto type=name.withY(name.getBottom()).withHeight(std::max(12,int(face.getHeight()*.040f)));
 
-            g.setFont(FontOptions(std::clamp(face.getWidth()*0.089f,15.f,31.f)).withStyle("Bold"));
+            g.setFont(FontOptions(std::clamp(face.getWidth()*0.089f,15.f,31.f)).withStyle("Bold Italic").withHorizontalScale(.87f));
             g.setColour(Colour(0x91000000));
             g.drawFittedText(String(pedalNames[i]).toUpperCase(),name.translated(1,2),Justification::centred,1);
             g.setColour(Colour(0xffffeaca));

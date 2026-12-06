@@ -118,8 +118,8 @@ private:
         }
         const String title("GENERATE");
         const float radius=diameter*.32f;
-        const float size=jlimit(10.f,27.f,diameter*.134f);
-        g.setFont(FontOptions(size).withStyle("Bold"));
+        const float size=jlimit(10.f,31.f,diameter*.155f);
+        g.setFont(FontOptions(size).withStyle("Bold").withHorizontalScale(.70f));
         g.setColour(Colour(0xffffe6b5));
         for (int i=0;i<title.length();++i) {
             const float theta=(float(i)-3.5f)*.222f;
