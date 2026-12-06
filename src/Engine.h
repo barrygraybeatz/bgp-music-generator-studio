@@ -18,6 +18,7 @@ constexpr int ticksPerQuarter = 480;
 constexpr int ticksPerStep = ticksPerQuarter / 4;
 constexpr int ticksPerBar = ticksPerStep * stepsPerBar;
 constexpr int ticksPerTriplet = ticksPerQuarter / 3;
+constexpr int hatRootMidiPitch = 48, hatPianoRollNotes = 24;
 enum Role { chords, melody, counter, bass, drums, percussion, synth };
 constexpr unsigned roleBit(int role) { return 1u << role; }
 constexpr unsigned midiRoles = roleBit(chords)|roleBit(melody)|roleBit(counter)|roleBit(bass);
@@ -25,7 +26,7 @@ constexpr unsigned allRoles = (1u << tracks)-1;
 constexpr bool rhythmic(int role) { return role == drums || role == percussion; }
 struct Note {
     int step, length, pitch, velocity, role;
-    int tickOffset=0, gateTicks=0, slideFrom=-1;
+    int tickOffset=0, gateTicks=0, slideFrom=-1, hatMidiPitch=-1;
     int startTick() const { return step*ticksPerStep+tickOffset; }
     int durationTicks() const { return gateTicks>0 ? gateTicks : length*ticksPerStep; }
     int endTick() const { return startTick()+durationTicks(); }
@@ -58,6 +59,7 @@ struct Settings {
     bool effects = false;
     int drumSound=0, bassVoicing=-1;
     std::array<HatSound,3> hatSounds{};
+    int hatKey=0, hatScale=0;
     bool bass808=false;
     int bassSlideMode=0,bassSlideMs=125;
     std::array<int,16> drumOutput{}, chopOutput{};
@@ -170,6 +172,7 @@ double drumNoteDuration(const Settings&,const Note&,const Sample*,double held);
 double renderDrumNote(const Settings&,const Note&,const Sample*,double age,double held,double rate);
 Pattern generateHats(const Settings&,HatVoice,HatRhythm);
 Pattern generateHatPhrase(const Settings&,HatVoice,HatRhythm,bool variation=false);
+void pitchHatPhrase(Pattern&,const Settings&);
 Pattern generateDrumLane(const Settings&,int pitch,HatRhythm);
 Pattern generate(const Settings&);
 bool rearrangeMidi(Pattern&, int bars, unsigned mask=midiRoles);

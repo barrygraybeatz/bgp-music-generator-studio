@@ -72,7 +72,10 @@ int main() {
         if (state()!=before) return 249;
         bgp::Settings settings;
         settings.seed=2026;
-        const auto expected=bgp::generateHatPhrase(settings,bgp::HatVoice::closed,bgp::HatRhythm::trapMix,true);
+        settings.hatKey=7;
+        settings.hatScale=1;
+        auto expected=bgp::generateHatPhrase(settings,bgp::HatVoice::closed,bgp::HatRhythm::trapMix,true);
+        bgp::pitchHatPhrase(expected,settings);
         juce::TemporaryFile output(".mid");
         auto path=std::filesystem::u8path(output.getFile().getFullPathName().toStdString());
         if (!bgp::exportMidi(path,settings,expected)) return 250;
@@ -83,7 +86,7 @@ int main() {
         for (int track=0;track<file.getNumTracks();++track)
             for (auto* event:*file.getTrack(track))
                 if (event->message.isNoteOn()) {
-                    if (index==expected.size() || event->message.getNoteNumber()!=expected[index].pitch
+                    if (index==expected.size() || event->message.getNoteNumber()!=expected[index].hatMidiPitch || event->message.getChannel()!=1
                         || event->message.getVelocity()!=expected[index].velocity
                         || event->message.getTimeStamp()!=expected[index].startTick()) return 252;
                     ++index;

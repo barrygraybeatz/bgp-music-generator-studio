@@ -183,6 +183,24 @@ int main(int argc, char** argv) {
         if (contours.size()!=24 || !triplet || !stutter || !rest) return 243;
     }
     {
+        Settings hats;
+        for (int key=0;key<12;++key)
+            for (int scale=0;scale<int(scales.size());++scale) {
+                hats.hatKey=key;
+                hats.hatScale=scale;
+                auto phrase=generateHatPhrase(hats,HatVoice::open,HatRhythm::trapMix,true);
+                pitchHatPhrase(phrase,hats);
+                std::set<int> pitches;
+                for (const auto& hit:phrase) {
+                    const int degree=hit.hatMidiPitch-hatRootMidiPitch-key;
+                    if (!valid(hats,hit) || hit.pitch!=46 ||
+                        std::find(scales[scale].begin(),scales[scale].end(),degree)==scales[scale].end()) return 254;
+                    pitches.insert(hit.hatMidiPitch);
+                }
+                if (pitches.size()<2) return 255;
+            }
+    }
+    {
         Settings kit;
         kit.drumTriplets=true;
         kit.swing=99;
