@@ -16,6 +16,8 @@ Hybrid, Flex, and Type Beat are available inside Melody Generator.
 
 ![HITMAKER Melody Generator with its Melody, Hybrid, Flex, and Type Beat tabs](images/suite/melody-mode-melody.jpg)
 
+[Hybrid mode](images/suite/melody-mode-hybrid.jpg) · [Flex mode](images/suite/melody-mode-flex.jpg) · [Type Beat mode](images/suite/melody-mode-type-beat.jpg)
+
 ### Chords
 
 ![HITMAKER Chords plugin](images/suite/chords-current.jpg)
