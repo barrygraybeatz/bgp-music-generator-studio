@@ -8,11 +8,18 @@ inline juce::Image loadMasthead() {
                                           HitmakerArtwork::hitmakermasthead_pngSize);
 }
 
-inline void loadGloveArtwork(HitmakerGenerateButton& button) {
-    button.setGlove(juce::ImageCache::getFromMemory(HitmakerArtwork::hitmakerglove_png,
-                                                   HitmakerArtwork::hitmakerglove_pngSize));
-    button.setImpact(juce::ImageCache::getFromMemory(HitmakerArtwork::hitmakergloveimpact_png,
-                                                    HitmakerArtwork::hitmakergloveimpact_pngSize));
+inline void loadGloveArtwork(HitmakerGenerateButton& button,bool graphite=false) {
+    const auto artwork=[graphite](const void* data,int size) {
+        auto image=juce::ImageCache::getFromMemory(data,size);
+        if (graphite && image.isValid()) {
+            image=image.createCopy();
+            image.desaturate();
+        }
+        return image;
+    };
+    button.setGlove(artwork(HitmakerArtwork::hitmakerglove_png,HitmakerArtwork::hitmakerglove_pngSize));
+    button.setImpact(artwork(HitmakerArtwork::hitmakergloveimpact_png,HitmakerArtwork::hitmakergloveimpact_pngSize));
+    if (graphite) button.setFrameGlow(juce::Colour(0x505d6068));
 }
 
 inline void drawHitmakerMasthead(juce::Graphics& g,juce::Rectangle<float> bounds,const juce::Image& masthead,

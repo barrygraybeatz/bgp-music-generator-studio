@@ -24,6 +24,7 @@ public:
     }
 
     void setImpact(juce::Image image) { impactAtlas=std::move(image); }
+    void setFrameGlow(juce::Colour colour) { frameGlow=colour; }
 
     void hit() {
         started = juce::Time::getMillisecondCounterHiRes();
@@ -36,7 +37,7 @@ public:
         const auto area = getLocalBounds().toFloat();
         const auto frame = area.reduced(3);
         const float radius = frame.getHeight()*0.38f;
-        g.setColour(Colour(0x60c31d08));
+        g.setColour(frameGlow);
         g.drawRoundedRectangle(frame.expanded(0.5f),radius,4);
         g.setColour(Colours::black);
         g.fillRoundedRectangle(frame,radius);
@@ -89,6 +90,7 @@ public:
 private:
     static constexpr int columns=6,rows=5,frames=columns*rows;
     static constexpr double impactTime=112.0,duration=780.0;
+    juce::Colour frameGlow{0x60c31d08};
     double started = -1;
     juce::Image rightFacingGlove,leftFacingGlove,impactAtlas;
 

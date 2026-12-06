@@ -1471,7 +1471,7 @@ public:
         const float step = float(area.getWidth()) / (barsForEdit() * 16);
         const float row = float(area.getHeight()) / pitches;
         if (area.isEmpty()) return;
-        const std::array<Colour,bgp::tracks> palette{Colour(0xffff210b),Colour(0xffffdc19),Colour(0xfff3cb86),
+        const std::array<Colour,bgp::tracks> palette{Colour(studio.workspace<0 ? 0xffb3bdd1 : 0xffff210b),Colour(0xffffdc19),Colour(0xfff3cb86),
             Colour(0xff6da8ff),Colour(0xff8fb0dd),Colour(0xffdc7cdd),Colour(0xff42dfd7)};
         const char* names[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
         g.setFont(FontOptions(float(std::max(8,area.getY()-5))));
@@ -1717,7 +1717,11 @@ public:
         g.drawText("REGEN",Rectangle<int>(getWidth()-side,0,side,header),Justification::centred);
         for (size_t lane=0;lane<laneCount();++lane) {
             const auto y=yFor(lane);
-            g.setColour(Colour(pitchAt(lane)==selectedPitch ? 0xff3a2930 : lane%2==0 ? 0xff241a21 : 0xff19141c));
+            const bool selected=pitchAt(lane)==selectedPitch;
+            const bool even=lane%2==0;
+            const auto laneColour=studio.workspace<0 ? (selected ? 0xff303136 : even ? 0xff1c1d20 : 0xff141518)
+                                                    : (selected ? 0xff3a2930 : even ? 0xff241a21 : 0xff19141c);
+            g.setColour(Colour(laneColour));
             g.fillRect(0.f,y,float(getWidth()),rowHeight-1);
             g.setColour(Colour(0xfff1d9a5));
             g.drawFittedText(laneLabel(lane),Rectangle<float>(4,y,view.getX()-6,rowHeight).getSmallestIntegerContainer(),
@@ -1727,7 +1731,7 @@ public:
             const float x=xFor(tick);
             const bool barLine=tick%bgp::ticksPerBar==0;
             const bool beatLine=tick%bgp::ticksPerQuarter==0;
-            g.setColour(Colour(barLine ? 0xff96713c : beatLine ? 0xff614c40 : 0xff382d38));
+            g.setColour(Colour(barLine ? 0xff96713c : beatLine ? 0xff614c40 : studio.workspace<0 ? 0xff292b30 : 0xff382d38));
             g.drawVerticalLine(roundToInt(x),view.getY(),view.getBottom());
             if (barLine && tick<start+span) {
                 g.setColour(Colour(0xfff4ce79));
@@ -1816,7 +1820,7 @@ public:
         const bool recorded=studio.recordedSources[index] && !settings.synthPatch.enabled &&
                             !settings.promptPatch.active() && settings.synthVariation==0;
         auto area=getLocalBounds().toFloat().reduced(1);
-        g.setColour(Colour(0xff171313));
+        g.setColour(Colour(studio.workspace<0 ? 0xff141416 : 0xff171313));
         g.fillRoundedRectangle(area,4);
         g.setColour(Colour(0xffe6bc67));
         g.setFont(FontOptions(11.0f));
@@ -1852,6 +1856,7 @@ class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, 
 public:
     explicit Editor(Studio& p) : AudioProcessorEditor(p), studio(p), roll(p), drumGrid(p), chops(p.library) {
         switch (studio.workspace) {
+            case -1: look.setAccent(Colour(0xff5b5e65)); break;
             case 1: look.setAccent(Colour(0xff9874dc)); break;
             case 2: look.setAccent(Colour(0xff26a5e8)); break;
             case Studio::melodyWorkspace: look.setAccent(Colour(0xff79adff)); break;
@@ -1930,7 +1935,7 @@ public:
         };
         chops.trigger = [this](int pad) { studio.chopTrigger.store(pad); };
         masthead=bgp::loadMasthead();
-        bgp::loadGloveArtwork(generate);
+        bgp::loadGloveArtwork(generate,studio.workspace<0);
         genreBrowser.setModel(this);
         genreBrowser.setName("Genre browser");
         addAndMakeVisible(genreBrowser);
@@ -3204,7 +3209,7 @@ private:
     void paintListBoxItem(int row,Graphics& g,int width,int height,bool selected) override {
         if (!isPositiveAndBelow(row,getNumRows())) return;
         if (selected) {
-            g.setColour(Colour(0xff790c09));
+            g.setColour(Colour(studio.workspace<0 ? 0xff3a3b40 : 0xff790c09));
             g.fillRoundedRectangle(Rectangle<float>(1,1,float(width-2),float(height-2)),4);
         }
         g.setColour(Colour(0xffe6bc67));

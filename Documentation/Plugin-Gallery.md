@@ -56,4 +56,6 @@ The black FX Generator carries the HITMAKER masthead and boxing-glove Generate b
 
 ### Studio app
 
+The Studio workspace uses black and graphite panels, charcoal boxing gloves, and the gold HITMAKER masthead.
+
 ![HITMAKER Music Generator Suite Studio](images/suite/studio.jpg)
