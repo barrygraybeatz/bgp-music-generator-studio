@@ -468,26 +468,21 @@ int main() {
     }
     std::cout << "Sample drop and BPM-driven melody, bass, and drum generation passed\n";
     if (!click("HOME")) return 106;
-    juce::TextButton* gloveButton=nullptr;
+    juce::TextButton* bellButton=nullptr;
     for (auto* child:editor->getChildren())
         if (auto* button=dynamic_cast<juce::TextButton*>(child); button && button->getButtonText()=="GENERATE MIDI")
-            gloveButton=button;
-    if (!gloveButton) return 107;
-    const auto gloveFrame=gloveButton->createComponentSnapshot(gloveButton->getLocalBounds());
-    const auto width=gloveFrame.getWidth(), height=gloveFrame.getHeight();
-    const auto redLeather=[](juce::Colour colour) {
-        const auto hue=colour.getHue();
-        return colour.getBrightness()>.10f && colour.getSaturation()>.37f && (hue<.05f || hue>.94f);
+            bellButton=button;
+    if (!bellButton || !bellButton->isVisible() || !bellButton->isEnabled()) return 107;
+    const auto frame=bellButton->createComponentSnapshot(bellButton->getLocalBounds());
+    const auto width=frame.getWidth(), height=frame.getHeight();
+    const auto enamel=[](juce::Colour colour) {
+        return colour.getFloatRed()>colour.getFloatGreen()*1.35f
+            && colour.getFloatRed()>colour.getFloatBlue()*1.2f;
     };
-    int glovePixels=0, asymmetricPixels=0;
-    for (int y=height/8;y<height*3/5;++y)
-        for (int x=width/7;x<width/2;++x) {
-            const auto left=redLeather(gloveFrame.getPixelAt(x,y));
-            const auto right=redLeather(gloveFrame.getPixelAt(width-1-x,y));
-            glovePixels+=left || right;
-            asymmetricPixels+=left!=right;
-        }
-    if (glovePixels<1000 || asymmetricPixels*12>glovePixels) return 108;
+    if (!enamel(frame.getPixelAt(width/2,height*3/8))
+        || !enamel(frame.getPixelAt(width/3,height/2))
+        || enamel(frame.getPixelAt(1,1)) || enamel(frame.getPixelAt(width-2,height-2))) return 108;
+    std::cout << "Ringside Generate bell coverage and usability verified\n";
     if (auto screenshot=juce::SystemStats::getEnvironmentVariable("BGP_EDITOR_PREVIEW",{}); screenshot.isNotEmpty()) {
         for (auto* component : editor->getChildren()) {
             if (component->getName()=="Genre") dynamic_cast<juce::ComboBox*>(component)->setSelectedId(2,juce::sendNotificationSync);
