@@ -1,6 +1,6 @@
 # HITMAKER Plugin Gallery
 
-These screenshots come from the working Ringside editors on Linux. Click any screenshot to open it at its original 1,600-pixel width.
+These screenshots come from the working Ringside editors on Linux. The images show each plugin in Rack View. Select Full Controls to open the expanded editor. Click any screenshot to open it at its original 1,600-pixel width.
 
 ![All nine HITMAKER plugins, Studio, and Hi Hat Maker](images/suite/suite-overview-9.jpg)
 
@@ -28,11 +28,13 @@ Hybrid, Flex, and Type Beat are available inside Melody Generator.
 
 ### Bassline 808
 
+Switch between Bassline and 808 above the piano roll. Adjust Tune, Decay, Drive and Level with the four knobs.
+
 ![HITMAKER Bassline 808 plugin](images/suite/bass.jpg)
 
 ### Drum Generator / Drum Machine
 
-Open **Hi Hat Maker** for a pitched piano roll with selectable sounds, custom one-shots, and MIDI and WAV drag-and-drop.
+Drum Machine puts its 16 pads beside a one-bar step grid. Open **Hi Hat Maker** for a pitched piano roll with custom one-shots, triplet markers, and MIDI and WAV drag-and-drop.
 
 ![HITMAKER Drum Machine plugin](images/suite/drums.jpg)
 
@@ -42,7 +44,7 @@ Open **Hi Hat Maker** for a pitched piano roll with selectable sounds, custom on
 
 ### Sampler
 
-The dedicated Sampler uses the full width for its waveform, slice pads, and chop controls.
+Sampler shows the waveform above a row of playable slices. A fresh instance starts with eight pads.
 
 ![HITMAKER Sampler plugin](images/suite/sampler.jpg)
 
