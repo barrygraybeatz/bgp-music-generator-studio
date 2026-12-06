@@ -8,6 +8,8 @@ All nine plugins use black panels with their own accent colors on the plugin nam
 
 ![HITMAKER MIDI Generator plugin](images/suite/midi.jpg)
 
+![MIDI Generator with an analyzed F-sharp minor sample and chord and arpeggio suggestions](images/suite/midi-sample-suggestions.jpg)
+
 ### Melody Generator
 
 Hybrid, Flex, and Type Beat are available inside Melody Generator.
