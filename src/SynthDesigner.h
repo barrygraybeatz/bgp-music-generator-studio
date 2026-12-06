@@ -55,6 +55,18 @@ public:
         sync(patch);
     }
 
+    void useRackPages() {
+        paged=true;
+        constexpr std::array<const char*,4> names{"Oscillators","Filter","Envelope","LFO"};
+        for (size_t i=0;i<pageButtons.size();++i) {
+            auto& button=pageButtons[i];
+            button.setButtonText(names[i]);
+            button.onClick=[this,i] { page=int(i); resized(); repaint(); };
+            addAndMakeVisible(button);
+        }
+        resized();
+    }
+
     void sync(const SynthPatch& settings) {
         using namespace juce;
         patch = settings;
@@ -64,13 +76,68 @@ public:
             lfoMenus[i].setSelectedId(patch.values[SynthPatch::targetControls[i]]+1,dontSendNotification);
         }
         for (size_t i=0;i<knobs.size();++i)
-            if (knobs[i].isVisible()) knobs[i].setValue(patch.values[i],dontSendNotification);
+            if (knobs[i].getName().isNotEmpty()) knobs[i].setValue(patch.values[i],dontSendNotification);
         repaint();
     }
 
     void resized() override {
         auto body = getLocalBounds().reduced(10);
         enable.setBounds(body.removeFromTop(26));
+        if (paged) {
+            auto tabs=body.removeFromTop(32);
+            for (size_t i=0;i<pageButtons.size();++i) {
+                auto& button=pageButtons[i];
+                button.setBounds(tabs.removeFromLeft(132).reduced(2));
+                button.setToggleState(int(i)==page,juce::dontSendNotification);
+            }
+            body.removeFromTop(4);
+            panels.fill({});
+            graphs.fill({});
+            lfoHeaders.fill({});
+            for (auto* list : {&waveMenus,&lfoMenus})
+                for (auto& menu : *list) menu.setVisible(false);
+            for (size_t i=0;i<knobs.size();++i) {
+                knobs[i].setVisible(false);
+                labels[i].setVisible(false);
+            }
+            const auto reserve=std::min(232,body.getWidth()/4);
+            const auto filter=body.removeFromRight(reserve).reduced(5,2);
+            filterPanel=filter;
+            auto filterControl=filter.reduced(14).withTrimmedTop(23);
+            if (page==1) {
+                filterPanel=filterPanel.getUnion(body.reduced(4));
+                filterControl=filterPanel.reduced(14).withTrimmedTop(23);
+            }
+            placeKnobs(filterControl.withSizeKeepingCentre(std::min(220,filterControl.getWidth()),filterControl.getHeight()),
+                       {SynthPatch::cutoff});
+            if (page==1) return;
+            const auto panelIndex=page==0 ? 0 : page==2 ? 1 : 2;
+            panels[size_t(panelIndex)]=body.reduced(4);
+            auto interior=panels[size_t(panelIndex)].reduced(8).withTrimmedTop(23);
+            if (page==0) {
+                auto menus=interior.removeFromTop(26);
+                auto traces=interior.removeFromTop(interior.getHeight()/2);
+                for (int i=0;i<3;++i) {
+                    waveMenus[i].setVisible(true);
+                    waveMenus[i].setBounds(menus.removeFromLeft(menus.getWidth()/(3-i)).reduced(3,0));
+                    graphs[i]=traces.removeFromLeft(traces.getWidth()/(3-i)).reduced(4,5);
+                }
+                placeKnobs(interior,{SynthPatch::blend,SynthPatch::detune,SynthPatch::levelC,SynthPatch::detuneC});
+            } else if (page==2) {
+                graphs[3]=interior.removeFromTop(interior.getHeight()/2).reduced(3,5);
+                placeKnobs(interior,{SynthPatch::attack,SynthPatch::decay,SynthPatch::sustain,SynthPatch::release});
+            } else {
+                for (int i=0;i<3;++i) {
+                    auto column=interior.removeFromLeft(interior.getWidth()/(3-i)).reduced(5,0);
+                    lfoHeaders[i]=column.removeFromTop(17);
+                    lfoMenus[i].setVisible(true);
+                    lfoMenus[i].setBounds(column.removeFromTop(24));
+                    graphs[i+4]=column.removeFromTop(column.getHeight()/2).reduced(0,5);
+                    placeKnobs(column,{SynthPatch::rateControls[i],SynthPatch::depthControls[i]});
+                }
+            }
+            return;
+        }
         const int osc = body.getWidth() * 41 / 100;
         const int env = body.getWidth() * 22 / 100;
         panels[0] = body.removeFromLeft(osc).reduced(4);
@@ -102,7 +169,14 @@ public:
         using namespace juce;
         g.fillAll(StudioLook::surfaceFor(*this,Colour(0xff101012),.13f));
         const char* titles[]{"OSCILLATORS A / B / C","AMPLITUDE ENVELOPE","MODULATION"};
+        if (paged && !filterPanel.isEmpty()) {
+            StudioLook::strokeGold(g,filterPanel.toFloat(),5,1);
+            g.setColour(Colour(0xffffd691));
+            g.setFont(FontOptions(15.f).withStyle("Bold"));
+            g.drawFittedText("FILTER",filterPanel.withHeight(23).reduced(8,0),Justification::centredLeft,1);
+        }
         for (size_t i=0; i<panels.size(); ++i) {
+            if (panels[i].isEmpty()) continue;
             StudioLook::strokeGold(g,panels[i].toFloat(),5,1);
             g.setColour(Colour(0xffffd691));
             g.setFont(FontOptions(15.f).withStyle("Bold"));
@@ -112,6 +186,7 @@ public:
             g.drawFittedText("LFO "+String(int(i)+1),lfoHeaders[i],Justification::centred,1);
         for (size_t i=0; i<graphs.size(); ++i) {
             const auto bounds = graphs[i].toFloat();
+            if (bounds.isEmpty()) continue;
             g.setColour(Colour(0xff060506));
             g.fillRoundedRectangle(bounds,4);
             g.setColour(Colour(0xff30251e));
@@ -144,6 +219,10 @@ public:
 
 private:
     SynthPatch patch;
+    bool paged=false;
+    int page=0;
+    juce::Rectangle<int> filterPanel;
+    std::array<juce::TextButton,4> pageButtons;
     juce::ToggleButton enable{"Use custom patch for playing and generation"};
     std::array<juce::ComboBox,3> waveMenus, lfoMenus;
     std::array<juce::Slider,SynthPatch::size> knobs;
@@ -170,6 +249,8 @@ private:
         const auto width = row.getWidth()/int(ids.size());
         for (const auto index : ids) {
             auto cell = row.removeFromLeft(width);
+            labels[index].setVisible(true);
+            knobs[index].setVisible(true);
             labels[index].setBounds(cell.removeFromTop(17));
             knobs[index].setTextBoxStyle(juce::Slider::TextBoxBelow,false,std::min(64,cell.getWidth()),18);
             knobs[index].setBounds(cell);

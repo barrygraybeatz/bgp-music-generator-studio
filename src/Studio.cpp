@@ -2195,6 +2195,7 @@ public:
             studio.settings.synthRack=rack;
             studio.publish(false);
         };
+        if (studio.workspace==17) synthDesigner.useRackPages();
         synthDesigner.onEdit = [this](const bgp::SynthPatch& patch) {
             studio.settings.synthPatch = patch;
             if (patch.enabled) studio.settings.promptPatch={};
@@ -2205,7 +2206,12 @@ public:
             if (activeTab == 19) generate.setEnabled(chops.hasSample());
         };
         chops.trigger = [this](int pad) { studio.chopTrigger.store(pad); };
-        generate.setAccent(look.accent);
+        generate.setAccent(studio.workspace==17 ? Colour(0xffbb1825) : look.accent);
+        addChildComponent(arrangementMode);
+        arrangementMode.setClickingTogglesState(true);
+        arrangementMode.setToggleState(true,dontSendNotification);
+        arrangementMode.setTooltip("Switch between the track arrangement with mixer and the editable piano roll.");
+        arrangementMode.onClick=[this] { setWorkspace(workspace); };
         genreBrowser.setModel(this);
         genreBrowser.setName("Genre browser");
         addAndMakeVisible(genreBrowser);
@@ -3196,6 +3202,46 @@ public:
             }
         loadReference(File(files[0]));
     }
+    bool showsStudioArrangement() const {
+        return studio.workspace<0 && activeTab==0 && arrangementMode.getToggleState();
+    }
+
+    void paintStudioArrangement(Graphics& g) const {
+        const Rectangle<float> face(242,508,1336,185);
+        const auto trackWidth=123.f;
+        const auto time=face.withTrimmedLeft(trackWidth).withTrimmedTop(22);
+        const float row=time.getHeight()/bgp::tracks;
+        const auto barCount=std::max(1,studio.settings.bars);
+        const float tickWidth=time.getWidth()/(barCount*bgp::ticksPerBar);
+        g.setColour(Colour(0xff10100f));
+        g.fillRect(face);
+        constexpr std::array<const char*,bgp::tracks> titles{
+            "CHORDS","MELODY","COUNTER","BASS","DRUMS","PERCUSSION","SYNTH"};
+        constexpr std::array<uint32_t,bgp::tracks> tones{
+            0xffa94043,0xffeba951,0xffd5a877,0xffcb784d,0xffd4aa57,0xff81a9a7,0xffb59ac3};
+        for (int lane=0;lane<bgp::tracks;++lane) {
+            g.setColour(Colour(lane%2 ? 0xff171614 : 0xff1c1915));
+            g.fillRect(face.getX(),time.getY()+lane*row,face.getWidth(),row-1);
+            caption(g,titles[size_t(lane)],{250,roundToInt(time.getY()+lane*row),105,roundToInt(row)},11,Justification::centredLeft);
+        }
+        for (int i=0;i<barCount;++i) {
+            const auto x=time.getX()+time.getWidth()*i/barCount;
+            g.setColour(Colour(0xff524435));
+            g.drawVerticalLine(roundToInt(x),face.getY(),face.getBottom());
+            if (barCount<=16 || i%2==0)
+                caption(g,String(i+1),{roundToInt(x)+4,roundToInt(face.getY()),30,21},12,Justification::centredLeft);
+        }
+        Graphics::ScopedSaveState clipped(g);
+        g.reduceClipRegion(time.toNearestInt());
+        for (const auto& note : studio.pattern) {
+            if (note.role<0 || note.role>=bgp::tracks) continue;
+            const auto y=time.getY()+note.role*row+4.f+(1.f-float(note.pitch%12)/11.f)*(row-12.f);
+            g.setColour(Colour(tones[size_t(note.role)]).withAlpha(.40f+note.velocity/220.f));
+            g.fillRoundedRectangle(time.getX()+note.startTick()*tickWidth,y,
+                                   std::max(2.f,note.durationTicks()*tickWidth-1),4.f,1.f);
+        }
+    }
+
     bool showsReferenceWaveform() const {
         return studio.workspace==2 && workspace==0 && roll.isVisible();
     }
@@ -3265,9 +3311,10 @@ public:
             caption(g,"4 / 4",{1252,94,66,23},15);
         }
         panel(g,{workspaceX,302,workspaceWidth,157});
-        if (usesRingsideControls() && studio.workspace!=2)
+        if (usesRingsideControls() && studio.workspace!=2 && !showsStudioArrangement())
             bgp::drawRingsidePlate(g,{245,306,222,149});
-        if (studio.workspace==2) bgp::drawRingsidePlate(g,{20,222,190,230});
+        if (studio.workspace==2 || showsStudioArrangement() || isSynthWorkspace() && studio.workspace==17)
+            bgp::drawRingsidePlate(g,{20,222,190,230});
         if (hats) bgp::drawRingsidePlate(g,{37,306,220,149});
         panel(g,{workspaceX,465,workspaceWidth,427});
         if (showsReferenceWaveform()) drawReferenceWaveform(g);
@@ -3280,7 +3327,7 @@ public:
         }
         if (!dedicatedSampler && !hats)
             caption(g,isSynthWorkspace() ? "SYNTH PRESETS" : "GENRE BROWSER",
-                {23,studio.workspace==2 ? 454 : dedicatedDrums ? 307 : 217,188,30},20);
+                {23,studio.workspace==2 || showsStudioArrangement() || studio.workspace==17 ? 454 : dedicatedDrums ? 307 : 217,188,30},20);
         if (!dedicatedDrums)
             caption(g,studio.workspace<0 ? String("WORKSPACES") : studio.productName.fromFirstOccurrenceOf(" ",false,false).toUpperCase(),{dedicatedSampler ? 24 : 244,216,365,20},15,Justification::centredLeft);
         if (dedicatedDrums && bars.isVisible())
@@ -3290,12 +3337,15 @@ public:
             caption(g,"CHORD TYPE",{579,466,126,36},15,Justification::centredLeft);
         }
         if (!dedicatedSampler && !isSynthWorkspace() && !hats) caption(g,"SOUNDS",{23,678,188,29},17);
+        if (showsStudioArrangement()) {
+            paintStudioArrangement(g);
+        }
         if (isSynthWorkspace() && !studio.isDemo()) {
             panel(g,{242,309,330,144});
             caption(g,"ONE-KEY CHORDS",{255,317,300,24},18,Justification::centredLeft);
             caption(g,"Choose a scale, then play one key",{255,421,300,20},13,Justification::centredLeft);
         } else if (usesGenerationOptions(activeTab) && !hats)
-            caption(g,"PARAMETERS",{usesRingsideControls() && studio.workspace!=2 ? 485 : 244,304,350,19},15,Justification::centredLeft);
+            caption(g,"PARAMETERS",{usesRingsideControls() && studio.workspace!=2 && !showsStudioArrangement() ? 485 : 244,304,350,19},15,Justification::centredLeft);
         if (activeTab==5) {
             caption(g,"PRIMARY",{250,550,120,38},16);
             caption(g,"SECONDARY",{630,550,119,38},16);
@@ -3338,7 +3388,7 @@ public:
                 caption(g,"Scale-degree triads",{245,738,1310,35},21);
                 caption(g,triads.joinIntoString("    |    "),{260,776,1290,58},20);
             }
-        } else if (workspace == 0) {
+        } else if (workspace == 0 && !showsStudioArrangement()) {
             caption(g,activeTab==allTogetherTab ? "ALL TOGETHER" : activeTab==7 ? "ARRANGEMENT" : "PIANO ROLL",{242,503,161,34},17);
         } else if (workspace == 3) {
             caption(g,"MIX CONSOLE",{246,503,245,35},22,Justification::centredLeft);
@@ -3369,7 +3419,7 @@ public:
             caption(g,"Velocity",{440,325,102,19},14);
         } else if (usesGenerationOptions(activeTab))
             for (int i=0;i<int(parameters.size());++i) {
-                const int x=(usesRingsideControls() && studio.workspace!=2 ? 480 : 240)+i%5*70, y=325+i/5*65;
+                const int x=(usesRingsideControls() && studio.workspace!=2 && !showsStudioArrangement() ? 480 : 240)+i%5*70, y=325+i/5*65;
                 caption(g,parameterNames[size_t(i)],{x,y,69,19},12);
             }
         String footer;
@@ -3463,10 +3513,11 @@ public:
         put(arpRhythm,888,470,140,28);
         genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*0.024f)));
         const bool synthBrowser=isSynthWorkspace();
-        const int genreTop=synthBrowser ? 324 : studio.workspace==2 ? 485 : isDedicatedDrumEditor() ? 339 : 248;
-        put(genreBrowser,22,genreTop,191,synthBrowser ? (studio.workspace==17 ? 518 : 442) : 666-genreTop);
-        put(synthCategory,22,286,191,29);
-        if (studio.workspace==17) put(presetWaveform,242,147,1336,58);
+        const int genreTop=studio.workspace==17 || studio.workspace==2 || showsStudioArrangement()
+            ? 485 : synthBrowser ? 324 : isDedicatedDrumEditor() ? 339 : 248;
+        put(genreBrowser,22,genreTop,191,synthBrowser ? (studio.workspace==17 ? 356 : 442) : 666-genreTop);
+        put(synthCategory,22,studio.workspace==17 ? 178 : 286,191,29);
+        if (studio.workspace==17) put(presetWaveform,578,309,427,143);
         else put(presetWaveform,22,772,191,64);
         put(chordScaleMenu,255,348,145,29);
         put(chordPlayMenu,410,348,148,29);
@@ -3478,21 +3529,25 @@ public:
         put(editRiff,22,910,89,25);
         put(importRiff,115,910,98,25);
         put(riffTakeMenu,22,940,191,24);
-        put(search,22,synthBrowser ? 248 : 707,191,30); put(browserLibrary,22,743,191,28);
+        put(search,22,studio.workspace==17 ? 147 : synthBrowser ? 248 : 707,191,30); put(browserLibrary,22,743,191,28);
         updatePresets();
         for (int i=0;i<int(parameters.size());++i)
-            put(parameters[size_t(i)],(usesRingsideControls() && studio.workspace!=2 ? 480 : 240)+i%5*70,343+i/5*65,69,48);
+            put(parameters[size_t(i)],(usesRingsideControls() && studio.workspace!=2 && !showsStudioArrangement() ? 480 : 240)+i%5*70,343+i/5*65,69,48);
         if (isHiHatMaker()) {
             put(parameters[2],320,347,102,64);
             put(parameters[5],440,347,102,64);
         }
         if (isHiHatMaker()) put(generate,76,307,145,147);
-        else if (studio.workspace==2) put(generate,30,237,173,188);
+        else if (studio.workspace==2 || showsStudioArrangement() || studio.workspace==17) put(generate,30,237,173,188);
         else if (usesRingsideControls()) put(generate,283,307,145,147);
         else put(generate,595,307,410,147);
         put(undo,1018,315,77,54); put(redo,1104,315,77,54);
         put(regenerate,1190,315,177,54); put(variation,1376,315,195,54);
-        put(play,1018,384,83,41); put(stop,1110,384,83,41); put(loop,1202,384,81,41);
+        if (showsStudioArrangement() || studio.workspace==17) {
+            put(play,25,422,54,28); put(stop,85,422,54,28); put(loop,145,422,62,28);
+        } else {
+            put(play,1018,384,83,41); put(stop,1110,384,83,41); put(loop,1202,384,81,41);
+        }
         put(midi,1292,384,139,41); put(wave,1440,384,131,41);
         put(playAll,595,327,410,102);
         put(polyRandomLabel,572,470,126,28);
@@ -3540,6 +3595,7 @@ public:
         put(drumEffectDrive,792,650,150,134); put(drumEffectTone,972,650,150,134);
         for (size_t i=0;i<beatSections.size();++i)
             put(beatSections[i],414+int(i)*255,506,243,32);
+        put(arrangementMode,1248,468,139,33);
         put(draw,411,506,107,32); put(select,528,506,107,32); put(erase,645,506,107,32);
         put(quantize,762,506,128,32); put(snap,900,506,110,32); put(grid,1382,506,194,32);
         const bool hasOptions=activeTab==4 || activeTab==5;
@@ -3578,7 +3634,7 @@ public:
         }
         put(installPrompt,1343,906,229,36);
         if (!isHiHatMaker() && (workspace==1 || workspace==2)) layoutLibrary(scaled({240,506,1338,377}));
-        if (workspace==3) layoutMixer();
+        if (workspace==3 || showsStudioArrangement()) layoutMixer();
     }
 
     void setupMixerInserts(bgp::MixerStrip& strip,int channel) {
@@ -3609,7 +3665,10 @@ public:
     }
 
     void layoutMixer() {
-        auto area=scaled({240,545,1113,329});
+        const bool compact=showsStudioArrangement();
+        auto area=compact ? scaled({240,700,1338,180}) : scaled({240,545,1113,329});
+        masterStrip.setCompact(compact);
+        groupStrip.setCompact(compact);
         masterStrip.setBounds(area.removeFromRight(scaled({0,0,104,1}).getWidth()).reduced(2,0));
         groupStrip.setBounds(area.removeFromRight(scaled({0,0,89,1}).getWidth()).reduced(2,0));
         mixerViewport.setBounds(area);
@@ -3617,13 +3676,17 @@ public:
         for (int effect=0;effect<bgp::SynthRackSettings::size;++effect)
             mixerEffects[effect].setBounds(scaled({1371,577+effect*34,192,29}));
         addMixerChannel.setEnabled(studio.settings.mixerPadChannels<Studio::padOutputs);
-        const int count=bgp::tracks+studio.settings.mixerPadChannels;
-        const int stripWidth=std::max(48,area.getWidth()/16);
+        const int count=bgp::tracks+(compact ? 0 : studio.settings.mixerPadChannels);
+        const int stripWidth=compact ? area.getWidth()/bgp::tracks : std::max(48,area.getWidth()/16);
+        if (compact) mixerViewport.setViewPosition(0,0);
         const int contentWidth=count*stripWidth;
         mixerBank.setSize(contentWidth,std::max(40,area.getHeight()-(contentWidth>area.getWidth() ? mixerViewport.getScrollBarThickness() : 0)));
         for (int i=0;i<Studio::mixerTracks;++i) {
             mixer[i].setVisible(i<count);
-            if (i<count) mixer[i].setBounds(i*stripWidth,0,stripWidth,mixerBank.getHeight());
+            if (i<count) {
+                mixer[i].setCompact(compact);
+                mixer[i].setBounds(i*stripWidth,0,stripWidth,mixerBank.getHeight());
+            }
         }
     }
 
@@ -4993,7 +5056,13 @@ private:
         for (auto* component : std::initializer_list<Component*>{&roll,&draw,&select,&erase,&quantize,&snap,&grid})
             component->setVisible((page==0 && activeTab!=allTogetherTab) || (page==5 && synthRollToggle.getToggleState()));
 
-        roll.setVisible(page==0 || (page==5 && synthRollToggle.getToggleState()));
+        const bool arrangement=showsStudioArrangement();
+        arrangementMode.setVisible(studio.workspace<0 && activeTab==0);
+        arrangementMode.setButtonText(arrangement ? "Piano Roll" : "Arrangement");
+        roll.setVisible((page==0 && !arrangement) || (page==5 && synthRollToggle.getToggleState()));
+        for (auto* control : std::initializer_list<Component*>{&draw,&select,&erase,&quantize})
+            control->setVisible(!arrangement && ((page==0 && activeTab!=allTogetherTab) ||
+                                                 (page==5 && synthRollToggle.getToggleState())));
         synthDesigner.setVisible(page==5 && !synthRollToggle.getToggleState() && !synthFxToggle.getToggleState());
         portamento.setVisible(synthDesigner.isVisible());
         polyRandom.setVisible(synthDesigner.isVisible());
@@ -5013,8 +5082,9 @@ private:
         promptResult.setVisible(page==8);
         synthKeyboard.setVisible(page==8 || synthDesigner.isVisible() || synthRackView.isVisible());
         if (!synthKeyboard.isVisible()) synthKeys.allNotesOff(0);
-        for (auto* component : std::initializer_list<Component*>{&mixerViewport,&masterStrip,&groupStrip,&addMixerChannel})
-            component->setVisible(page==3);
+        for (auto* component : std::initializer_list<Component*>{&mixerViewport,&masterStrip,&groupStrip})
+            component->setVisible(page==3 || arrangement);
+        addMixerChannel.setVisible(page==3);
         for (auto& tile : mixerEffects) tile.setVisible(page==3);
         for (auto* component : std::initializer_list<Component*>{&libraryTitle,&libraryStatus,&samplePad,&preview})
             component->setVisible(page == 1 || page == 2);
@@ -5543,6 +5613,7 @@ private:
             repaint();
         } else libraryStatus.setText(error,dontSendNotification);
     }
+    TextButton arrangementMode{"Piano Roll"};
     Component mixerBank;
     Viewport mixerViewport;
     std::array<bgp::MixerStrip,Studio::mixerTracks> mixer;
@@ -5708,7 +5779,7 @@ private:
         groupStrip.mute.setToggleState(settings.groupMute,dontSendNotification);
         groupStrip.showInserts(settings.channelFx[bgp::groupChannel]);
         masterStrip.showInserts(settings.channelFx[bgp::masterChannel]);
-        if (workspace==3) layoutMixer();
+        if (workspace==3 || showsStudioArrangement()) layoutMixer();
     }
     bgp::Pattern exportedPattern() const {
         bgp::Pattern selected;

@@ -16,6 +16,22 @@ juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name);
 int main() {
     juce::ScopedJuceInitialiser_GUI init;
     {
+        std::unique_ptr<juce::AudioProcessor> studio(createHitmakerStudio(-1,"HITMAKER Music Generator Suite"));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(studio->createEditor());
+        juce::Component* roll=nullptr;
+        juce::TextButton* mode=nullptr;
+        for (auto* child:editor->getChildren()) {
+            if (child->getName()=="MIDI Piano Roll") roll=child;
+            if (auto* button=dynamic_cast<juce::TextButton*>(child); button && button->getButtonText()=="Piano Roll")
+                mode=button;
+        }
+        if (!roll || roll->isVisible() || !mode || !mode->isVisible()) return 251;
+        mode->setToggleState(false,juce::dontSendNotification);
+        mode->onClick();
+        if (!roll->isVisible() || mode->getButtonText()!="Arrangement") return 252;
+    }
+
+    {
         std::unique_ptr<juce::AudioProcessor> arp(createHitmakerStudio(11,"HITMAKER Arp Generator"));
         std::unique_ptr<juce::AudioProcessorEditor> editor(arp->createEditor());
         juce::Component* roll=nullptr;

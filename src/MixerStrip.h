@@ -83,10 +83,22 @@ public:
         else stopTimer();
     }
     void parentHierarchyChanged() override { visibilityChanged(); }
+    void setCompact(bool compact) {
+        if (compact==compactMode) return;
+        if (compact) {
+            hasPan=pan.isVisible();
+            hasRoute=route.isVisible();
+        }
+        compactMode=compact;
+        pan.setVisible(!compact && hasPan);
+        route.setVisible(!compact && hasRoute);
+        for (auto& insert : inserts) insert.setVisible(!compact);
+        resized();
+    }
     void resized() override {
         auto area=getLocalBounds().reduced(4,5);
         name.setBounds(area.removeFromTop(23));
-        for (auto& insert : inserts) insert.setBounds(area.removeFromTop(21).reduced(1,1));
+        if (!compactMode) for (auto& insert : inserts) insert.setBounds(area.removeFromTop(21).reduced(1,1));
         if (pan.isVisible()) pan.setBounds(area.removeFromTop(63).reduced(3,0));
         if (route.isVisible()) route.setBounds(area.removeFromBottom(26).reduced(1));
         if (mute.isVisible() || solo.isVisible()) {
@@ -119,6 +131,7 @@ public:
         }
     }
 private:
+    bool compactMode=false,hasPan=true,hasRoute=true;
     struct ConsoleLook : juce::LookAndFeel_V4 {
         void drawLinearSlider(juce::Graphics& g,int x,int y,int width,int height,float position,float,float,
                               juce::Slider::SliderStyle,juce::Slider&) override {

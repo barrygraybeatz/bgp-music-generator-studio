@@ -55,8 +55,9 @@ public:
             card.engage.setTitle(juce::String(pedalNames[i])+" Engage");
             for (auto* slider : {&card.level,&card.mix,&card.drive}) {
                 slider->setLookAndFeel(&sliderHardware);
-                slider->setSliderStyle(juce::Slider::LinearHorizontal);
-                slider->setTextBoxStyle(juce::Slider::TextBoxRight,false,47,16);
+                slider->setSliderStyle(juce::Slider::RotaryVerticalDrag);
+                slider->setTextBoxStyle(juce::Slider::TextBoxBelow,false,46,16);
+                slider->setColour(juce::Slider::rotarySliderFillColourId,juce::Colour(0xffc89957));
                 slider->setColour(juce::Slider::trackColourId,juce::Colour(0xffe4b357));
                 slider->setColour(juce::Slider::thumbColourId,juce::Colour(0xffffe5ab));
                 slider->setColour(juce::Slider::textBoxBackgroundColourId,juce::Colour(0xff242126));
@@ -65,8 +66,7 @@ public:
             }
             card.drive.setSliderStyle(juce::Slider::RotaryVerticalDrag);
             card.drive.setTextBoxStyle(juce::Slider::TextBoxBelow,false,45,15);
-            card.drive.setColour(juce::Slider::rotarySliderFillColourId,
-                                 juce::Colour(colors[i]).interpolatedWith(juce::Colours::black,0.22f));
+
             card.level.setTitle(juce::String(pedalNames[i])+" Wet Level");
             card.drive.setTitle(juce::String(pedalNames[i])+" "+pedalControlNames[i]);
             card.mix.setTitle(juce::String(pedalNames[i])+" Mix");
@@ -110,6 +110,12 @@ public:
         };
         drawPanel({5,5,getWidth()-10,130});
         drawRingsideMasthead(g,{0,0,float(getWidth()),140},"FX GENERATOR",fxAccent());
+        const auto left=bellPanel();
+        drawPanel(left);
+        drawRingsidePlate(g,left.reduced(8).toFloat());
+        g.setColour(Colour(0xffffe5b9));
+        g.setFont(FontOptions(16.f).withStyle("Bold"));
+        g.drawFittedText("FX GENERATOR",left.withHeight(65).reduced(9),Justification::centred,1);
         drawPanel(presetPanel());
         const auto workspace=workspaceBounds();
         drawPanel(workspace.withTrimmedBottom(99));
@@ -146,13 +152,10 @@ public:
             const auto screwInset=std::max(13.f,radius*0.60f);
             for (float x : {face.getX()+screwInset,face.getRight()-screwInset})
                 for (float y : {face.getY()+screwInset,face.getBottom()-screwInset}) drawScrew(g,x,y);
-            drawFaceArt(g,face,i);
-            paintWear(g,face,i);
-            auto name=bounds.withTrimmedTop(int(face.getHeight()*.605f)).reduced(14,0)
-                            .removeFromTop(int(face.getHeight()*.095f));
+            auto name=bounds.withTrimmedTop(int(face.getHeight()*.08f)).reduced(12,0)
+                            .removeFromTop(int(face.getHeight()*.12f));
             auto type=name.withY(name.getBottom()).withHeight(std::max(12,int(face.getHeight()*.040f)));
-            auto badge=face.withHeight(face.getHeight()*.059f).translated(0,face.getHeight()*.54f);
-            drawBadge(g,badge.withSizeKeepingCentre(badge.getHeight()*1.5f,badge.getHeight()),i);
+
             g.setFont(FontOptions(std::clamp(face.getWidth()*0.089f,15.f,31.f)).withStyle("Bold"));
             g.setColour(Colour(0x91000000));
             g.drawFittedText(String(pedalNames[i]).toUpperCase(),name.translated(1,2),Justification::centred,1);
@@ -243,10 +246,10 @@ public:
         const int buttonWidth=std::min(102,footer.getWidth()/6);
         previous.setBounds(footer.removeFromLeft(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
         next.setBounds(footer.removeFromRight(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
-        const int centerWidth=std::min(475,footer.getWidth()-12);
-        auto center=footer.withSizeKeepingCentre(centerWidth,footer.getHeight());
-        roll.setBounds(center.removeFromLeft(center.getWidth()*3/5));
-        compare.setBounds(center.withTrimmedLeft(9).withSizeKeepingCentre(center.getWidth()-9,31));
+        auto bell=bellPanel().reduced(12).withTrimmedTop(62);
+        const int diameter=bell.getWidth();
+        roll.setBounds(bell.removeFromTop(diameter+8));
+        compare.setBounds(bell.removeFromTop(36).reduced(0,3));
         const auto order=board.order();
         displayedOrder=order;
         for (auto& card:cards) {
@@ -260,13 +263,11 @@ public:
             auto area=box(slot).reduced(12,10);
             const int height=area.getHeight();
             card.engage.setBounds(area.removeFromBottom(std::clamp(int(height*.18f),37,78)));
-            area.removeFromTop(int(height*.105f));
-            area=area.removeFromTop(int(height*.38f));
-            auto dial=area.removeFromLeft(area.getWidth()*2/5);
-            card.drive.setBounds(dial.withTrimmedTop(13).reduced(2,0));
-            area.removeFromLeft(8);
-            card.level.setBounds(area.removeFromTop(area.getHeight()/2).withTrimmedTop(13));
-            card.mix.setBounds(area.withTrimmedTop(13));
+            area.removeFromTop(int(height*.26f));
+            auto controls=area.removeFromTop(int(height*.37f));
+            controls.removeFromTop(14);
+            for (auto* slider:{&card.drive,&card.level,&card.mix})
+                slider->setBounds(controls.removeFromLeft(area.getWidth()/3).reduced(1,0));
             card.level.setVisible(true);
             card.drive.setVisible(true);
             card.mix.setVisible(true);
@@ -292,8 +293,11 @@ private:
         repaint();
     }
     static constexpr int header=185;
+    juce::Rectangle<int> bellPanel() const {
+        return {12,140,std::clamp(getWidth()/9,108,170),getHeight()-152};
+    }
     juce::Rectangle<int> presetPanel() const {
-        return {12,140,std::clamp(getWidth()/6,145,240),getHeight()-152};
+        return {bellPanel().getRight()+8,140,std::clamp(getWidth()/8,125,207),getHeight()-152};
     }
     juce::Rectangle<int> workspaceBounds() const {
         const int x=presetPanel().getRight()+9;
@@ -308,15 +312,14 @@ private:
         const int start=workspaceBounds().getX()+15;
         const int cell=(rackBounds().getX()-start-15)/3;
         const int availableHeight=std::max(180,std::min({getHeight()-header-119,int(cell*1.5f),620}));
-        const int fullWidth=std::min(cell-25,int(availableHeight*0.64f));
-        const int height=std::max(std::min(245,availableHeight),int(availableHeight*0.82f));
-        const int width=juce::roundToInt(fullWidth*height*.91f/availableHeight);
+        const int height=std::min(availableHeight,std::max(155,juce::roundToInt(cell*1.25f)));
+        const int width=std::max(1,cell-24);
         const int y=header+std::max(5,(getHeight()-header-106-height)/2);
         return {start+int(i)*cell+(cell-width)/2,y,width,height};
     }
     bool isDisplayed(int slot) const { return slot/3==page; }
     juce::Rectangle<int> rackBounds() const {
-        const int width=std::clamp(getWidth()*21/100,145,340);
+        const int width=std::clamp(getWidth()*15/100,125,236);
         return {getWidth()-width-19,header+7,width,getHeight()-header-111};
     }
     size_t rackSlot(size_t thumbnail) const {

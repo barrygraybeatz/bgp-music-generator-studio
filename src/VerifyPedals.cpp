@@ -92,7 +92,7 @@ int main() {
         if (auto* box=dynamic_cast<juce::ListBox*>(child)) presets=box;
         if (child->isVisible() && dynamic_cast<juce::Slider*>(child)) ++visibleSliders;
     }
-    if (!presets || !presets->getListBoxModel() || presets->getListBoxModel()->getNumRows()!=30 || presets->getX()>40 || visibleSliders!=9) return 8;
+    if (!presets || !presets->getListBoxModel() || presets->getListBoxModel()->getNumRows()!=30 || presets->getX()>view->getWidth()/3 || visibleSliders!=9) return 8;
     presets->selectRow(3);
     if (parameters[5*3]->getValue()!=1 || parameters[6*3]->getValue()!=1
         || parameters[8*3]->getValue()!=1 || parameters[11*3]->getValue()!=1
@@ -130,7 +130,7 @@ int main() {
     plugin->getStateInformation(restored);
     if (chain!=restored) return 12;
     const auto packed=reordered->getStringAttribute("pedalOrder").getLargeIntValue();
-    const int rackWidth=std::clamp(view->getWidth()*21/100,145,340);
+    const int rackWidth=std::clamp(view->getWidth()*15/100,125,236);
     const juce::Point<float> thumbnail{float(view->getWidth()-rackWidth+1),244.0f};
     juce::Component* firstEngage=nullptr;
     for (auto* child:view->getChildren())

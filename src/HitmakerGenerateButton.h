@@ -31,12 +31,17 @@ public:
         const auto elapsed=Time::getMillisecondCounterHiRes()-pulseStart;
         const float pulse=pulseStart>=0 ? float(std::max(0.0,1.0-elapsed/440.0)) : 0.f;
         const auto red=accent.brighter(highlighted || down ? .25f : .06f);
-        ColourGradient lacquer(red.darker(.78f),enamel.getTopLeft(),Colour(0xff0b0808),enamel.getBottomRight(),false);
-        lacquer.addColour(.51,red.brighter(pulse*.18f));
+        const auto focus=enamel.getCentre().translated(0,diameter*.10f);
+        ColourGradient lacquer(red.brighter(.13f+pulse*.20f),focus,
+                               red.darker(1.20f),focus.translated(diameter*.58f,0),true);
+        lacquer.addColour(.70,red.darker(.35f));
+        lacquer.addColour(.89,red.brighter(.21f));
         g.setGradientFill(lacquer);
         g.fillEllipse(enamel);
         g.setColour(red.brighter(.38f).withAlpha(.75f));
         g.drawEllipse(enamel.reduced(1.5f),std::max(1.0f,diameter*.013f));
+        g.setColour(Colour(0x88220e09));
+        g.drawEllipse(rim.reduced(diameter*.032f),1.f);
         const auto shine=enamel.withSizeKeepingCentre(enamel.getWidth()*.58f,enamel.getHeight()*.21f)
                                 .translated(0,-diameter*.23f);
         ColourGradient gloss(Colours::white.withAlpha(.28f),shine.getCentre(),Colours::transparentWhite,
