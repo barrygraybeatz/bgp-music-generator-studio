@@ -1,4 +1,5 @@
 #pragma once
+#include "ContentLocation.h"
 #include "Granular.h"
 #include "Library.h"
 #include "StudioLook.h"
@@ -20,7 +21,7 @@ public:
         keyboard.setWantsKeyboardFocus(true);
         keyState.addListener(this);
         browse.onClick = [this] {
-            chooser = std::make_unique<FileChooser>("Load a granular source",File{},"*.wav;*.aif;*.aiff");
+            chooser = std::make_unique<FileChooser>("Load a granular source",bgp::installedInstrumentFolder(),"*.wav;*.aif;*.aiff");
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
                 [this](const FileChooser& dialog) { if (dialog.getResult().existsAsFile()) load(dialog.getResult()); });
         };

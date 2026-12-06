@@ -20,12 +20,19 @@ jobs:
         run: |
           gh release download hitmaker-complete-cb3f210 --pattern BGP_Factory_Sound_Library_v1.0.zip
           curl --fail --location --retry 3 --output HITMAKER-Beat-Starters.zip https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.zip
+          instrument_origin=https://hitmaker-instrument-sounds.singlekey7.chatgpt.site/kit
+          for n in 00 01 02 03 04 05 06; do
+            curl --fail --location --retry 3 --output "part-$n" "$instrument_origin/part-$n" &
+          done
+          wait
+          cat part-00 part-01 part-02 part-03 part-04 part-05 part-06 > HITMAKER-Instrument-Sounds.zip
           sha256sum -c <<'EOF'
           218589ce796af1076760564995a7c732cb9270f6c03fc07ce1bfab43411380e4  BGP_Factory_Sound_Library_v1.0.zip
           0973c7ac7577f8b6e93619464f698b6eceb2d0572ab8307acdc1cf3a4db5539a  HITMAKER-Beat-Starters.zip
+          fbbe5071419909f0de1c195be963de51735ced4e0dc9b73bd855625f98f16536  HITMAKER-Instrument-Sounds.zip
           EOF
           mkdir content
-          python tools/package_content.py BGP_Factory_Sound_Library_v1.0.zip HITMAKER-Beat-Starters.zip assets/synth/HITMAKER-Uploaded-MIDI.zip assets/synth/HITMAKER-Factory-Synthesis.json 'content/HITMAKER Content.zip'
+          python tools/package_content.py BGP_Factory_Sound_Library_v1.0.zip HITMAKER-Instrument-Sounds.zip HITMAKER-Beat-Starters.zip assets/synth/HITMAKER-Uploaded-MIDI.zip assets/synth/HITMAKER-Factory-Synthesis.json 'content/HITMAKER Content.zip'
           unzip -tq 'content/HITMAKER Content.zip'
       - uses: actions/upload-artifact@v4
         with:
@@ -182,7 +189,7 @@ jobs:
           cat > QA-RELEASE.md <<'EOF'
           Download **HITMAKER-Complete-Download.zip** and open **START-HERE.txt** for Windows and Mac installation, DAW scanning, standalone use, and choosing where to install the sounds.
 
-          The ZIP includes nine separate suite plugins, Studio and standalone apps for all nine plugins, Windows x64 VST3, macOS universal VST3 and Audio Unit, 211 factory, electronic, and live drum kits, 29 recorded and wavetable-backed synth presets, an instruction PDF, the Synthesizer instruction video and written guide, the 1,600-preset Factory Synthesis expansion, and checksums. Open Synthesizer → Install Content and choose a drive or folder. The plugin uses that shared library for Sounds, Presets, and MIDIs.
+          The ZIP includes nine separate suite plugins, Studio and standalone apps for all nine plugins, Windows x64 VST3, macOS universal VST3 and Audio Unit, 211 factory, electronic, and live drum kits, 29 recorded and wavetable-backed synth presets, 2,434 Sampler WAVs, an instruction PDF, the Synthesizer instruction video and written guide, the 1,600-preset Factory Synthesis expansion, and checksums. Open Synthesizer → Install Content and choose a drive or folder. The plugin uses that shared library for Sounds, Presets, and MIDIs.
 
           Browse the [Factory Drum Kits](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Drum-Kits.md) and [Synth Preset Banks](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Synth-Presets.md). The factory sound ZIP includes both the drum kits and the new recorded synth bank. Install it from Library or extract it and select the Factory Sound Library folder.
 

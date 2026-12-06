@@ -8,7 +8,7 @@
 
 | Folder | Contents |
 | --- | --- |
-| **Sounds** | Factory drum kits and recorded instrument samples |
+| **Sounds** | Factory drum kits, recorded instrument samples, and the 2,434-WAV Instrument Library for Sampler |
 | **Presets** | Factory Synthesis bank |
 | **MIDIs** | Beat Starters and uploaded MIDI references |
 | **User** | **Presets** for your saved synth and FX patches, and **MIDIs** for your exported patterns |

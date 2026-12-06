@@ -4843,7 +4843,7 @@ private:
     void chooseSample() {
         const int pad = samplePad.getSelectedId() - 1;
         if (pad < 0 || pad >= 16) return;
-        chooser = std::make_unique<FileChooser>("Import drum sample",File{},"*.wav;*.aif;*.aiff");
+        chooser = std::make_unique<FileChooser>("Import drum sample",bgp::installedInstrumentFolder(),"*.wav;*.aif;*.aiff");
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
             [this,pad](const FileChooser& fc) {
                 auto file = fc.getResult();

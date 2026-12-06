@@ -18,6 +18,12 @@ inline juce::File installedContentArchive() {
    #endif
     return shared.getChildFile("HITMAKER").getChildFile("HITMAKER Content.zip");
 }
+inline juce::File installedInstrumentFolder() {
+    const auto root=contentRoot();
+    if (root==juce::File{}) return {};
+    const auto instruments=root.getChildFile("Sounds/Instrument Library");
+    return instruments.isDirectory() ? instruments : root.getChildFile("Sounds");
+}
 inline juce::File userContentFolder(const char* name) {
     const auto root=contentRoot();
     if (root==juce::File{}) return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);

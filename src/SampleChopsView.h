@@ -1,4 +1,5 @@
 #pragma once
+#include "ContentLocation.h"
 #include "Library.h"
 #include "DrumPad.h"
 #include "SampleChops.h"
@@ -24,7 +25,7 @@ public:
         bpm.setTextValueSuffix(" BPM");
         bpm.setTextBoxStyle(Slider::TextBoxLeft, false, 64, 22);
         browse.onClick = [this] {
-            chooser = std::make_unique<FileChooser>("Load a sample to chop", File{}, "*.wav;*.aif;*.aiff");
+            chooser = std::make_unique<FileChooser>("Load a sample to chop", bgp::installedInstrumentFolder(), "*.wav;*.aif;*.aiff");
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
                 [this](const FileChooser& browser) { if (browser.getResult().existsAsFile()) load(browser.getResult()); });
         };

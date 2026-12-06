@@ -3,7 +3,8 @@ HITMAKER MUSIC GENERATOR SUITE
 INSTALL SHARED CONTENT
 Run the Windows or Mac installer, then open Synthesizer and select
 Install Content. Choose a writable folder on any connected drive.
-HITMAKER creates Sounds, Presets, MIDIs and User inside HITMAKER Content.
+HITMAKER creates Sounds, Presets, MIDIs and User inside HITMAKER Content. Sampler opens Sounds/Instrument
+Library for the included 2,434 additional instrument WAVs.
 Use Library > Locate to reconnect an existing content folder or move it
 to another drive. User/Presets holds saved synth and FX presets.
 User/MIDIs is the starting folder for MIDI export.
