@@ -321,3 +321,7 @@ Sampler puts the playable slices below the waveform and starts with eight.
 The MIDI tools keep generation on the left and put grid and snap above the
 roll. In MIDI Generator, sample analysis remains available below the roll.
 Click Full Controls for the expanded editor and Rack View to return.
+
+PAD ACTIVITY
+Drum Machine and Sampler pads flash amber on playback. They also flash on
+a direct click or when triggered by MIDI input.

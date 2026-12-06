@@ -258,6 +258,7 @@ public:
     std::atomic<bool> chopWorkspace{false};
     File chopFile;
     std::atomic<int> chopTrigger{-1};
+    std::atomic<unsigned> drumPadHits{0},chopPadHits{0};
 
     std::atomic<bool> granularPlaying{false}, granularKeyboardEnabled{false};
     std::array<std::atomic<int>,128> granularUiKeys{};
@@ -623,11 +624,13 @@ public:
             frame = target;
         }
         lastTempo = tempo;
+        unsigned drumHits=0,chopHits=0;
         const int requestedPad = previewPad.exchange(-1);
         if (requestedPad >= 0 && requestedPad < 16) {
             previewing = requestedPad;
             previewAge = 0;
             previewVelocity=1.f;
+            drumHits|=1u<<requestedPad;
         }
         const int theoryNote=theoryPreview.exchange(-1);
         if (isPositiveAndBelow(theoryNote,128)) {
@@ -665,6 +668,7 @@ public:
             }
         }
         std::array<int,128> drumRoute{};
+        std::array<unsigned,128> drumPadMask{};
         std::array<std::array<double,2>,padOutputs> padBalance{};
         std::array<float,bgp::masterChannel+1> blockPeaks{};
         const auto usesPads=workspace<0 || workspace==8 || workspace==19;
@@ -673,8 +677,10 @@ public:
         const auto meter=[&](int channel,double a,double b) {
             blockPeaks[channel]=std::max(blockPeaks[channel],float(std::max(std::abs(a),std::abs(b))));
         };
-        for (size_t pad=0;pad<bgp::Kit::notes.size();++pad)
+        for (size_t pad=0;pad<bgp::Kit::notes.size();++pad) {
             drumRoute[bgp::Kit::notes[pad]]=activeSettings.drumOutput[pad];
+            drumPadMask[bgp::Kit::notes[pad]]=1u<<pad;
+        }
         auto* left = buffer.getWritePointer(0);
         auto* right = buffer.getWritePointer(1);
         const bool strumEnabled=keyboardRole==bgp::synth && activeSettings.strumDirection!=0;
@@ -709,6 +715,7 @@ public:
                                 previewing=pad;
                                 previewAge=0;
                                 previewVelocity=m.data[2]/127.f;
+                                drumHits|=1u<<pad;
                             }
                         }
                     }
@@ -798,6 +805,8 @@ public:
                     const bool sounding=shapedHat ? age<bgp::drumNoteDuration(drumPlaybackSettings,n,pad,held)
                                                   : pad || released<voiceTail(n.role,0.21);
                     if (sounding && (mix[n.role][0] || mix[n.role][1])) {
+                        if (n.role==bgp::drums && age==0)
+                            drumHits|=drumPadMask[n.pitch];
                         auto sample = shapedHat ? bgp::renderDrumNote(drumPlaybackSettings,n,pad,age,held,rate)
                                           : pad ? 0.25 * pad->at(age) * n.velocity / 127.0
                                           : recorded && n.role==bgp::synth ? recorded->play(n.pitch,age,released,n.velocity/127.0)
@@ -921,6 +930,7 @@ public:
                 }
             }
             if (chopPad >= 0) {
+                if (chopAge==0) chopHits|=1u<<chopPad;
                 const auto signal = activeChops->at(chopPad, chopAge) * chopVelocity * 0.8f;
                 const auto destination=activeSettings.chopOutput[size_t(chopPad)];
                 auto& bus=destination ? padChops[destination] : value;
@@ -968,6 +978,8 @@ public:
         }
         for (size_t i=0;i<blockPeaks.size();++i)
             mixerPeaks[i].store(std::max(blockPeaks[i],mixerPeaks[i].load(std::memory_order_relaxed)*0.93f),std::memory_order_relaxed);
+        if (drumHits) drumPadHits.fetch_or(drumHits,std::memory_order_relaxed);
+        if (chopHits) chopPadHits.fetch_or(chopHits,std::memory_order_relaxed);
         cursor.store(run ? int(frame / stepSize) : -1);
         cursorTick.store(run ? int(frame*bgp::ticksPerStep/stepSize) : -1);
     }
@@ -3057,7 +3069,9 @@ public:
             midiActivity.setText("MIDI IN  /  WAITING",dontSendNotification);
             midiActivity.setTooltip("Enable your controller in Options > Audio/MIDI Settings > Active MIDI Inputs.");
         }
-        startTimerHz(12);
+        studio.drumPadHits.exchange(0,std::memory_order_relaxed);
+        studio.chopPadHits.exchange(0,std::memory_order_relaxed);
+        startTimerHz(30);
         hostSync.setTooltip("Follow the DAW playhead and transport. BPM follows the DAW automatically.");
         hostSync.onClick = [this] {
             const bool enabled=hostSync.getToggleState();
@@ -5338,11 +5352,7 @@ private:
     void triggerPad(int pad) {
         if (pad < 0 || pad >= 16) return;
         studio.previewPad.store(pad);
-        pads[pad].setToggleState(true,dontSendNotification);
-        Component::SafePointer<TextButton> button(&pads[pad]);
-        Timer::callAfterDelay(120,[button] {
-            if (button != nullptr) button->setToggleState(false,dontSendNotification);
-        });
+        pads[pad].flash();
     }
     void drawWaveform(Graphics& g) {
         if (waveform.isEmpty()) return;
@@ -6425,6 +6435,11 @@ private:
         if (chops.isVisible()) chops.setTempo(bpm,follows);
     }
     void timerCallback() override {
+        const auto drumHits=studio.drumPadHits.exchange(0,std::memory_order_relaxed);
+        const auto chopHits=studio.chopPadHits.exchange(0,std::memory_order_relaxed);
+        for (size_t pad=0;pad<pads.size();++pad)
+            if ((drumHits & (1u<<pad)) && pads[pad].isVisible()) pads[pad].flash();
+        if (chops.isVisible()) chops.flashPads(chopHits);
         updateTempoDisplay();
         if (!JUCEApplicationBase::isStandaloneApp()) return;
         const auto revision=studio.midiInputRevision.load(std::memory_order_acquire);

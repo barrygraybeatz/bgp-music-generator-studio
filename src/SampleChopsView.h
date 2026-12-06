@@ -10,6 +10,10 @@ public:
     juce::ComboBox output;
     std::function<void()> selectedPadChanged;
     int selectedPad() const { return selected; }
+    void flashPads(unsigned hits) {
+        for (int i=0;i<bank.count;++i)
+            if (hits & (1u<<i)) pads[size_t(i)].flash();
+    }
     explicit SampleChopsView(Library& files) : library(files) {
         using namespace juce;
         for (auto* control : std::initializer_list<Component*>{&browse, &method, &count, &bpm, &chop, &reverse, &status, &output})
@@ -45,12 +49,7 @@ public:
                 if (selectedPadChanged) selectedPadChanged();
                 refresh();
                 trigger(i);
-                auto& hit = pads[size_t(i)];
-                hit.setToggleState(true, dontSendNotification);
-                Component::SafePointer<DrumPad> safe(&hit);
-                Timer::callAfterDelay(120, [safe] {
-                    if (safe != nullptr) safe->setToggleState(false, dontSendNotification);
-                });
+                pads[size_t(i)].flash();
             };
             addAndMakeVisible(pad);
         }
