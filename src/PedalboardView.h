@@ -371,7 +371,7 @@ private:
     }
     inline static constexpr std::array<uint32_t,12> colors{
         0xffdb3c35,0xff00aa88,0xff9532ef,0xffe39819,0xff1476ef,0xffeb287d,
-        0xffce5829,0xff099dd2,0xff99b021,0xff5baa25,0xff5545cc,0xffb58029};
+        0xff158f86,0xffc88a25,0xff99b021,0xff5baa25,0xff5545cc,0xffb58029};
     void drawThumbnail(juce::Graphics& g,juce::Rectangle<int> cell,size_t pedal) const {
         using namespace juce;
         auto available=cell.reduced(6,3);

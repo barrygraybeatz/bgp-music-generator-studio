@@ -32,10 +32,11 @@ public:
         const float pulse=pulseStart>=0 ? float(std::max(0.0,1.0-elapsed/440.0)) : 0.f;
         const auto red=accent.brighter(highlighted || down ? .25f : .06f);
         const auto focus=enamel.getCentre().translated(0,diameter*.10f);
-        ColourGradient lacquer(red.brighter(.13f+pulse*.20f),focus,
+        ColourGradient lacquer(red.darker(.23f).brighter(pulse*.17f),focus,
                                red.darker(1.20f),focus.translated(diameter*.58f,0),true);
-        lacquer.addColour(.70,red.darker(.35f));
-        lacquer.addColour(.89,red.brighter(.21f));
+        lacquer.addColour(.59,red.darker(.43f));
+        lacquer.addColour(.79,red.brighter(.12f));
+        lacquer.addColour(.90,red.brighter(.38f));
         g.setGradientFill(lacquer);
         g.fillEllipse(enamel);
         g.setColour(red.brighter(.38f).withAlpha(.75f));
@@ -48,6 +49,12 @@ public:
                              shine.getCentre().translated(0,shine.getHeight()*.65f),true);
         g.setGradientFill(gloss);
         g.fillEllipse(shine);
+        const auto glint=enamel.withSizeKeepingCentre(enamel.getWidth()*.69f,enamel.getHeight()*.69f);
+        Path highlight;
+        highlight.addCentredArc(glint.getCentreX(),glint.getCentreY(),glint.getWidth()*.5f,
+                                glint.getHeight()*.5f,0,-1.1f,-.22f,true);
+        g.setColour(Colour(0xffffefd2).withAlpha(.88f));
+        g.strokePath(highlight,PathStrokeType(std::max(1.f,diameter*.031f),PathStrokeType::curved,PathStrokeType::rounded));
         const auto label=wide ? area.withLeft(rim.getRight()+8).reduced(4,0)
                              : enamel.withSizeKeepingCentre(enamel.getWidth()*.85f,enamel.getHeight()*.56f);
         g.setColour(Colour(0xffffefd4));
