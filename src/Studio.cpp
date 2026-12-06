@@ -2558,10 +2558,12 @@ public:
         drumLaneBank.addItemList({"Pads 01-08","Pads 09-16","Hi-Hats"},1);
         drumLaneBank.setSelectedId(1);
         drumLaneBank.onChange=[this] { changeDrumLaneBank(drumLaneBank.getSelectedId()); };
-        addChildComponent(backToDrums);
         addChildComponent(hiHatPatternsTab);
-        backToDrums.onClick=[this] { changeDrumLaneBank(lastDrumPadBank); };
-        hiHatPatternsTab.onClick=[this] { changeDrumLaneBank(3); };
+        hiHatPatternsTab.onClick=[this] {
+            changeDrumLaneBank(3);
+            if (isShowing()) grabKeyboardFocus();
+        };
+        setWantsKeyboardFocus(true);
         addChildComponent(hatVoice);
         addChildComponent(hatKey);
         addChildComponent(hatScale);
@@ -3096,6 +3098,11 @@ public:
         genreBrowser.setModel(nullptr);
         setLookAndFeel(nullptr);
     }
+    bool keyPressed(const KeyPress& pressed) override {
+        if (pressed.getKeyCode()!=KeyPress::escapeKey || !isHiHatMaker()) return false;
+        changeDrumLaneBank(lastDrumPadBank);
+        return true;
+    }
     bool isInterestedInFileDrag(const StringArray& files) override {
         return !isHiHatMaker() && !studio.isDemo() && (!pedalView || !pedalView->isVisible()) && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
             && (File(files[0]).hasFileExtension("wav;aif;aiff") ||
@@ -3292,9 +3299,13 @@ public:
         put(playTop,1125,94,52,29); put(stopTop,1182,94,52,29); put(loopTop,1320,94,65,29);
         put(tempo,1389,90,98,34); put(master,1512,28,53,62);
         if (hostSync.isVisible()) put(hostSync,1400,42,103,29);
-        const int midiToolbarY=isDedicatedDrumEditor() ? 127 : 20;
-        put(controllerProfiles,944,midiToolbarY,179,26);
-        put(midiActivity,1135,midiToolbarY,235,26);
+        if (isDedicatedDrumEditor()) {
+            put(controllerProfiles,1125,190,179,26);
+            put(midiActivity,1314,190,230,26);
+        } else {
+            put(controllerProfiles,1060,56,160,26);
+            put(midiActivity,1225,56,245,26);
+        }
         put(genre,24,169,194,31); put(sound,250,169,194,31); put(bassVoice,250,169,194,31); put(key,476,169,194,31);
         put(scale,702,169,194,31); put(bars,928,169,194,31);
         put(keyLock,563,146,110,23);
@@ -3391,8 +3402,6 @@ public:
         put(houseMidi,641,621,246,29);
         put(importHouseMidi,895,621,144,29);
         if (isHiHatMaker()) {
-            if (isDedicatedDrumEditor()) put(backToDrums,308,247,130,34);
-            else put(backToDrums,1113,484,144,30);
             put(hatVoice,34,536,190,36);
             put(hatRhythm,236,536,239,36);
             put(hatPreset,487,536,250,36);
@@ -4748,7 +4757,7 @@ private:
     static constexpr std::array<const char*,4> hatSoundLabels{"Tune","Reverb","Delay","Level"};
     static constexpr std::array<int bgp::HatSound::*,4> hatSoundFields{
         &bgp::HatSound::tune,&bgp::HatSound::reverb,&bgp::HatSound::delay,&bgp::HatSound::level};
-    TextButton backToDrums{"Back to Drums"},hiHatPatternsTab{"Hi Hat Maker"};
+    TextButton hiHatPatternsTab{"Hi Hat Maker"};
     int lastDrumPadBank=1;
     ToggleButton tripletHats{"Triplet Hats"};
     std::vector<bgp::LibraryKit> kits;
@@ -4958,7 +4967,6 @@ private:
         const bool showAudio=!hatsSelected && !isSynthWorkspace() && !studio.producesMidi() && !studio.isDemo();
         wave.setVisible(showAudio);
         dragAudio.setVisible(showAudio);
-        backToDrums.setVisible(drumPage && hatsSelected);
         hiHatPatternsTab.setVisible(drumPage && !hatsSelected);
         drumLaneBank.setVisible(drumPage && !hatsSelected);
         hatVoice.setVisible(drumPage && hatsSelected);

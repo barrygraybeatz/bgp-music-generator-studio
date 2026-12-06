@@ -768,7 +768,7 @@ int main() {
         if (child->getIntAttribute("role")==bgp::drums && child->getIntAttribute("pitch")==44)
             ++pedalHats;
     if (pedalHats<4 || rest(*beforeHat)!=rest(*afterHat)) return 118;
-    if (!routeClick("DRUM GEN") || !routeClick("Back to Drums") || !routeClick("Triplet Hats") || !routeClick("GENERATE DRUMS")
+    if (!routeClick("DRUM GEN") || !routedEditor->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)) || !routeClick("Triplet Hats") || !routeClick("GENERATE DRUMS")
         || !shot("drum-gen-triplets.png")) return 119;
     const auto tripletPattern=arrangement();
     int hats=0,kicks=0,snares=0;
@@ -827,7 +827,7 @@ int main() {
     if (!routeClick("GENERATE HI HATS") || !shot("drum-machine-triplets.png")) return 123;
     const auto tripletHat=arrangement();
     if (rest(*tripletPattern)!=rest(*tripletHat)) return 124;
-    if (!routeClick("DRUM GEN") || !routeClick("Back to Drums") || !routeClick("Triplet Hats")
+    if (!routeClick("DRUM GEN") || !routedEditor->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)) || !routeClick("Triplet Hats")
         || hatVoice->isVisible() || hatRhythm->isVisible()) return 125;
     juce::ComboBox* laneBank=nullptr;
     for (auto* member:routedEditor->getChildren())
