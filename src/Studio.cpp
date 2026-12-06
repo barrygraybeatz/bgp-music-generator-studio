@@ -1436,7 +1436,7 @@ private:
 
 class Roll final : public Component, private Timer {
 public:
-    explicit Roll(Studio& p) : studio(p) { startTimerHz(24); }
+    explicit Roll(Studio& p) : studio(p) { setName("MIDI Piano Roll"); startTimerHz(24); }
     enum Tool { draw, select, erase };
     Tool tool = draw;
     unsigned shownRoles=bgp::midiRoles;
@@ -1582,10 +1582,13 @@ public:
         selected = -1;
         edited = false;
         auto& notes = notesForEdit();
+        const auto area=grid();
+        const double tick=double(event.position.x-area.getX())*barsForEdit()*bgp::ticksPerBar/area.getWidth();
         auto found = std::find_if(notes.begin(),notes.end(), [&](auto n) {
-            return (shownRoles & bgp::roleBit(n.role)) && n.pitch == originPitch && originStep >= n.step && originStep < n.step + n.length;
+            return (shownRoles & bgp::roleBit(n.role)) && n.pitch==originPitch
+                && tick>=n.startTick() && tick<n.endTick();
         });
-        if (event.mods.isRightButtonDown() || tool == erase) {
+        if (event.getNumberOfClicks()>1 || event.mods.isRightButtonDown() || tool == erase) {
             if (found != notes.end()) {
                 if (!editingRiff) beforeEdit();
                 notes.erase(found);
@@ -1595,9 +1598,13 @@ public:
             selected = int(found - notes.begin());
             original = *found;
             resizing = event.mods.isShiftDown();
-        } else if (tool == draw && notes.size() < maxNotes) {
+        } else if (tool == draw && shownRoles && notes.size() < maxNotes) {
+            int role=editRole;
+            if (!(shownRoles & bgp::roleBit(role)))
+                for (role=0;role<bgp::tracks && !(shownRoles & bgp::roleBit(role));++role) {}
+            if (role>=bgp::tracks) return;
             if (!editingRiff) beforeEdit();
-            notes.push_back({stepAt(event.x),1,originPitch,96,editRole});
+            notes.push_back({stepAt(event.x),1,originPitch,96,role});
             publishEdit();
         }
         repaint();
@@ -1791,6 +1798,7 @@ public:
         }
     }
     void mouseDown(const MouseEvent& event) override {
+        hatEditLane=-1;
         const auto view=timeline();
         if (!view.contains(event.position) || bar>=studio.settings.bars) return;
         const auto lane=size_t((event.y-header)*int(laneCount())/(getHeight()-header));
@@ -1798,6 +1806,14 @@ public:
         const int start=bar*bgp::ticksPerBar;
         const int span=visibleBars()*bgp::ticksPerBar;
         const auto where=start+(event.position.x-view.getX())*span/view.getWidth();
+        if (laneBank==2) {
+            hatEditLane=int(lane);
+            hatEditErase=event.getNumberOfClicks()>1 || event.mods.isRightButtonDown();
+            hatEditCheckpoint=false;
+            hatEditTick=hatCell(where,start);
+            editHatCells(hatEditTick,hatEditTick,where);
+            return;
+        }
         auto& notes=studio.pattern;
         // Hit-test the existing note's visible range so off-grid rolls can be edited.
         auto existing=std::find_if(notes.begin(),notes.end(),[&](const auto& note) {
@@ -1815,7 +1831,48 @@ public:
         studio.publish();
         repaint();
     }
+    void mouseDrag(const MouseEvent& event) override {
+        if (laneBank!=2 || hatEditLane<0 || !timeline().contains(event.position)) return;
+        const auto view=timeline();
+        const int start=bar*bgp::ticksPerBar;
+        const float where=start+(event.position.x-view.getX())*visibleBars()*bgp::ticksPerBar/view.getWidth();
+        const int tick=hatCell(where,start);
+        if (tick==hatEditTick) return;
+        editHatCells(std::min(hatEditTick,tick),std::max(hatEditTick,tick),where);
+        hatEditTick=tick;
+    }
 private:
+    int hatEditLane=-1,hatEditTick=0;
+    bool hatEditErase=false,hatEditCheckpoint=false;
+    int hatSpacing() const { return (preferTriplets ? bgp::ticksPerTriplet : bgp::ticksPerStep)/2; }
+    int hatCell(float where,int start) const { return start+int((where-start)/hatSpacing())*hatSpacing(); }
+    void editHatCells(int first,int last,float where) {
+        const int pitch=pitchAt(size_t(hatEditLane));
+        const int spacing=hatSpacing();
+        auto& notes=studio.pattern;
+        auto checkpointOnce=[&] {
+            if (!hatEditCheckpoint && beforeEdit) beforeEdit();
+            hatEditCheckpoint=true;
+        };
+        bool changed=false;
+        for (int tick=first;tick<=last;tick+=spacing) {
+            auto existing=std::find_if(notes.begin(),notes.end(),[&](const auto& note) {
+                if (note.role!=bgp::drums || note.pitch!=pitch) return false;
+                const bool inCell=note.startTick()>=tick && note.startTick()<tick+spacing;
+                return inCell || (first==last && where>=note.startTick() && where<note.endTick());
+            });
+            if (hatEditErase && existing!=notes.end()) {
+                checkpointOnce();
+                notes.erase(existing);
+                changed=true;
+            } else if (!hatEditErase && existing==notes.end() && notes.size()<maxNotes) {
+                checkpointOnce();
+                notes.push_back({tick/bgp::ticksPerStep,1,pitch,94,bgp::drums,tick%bgp::ticksPerStep,spacing/2});
+                changed=true;
+            }
+        }
+        if (changed) { studio.publish(); repaint(); }
+    }
     void timerCallback() override { if (isShowing()) repaint(); }
     static constexpr int header=22,side=55;
     inline static constexpr std::array<const char*,16> laneNames{
@@ -2391,7 +2448,8 @@ public:
             };
         }
         hatRhythm.setName("Hi-hat Rhythm");
-        hatRhythm.addItemList({"Straight 8ths","Sixteenths","Offbeats","Syncopated","Rolls and Fills","Eighth-note Triplets"},1);
+        hatRhythm.addItemList({"Straight 8ths","Sixteenths","Offbeats","Syncopated","Rolls and Fills",
+                               "Eighth-note Triplets","Trap Mix","Stutters","Spaces"},1);
         hatRhythm.onChange=[this] {
             updateDrumGridTiming();
         };
@@ -2403,7 +2461,7 @@ public:
             studio.publish(false);
             updateDrumGridTiming();
         };
-        hatRhythm.setSelectedId(1);
+        hatRhythm.setSelectedId(int(bgp::HatRhythm::trapMix)+1);
         generateHats.onClick=[this] { generateHatLanes(); };
         drumGrid.onGenerate=[this](int pitch,const char* name) {
             auto rhythm=bgp::HatRhythm::syncopated;
@@ -2727,7 +2785,7 @@ public:
             status.setText("MIDI rearranged in the original key and scale",dontSendNotification);
         };
         variation.onClick = [this] {
-            if (generateHats.isVisible()) { generateHatLanes(); return; }
+            if (generateHats.isVisible()) { generateHatLanes(true); return; }
             if (studio.workspace==11) generateMidiArp(false);
             else generatePattern(2 + uint32_t(parameters[8].getValue()),-1,false);
         };
@@ -2933,6 +2991,7 @@ public:
             caption(g,"HI-HAT SEQUENCER",{34,484,375,30},20,Justification::centredLeft);
             caption(g,"PREVIEW SOUND  /  BASIC TRAP HI-HAT",{565,484,480,30},15,Justification::centredLeft);
             caption(g,"BAR",{1300,484,71,30},14);
+            caption(g,"Click to add  /  Double-click to delete",{1192,536,355,36},13);
             for (size_t i=0;i<hatSoundLabels.size();++i)
                 caption(g,hatSoundLabels[i],{34+int(i)*290,833,75,32},15,Justification::centredLeft);
         } else if (workspace==2) {
@@ -3805,7 +3864,7 @@ private:
         chordType.setVisible(usesChordOptions(tab));
         for (auto& control : parameters) control.setVisible(usesGenerationOptions(tab));
         roll.shownRoles=(tab==1 || tab==2 || tab==3 || tab==6) ? generationMask() : scope;
-        roll.readOnly=wholeBeat || allTogether;
+        roll.readOnly=allTogether;
         for (auto& button : beatSections) button.setVisible(wholeBeat || allTogether);
         for (auto* control : std::initializer_list<Component*>{&sampleDrop,&sampleTempo,&sampleTarget,&sampleGenerate})
             control->setVisible(usesReferenceSample(tab) && !studio.isDemo());
@@ -4733,7 +4792,7 @@ private:
         drumGrid.repaint();
         status.setText("Regenerated "+String(name),dontSendNotification);
     }
-    void generateHatLanes() {
+    void generateHatLanes(bool variation=false) {
         if (hatVoice.getSelectedId()==0 || hatRhythm.getSelectedId()==0) return;
         const auto voice=bgp::HatVoice(hatVoice.getSelectedId()-1);
         const auto rhythm=bgp::HatRhythm(hatRhythm.getSelectedId()-1);
@@ -4741,7 +4800,7 @@ private:
         settings.seed++;
         settings.swing=int(parameters[2].getValue());
         settings.velocity=int(parameters[5].getValue());
-        auto hats=bgp::generateHats(settings,voice,rhythm);
+        auto hats=bgp::generateHatPhrase(settings,voice,rhythm,variation);
         auto& pattern=studio.pattern;
         const auto isTarget=[&](const auto& note) {
             return note.role==bgp::drums && bgp::matchesHatVoice(note.pitch,voice);

@@ -148,6 +148,41 @@ int main(int argc, char** argv) {
         }
     }
     {
+        Settings hats;
+        hats.bars=32;
+        hats.swing=74;
+        std::set<std::vector<int>> contours;
+        bool triplet=false,stutter=false,rest=false;
+        for (uint32_t seed=1;seed<=24;++seed) {
+            hats.seed=seed;
+            for (int rhythm=0;rhythm<=int(HatRhythm::spaces);++rhythm)
+                for (int voice=0;voice<3;++voice) {
+                    const auto phrase=generateHatPhrase(hats,HatVoice(voice),HatRhythm(rhythm),true);
+                    if (phrase.empty()) return 240;
+                    std::set<int> velocities;
+                    std::vector<int> onsets;
+                    int end=-1,previous=-1;
+                    for (const auto& hit:phrase) {
+                        if (!valid(hats,hit) || !matchesHatVoice(hit.pitch,HatVoice(voice)) || hit.startTick()<end)
+                            return 241;
+                        velocities.insert(hit.velocity);
+                        onsets.push_back(hit.startTick());
+                        if (rhythm==int(HatRhythm::trapMix) && previous>=0) {
+                            const int gap=hit.startTick()-previous;
+                            triplet|=gap==ticksPerTriplet || gap==ticksPerTriplet/2;
+                            stutter|=gap==ticksPerQuarter/16;
+                            rest|=gap>ticksPerQuarter;
+                        }
+                        end=hit.endTick();
+                        previous=hit.startTick();
+                    }
+                    if (velocities.size()<4) return 242;
+                    if (voice==0 && rhythm==int(HatRhythm::trapMix)) contours.insert(onsets);
+                }
+        }
+        if (contours.size()!=24 || !triplet || !stutter || !rest) return 243;
+    }
+    {
         Settings kit;
         kit.drumTriplets=true;
         kit.swing=99;

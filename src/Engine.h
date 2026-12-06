@@ -163,12 +163,13 @@ int bassPresetFor(const Settings&);
 bool valid(const Settings&);
 bool valid(const Settings&, const Note&);
 enum class HatVoice { closed, open, pedal, alternating };
-enum class HatRhythm { eighths, sixteenths, offbeats, syncopated, rolls, triplets };
+enum class HatRhythm { eighths, sixteenths, offbeats, syncopated, rolls, triplets, trapMix, stutters, spaces };
 bool matchesHatVoice(int pitch,HatVoice);
 inline int hatLane(int pitch) { return pitch==42 ? 0 : pitch==46 ? 1 : pitch==44 ? 2 : -1; }
 double drumNoteDuration(const Settings&,const Note&,const Sample*,double held);
 double renderDrumNote(const Settings&,const Note&,const Sample*,double age,double held,double rate);
 Pattern generateHats(const Settings&,HatVoice,HatRhythm);
+Pattern generateHatPhrase(const Settings&,HatVoice,HatRhythm,bool variation=false);
 Pattern generateDrumLane(const Settings&,int pitch,HatRhythm);
 Pattern generate(const Settings&);
 bool rearrangeMidi(Pattern&, int bars, unsigned mask=midiRoles);

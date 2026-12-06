@@ -246,6 +246,86 @@ Pattern generateHats(const Settings& s,HatVoice voice,HatRhythm rhythm) {
     return result;
 }
 
+Pattern generateHatPhrase(const Settings& s,HatVoice voice,HatRhythm rhythm,bool variation) {
+    if (!valid(s) || int(voice)<0 || voice==HatVoice::alternating || int(voice)>int(HatVoice::pedal)
+        || int(rhythm)<0 || rhythm>HatRhythm::spaces) return {};
+
+    constexpr int pitches[]{42,46,44};
+    using Figure=std::array<int,8>;
+    constexpr int q=ticksPerQuarter;
+    constexpr Figure eighths{0,q/2,-1};
+    constexpr Figure sixteenths{0,q/4,q/2,3*q/4,-1};
+    constexpr Figure offbeat{q/2,-1};
+    constexpr Figure syncopated[][2]{
+        {{0,3*q/4,-1},{q/4,q/2,-1}},
+        {{0,q/4,3*q/4,-1},{q/2,3*q/4,-1}},
+        {{0,q/2,q*3/4,-1},{q/4,-1}}
+    };
+    constexpr Figure triplets{0,q/3,2*q/3,-1};
+    constexpr Figure tripletRun{0,q/3,q/2,2*q/3,5*q/6,-1};
+    constexpr Figure rolls[][2]{
+        {{0,q/2,5*q/8,6*q/8,7*q/8,-1},{0,q/2,2*q/3,5*q/6,-1}},
+        {{0,3*q/4,13*q/16,14*q/16,15*q/16,-1},{q/2,5*q/8,6*q/8,7*q/8,-1}}
+    };
+    constexpr Figure stutters[][2]{
+        {{0,q/2,9*q/16,-1},{q/4,5*q/16,6*q/16,-1}},
+        {{0,3*q/4,13*q/16,-1},{0,q/2,10*q/16,11*q/16,-1}}
+    };
+    constexpr Figure spaceChoices[]{{0,-1},{q/2,-1},{3*q/4,-1},{-1}};
+    constexpr Figure rest{-1};
+
+    std::mt19937 random(s.seed);
+    auto pick=[&](int count) { return int(random()%unsigned(count)); };
+    Pattern result;
+    result.reserve(size_t(s.bars)*stepsPerBar);
+    const int pitch=pitches[int(voice)];
+    for (int bar=0;bar<s.bars;++bar) {
+        const int fillBeat=bar%4==3 ? 3 : 1+pick(3);
+        const int gapBeat=1+(fillBeat+pick(2))%3;
+        const int accentBeat=pick(4);
+        for (int beat=0;beat<4;++beat) {
+            const bool fill=beat==fillBeat;
+            const bool gap=beat==gapBeat;
+            const Figure* figure=&eighths;
+            switch (rhythm) {
+                case HatRhythm::eighths: figure=variation && gap ? &spaceChoices[pick(4)] : &eighths; break;
+                case HatRhythm::sixteenths: figure=variation && gap ? &eighths : &sixteenths; break;
+                case HatRhythm::offbeats: figure=variation && gap ? &rest : &offbeat; break;
+                case HatRhythm::syncopated: figure=variation && gap ? &rest : &syncopated[pick(3)][pick(2)]; break;
+                case HatRhythm::rolls: figure=fill ? &rolls[pick(2)][pick(2)] : &eighths; break;
+                case HatRhythm::triplets: figure=fill && (variation || pick(3)==0) ? &tripletRun : &triplets; break;
+                case HatRhythm::trapMix:
+                    if (fill) figure=pick(2) ? &rolls[pick(2)][pick(2)] : &tripletRun;
+                    else if (gap) figure=&rest;
+                    else if (variation && beat==6-fillBeat-gapBeat) figure=&stutters[pick(2)][pick(2)];
+                    else figure=pick(3)==0 ? &sixteenths : &eighths;
+                    break;
+                case HatRhythm::stutters: figure=fill || beat==accentBeat ? &stutters[pick(2)][pick(2)] : &eighths; break;
+                case HatRhythm::spaces: figure=gap ? &rest : &spaceChoices[pick(beat==0 ? 3 : 4)]; break;
+            }
+            const int base=bar*ticksPerBar+beat*q;
+            const int lift=beat==accentBeat ? 9 : 0;
+            const auto offset=[&](int hit) {
+                const int at=(*figure)[hit];
+                const int swing=at%ticksPerStep==0 && (at/ticksPerStep)%2!=0 ? s.swing*ticksPerStep/300 : 0;
+                const int next=(*figure)[hit+1]<0 ? q : (*figure)[hit+1];
+                return std::min(at+swing,next-1);
+            };
+            for (int hit=0;(*figure)[hit]>=0;++hit) {
+                const int at=offset(hit);
+                const int next=(*figure)[hit+1]<0 ? q : offset(hit+1);
+                const bool fast=hit>0 && (*figure)[hit]-(*figure)[hit-1]<q/4;
+                const int accent=hit==0 ? 91+lift : fast ? 48+hit*5 : 64+lift/2;
+                const int velocity=std::clamp((accent+pick(17)-8)*s.velocity/100,1,127);
+                const int gate=std::clamp((next-at)*3/5,1,ticksPerStep);
+                const int tick=base+at;
+                result.push_back({tick/ticksPerStep,1,pitch,velocity,drums,tick%ticksPerStep,gate});
+            }
+        }
+    }
+    return result;
+}
+
 Pattern generate(const Settings& s) {
     Pattern out;
     if (!valid(s)) return out;

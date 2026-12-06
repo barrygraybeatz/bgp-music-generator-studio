@@ -15,6 +15,81 @@ juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name);
 
 int main() {
     juce::ScopedJuceInitialiser_GUI init;
+    {
+        std::unique_ptr<juce::AudioProcessor> arp(createHitmakerStudio(11,"HITMAKER Arp Generator"));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(arp->createEditor());
+        juce::Component* roll=nullptr;
+        for (auto* child:editor->getChildren())
+            if (child->getName()=="MIDI Piano Roll" && child->isVisible()) roll=child;
+        if (!roll) return 244;
+        auto state=[&] {
+            juce::MemoryBlock data;
+            arp->getStateInformation(data);
+            return juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()))->toString();
+        };
+        const auto before=state();
+        const juce::Point<float> point{float(std::max(32,roll->getWidth()/12)+2),
+                                      float(std::max(17,roll->getHeight()/14)+2)};
+        auto click=[&](int count) {
+            const auto now=juce::Time::getCurrentTime();
+            roll->mouseDown(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),point,
+                juce::ModifierKeys::leftButtonModifier,0,0,0,0,0,roll,roll,now,point,now,count,false));
+        };
+        click(1);
+        if (state()==before) return 245;
+        click(2);
+        if (state()!=before) return 246;
+    }
+    {
+        std::unique_ptr<juce::AudioProcessor> drum(createHitmakerStudio(8,"HITMAKER Drum Machine"));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(drum->createEditor());
+        juce::Component* grid=nullptr;
+        bool opened=false;
+        for (auto* child:editor->getChildren()) {
+            if (child->getName()=="Drum Sequencer") grid=child;
+            if (auto* button=dynamic_cast<juce::TextButton*>(child);
+                button && button->isVisible() && button->getButtonText()=="Hi Hat Maker") {
+                button->onClick();
+                opened=true;
+            }
+        }
+        if (!opened || !grid || !grid->isVisible()) return 247;
+        const auto state=[&] {
+            juce::MemoryBlock data;
+            drum->getStateInformation(data);
+            return juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()))->toString();
+        };
+        const auto before=state();
+        const juce::Point<float> point{float(grid->getWidth()-57),float(grid->getHeight()-5)};
+        auto click=[&](int count) {
+            const auto now=juce::Time::getCurrentTime();
+            grid->mouseDown(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),point,
+                juce::ModifierKeys::leftButtonModifier,0,0,0,0,0,grid,grid,now,point,now,count,false));
+        };
+        click(1);
+        if (state()==before) return 248;
+        click(2);
+        if (state()!=before) return 249;
+        bgp::Settings settings;
+        settings.seed=2026;
+        const auto expected=bgp::generateHatPhrase(settings,bgp::HatVoice::closed,bgp::HatRhythm::trapMix,true);
+        juce::TemporaryFile output(".mid");
+        auto path=std::filesystem::u8path(output.getFile().getFullPathName().toStdString());
+        if (!bgp::exportMidi(path,settings,expected)) return 250;
+        auto stream=output.getFile().createInputStream();
+        juce::MidiFile file;
+        if (!stream || !file.readFrom(*stream)) return 251;
+        size_t index=0;
+        for (int track=0;track<file.getNumTracks();++track)
+            for (auto* event:*file.getTrack(track))
+                if (event->message.isNoteOn()) {
+                    if (index==expected.size() || event->message.getNoteNumber()!=expected[index].pitch
+                        || event->message.getVelocity()!=expected[index].velocity
+                        || event->message.getTimeStamp()!=expected[index].startTick()) return 252;
+                    ++index;
+                }
+        if (index!=expected.size()) return 253;
+    }
     std::unique_ptr<juce::AudioProcessor> plugin(createPluginFilter());
     plugin->prepareToPlay(48000, 256);
     juce::AudioBuffer<float> audio(2, 256);
