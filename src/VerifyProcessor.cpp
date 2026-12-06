@@ -36,7 +36,26 @@ int main() {
                 juce::ModifierKeys::leftButtonModifier,0,0,0,0,0,roll,roll,now,point,now,count,false));
         };
         click(1);
-        if (state()==before) return 245;
+        const auto added=state();
+        if (added==before) return 245;
+        const float width=float(roll->getWidth()-std::max(32,roll->getWidth()/12));
+        const float stepWidth=width/(4*bgp::stepsPerBar);
+        const float startX=float(std::max(32,roll->getWidth()/12));
+        const auto resize=[&](float from,float to) {
+            const auto now=juce::Time::getCurrentTime();
+            const juce::Point<float> edge{startX+from*stepWidth-2,point.y};
+            const juce::Point<float> finish{edge.x+(to-from)*stepWidth,point.y};
+            const auto mouse=juce::Desktop::getInstance().getMainMouseSource();
+            roll->mouseDown(juce::MouseEvent(mouse,edge,juce::ModifierKeys::leftButtonModifier,
+                0,0,0,0,0,roll,roll,now,edge,now,1,false));
+            roll->mouseDrag(juce::MouseEvent(mouse,finish,juce::ModifierKeys::leftButtonModifier,
+                0,0,0,0,0,roll,roll,now,edge,now,1,true));
+        };
+        resize(1.f,3.f);
+        const auto stretched=state();
+        if (stretched==added || !stretched.contains("gateTicks=\"360\"")) return 226;
+        resize(3.f,2.f);
+        if (!state().contains("gateTicks=\"240\"")) return 227;
         click(2);
         if (state()!=before) return 246;
     }
@@ -701,7 +720,7 @@ int main() {
         if (control->getName()=="Hi-hat Type") hatVoice=dynamic_cast<juce::ComboBox*>(control);
         if (control->getName()=="Hi-hat Rhythm") hatRhythm=dynamic_cast<juce::ComboBox*>(control);
     }
-    if (!hatVoice || hatVoice->getNumItems()!=3 || !hatRhythm || !routeClick("Hi Hat Maker")
+    if (!hatVoice || hatVoice->getNumItems()!=7 || !hatRhythm || !routeClick("Hi Hat Maker")
         || !hatVoice->isVisible() || !hatRhythm->isVisible()) return 116;
     bool hatMidiDrag=false;
     for (auto* control:routedEditor->getChildren()) {
@@ -709,7 +728,7 @@ int main() {
         if (!button || !button->isVisible()) continue;
         const auto label=button->getButtonText();
         if (button->getTooltip().startsWith("Play pad ") || label=="Generate Drum Kit"
-            || label=="DRAG AUDIO" || label=="EXPORT WAV") return 141;
+            || label=="DRAG AUDIO" || label=="EXPORT WAV" || label=="Generate Hi-Hats") return 141;
         hatMidiDrag|=label=="DRAG MIDI";
     }
     if (!hatMidiDrag) return 142;
@@ -789,7 +808,7 @@ int main() {
         || !hatVoice->isVisible() || !hatRhythm->isVisible()) return 123;
     hatVoice->setSelectedId(3,juce::sendNotificationSync);
     hatRhythm->setSelectedId(6,juce::sendNotificationSync);
-    if (!routeClick("Generate Hi-Hats") || !shot("drum-machine-triplets.png")) return 123;
+    if (!routeClick("GENERATE HI HATS") || !shot("drum-machine-triplets.png")) return 123;
     const auto tripletHat=arrangement();
     if (rest(*tripletPattern)!=rest(*tripletHat)) return 124;
     if (!routeClick("DRUM GEN") || !routeClick("Back to Drums") || !routeClick("Triplet Hats")

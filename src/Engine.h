@@ -19,6 +19,17 @@ constexpr int ticksPerStep = ticksPerQuarter / 4;
 constexpr int ticksPerBar = ticksPerStep * stepsPerBar;
 constexpr int ticksPerTriplet = ticksPerQuarter / 3;
 constexpr int hatRootMidiPitch = 48, hatPianoRollNotes = 24;
+enum class HatVoice { closed, open, pedal, alternating, shaker, cowbell, tambourine, rim };
+inline constexpr std::array<int,8> hatVoicePitches{42,46,44,-1,82,56,54,37};
+inline int hatVoicePitch(HatVoice voice) {
+    const int index=int(voice);
+    return index>=0 && index<int(hatVoicePitches.size()) ? hatVoicePitches[size_t(index)] : -1;
+}
+inline int hatSoundLane(int pitch) {
+    for (size_t i=0;i<hatVoicePitches.size();++i)
+        if (hatVoicePitches[i]==pitch && pitch>=0) return int(i);
+    return -1;
+}
 enum Role { chords, melody, counter, bass, drums, percussion, synth };
 constexpr unsigned roleBit(int role) { return 1u << role; }
 constexpr unsigned midiRoles = roleBit(chords)|roleBit(melody)|roleBit(counter)|roleBit(bass);
@@ -58,8 +69,9 @@ struct Settings {
     SynthRackSettings synthRack;
     bool effects = false;
     int drumSound=0, bassVoicing=-1;
-    std::array<HatSound,3> hatSounds{};
+    std::array<HatSound,hatVoicePitches.size()> hatSounds{};
     int hatKey=0, hatScale=0;
+    HatVoice hatVoice=HatVoice::closed;
     bool bass808=false;
     int bassSlideMode=0,bassSlideMs=125;
     std::array<int,16> drumOutput{}, chopOutput{};
@@ -164,10 +176,16 @@ int genreSynthPreset(int genre);
 int bassPresetFor(const Settings&);
 bool valid(const Settings&);
 bool valid(const Settings&, const Note&);
-enum class HatVoice { closed, open, pedal, alternating };
 enum class HatRhythm { eighths, sixteenths, offbeats, syncopated, rolls, triplets, trapMix, stutters, spaces };
 bool matchesHatVoice(int pitch,HatVoice);
 inline int hatLane(int pitch) { return pitch==42 ? 0 : pitch==46 ? 1 : pitch==44 ? 2 : -1; }
+inline int hatLane(const Note& note) {
+    if (note.role!=drums) return -1;
+    return note.hatMidiPitch>=0 ? hatSoundLane(note.pitch) : hatLane(note.pitch);
+}
+inline bool matchesHatVoice(const Note& note,HatVoice voice) {
+    return hatLane(note)>=0 && matchesHatVoice(note.pitch,voice);
+}
 double drumNoteDuration(const Settings&,const Note&,const Sample*,double held);
 double renderDrumNote(const Settings&,const Note&,const Sample*,double age,double held,double rate);
 Pattern generateHats(const Settings&,HatVoice,HatRhythm);

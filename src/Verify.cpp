@@ -201,6 +201,20 @@ int main(int argc, char** argv) {
             }
     }
     {
+        Settings hats;
+        for (const auto voice:{HatVoice::closed,HatVoice::open,HatVoice::pedal,HatVoice::shaker,
+                               HatVoice::cowbell,HatVoice::tambourine,HatVoice::rim}) {
+            auto phrase=generateHatPhrase(hats,voice,HatRhythm::trapMix,true);
+            pitchHatPhrase(phrase,hats);
+            if (phrase.empty()) return 229;
+            for (const auto& note:phrase)
+                if (!valid(hats,note) || !matchesHatVoice(note,voice) || note.pitch!=hatVoicePitch(voice))
+                    return 230;
+        }
+        const Note kitCowbell{0,1,56,100,drums};
+        if (matchesHatVoice(kitCowbell,HatVoice::cowbell)) return 231;
+    }
+    {
         Settings kit;
         kit.drumTriplets=true;
         kit.swing=99;

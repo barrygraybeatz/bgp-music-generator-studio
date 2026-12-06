@@ -145,6 +145,7 @@ bool valid(const Settings& s) {
         && s.muted <= allRoles && s.solo <= allRoles
         && s.synthSound >= 0 && s.synthSound < int(synthPresetNames.size()) && s.synthVariation>=0 && s.synthVariation<16 && s.drive >= 0 && s.drive <= 100
         && s.tone >= 0 && s.tone <= 100
+        && hatVoicePitch(s.hatVoice)>=0
         && s.hatKey>=0 && s.hatKey<12 && s.hatScale>=0 && s.hatScale<int(scales.size())
         && s.drumSound>=0 && s.drumSound<4 && s.bassVoicing>=automaticGenreBass && s.bassVoicing<bassChoiceCount
         && s.strumDirection>=0 && s.strumDirection<=2 && s.strumMs>=4 && s.strumMs<=45
@@ -157,7 +158,7 @@ bool valid(const Settings& s, const Note& n) {
     return n.step >= 0 && n.step < s.bars * 16 && n.length > 0
         && n.length <= s.bars * 16 - n.step && n.tickOffset>=0 && n.tickOffset<ticksPerStep
         && (n.slideFrom==-1 || (n.role==bass && n.slideFrom>=0 && n.slideFrom<128))
-        && (n.hatMidiPitch==-1 || (n.role==drums && hatLane(n.pitch)>=0
+        && (n.hatMidiPitch==-1 || (n.role==drums && hatSoundLane(n.pitch)>=0
             && n.hatMidiPitch>=hatRootMidiPitch && n.hatMidiPitch<hatRootMidiPitch+hatPianoRollNotes))
         && n.gateTicks>=0 && n.gateTicks<=(n.role==chords ? ticksPerBar : n.role==melody ? ticksPerQuarter : ticksPerStep)
         && ((n.tickOffset==0 && n.gateTicks==0) ||
@@ -186,8 +187,7 @@ bool matchesHatVoice(int pitch,HatVoice voice) {
     constexpr int pitches[]{42,46,44};
     if (voice==HatVoice::alternating)
         return std::find(std::begin(pitches),std::end(pitches),pitch)!=std::end(pitches);
-    const auto index=int(voice);
-    return index>=0 && index<int(std::size(pitches)) && pitch==pitches[index];
+    return pitch>=0 && pitch==hatVoicePitch(voice);
 }
 
 Pattern generateHats(const Settings& s,HatVoice voice,HatRhythm rhythm) {
@@ -250,10 +250,7 @@ Pattern generateHats(const Settings& s,HatVoice voice,HatRhythm rhythm) {
 }
 
 Pattern generateHatPhrase(const Settings& s,HatVoice voice,HatRhythm rhythm,bool variation) {
-    if (!valid(s) || int(voice)<0 || voice==HatVoice::alternating || int(voice)>int(HatVoice::pedal)
-        || int(rhythm)<0 || rhythm>HatRhythm::spaces) return {};
-
-    constexpr int pitches[]{42,46,44};
+    if (!valid(s) || hatVoicePitch(voice)<0 || int(rhythm)<0 || rhythm>HatRhythm::spaces) return {};
     using Figure=std::array<int,8>;
     constexpr int q=ticksPerQuarter;
     constexpr Figure eighths{0,q/2,-1};
@@ -281,7 +278,7 @@ Pattern generateHatPhrase(const Settings& s,HatVoice voice,HatRhythm rhythm,bool
     auto pick=[&](int count) { return int(random()%unsigned(count)); };
     Pattern result;
     result.reserve(size_t(s.bars)*stepsPerBar);
-    const int pitch=pitches[int(voice)];
+    const int pitch=hatVoicePitch(voice);
     for (int bar=0;bar<s.bars;++bar) {
         const int fillBeat=bar%4==3 ? 3 : 1+pick(3);
         const int gapBeat=1+(fillBeat+pick(2))%3;
@@ -337,7 +334,7 @@ void pitchHatPhrase(Pattern& phrase,const Settings& settings) {
     std::mt19937 random(settings.seed ^ 0xbdd8a925u);
     int currentBeat=-1,previous=-1,degree=0;
     for (auto& hit:phrase) {
-        if (hit.role!=drums || hatLane(hit.pitch)<0) continue;
+        if (hit.role!=drums || hatSoundLane(hit.pitch)<0) continue;
         const int beat=hit.startTick()/ticksPerQuarter;
         if (beat!=currentBeat) {
             currentBeat=beat;
@@ -775,6 +772,7 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
                 case 50: freq=157; air=.17; length=21; break;
                 case 37: freq=824; air=.31; length=55; inharmonic=2.16; break;
                 case 82: freq=7700; air=.95; length=31; break;
+                case 54: freq=3790; air=.73; length=21; inharmonic=1.91; break;
                 case 64: freq=210; air=.13; length=22; break;
                 case 60: freq=332; air=.16; length=29; inharmonic=1.83; break;
                 case 56: freq=553; air=.12; length=17; inharmonic=1.51; break;
@@ -1234,7 +1232,7 @@ double renderVoiceTail(const Settings& s,int role,double fallback) {
 
 double drumNoteDuration(const Settings& s,const Note& note,const Sample* pad,double held) {
     const double duration=pad ? pad->mono.size()/pad->rate : held+renderVoiceTail(s,note.role,0.21);
-    const auto lane=note.role==drums ? hatLane(note.pitch) : -1;
+    const auto lane=hatLane(note);
     if (lane<0) return duration;
     const auto& shape=s.hatSounds[size_t(lane)];
     const double pitchRatio=note.hatMidiPitch<0 ? 1.0 : std::exp2((note.hatMidiPitch-hatRootMidiPitch)/12.0);
@@ -1248,7 +1246,7 @@ double renderDrumNote(const Settings& s,const Note& note,const Sample* pad,doubl
         return pad ? 0.25*pad->at(time)*velocity
             : renderVoice(s,note.role,note.pitch,time,std::max(0.0,time-held),velocity,rate,note.slideFrom);
     };
-    const int lane=note.role==drums ? hatLane(note.pitch) : -1;
+    const int lane=hatLane(note);
     if (lane<0) return sampleAt(age);
     const auto& shape=s.hatSounds[size_t(lane)];
     const double pitchRatio=note.hatMidiPitch<0 ? 1.0 : std::exp2((note.hatMidiPitch-hatRootMidiPitch)/12.0);
