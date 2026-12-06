@@ -1,6 +1,6 @@
 # HITMAKER Plugin Gallery
 
-These screenshots come from the working Ringside editors on Linux. The images show each plugin in Rack View. Select Full Controls to open the expanded editor. Click any screenshot to open it at its original 1,600-pixel width.
+These screenshots come from the working Ringside editors on Linux. The images show each plugin in Rack View. Select Full Controls to open the expanded editor. The images show each plugin in Rack View. Select Full Controls to open the expanded editor. Click any screenshot to open it at its original 1,600-pixel width.
 
 ![All nine HITMAKER plugins, Studio, and Hi Hat Maker](images/suite/suite-overview-9.jpg)
 
@@ -30,6 +30,8 @@ Hybrid, Flex, and Type Beat are available inside Melody Generator.
 
 Switch between Bassline and 808 above the piano roll. Adjust Tune, Decay, Drive and Level with the four knobs.
 
+Switch between Bassline and 808 above the piano roll. Adjust Tune, Decay, Drive and Level with the four knobs.
+
 ![HITMAKER Bassline 808 plugin](images/suite/bass.jpg)
 
 ### Drum Generator / Drum Machine
@@ -53,6 +55,8 @@ Sampler shows the waveform above a row of playable slices. A fresh instance star
 One-Key Chords supports C major and C minor, Learn and Lock, Block, Strum, and Arp. The Synthesizer puts a wide source waveform in the center. Oscillators, Filter, Envelope and LFO each have their own page, with the cutoff control on the right. See the [Synthesizer guide](HITMAKER-Synth-Guide.md).
 
 ![HITMAKER Synthesizer plugin](images/suite/synth-current.jpg)
+
+[Open the expanded Synthesizer controls](images/suite/synth-full-controls.jpg)
 
 ### Pedalboard
 
