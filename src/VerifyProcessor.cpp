@@ -83,6 +83,12 @@ int main() {
             }
         }
         if (!opened || !grid || !grid->isVisible()) return 247;
+        drum->prepareToPlay(48000,512);
+        juce::AudioBuffer<float> incomingAudio(2,512);
+        juce::MidiBuffer incomingMidi;
+        incomingMidi.addEvent(juce::MidiMessage::noteOn(1,55,juce::uint8(108)),64);
+        drum->processBlock(incomingAudio,incomingMidi);
+        if (incomingAudio.getMagnitude(0,64)>0.00001f || incomingAudio.getMagnitude(64,448)<0.0001f) return 232;
         const auto state=[&] {
             juce::MemoryBlock data;
             drum->getStateInformation(data);

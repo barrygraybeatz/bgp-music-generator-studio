@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "ControllerPads.h"
 #include "SampleAnalysis.h"
 #include <cmath>
 #include <algorithm>
@@ -10,6 +11,16 @@
 
 int main(int argc, char** argv) {
     using namespace bgp;
+    for (int profile=0;profile<int(controllerProfiles.size());++profile) {
+        if (!controllerProfiles[size_t(profile)].chromaticPads) continue;
+        for (const int base:{24,36,52,112}) {
+            for (int pad=0;pad<16;++pad)
+                if (controllerPadForNote(base+pad,profile,base,Kit::notes)!=pad) return 233;
+            if (controllerPadForNote(base-1,profile,base,Kit::notes)!=-1 ||
+                controllerPadForNote(base+16,profile,base,Kit::notes)!=-1) return 234;
+        }
+    }
+    if (controllerPadForNote(82,0,36,Kit::notes)!=9) return 235;
     for (int key = 0; key < 12; ++key)
         for (int scale = 0; scale < int(scales.size()); ++scale)
             for (int bars : {4, 32}) {

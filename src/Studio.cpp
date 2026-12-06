@@ -4,6 +4,7 @@
 #include <random>
 #include "HouseMidiBank.h"
 #include "Engine.h"
+#include "ControllerPads.h"
 #include "PedalboardView.h"
 #include "SuiteLink.h"
 #include "Library.h"
@@ -97,6 +98,10 @@ public:
     std::atomic<bool> playing{false}, loop{true}, hostSync{false};
     std::atomic<unsigned> audition{bgp::midiRoles}, stopRevision{0};
     std::atomic<int> auditionHatVoice{-1};
+    std::atomic<unsigned> midiInputRevision{0};
+    std::atomic<int> lastMidiInput{0};
+    std::atomic<int> controllerProfile{0}, controllerFirstPad{36};
+    std::atomic<bool> learnControllerFirstPad{false};
     void stopAudition(unsigned scope) {
         playing.store(false);
         hostSync.store(false);
@@ -360,6 +365,14 @@ public:
 
     void processBlock(AudioBuffer<float>& buffer, MidiBuffer& midi) override {
         ScopedNoDenormals noDenormals;
+        for (const auto event:midi) {
+            if (event.numBytes<3) continue;
+            const int kind=event.data[0]&240;
+            if ((kind==144 && event.data[2]!=0) || kind==176) {
+                lastMidiInput.store((event.data[0]<<8)|event.data[1],std::memory_order_relaxed);
+                midiInputRevision.fetch_add(1,std::memory_order_release);
+            }
+        }
         int requestedChop = -1;
         bool riffUpdated=false;
         {
@@ -423,6 +436,7 @@ public:
             synthPreviewAge=-1;
             pendingStrum={};
             previewing=-1;
+            controllerHatAge=-1;
             synthRack.reset();
             for (auto& rack : mixerRacks) rack.reset();
             synthEffects.reset();
@@ -608,6 +622,7 @@ public:
         if (requestedPad >= 0 && requestedPad < 16) {
             previewing = requestedPad;
             previewAge = 0;
+            previewVelocity=1.f;
         }
         const int theoryNote=theoryPreview.exchange(-1);
         if (isPositiveAndBelow(theoryNote,128)) {
@@ -675,6 +690,23 @@ public:
                     }
                     if (chopMode && kind == 144 && m.data[2])
                         startChop(pitch - 36, m.data[2] / 127.0f);
+                    if (kind==144 && m.data[2] && learnControllerFirstPad.exchange(false))
+                        controllerFirstPad.store(jlimit(0,112,pitch));
+                    if (kind==144 && m.data[2] && !chopMode && !granularKeys) {
+                        if (hatVoice>=0) {
+                            const int note=bgp::hatRootMidiPitch+pitch%bgp::hatPianoRollNotes;
+                            controllerHat={0,1,bgp::hatVoicePitch(bgp::HatVoice(hatVoice)),m.data[2],bgp::drums,0,0,-1,note};
+                            controllerHatAge=0;
+                        } else if (workspace==8 || scope==bgp::roleBit(bgp::drums)) {
+                            const int pad=bgp::controllerPadForNote(pitch,controllerProfile.load(),
+                                                                    controllerFirstPad.load(),bgp::Kit::notes);
+                            if (pad>=0) {
+                                previewing=pad;
+                                previewAge=0;
+                                previewVelocity=m.data[2]/127.f;
+                            }
+                        }
+                    }
                     if (externalKeys && kind == 144 && m.data[2]) {
                         if (chordMode) playChord(pitch,m.data[2]);
                         else if (riffBank) triggerRiff(pitch,m.data[2]);
@@ -834,6 +866,15 @@ public:
                 synthPreviewAge+=1/rate;
                 if (released>=voiceTail(bgp::synth,.0625)) synthPreviewAge=-1;
             }
+            if (controllerHatAge>=0) {
+                constexpr double hold=.18;
+                const double sample=bgp::renderDrumNote(drumPlaybackSettings,controllerHat,nullptr,controllerHatAge,hold,rate);
+                roles[bgp::drums][0]+=sample*mix[bgp::drums][0];
+                roles[bgp::drums][1]+=sample*mix[bgp::drums][1];
+                controllerHatAge+=1/rate;
+                if (controllerHatAge>=bgp::drumNoteDuration(drumPlaybackSettings,controllerHat,nullptr,hold))
+                    controllerHatAge=-1;
+            }
             if (previewing >= 0) {
                 const auto* pad = activeKit && activeSettings.drumSound==0 ? &activeKit->pads[size_t(previewing)] : nullptr;
                 if (pad && pad->mono.empty()) pad = nullptr;
@@ -843,8 +884,8 @@ public:
                     : pad ? 0.25 * pad->at(previewAge)
                     : bgp::voice(bgp::drums,bgp::Kit::notes[size_t(previewing)],previewAge,0,1,activeSettings.genre,activeSettings.drumSound);
                 auto& bus=drumBus(activeSettings.drumOutput[size_t(previewing)]);
-                bus[0]+=signal*mix[bgp::drums][0]*std::sqrt(2.0);
-                bus[1]+=signal*mix[bgp::drums][1]*std::sqrt(2.0);
+                bus[0]+=signal*mix[bgp::drums][0]*std::sqrt(2.0)*previewVelocity;
+                bus[1]+=signal*mix[bgp::drums][1]*std::sqrt(2.0)*previewVelocity;
                 previewAge += 1 / rate;
                 const auto duration=hat ? bgp::drumNoteDuration(activeSettings,note,pad,0.14)
                                         : pad ? pad->mono.size()/pad->rate : 0.35;
@@ -980,6 +1021,8 @@ public:
             xml.setAttribute(prefix+"Delay",shape.delay);
             xml.setAttribute(prefix+"Level",shape.level);
         }
+        xml.setAttribute("controllerProfile",controllerProfile.load());
+        xml.setAttribute("controllerFirstPad",controllerFirstPad.load());
         xml.setAttribute("hatVoice",int(saved.hatVoice));
         xml.setAttribute("hatKey",saved.hatKey);
         xml.setAttribute("hatScale",saved.hatScale);
@@ -1280,6 +1323,9 @@ public:
         chordPlay.store(jlimit(0,2,xml->getIntAttribute("chordPlay")));
         chordVoicing.store(static_cast<uint64_t>(xml->getStringAttribute("chordVoicing").getHexValue64()));
         chordLearning.store(false);
+        controllerProfile.store(jlimit(0,int(bgp::controllerProfiles.size())-1,xml->getIntAttribute("controllerProfile",0)));
+        controllerFirstPad.store(jlimit(0,112,xml->getIntAttribute("controllerFirstPad",36)));
+        learnControllerFirstPad.store(false);
         settings = restored;
         pattern = std::move(notes);
         publishKit();
@@ -1379,6 +1425,9 @@ private:
         for (auto& aux : auxDrumEffects)
             aux.configure(activeSettings.drumEffects,activeSettings.drumDrive,activeSettings.drumTone,rate);
     }
+    bgp::Note controllerHat{};
+    double controllerHatAge=-1;
+    float previewVelocity=1.f;
     unsigned lastScope=bgp::midiRoles, lastStop=0;
     int lastHatVoice=-1;
     SmoothedValue<float> smoothedMaster{1.0f};
@@ -2051,7 +2100,7 @@ private:
     const Studio& studio;
 };
 
-class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, public DragAndDropContainer, private ListBoxModel, private MidiKeyboardStateListener {
+class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, public DragAndDropContainer, private ListBoxModel, private MidiKeyboardStateListener, private Timer {
 public:
     explicit Editor(Studio& p) : AudioProcessorEditor(p), studio(p), roll(p), drumGrid(p), chops(p.library) {
         switch (studio.workspace) {
@@ -2859,7 +2908,21 @@ public:
         syncSettings();
         loop.setToggleState(true,dontSendNotification);
         loop.onClick = [this] { studio.loop.store(loop.getToggleState()); };
-        hostSync.setVisible(!JUCEApplicationBase::isStandaloneApp());
+        const bool standalone=JUCEApplicationBase::isStandaloneApp();
+        hostSync.setVisible(!standalone);
+        if (standalone) {
+            addAndMakeVisible(midiActivity);
+            addAndMakeVisible(controllerProfiles);
+            controllerProfiles.setTooltip("Choose a built-in controller profile or learn the first pad of a chromatic bank.");
+            controllerProfiles.onClick=[this] { showControllerProfiles(); };
+            midiActivity.setName("MIDI input activity");
+            midiActivity.setJustificationType(Justification::centred);
+            midiActivity.setColour(Label::backgroundColourId,Colour(0xe8101014));
+            midiActivity.setColour(Label::textColourId,Colour(0xffefcf96));
+            midiActivity.setText("MIDI IN  /  WAITING",dontSendNotification);
+            midiActivity.setTooltip("Enable your controller in Options > Audio/MIDI Settings > Active MIDI Inputs.");
+            startTimerHz(12);
+        }
         hostSync.onClick = [this] {
             const bool enabled=hostSync.getToggleState();
             studio.stopAudition(playbackScope());
@@ -3229,6 +3292,9 @@ public:
         put(playTop,1125,94,52,29); put(stopTop,1182,94,52,29); put(loopTop,1320,94,65,29);
         put(tempo,1389,90,98,34); put(master,1512,28,53,62);
         if (hostSync.isVisible()) put(hostSync,1400,42,103,29);
+        const int midiToolbarY=isDedicatedDrumEditor() ? 127 : 20;
+        put(controllerProfiles,944,midiToolbarY,179,26);
+        put(midiActivity,1135,midiToolbarY,235,26);
         put(genre,24,169,194,31); put(sound,250,169,194,31); put(bassVoice,250,169,194,31); put(key,476,169,194,31);
         put(scale,702,169,194,31); put(bars,928,169,194,31);
         put(keyLock,563,146,110,23);
@@ -5641,6 +5707,47 @@ private:
     Slider bassSlideTime;
     Slider bars, tempo, master;
     std::unique_ptr<SliderParameterAttachment> masterAttachment;
+    TextButton controllerProfiles{"Controller Profiles"};
+    void showControllerProfiles() {
+        PopupMenu menu;
+        const int active=studio.controllerProfile.load();
+        menu.addSectionHeader("Built-in MIDI profiles");
+        for (size_t i=0;i<bgp::controllerProfiles.size();++i)
+            menu.addItem(int(i)+1,bgp::controllerProfiles[i].name,true,int(i)==active);
+        const bool canLearn=bgp::controllerProfiles[size_t(active)].chromaticPads;
+        menu.addSeparator();
+        menu.addItem(100,"Learn first pad (press one pad)",canLearn);
+        menu.addItem(101,"Reset first pad to MIDI note 36",canLearn);
+        menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&controllerProfiles),
+                           [safe=Component::SafePointer<Editor>(this)](int choice) {
+            if (!safe || choice==0) return;
+            auto& processor=safe->studio;
+            processor.learnControllerFirstPad.store(choice==100);
+            if (choice==100) {
+                safe->midiActivity.setText("MIDI IN  /  PRESS FIRST PAD",dontSendNotification);
+                return;
+            }
+            if (choice==101) processor.controllerFirstPad.store(36);
+            else {
+                processor.controllerProfile.store(choice-1);
+                processor.controllerFirstPad.store(36);
+            }
+            safe->midiActivity.setText("MIDI PROFILE LOADED",dontSendNotification);
+        });
+    }
+    Label midiActivity;
+    unsigned shownMidiRevision=0;
+    void timerCallback() override {
+        const auto revision=studio.midiInputRevision.load(std::memory_order_acquire);
+        if (shownMidiRevision==revision) return;
+        shownMidiRevision=revision;
+        const int event=studio.lastMidiInput.load(std::memory_order_relaxed);
+        const int statusByte=event>>8;
+        const int value=event&127;
+        const String message=(statusByte&240)==176 ? "CC "+String(value)
+            : MidiMessage::getMidiNoteName(value,true,true,4);
+        midiActivity.setText("MIDI IN  /  "+message+"  /  CH "+String((statusByte&15)+1),dontSendNotification);
+    }
     Label status;
     std::unique_ptr<FileChooser> chooser;
 };
