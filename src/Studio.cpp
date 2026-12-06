@@ -2964,7 +2964,10 @@ public:
             caption(g,"Drive",{792,614,150,33},17);
             caption(g,"Tone",{972,614,150,33},17);
         }
-        if (usesGenerationOptions(activeTab))
+        if (hats) {
+            caption(g,"Swing",{320,325,102,19},14);
+            caption(g,"Velocity",{440,325,102,19},14);
+        } else if (usesGenerationOptions(activeTab))
             for (int i=0;i<int(parameters.size());++i) {
                 const int x=240+i%5*70, y=325+i/5*65;
                 caption(g,parameterNames[size_t(i)],{x,y,69,19},12);
@@ -4644,6 +4647,8 @@ private:
         const bool hatsSelected=isHiHatMaker();
         const bool showPads=drumPage && !hatsSelected;
         updateGenerationHeader();
+        for (auto* control : std::initializer_list<Component*>{&linkGroup,&sendLink,&receiveLink})
+            control->setVisible(control->getParentComponent()==this && !hatsSelected);
         for (size_t i=0;i<parameters.size();++i)
             parameters[i].setVisible(hatsSelected ? i==2 || i==5 : usesGenerationOptions(activeTab));
         if (drumPage) {
