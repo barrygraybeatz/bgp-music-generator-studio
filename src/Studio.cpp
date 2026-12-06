@@ -2318,9 +2318,9 @@ public:
         drumLaneBank.addItemList({"Pads 01-08","Pads 09-16","Hi-Hats"},1);
         drumLaneBank.setSelectedId(1);
         drumLaneBank.onChange=[this] { changeDrumLaneBank(drumLaneBank.getSelectedId()); };
-        addChildComponent(drumPatternsTab);
+        addChildComponent(backToDrums);
         addChildComponent(hiHatPatternsTab);
-        drumPatternsTab.onClick=[this] { changeDrumLaneBank(lastDrumPadBank); };
+        backToDrums.onClick=[this] { changeDrumLaneBank(lastDrumPadBank); };
         hiHatPatternsTab.onClick=[this] { changeDrumLaneBank(3); };
         addChildComponent(hatVoice);
         addChildComponent(hatRhythm);
@@ -3104,19 +3104,18 @@ public:
         put(houseMidi,641,621,246,29);
         put(importHouseMidi,895,621,144,29);
         if (isHiHatMaker()) {
-            put(drumPatternsTab,34,536,123,36);
-            put(hiHatPatternsTab,165,536,134,36);
-            put(hatVoice,323,536,195,36);
-            put(hatRhythm,529,536,235,36);
-            put(hatPreset,775,536,230,36);
-            put(generateHats,1016,536,254,36);
+            if (isDedicatedDrumEditor()) put(backToDrums,308,247,130,34);
+            else put(backToDrums,1113,484,144,30);
+            put(hatVoice,34,536,240,36);
+            put(hatRhythm,286,536,310,36);
+            put(hatPreset,608,536,287,36);
+            put(generateHats,907,536,280,36);
             put(drumBar,1370,484,188,30);
             for (size_t i=0;i<hatSoundControls.size();++i)
                 put(hatSoundControls[i],112+int(i)*290,612,194,32);
             put(drumGrid,34,668,1524,205);
         } else if (workspace==2) {
-            put(drumPatternsTab,641,662,106,30);
-            put(hiHatPatternsTab,754,662,119,30);
+            put(hiHatPatternsTab,641,662,134,30);
             put(drumGrid,641,705,919,162);
             put(drumLaneBank,1045,621,267,29);
             put(drumBar,1399,620,161,30);
@@ -4459,7 +4458,7 @@ private:
     static constexpr std::array<const char*,4> hatSoundLabels{"Tune","Reverb","Delay","Level"};
     static constexpr std::array<int bgp::HatSound::*,4> hatSoundFields{
         &bgp::HatSound::tune,&bgp::HatSound::reverb,&bgp::HatSound::delay,&bgp::HatSound::level};
-    TextButton drumPatternsTab{"Drum Machine"},hiHatPatternsTab{"Hi Hat Maker"};
+    TextButton backToDrums{"Back to Drums"},hiHatPatternsTab{"Hi Hat Maker"};
     TextButton generateHats{"Generate Hi-Hats"};
     int lastDrumPadBank=1;
     ToggleButton tripletHats{"Triplet Hats"};
@@ -4669,10 +4668,8 @@ private:
         const bool showAudio=!hatsSelected && !isSynthWorkspace() && !studio.producesMidi() && !studio.isDemo();
         wave.setVisible(showAudio);
         dragAudio.setVisible(showAudio);
-        drumPatternsTab.setVisible(drumPage);
-        hiHatPatternsTab.setVisible(drumPage);
-        drumPatternsTab.setToggleState(!hatsSelected,dontSendNotification);
-        hiHatPatternsTab.setToggleState(hatsSelected,dontSendNotification);
+        backToDrums.setVisible(drumPage && hatsSelected);
+        hiHatPatternsTab.setVisible(drumPage && !hatsSelected);
         drumLaneBank.setVisible(drumPage && !hatsSelected);
         hatVoice.setVisible(drumPage && hatsSelected);
         hatRhythm.setVisible(drumPage && hatsSelected);
