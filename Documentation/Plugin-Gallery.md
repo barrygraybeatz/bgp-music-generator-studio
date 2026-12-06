@@ -1,6 +1,6 @@
 # HITMAKER Plugin Gallery
 
-These screenshots come from running Ringside editors on Linux. Click any screenshot to open it at its original 1,600-pixel width.
+These screenshots come from the working Ringside editors on Linux. Click any screenshot to open it at its original 1,600-pixel width.
 
 ![All nine HITMAKER plugins, Studio, and Hi Hat Maker](images/suite/suite-overview-9.jpg)
 
@@ -48,18 +48,18 @@ The dedicated Sampler uses the full width for its waveform, slice pads, and chop
 
 ### Synthesizer
 
-One-Key Chords supports C major and C minor, Learn and Lock, Block, Strum, and Arp. The preset browser shows the selected sound source and waveform. See the [Synthesizer guide](HITMAKER-Synth-Guide.md).
+One-Key Chords supports C major and C minor, Learn and Lock, Block, Strum, and Arp. The Synthesizer puts a wide source waveform in the center. Oscillators, Filter, Envelope and LFO each have their own page, with the cutoff control on the right. See the [Synthesizer guide](HITMAKER-Synth-Guide.md).
 
 ![HITMAKER Synthesizer plugin](images/suite/synth-current.jpg)
 
 ### Pedalboard
 
-The FX Generator combines muted enamel finishes, shaped enclosures, and the Ringside Generate bell. The left sidebar lists all 30 factory presets and includes Random Factory, Save Preset, and Load Preset.
+FX Generator puts its red Generate bell and preset browser beside three wide pedals, each with three rotary controls and a footswitch. The left sidebar lists all 30 factory presets and includes Random Factory, Save Preset, and Load Preset.
 
 ![HITMAKER Pedalboard plugin](images/suite/fx.jpg)
 
 ### Studio app
 
-Studio is the all-in-one app. It puts the generators, instruments, mixer, and effects in the same window, with a ruby Generate bell and brushed champagne trim.
+Studio is the all-in-one app. It puts the generators, instruments, mixer, and effects in the same window, with a ruby Generate bell on the left, a track arrangement, and working mixer faders and meters beneath it. Switch to Piano Roll for direct note editing.
 
 ![HITMAKER Music Generator Suite Studio](images/suite/studio.jpg)
