@@ -406,7 +406,25 @@ int main(int argc, char** argv) {
     for (size_t i=0;i<tone.mono.size();++i)
         tone.mono[i]=float(0.5*std::sin(6.28318530718*440*i/44100));
     if (analyseSample(tone).pitch!=69 || analyseSample(tone).tempo!=0) return 8;
-    std::cout << "Reference sample tempo and pitch tests passed\n";
+    const auto checkPhrase=[](int root,bool minor) {
+        constexpr int sampleRate=44100;
+        constexpr int beat=sampleRate/2;
+        const std::array<int,12> notes{0,7,minor ? 3 : 4,0,5,minor ? 8 : 9,7,2,0,minor ? 3 : 4,7,0};
+        Sample phrase;
+        phrase.mono.resize(notes.size()*beat);
+        for (size_t index=0;index<notes.size();++index) {
+            const auto frequency=440.0*std::exp2((60+root+notes[index]-69)/12.0);
+            for (int i=0;i<beat*4/5;++i) {
+                const auto ramp=std::min(1.0,std::min(i,beat*4/5-i)/220.0);
+                const auto phase=6.28318530718*frequency*i/sampleRate;
+                phrase.mono[index*beat+i]=float(ramp*(.42*std::sin(phase)+.16*std::sin(2*phase)+.09*std::sin(3*phase)));
+            }
+        }
+        const auto result=analyseSample(phrase);
+        return result.key==root && result.scale==int(minor) && std::abs(result.tempo-120)<=1 && result.onsets.size()==notes.size();
+    };
+    if (!checkPhrase(0,false) || !checkPhrase(6,true) || analyseSample(tone).key>=0) return 8;
+    std::cout << "Reference tempo, rhythm, pitch and major/minor key tests passed\n";
     Settings s;
     auto pattern = generate(s);
     auto target = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::current_path();

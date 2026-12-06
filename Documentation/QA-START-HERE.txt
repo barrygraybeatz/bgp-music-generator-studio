@@ -284,3 +284,13 @@ transport and playhead. Standalone mode uses its project BPM.
 For a standalone controller, enable the device under Options > Audio/MIDI
 Settings and select a preset in Controller Profiles. Those presets use
 standard MIDI input and pad-note mappings.
+
+MIDI SUGGESTIONS FROM A SAMPLE
+In MIDI Generator, drop a WAV, AIFF, or MIDI file onto the sample area.
+The status line shows the estimated Major or Minor key and BPM when
+there is enough evidence. Review the key, scale, and Sample BPM and
+adjust them if needed. Choose Melody, Bassline, Chords, or Arpeggio
+in Sample Output, then click Generate from sample. The suggestion
+uses the selected key and follows accents from the reference rhythm.
+Generate Chords first if you want a following Bassline to use their
+roots. Melody and Arpeggio share the melody lane. Drag MIDI to your DAW.

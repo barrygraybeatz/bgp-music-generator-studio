@@ -2501,7 +2501,7 @@ public:
         sampleTempo.setTextValueSuffix(" BPM");
         sampleTempo.setTextBoxStyle(Slider::TextBoxLeft,false,70,24);
         sampleTempo.setValue(96,dontSendNotification);
-        sampleTarget.addItemList({"Melody","Bassline","Drum pattern","Percussion"},1);
+        sampleTarget.addItemList({"Melody","Bassline","Drum pattern","Percussion","Chords","Arpeggio"},1);
         sampleTarget.setSelectedId(1);
         sampleGenerate.setEnabled(false);
         sampleGenerate.onClick = [this] { generateFromReference(); };
@@ -3894,6 +3894,7 @@ private:
     ComboBox sound, octaveMenu, grid, sampleTarget;
     Slider sampleTempo;
     bgp::SampleAnalysis analysis;
+    uint32_t referenceHarmonySeed=1;
     File referenceSample;
     int activeTab = 0;
 
@@ -4333,6 +4334,15 @@ private:
         if (!settings.keyLocked) settings.key=nextKey;
         if (!settings.scaleLocked) settings.scale=nextScale;
     }
+    bgp::Pattern buildArp(const bgp::Settings& settings,const bgp::Pattern& chords,bool vary) const {
+        constexpr std::array<int,6> divisions{2*bgp::ticksPerStep,bgp::ticksPerStep,bgp::ticksPerTriplet,
+            bgp::ticksPerStep/2,bgp::ticksPerTriplet/2,bgp::ticksPerQuarter};
+        const auto direction=bgp::ArpDirection(jlimit(0,int(bgp::ArpDirection::random),arpDirection.getSelectedId()-1));
+        const auto spacing=divisions[size_t(jlimit(0,int(divisions.size())-1,arpRate.getSelectedId()-1))];
+        return bgp::makeArpeggio(settings,chords,direction,spacing,vary ? int(settings.seed%24) : 0,vary,
+                                 bgp::ArpRhythm(jlimit(0,2,arpRhythm.getSelectedId()-1)));
+    }
+
     void generateMidiArp(bool newKey=true) {
         auto chords=studio.pattern;
         const bool fresh=arpSource.getSelectedId()==2 ||
@@ -4351,12 +4361,7 @@ private:
             if (newKey) randomizeTonality(settings);
             chords=bgp::generate(settings);
         }
-        constexpr std::array<int,6> divisions{2*bgp::ticksPerStep,bgp::ticksPerStep,bgp::ticksPerTriplet,
-            bgp::ticksPerStep/2,bgp::ticksPerTriplet/2,bgp::ticksPerQuarter};
-        const auto direction=bgp::ArpDirection(jlimit(0,int(bgp::ArpDirection::random),arpDirection.getSelectedId()-1));
-        auto arpeggio=bgp::makeArpeggio(settings,chords,direction,divisions[size_t(jlimit(0,int(divisions.size())-1,arpRate.getSelectedId()-1))],
-                                        hasArp ? int(settings.seed%24) : 0,hasArp,
-                                        bgp::ArpRhythm(jlimit(0,2,arpRhythm.getSelectedId()-1)));
+        auto arpeggio=buildArp(settings,chords,hasArp);
         if (arpeggio.empty()) return;
         checkpoint();
         studio.settings.seed=settings.seed;
@@ -4377,7 +4382,7 @@ private:
         roll.repaint();
     }
 
-    void generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true) {
+    void generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false) {
         if (referenceRole<0 && generationMask()==0) return;
         checkpoint();
         auto& s=studio.settings;
@@ -4398,7 +4403,7 @@ private:
         if (referenceRole>=0) {
             s.mask=bgp::roleBit(referenceRole);
             s.tempo=int(sampleTempo.getValue());
-            if (!s.keyLocked && referenceRole<bgp::drums && analysis.pitch>=0) s.key=analysis.pitch%12;
+
         }
         const bool hasOtherParts=std::any_of(studio.pattern.begin(),studio.pattern.end(),[&s](auto n) {
             return (s.mask & bgp::roleBit(n.role))==0;
@@ -4427,6 +4432,20 @@ private:
             if (id>=2 && !houseGrooves.empty()) {
                 const auto index=id==2 ? size_t(s.seed)%houseGrooves.size() : size_t(id-3);
                 if (index<houseGrooves.size()) bgp::applyHouseMidi(generated,houseGrooves[index],s.bars);
+            }
+        }
+        if (referenceRole==bgp::chords || referenceRole==bgp::bass || referenceArp) {
+            auto harmonySettings=s;
+            harmonySettings.mask=bgp::roleBit(bgp::chords);
+            harmonySettings.seed=referenceHarmonySeed;
+            const auto harmony=bgp::generate(harmonySettings);
+            if (referenceArp) generated=buildArp(s,harmony,true);
+            else if (referenceRole==bgp::chords) generated=harmony;
+            else {
+                const auto usedHarmony=std::any_of(studio.pattern.begin(),studio.pattern.end(),[](const auto& note) {
+                    return note.role==bgp::chords;
+                });
+                bgp::fitBassToChords(generated,usedHarmony ? studio.pattern : harmony);
             }
         }
         if (referenceRole>=0) applyReferenceGroove(generated,s.bars,s.tempo);
@@ -4718,12 +4737,16 @@ private:
             if (seconds>0) result.tempo=jlimit(40,240,roundToInt(60/seconds));
         }
         midi.convertTimestampTicksToSeconds();
-        std::array<int,12> pitchClasses{};
+        std::array<double,12> pitchClasses{};
         for (int i=0;i<midi.getNumTracks();++i)
             for (const auto* event : *midi.getTrack(i)) {
                 const auto& note=event->message;
                 if (!note.isNoteOn()) continue;
-                if (note.getChannel()!=10) pitchClasses[note.getNoteNumber()%12]+=note.getVelocity();
+                if (note.getChannel()!=10) {
+                    const double length=event->noteOffObject
+                        ? event->noteOffObject->message.getTimeStamp()-note.getTimeStamp() : 0.15;
+                    pitchClasses[note.getNoteNumber()%12]+=note.getVelocity()*std::clamp(length,0.06,2.0);
+                }
                 if (result.onsets.size()<4096 && std::isfinite(note.getTimeStamp()))
                     result.onsets.push_back(note.getTimeStamp());
             }
@@ -4733,25 +4756,33 @@ private:
         for (auto& onset : result.onsets) onset-=offset;
         const auto dominant=std::max_element(pitchClasses.begin(),pitchClasses.end());
         if (*dominant) result.pitch=int(dominant-pitchClasses.begin());
+        bgp::estimateKey(result,pitchClasses);
         return result;
     }
 
     void applyReferenceGroove(bgp::Pattern& generated,int length,int bpm) const {
-        std::array<bool,bgp::stepsPerBar> accents{};
+        const auto ticksPerSecond=bpm*bgp::ticksPerQuarter/60.0;
+        std::vector<int> accents;
         for (const auto time : analysis.onsets) {
-            const auto step=int(std::llround(time*bpm/15.0));
-            if (step>=0) accents[size_t(step%bgp::stepsPerBar)]=true;
+            const auto tick=int(std::llround(time*ticksPerSecond));
+            if (tick>=0 && tick<32*bgp::ticksPerBar) accents.push_back(tick);
         }
-        if (std::none_of(accents.begin(),accents.end(),[](bool active) { return active; })) return;
+        if (accents.empty()) return;
+        const auto period=(1+accents.back()/bgp::ticksPerBar)*bgp::ticksPerBar;
+        const auto end=length*bgp::ticksPerBar;
         for (auto& note : generated) {
-            const int cell=note.step%bgp::stepsPerBar;
-            if (accents[cell] || (note.role==bgp::drums && (note.pitch==36 || note.pitch==38))) continue;
-            const int neighbor=cell<bgp::stepsPerBar-1 && accents[cell+1] ? 1
-                : cell>0 && accents[cell-1] ? -1 : 0;
-            note.step+=neighbor;
-            note.length=std::min(note.length,length*bgp::stepsPerBar-note.step);
-            const auto available=(length*bgp::stepsPerBar-note.step)*bgp::ticksPerStep-note.tickOffset;
-            if (note.gateTicks>available) note.gateTicks=available;
+            if (note.role==bgp::drums && (note.pitch==36 || note.pitch==38)) continue;
+            const auto startTick=note.startTick();
+            const auto local=startTick%period;
+            const auto next=std::lower_bound(accents.begin(),accents.end(),local);
+            auto move=next==accents.end() ? period : *next-local;
+            if (next!=accents.begin() && local-*std::prev(next)<std::abs(move)) move=*std::prev(next)-local;
+            if (std::abs(move)>bgp::ticksPerStep || startTick+move<0 || startTick+move>=end) continue;
+            const auto duration=std::min(note.durationTicks(),end-startTick-move);
+            note.step=(startTick+move)/bgp::ticksPerStep;
+            note.tickOffset=(startTick+move)%bgp::ticksPerStep;
+            note.length=(duration+bgp::ticksPerStep-1)/bgp::ticksPerStep;
+            note.gateTicks=duration;
         }
         std::stable_sort(generated.begin(),generated.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
     }
@@ -4774,22 +4805,36 @@ private:
             analysis=bgp::analyseSample(sample);
         }
         referenceSample=file;
+        referenceHarmonySeed=uint32_t(file.getFileName().hashCode());
         sampleDrop.setButtonText(file.getFileName());
         sampleTempo.setValue(analysis.tempo ? analysis.tempo : tempo.getValue(),dontSendNotification);
         sampleGenerate.setEnabled(true);
-        const auto message=analysis.tempo ? "Estimated "+String(analysis.tempo)+" BPM" : String("Set sample BPM");
+        auto message=analysis.tempo ? "Estimated "+String(analysis.tempo)+" BPM" : String("Set sample BPM");
+        if (analysis.key>=0) {
+            message+=" | "+key.getItemText(analysis.key)+" "+bgp::scaleNames[size_t(analysis.scale)];
+            if (!studio.settings.keyLocked) key.setSelectedId(analysis.key+1,sendNotificationSync);
+            if (!studio.settings.scaleLocked) scale.setSelectedId(analysis.scale+1,sendNotificationSync);
+        } else {
+            message+=" | Key uncertain. Set key and scale.";
+            if (!studio.settings.keyLocked && analysis.pitch>=0)
+                key.setSelectedId(analysis.pitch%12+1,sendNotificationSync);
+        }
+        sampleDrop.setTooltip(message);
         status.setText(message,dontSendNotification);
     }
     void generateFromReference() {
         if (referenceSample==File{}) return;
-        const int roles[]={bgp::melody,bgp::bass,bgp::drums,bgp::percussion};
-        const auto target=roles[jlimit(0,3,sampleTarget.getSelectedId()-1)];
+        constexpr std::array<int,6> roles{bgp::melody,bgp::bass,bgp::drums,bgp::percussion,bgp::chords,bgp::melody};
+        const auto index=jlimit(0,int(roles.size())-1,sampleTarget.getSelectedId()-1);
+        const auto target=roles[size_t(index)];
         if (studio.workspace>=0 && ((scopeForTab() & bgp::roleBit(target))==0) &&
             !(studio.workspace==2 && target==bgp::melody)) {
-            status.setText("Choose an output supported by this plugin or use Studio for all four outputs.",dontSendNotification);
+            status.setText("Choose an output supported by this plugin or use Studio for all sample outputs.",dontSendNotification);
             return;
         }
-        generatePattern(1,target);
+        generatePattern(1,target,false,index==5);
+        status.setText(sampleTarget.getText()+" suggestion | "+key.getText()+" "+scale.getText()
+                           +" | "+String(int(sampleTempo.getValue()))+" BPM",dontSendNotification);
     }
     const std::array<const char*,16> padNames{"Kick","Snare","Clap","Closed Hat","Open Hat","Cymbal","Low Tom","High Tom","Rim","Shaker","Congas","Bongo","Cowbell","Clave","Woodblock","808"};
     std::array<bgp::DrumPad,16> pads;

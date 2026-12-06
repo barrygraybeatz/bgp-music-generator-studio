@@ -446,6 +446,19 @@ int main() {
     plugin->getStateInformation(state);
     xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
     if (!xml || xml->getIntAttribute("mask")!=int(bgp::roleBit(bgp::percussion))) return 231;
+    for (const auto& suggestion : {std::pair{5,bgp::chords},std::pair{6,bgp::melody}}) {
+        output->setSelectedId(suggestion.first,juce::dontSendNotification);
+        if (!click("Generate from sample")) return 241;
+        plugin->getStateInformation(state);
+        xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+        if (!xml || xml->getIntAttribute("mask")!=int(bgp::roleBit(suggestion.second))) return 242;
+        int notes=0;
+        for (auto* child : xml->getChildIterator())
+            if (child->getIntAttribute("role")==suggestion.second)
+                ++notes;
+        if (notes<3) return 243;
+    }
+    std::cout << "Sample-based chord and arpeggio suggestions verified\n";
     for (const auto* label : {"DRAG MIDI","DRAG AUDIO"}) {
         bool located=false;
         for (auto* item : editor->getChildren())
