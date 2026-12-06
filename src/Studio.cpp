@@ -1551,7 +1551,10 @@ void resizeMidiGate(bgp::Note& note,int duration,int endTick) {
 
 class Roll final : public Component, private Timer {
 public:
-    explicit Roll(Studio& p) : studio(p) { setName("MIDI Piano Roll"); startTimerHz(24); }
+    explicit Roll(Studio& p) : studio(p), highest(p.workspace==6 ? 59 : 81) {
+        setName("MIDI Piano Roll");
+        startTimerHz(24);
+    }
     enum Tool { draw, select, erase };
     Tool tool = draw;
     unsigned shownRoles=bgp::midiRoles;
@@ -1605,7 +1608,7 @@ public:
         const float row = float(area.getHeight()) / pitches;
         if (area.isEmpty()) return;
         const std::array<Colour,bgp::tracks> palette{Colour(0xffad4244),Colour(0xffe3a548),Colour(0xfff3cb86),
-            Colour(0xff6da8ff),Colour(0xff8fb0dd),Colour(0xffdc7cdd),Colour(0xff42dfd7)};
+            Colour(studio.workspace==6 ? 0xffe98d50 : 0xff6da8ff),Colour(0xff8fb0dd),Colour(0xffdc7cdd),Colour(0xff42dfd7)};
         const char* names[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
         g.setFont(FontOptions(float(std::max(8,area.getY()-5))));
         for (int i = 0; i < pitches; ++i) {
@@ -1781,7 +1784,7 @@ private:
     bgp::Note original{};
     bool edited = false, resizing = false;
     static constexpr int pitches = 37;
-    int highest = 81;
+    int highest;
     Rectangle<int> grid() const {
         return getLocalBounds().withTrimmedLeft(std::max(32,getWidth()/12))
             .withTrimmedTop(std::max(17,getHeight()/14)).withTrimmedBottom(std::max(22,getHeight()/8));

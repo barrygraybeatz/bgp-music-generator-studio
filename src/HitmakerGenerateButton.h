@@ -54,7 +54,7 @@ public:
         const auto glint=enamel.withSizeKeepingCentre(enamel.getWidth()*.69f,enamel.getHeight()*.69f);
         Path highlight;
         highlight.addCentredArc(glint.getCentreX(),glint.getCentreY(),glint.getWidth()*.5f,
-                                glint.getHeight()*.5f,0,-1.1f,-.22f,true);
+                                glint.getHeight()*.5f,0,-.71f,.12f,true);
         g.setColour(Colour(0xffffefd2).withAlpha(.88f));
         g.strokePath(highlight,PathStrokeType(std::max(1.f,diameter*.031f),PathStrokeType::curved,PathStrokeType::rounded));
         if (compactLabel && !wide) {
@@ -100,7 +100,7 @@ private:
         g.setColour(Colour(0xffffe6b5));
         for (int i=0;i<title.length();++i) {
             const float theta=(float(i)-3.5f)*.222f;
-            const auto where=centre.translated(std::sin(theta)*radius,diameter*.10f-std::cos(theta)*radius);
+            const auto where=centre.translated(std::sin(theta)*radius,diameter*.15f-std::cos(theta)*radius);
             Graphics::ScopedSaveState transform(g);
             g.addTransform(AffineTransform::rotation(theta,where.x,where.y));
             g.drawText(title.substring(i,i+1),Rectangle<float>(size,size*1.2f).withCentre(where),Justification::centred);
