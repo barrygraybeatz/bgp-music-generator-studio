@@ -150,6 +150,8 @@ bool valid(const Settings& s) {
         && s.drumSound>=0 && s.drumSound<4 && s.bassVoicing>=automaticGenreBass && s.bassVoicing<bassChoiceCount
         && s.strumDirection>=0 && s.strumDirection<=2 && s.strumMs>=4 && s.strumMs<=45
         && s.bassSlideMode>=0 && s.bassSlideMode<=2 && s.bassSlideMs>=40 && s.bassSlideMs<=240
+        && s.bassTune>=-100 && s.bassTune<=100 && s.bassDecay>=10 && s.bassDecay<=100
+        && s.bassDrive>=0 && s.bassDrive<=100 && s.bassLevel>=0 && s.bassLevel<=150
         && s.drumDrive >= 0 && s.drumDrive <= 100 && s.drumTone >= 0 && s.drumTone <= 100
         && std::all_of(s.gain.begin(),s.gain.end(),[](int n) { return n >= 0 && n <= 150; })
         && std::all_of(s.pan.begin(),s.pan.end(),[](int n) { return n >= -100 && n <= 100; });
@@ -1210,7 +1212,11 @@ double renderVoice(const Settings& s,int role,int pitch,double age,double releas
             const double integrated=position-position*position*position*(1-.5*position);
             phaseAge+=duration*integrated*(std::exp2((slideFrom-pitch)/12.0)-1.0);
         }
-        return voice(synth,pitch,age,release,velocity,s.genre,bassPresetFor(s),0,nullptr,rate,phaseAge);
+        if (s.bassTune!=0) phaseAge*=std::exp2(s.bassTune/1200.0);
+        auto value=voice(synth,pitch,age,release,velocity,s.genre,bassPresetFor(s),0,nullptr,rate,phaseAge);
+        if (s.bassDecay!=100) value*=std::exp(-age*(100-s.bassDecay)*.12);
+        if (s.bassDrive>0) value=std::tanh(value*(1.0+s.bassDrive*.05));
+        return value*s.bassLevel*.01;
     }
     const int preset=role==synth ? s.synthSound : role==drums ? s.drumSound : s.sound;
     return voice(role,pitch,age,release,velocity,s.genre,preset,s.synthVariation,perNotePatch ? perNotePatch : &s.synthPatch,rate,phaseAge);

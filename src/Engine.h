@@ -74,6 +74,7 @@ struct Settings {
     HatVoice hatVoice=HatVoice::closed;
     bool bass808=false;
     int bassSlideMode=0,bassSlideMs=125;
+    int bassTune=0,bassDecay=100,bassDrive=0,bassLevel=100;
     std::array<int,16> drumOutput{}, chopOutput{};
     std::array<int,16> padGain{100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100};
     std::array<int,16> padPan{};

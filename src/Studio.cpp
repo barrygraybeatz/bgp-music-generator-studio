@@ -1007,6 +1007,10 @@ public:
         xml.setAttribute("bass808",saved.bass808);
         xml.setAttribute("bassSlideMode",saved.bassSlideMode);
         xml.setAttribute("bassSlideMs",saved.bassSlideMs);
+        xml.setAttribute("bassTune",saved.bassTune);
+        xml.setAttribute("bassDecay",saved.bassDecay);
+        xml.setAttribute("bassDrive",saved.bassDrive);
+        xml.setAttribute("bassLevel",saved.bassLevel);
         xml.setAttribute("mixerPadChannels",saved.mixerPadChannels);
         xml.setAttribute("groupGain",saved.groupGain);
         xml.setAttribute("groupPan",saved.groupPan);
@@ -1191,6 +1195,10 @@ public:
         restored.bass808=xml->getBoolAttribute("bass808",workspace==6 && (restored.bassVoicing==2 || restored.bassVoicing==3));
         restored.bassSlideMode=jlimit(0,2,xml->getIntAttribute("bassSlideMode",0));
         restored.bassSlideMs=jlimit(40,240,xml->getIntAttribute("bassSlideMs",125));
+        restored.bassTune=jlimit(-100,100,xml->getIntAttribute("bassTune",0));
+        restored.bassDecay=jlimit(10,100,xml->getIntAttribute("bassDecay",100));
+        restored.bassDrive=jlimit(0,100,xml->getIntAttribute("bassDrive",0));
+        restored.bassLevel=jlimit(0,150,xml->getIntAttribute("bassLevel",100));
         restored.mixerPadChannels=jlimit(9,padOutputs,xml->getIntAttribute("mixerPadChannels",9));
         restored.groupGain=jlimit(0,150,xml->getIntAttribute("groupGain",100));
         restored.groupPan=jlimit(-100,100,xml->getIntAttribute("groupPan"));
@@ -1963,6 +1971,34 @@ public:
                 g.setColour(Colour(hat ? 0xffeec97d : 0xffbf623b).withMultipliedAlpha(0.58f+note.velocity/310.f));
                 g.fillRoundedRectangle(Rectangle<float>(x+0.5f,yFor(lane)+(rowHeight-h)/2,w,h),hat ? 1.5f : 3.f);
                 break;
+            }
+        }
+        if (hatTimeline) {
+            for (const int beat : {bgp::ticksPerQuarter,bgp::ticksPerQuarter/2}) {
+                const int third=beat/3;
+                for (int tick=start;tick+beat<=start+span;tick+=beat) {
+                    std::array<const bgp::Note*,3> group{};
+                    for (const auto& note : studio.pattern) {
+                        const auto offset=note.startTick()-tick;
+                        if (offset>=0 && offset<third*3 && offset%third==0 &&
+                            note.role==bgp::drums && bgp::matchesHatVoice(note,selectedHat))
+                            group[size_t(offset/third)]=&note;
+                    }
+                    if (!group[0] || !group[1] || !group[2]) continue;
+                    if (group[0]->hatMidiPitch!=group[1]->hatMidiPitch ||
+                        group[1]->hatMidiPitch!=group[2]->hatMidiPitch) continue;
+                    const auto pitch=std::clamp(group[0]->hatMidiPitch,bgp::hatRootMidiPitch,
+                                                 bgp::hatRootMidiPitch+bgp::hatPianoRollNotes-1);
+                    const auto lane=size_t(bgp::hatRootMidiPitch+bgp::hatPianoRollNotes-1-pitch);
+                    const auto left=xFor(tick)+2.f, right=xFor(tick+third*2)+7.f;
+                    const auto top=std::max(view.getY()+1.f,yFor(lane)-3.f);
+                    g.setColour(Colour(0xffe7d3a8));
+                    g.drawLine(left,top,right,top,.8f);
+                    g.drawLine(left,top,left,top+3.f,.8f);
+                    g.drawLine(right,top,right,top+3.f,.8f);
+                    g.setFont(FontOptions(9.f).withStyle("Bold"));
+                    g.drawText("3",Rectangle<float>((left+right)*.5f-5.f,top-10.f,10.f,10.f),Justification::centred);
+                }
             }
         }
         const int position=studio.cursorTick.load();
@@ -3170,6 +3206,22 @@ public:
                 studio.settings.bassSlideMs=int(bassSlideTime.getValue());
                 studio.publish(false);
             };
+            constexpr std::array<int,4> minimum{-100,10,0,0};
+            constexpr std::array<int,4> maximum{100,100,100,150};
+            for (size_t i=0;i<bassKnobs.size();++i) {
+                auto& knob=bassKnobs[i];
+                knob.setName(bassKnobLabels[i]);
+                knob.setTooltip("Bass "+String(bassKnobLabels[i]).toLowerCase());
+                knob.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
+                knob.setTextBoxStyle(Slider::NoTextBox,false,0,0);
+                knob.setRange(minimum[i],maximum[i],1);
+                knob.setDoubleClickReturnValue(true,bgp::Settings{}.*bassKnobFields[i]);
+                knob.onValueChange=[this,i] {
+                    studio.settings.*bassKnobFields[i]=int(bassKnobs[i].getValue());
+                    studio.publish(false);
+                };
+                addAndMakeVisible(knob);
+            }
             basslineTab.onClick=[this] { selectBassMode(false); };
             eightOhEightTab.onClick=[this] { selectBassMode(true); };
             bassVoice.setName("Bass sound");
@@ -3326,6 +3378,11 @@ public:
             g.setFont(FontOptions(35.f).withStyle("Bold Italic"));
             g.drawFittedText(title,{22,76,181,146},Justification::centred,2);
             panel(g,{414,49,1168,380});
+            if (studio.workspace==6) {
+                panel(g,{1165,10,413,109});
+                for (size_t i=0;i<bassKnobLabels.size();++i)
+                    caption(g,bassKnobLabels[i],{1170+int(i)*101,12,94,22},16);
+            }
             return;
         }
         bgp::drawRingsidePlate(g,{31,10,250,430});
@@ -3422,9 +3479,11 @@ public:
             put(basslineTab,{425,13,135,42}); put(eightOhEightTab,{567,13,114,42});
             put(bassVoice,{687,13,174,42});
             put(bassSlideMode,{867,13,142,42}); put(bassSlideTime,{1016,13,142,42});
-            put(grid,{1165,13,111,42}); put(snap,{1282,13,91,42});
-            put(dragMidi,{1378,13,198,42});
-            put(roll,{425,65,1150,359});
+            for (size_t i=0;i<bassKnobs.size();++i)
+                put(bassKnobs[i],{1178+int(i)*101,35,78,76});
+            put(grid,{425,381,111,42}); put(snap,{542,381,91,42});
+            put(dragMidi,{1378,381,198,42});
+            put(roll,{425,122,1150,250});
         } else if (studio.workspace==19) {
             put(chops,{424,53,1154,372});
         } else if (isHiHatMaker()) {
@@ -3755,6 +3814,7 @@ public:
                 put(eightOhEightTab,423,251,170,31);
                 put(bassSlideMode,607,251,176,31);
                 put(bassSlideTime,794,251,193,31);
+                for (size_t i=0;i<bassKnobs.size();++i) put(bassKnobs[i],1000+int(i)*73,231,67,70);
             } else if (!isDedicatedDrumEditor()) putTabs({studio.initialTab()});
         }
         put(chordMode,370,470,188,28);
@@ -5939,6 +5999,8 @@ private:
         bassSlideTime.setVisible(settings.bass808);
         bassSlideMode.setSelectedId(settings.bassSlideMode+1,dontSendNotification);
         bassSlideTime.setValue(settings.bassSlideMs,dontSendNotification);
+        for (size_t i=0;i<bassKnobs.size();++i)
+            bassKnobs[i].setValue(settings.*bassKnobFields[i],dontSendNotification);
         generate.setButtonText(settings.bass808 ? "GENERATE 808" : "GENERATE BASSLINE");
         bassVoice.clear(dontSendNotification);
         bassVoice.addItem("Auto: "+String(bgp::synthPresetNames[bgp::bassPresetFor(automatic)]),1);
@@ -6309,6 +6371,10 @@ private:
     TextButton basslineTab{"BASSLINE"},eightOhEightTab{"808"};
     ComboBox key, scale, mode, genre, bassVoice,bassSlideMode;
     Slider bassSlideTime;
+    std::array<Slider,4> bassKnobs;
+    static constexpr std::array<const char*,4> bassKnobLabels{"Tune","Decay","Drive","Level"};
+    static constexpr std::array<int bgp::Settings::*,4> bassKnobFields{
+        &bgp::Settings::bassTune,&bgp::Settings::bassDecay,&bgp::Settings::bassDrive,&bgp::Settings::bassLevel};
     Slider bars, tempo, master;
     std::unique_ptr<SliderParameterAttachment> masterAttachment;
     TextButton controllerProfiles{"Controller Profiles"};
