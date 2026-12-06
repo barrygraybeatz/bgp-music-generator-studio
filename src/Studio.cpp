@@ -96,6 +96,7 @@ public:
     bgp::Pattern pattern;
     std::atomic<bool> playing{false}, loop{true}, hostSync{false};
     std::atomic<unsigned> audition{bgp::midiRoles}, stopRevision{0};
+    std::atomic<int> auditionHatVoice{-1};
     void stopAudition(unsigned scope) {
         playing.store(false);
         hostSync.store(false);
@@ -407,7 +408,16 @@ public:
         }
         const auto scope=audition.load();
         const auto stopped=stopRevision.load();
-        if (scope!=lastScope || stopped!=lastStop) {
+        const int hatVoice=auditionHatVoice.load();
+        bgp::Settings trapHatSettings;
+        if (hatVoice>=0) {
+            trapHatSettings=activeSettings;
+            trapHatSettings.drumSound=2; // Tight & Bright built-in hats.
+            trapHatSettings.genre=1; // Trap.
+        }
+        const auto& drumPlaybackSettings=hatVoice>=0 ? trapHatSettings : activeSettings;
+        if (scope!=lastScope || stopped!=lastStop || hatVoice!=lastHatVoice) {
+            lastHatVoice=hatVoice;
             keys={};
             lastPitch=-1;
             synthPreviewAge=-1;
@@ -725,9 +735,9 @@ public:
             if (run) {
                 while (first < activeCount) {
                     auto n = active[first];
-                    const auto* pad = activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
+                    const auto* pad = hatVoice<0 && activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
                     const double held=n.durationTicks()*stepSize/(bgp::ticksPerStep*rate);
-                    const auto duration = bgp::rhythmic(n.role) ? bgp::drumNoteDuration(activeSettings,n,pad,held) : held+voiceTail(n.role,0.21);
+                    const auto duration = bgp::rhythmic(n.role) ? bgp::drumNoteDuration(drumPlaybackSettings,n,pad,held) : held+voiceTail(n.role,0.21);
                     if (frame < int64_t(n.startTick()*stepSize/bgp::ticksPerStep + duration * rate)) break;
                     ++first;
                 }
@@ -738,12 +748,14 @@ public:
                     double released = std::max(0.0, age - held);
                     if (age < 0) break;
                     if (!(scope & bgp::roleBit(n.role))) continue;
-                    const auto* pad = activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
+                    if (hatVoice>=0 && (n.role!=bgp::drums
+                        || !bgp::matchesHatVoice(n.pitch,bgp::HatVoice(hatVoice)))) continue;
+                    const auto* pad = hatVoice<0 && activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
                     const bool shapedHat=n.role==bgp::drums && bgp::hatLane(n.pitch)>=0;
-                    const bool sounding=shapedHat ? age<bgp::drumNoteDuration(activeSettings,n,pad,held)
+                    const bool sounding=shapedHat ? age<bgp::drumNoteDuration(drumPlaybackSettings,n,pad,held)
                                                   : pad || released<voiceTail(n.role,0.21);
                     if (sounding && (mix[n.role][0] || mix[n.role][1])) {
-                        auto sample = shapedHat ? bgp::renderDrumNote(activeSettings,n,pad,age,held,rate)
+                        auto sample = shapedHat ? bgp::renderDrumNote(drumPlaybackSettings,n,pad,age,held,rate)
                                           : pad ? 0.25 * pad->at(age) * n.velocity / 127.0
                                           : recorded && n.role==bgp::synth ? recorded->play(n.pitch,age,released,n.velocity/127.0)
                                           : usePromptSamples && n.role==bgp::synth ? renderPrompt(n.pitch,age,released,n.velocity/127.0)
@@ -1360,6 +1372,7 @@ private:
             aux.configure(activeSettings.drumEffects,activeSettings.drumDrive,activeSettings.drumTone,rate);
     }
     unsigned lastScope=bgp::midiRoles, lastStop=0;
+    int lastHatVoice=-1;
     SmoothedValue<float> smoothedMaster{1.0f};
     int64_t frame = 0;
     double rate = 44100;
@@ -2318,6 +2331,7 @@ public:
         hatVoice.onChange=[this] {
             hatPreset.setSelectedId(0,dontSendNotification);
             syncHatSound();
+            updateHatAudition();
         };
         addChildComponent(hatPreset);
         hatPreset.setName("Hi-hat preset");
@@ -2372,7 +2386,15 @@ public:
         generateHats.onClick=[this] { generateHatLanes(); };
         drumGrid.onGenerate=[this](int pitch,const char* name) {
             auto rhythm=bgp::HatRhythm::syncopated;
-            if (drumLaneBank.getSelectedId()==3) rhythm=bgp::HatRhythm(hatRhythm.getSelectedId()-1);
+            if (isHiHatMaker()) {
+                for (int voice=0;voice<hatVoice.getNumItems();++voice)
+                    if (bgp::matchesHatVoice(pitch,bgp::HatVoice(voice))) {
+                        hatVoice.setSelectedId(voice+1,sendNotificationSync);
+                        break;
+                    }
+                generateHatLanes();
+                return;
+            }
             else if (studio.settings.drumTriplets) rhythm=bgp::HatRhythm::triplets;
             else if (pitch==42) rhythm=bgp::HatRhythm::rolls;
             else if (pitch==46) rhythm=bgp::HatRhythm::offbeats;
@@ -2796,7 +2818,7 @@ public:
         setLookAndFeel(nullptr);
     }
     bool isInterestedInFileDrag(const StringArray& files) override {
-        return !studio.isDemo() && (!pedalView || !pedalView->isVisible()) && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
+        return !isHiHatMaker() && !studio.isDemo() && (!pedalView || !pedalView->isVisible()) && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
             && (File(files[0]).hasFileExtension("wav;aif;aiff") ||
                ((usesReferenceSample(activeTab) || isSynthWorkspace()) && File(files[0]).hasFileExtension("mid;midi")));
     }
@@ -2836,18 +2858,19 @@ public:
         g.addTransform(layoutTransform());
         const bool dedicatedDrums=isDedicatedDrumEditor();
         const bool dedicatedSampler=studio.workspace==19;
-        const float workspaceX=dedicatedSampler ? 12.f : 230.f;
+        const bool hats=isHiHatMaker();
+        const float workspaceX=dedicatedSampler || hats ? 12.f : 230.f;
         const float workspaceWidth=1588.f-workspaceX;
         if (dedicatedDrums) {
             panel(g,{5,105,1590,130});
             drawHeader(g);
             panel(g,{12,237,1576,56});
-            panel(g,{12,302,211,590});
-            caption(g,"DRUM GENERATOR",{26,248,500,32},25,Justification::centredLeft);
+            if (!hats) panel(g,{12,302,211,590});
+            caption(g,hats ? "HI HAT MAKER" : "DRUM GENERATOR",{26,248,500,32},25,Justification::centredLeft);
             caption(g,"MASTER",{1490,274,94,16},12);
         } else {
             panel(g,{5,5,1590,130});
-            if (!dedicatedSampler) panel(g,{12,214,211,678});
+            if (!dedicatedSampler && !hats) panel(g,{12,214,211,678});
             panel(g,{workspaceX,214,workspaceWidth,81});
             drawHeader(g);
             caption(g,"MASTER",{1490,95,94,22},14);
@@ -2862,7 +2885,7 @@ public:
             panel(g,{12+i*226.0f,145,220,60});
             caption(g,captions[i],{25+i*226,147,190,22},16,Justification::centredLeft);
         }
-        if (!dedicatedSampler)
+        if (!dedicatedSampler && !hats)
             caption(g,isSynthWorkspace() ? "SYNTH PRESETS" : "GENRE BROWSER",{23,dedicatedDrums ? 307 : 217,188,30},20);
         if (!dedicatedDrums)
             caption(g,studio.workspace<0 ? String("WORKSPACES") : studio.productName.fromFirstOccurrenceOf(" ",false,false).toUpperCase(),{dedicatedSampler ? 24 : 244,216,365,20},15,Justification::centredLeft);
@@ -2872,28 +2895,32 @@ public:
             caption(g,"CHORD MODE",{248,466,126,36},15,Justification::centredLeft);
             caption(g,"CHORD TYPE",{579,466,126,36},15,Justification::centredLeft);
         }
-        if (!dedicatedSampler && !isSynthWorkspace()) caption(g,"SOUNDS",{23,678,188,29},17);
+        if (!dedicatedSampler && !isSynthWorkspace() && !hats) caption(g,"SOUNDS",{23,678,188,29},17);
         if (isSynthWorkspace() && !studio.isDemo()) {
             panel(g,{242,309,330,144});
             caption(g,"ONE-KEY CHORDS",{255,317,300,24},18,Justification::centredLeft);
             caption(g,"Choose a scale, then play one key",{255,421,300,20},13,Justification::centredLeft);
-        } else if (usesGenerationOptions(activeTab))
+        } else if (usesGenerationOptions(activeTab) && !hats)
             caption(g,"PARAMETERS",{244,304,350,19},15,Justification::centredLeft);
         if (activeTab==5) {
             caption(g,"PRIMARY",{250,550,120,38},16);
             caption(g,"SECONDARY",{630,550,119,38},16);
             caption(g,"BLEND",{1009,550,112,38},16);
         }
-        if (workspace==2) {
+        if (hats) {
+            if (!dedicatedDrums) caption(g,"BARS",{890,156,51,29},15,Justification::centredLeft);
+            caption(g,"HI-HAT SEQUENCER",{34,484,375,30},20,Justification::centredLeft);
+            caption(g,"PREVIEW SOUND  /  BASIC TRAP HI-HAT",{565,484,480,30},15,Justification::centredLeft);
+            caption(g,"BAR",{1300,484,71,30},14);
+            for (size_t i=0;i<hatSoundLabels.size();++i)
+                caption(g,hatSoundLabels[i],{34+int(i)*290,612,75,32},15,Justification::centredLeft);
+        } else if (workspace==2) {
             panel(g,{243,509,371,374});
             panel(g,{626,509,948,104});
             panel(g,{626,620,948,263});
             caption(g,"PAD BANK",{258,515,260,26},17,Justification::centredLeft);
             caption(g,"DRUM SEQUENCER",{643,626,375,28},18,Justification::centredLeft);
             caption(g,"BAR",{1326,623,71,26},14);
-            if (generateHats.isVisible())
-                for (size_t i=0;i<hatSoundLabels.size();++i)
-                    caption(g,hatSoundLabels[i],{641+int(i)*232,704,61,28},14,Justification::centredLeft);
         }
         if (workspace==7) {
             caption(g,"SCALE & THEORY",{244,514,1322,40},30);
@@ -2946,15 +2973,15 @@ public:
         if (dedicatedSampler) {
             footer=chops.hasSample() ? chops.loadedFile().getFileName() : "No sample loaded";
         } else {
-            footer=genre.getText().toUpperCase();
-            if (!dedicatedDrums)
+            footer=hats ? "HI HAT MAKER" : genre.getText().toUpperCase();
+            if (!dedicatedDrums && !hats)
                 footer+="   |   "+key.getText()+" "+scale.getText().toUpperCase()
                     +"   |   "+(studio.workspace==6 ? bassVoice.getText() : sound.getText()).toUpperCase();
             footer+="   |   "+String(int(bars.getValue()))+" BARS";
         }
         caption(g,footer,{30,956,790,31},17,Justification::centredLeft);
         caption(g,studio.isDemo() ? "FREE DEMO" : studio.producesMidi() ? "MIDI OUT" : "V1.0",{1380,956,188,31},17,Justification::centredRight);
-        if (workspace == 1 || workspace == 2) {
+        if (workspace==1 || (workspace==2 && !hats)) {
             g.addTransform(layoutTransform().inverted());
             drawWaveform(g);
         }
@@ -3044,6 +3071,10 @@ public:
         updatePresets();
         for (int i=0;i<int(parameters.size());++i)
             put(parameters[size_t(i)],240+i%5*70,343+i/5*65,69,48);
+        if (isHiHatMaker()) {
+            put(parameters[2],320,347,102,64);
+            put(parameters[5],440,347,102,64);
+        }
         put(generate,595,307,410,147);
         put(undo,1018,315,77,54); put(redo,1104,315,77,54);
         put(regenerate,1190,315,177,54); put(variation,1376,315,195,54);
@@ -3069,18 +3100,22 @@ public:
         put(drumBar,1320,508,245,29);
         put(houseMidi,641,621,246,29);
         put(importHouseMidi,895,621,144,29);
-        if (workspace==2) {
+        if (isHiHatMaker()) {
+            put(drumPatternsTab,34,536,123,36);
+            put(hiHatPatternsTab,165,536,134,36);
+            put(hatVoice,323,536,195,36);
+            put(hatRhythm,529,536,235,36);
+            put(hatPreset,775,536,230,36);
+            put(generateHats,1016,536,254,36);
+            put(drumBar,1370,484,188,30);
+            for (size_t i=0;i<hatSoundControls.size();++i)
+                put(hatSoundControls[i],112+int(i)*290,612,194,32);
+            put(drumGrid,34,668,1524,205);
+        } else if (workspace==2) {
             put(drumPatternsTab,641,662,106,30);
             put(hiHatPatternsTab,754,662,119,30);
-            put(hatVoice,877,662,181,30);
-            put(hatRhythm,1067,662,229,30);
-            put(generateHats,1305,662,255,30);
-            const bool hats=generateHats.isVisible();
-            put(drumGrid,641,hats ? 741 : 705,919,hats ? 126 : 162);
+            put(drumGrid,641,705,919,162);
             put(drumLaneBank,1045,621,267,29);
-            put(hatPreset,1045,621,267,29);
-            for (size_t i=0;i<hatSoundControls.size();++i)
-                put(hatSoundControls[i],704+int(i)*232,704,153,28);
             put(drumBar,1399,620,161,30);
         }
         put(effectEnable,265,570,250,38);
@@ -3103,7 +3138,9 @@ public:
         put(sampleDrop,21,906,345,36); put(sampleTempo,375,904,177,38);
         put(sampleTarget,562,906,166,36); put(sampleGenerate,737,906,210,36);
         put(saveSynthPreset,650,906,300,36);
-        put(dragMidi,960,906,175,36); put(dragAudio,1145,906,185,36);
+        if (isHiHatMaker()) put(dragMidi,515,906,570,36);
+        else put(dragMidi,960,906,175,36);
+        put(dragAudio,1145,906,185,36);
         put(status,820,956,550,29);
         put(linkGroup,1000,251,125,31);
         put(sendLink,1133,251,160,31);
@@ -3120,7 +3157,7 @@ public:
             put(master,1518,240,38,36);
         }
         put(installPrompt,1343,906,229,36);
-        if (workspace==1 || workspace==2) layoutLibrary(scaled({240,506,1338,377}));
+        if (!isHiHatMaker() && (workspace==1 || workspace==2)) layoutLibrary(scaled({240,506,1338,377}));
         if (workspace==3) layoutMixer();
     }
 
@@ -3547,7 +3584,7 @@ private:
 
     void updatePresets() {
         const bool synthBrowser=isSynthWorkspace();
-        const bool showBrowser=studio.workspace!=19;
+        const bool showBrowser=studio.workspace!=19 && !isHiHatMaker();
         genreBrowser.setVisible(showBrowser);
         search.setVisible(showBrowser);
         browserLibrary.setVisible(showBrowser && !synthBrowser && !studio.isDemo());
@@ -3681,7 +3718,7 @@ private:
     }
 
     bool showsGenerationHeader() const {
-        return studio.workspace!=17 && studio.workspace!=8 && studio.workspace!=19;
+        return !isHiHatMaker() && studio.workspace!=17 && studio.workspace!=8 && studio.workspace!=19;
     }
 
     bool isSynthWorkspace() const { return activeTab==17 || activeTab==soundPromptTab; }
@@ -3715,11 +3752,7 @@ private:
             updateGenreMenu();
             refreshBrowserSelection(true);
         }
-        const bool showHeader=showsGenerationHeader();
-        for (auto* control : std::initializer_list<Component*>{&genre,&key,&scale,&keyLock,&scaleLock,&octaveMenu,&soundLock})
-            control->setVisible(showHeader);
-        sound.setVisible(showHeader && studio.workspace!=6);
-        bars.setVisible(showHeader || (studio.workspace==8 && (tab==8 || tab==9 || tab==10)));
+        updateGenerationHeader();
         if (changed && stopOnChange && tab!=13) stopPlayback();
         for (int i=0;i<int(nav.size());++i)
         {
@@ -3793,7 +3826,7 @@ private:
             regenerate.setVisible(false);
             variation.setVisible(false);
         }
-        const bool canExportAudio=!synthWorkspace && !studio.producesMidi() && !studio.isDemo();
+        const bool canExportAudio=!isHiHatMaker() && !synthWorkspace && !studio.producesMidi() && !studio.isDemo();
         const bool canExportMidi=!synthWorkspace && tab!=19 && tab!=granularTab && !studio.isDemo();
         wave.setVisible(canExportAudio);
         dragAudio.setVisible(canExportAudio);
@@ -4067,7 +4100,7 @@ private:
     }
 
     void updateHouseMidiVisibility() {
-        const bool show=isHouseGenre() && (activeTab==8 || activeTab==9);
+        const bool show=!isHiHatMaker() && isHouseGenre() && (activeTab==8 || activeTab==9);
         houseMidi.setVisible(show);
         importHouseMidi.setVisible(show && !studio.isDemo());
     }
@@ -4423,7 +4456,7 @@ private:
     static constexpr std::array<const char*,4> hatSoundLabels{"Tune","Reverb","Delay","Level"};
     static constexpr std::array<int bgp::HatSound::*,4> hatSoundFields{
         &bgp::HatSound::tune,&bgp::HatSound::reverb,&bgp::HatSound::delay,&bgp::HatSound::level};
-    TextButton drumPatternsTab{"Drum Pads"},hiHatPatternsTab{"Hi Hat Maker"};
+    TextButton drumPatternsTab{"Drum Machine"},hiHatPatternsTab{"Hi Hat Maker"};
     TextButton generateHats{"Generate Hi-Hats"};
     int lastDrumPadBank=1;
     ToggleButton tripletHats{"Triplet Hats"};
@@ -4530,11 +4563,11 @@ private:
         tripletHats.setVisible(activeTab==7 || activeTab==8 || activeTab==9);
         drumGrid.setVisible(page==2);
         drumBar.setVisible(page==2);
-        updateDrumPatternTabs();
         importSample.setVisible(page == 2);
         drumOutput.setVisible(page==2);
         syncPadOutput();
         for (auto& pad : pads) pad.setVisible(page == 2);
+        updateDrumPatternTabs();
         installPrompt.setVisible(activeTab==0 && kits.empty());
         libraryTitle.setText(page == 1 ? "Factory drum kits" : "Pad sampler",dontSendNotification);
         resized();
@@ -4590,9 +4623,47 @@ private:
         for (size_t i=0;i<hatSoundControls.size();++i)
             hatSoundControls[i].setValue(shape.*hatSoundFields[i],dontSendNotification);
     }
+    bool isHiHatMaker() const { return workspace==2 && drumLaneBank.getSelectedId()==3; }
+
+    void updateHatAudition() {
+        const int voice=isHiHatMaker() ? hatVoice.getSelectedId()-1 : -1;
+        const int previous=studio.auditionHatVoice.exchange(voice);
+        if (voice<0 && previous>=0) studio.stopAudition(playbackScope());
+    }
+
+    void updateGenerationHeader() {
+        const bool showHeader=showsGenerationHeader();
+        for (auto* control : std::initializer_list<Component*>{&genre,&key,&scale,&keyLock,&scaleLock,&octaveMenu,&soundLock})
+            control->setVisible(showHeader);
+        sound.setVisible(showHeader && studio.workspace!=6);
+        bars.setVisible(isHiHatMaker() || showHeader || (studio.workspace==8 && (activeTab==8 || activeTab==9 || activeTab==10)));
+    }
+
     void updateDrumPatternTabs() {
         const bool drumPage=drumGrid.isVisible();
-        const bool hatsSelected=drumLaneBank.getSelectedId()==3;
+        const bool hatsSelected=isHiHatMaker();
+        const bool showPads=drumPage && !hatsSelected;
+        updateGenerationHeader();
+        for (size_t i=0;i<parameters.size();++i)
+            parameters[i].setVisible(hatsSelected ? i==2 || i==5 : usesGenerationOptions(activeTab));
+        if (drumPage) {
+            for (auto& pad : pads) pad.setVisible(showPads);
+            for (auto* control : std::initializer_list<Component*>{
+                     &libraryTitle,&libraryStatus,&samplePad,&preview,&factoryKit,&loadKit,
+                     &importSample,&drumOutput,&kitGenre,&kitStyle,&generateKit})
+                control->setVisible(showPads);
+        }
+        tripletHats.setVisible(!hatsSelected && (activeTab==7 || activeTab==8 || activeTab==9));
+        drumSounds.setVisible(!hatsSelected && (activeTab==8 || activeTab==9));
+        for (auto* control : std::initializer_list<Component*>{&sampleDrop,&sampleTempo,&sampleTarget,&sampleGenerate})
+            control->setVisible(!hatsSelected && usesReferenceSample(activeTab) && !studio.isDemo());
+        updateHouseMidiVisibility();
+        updateHatAudition();
+        dragMidi.setTooltip(hatsSelected ? "Drag the selected hi-hat pattern to your DAW as MIDI, or click to save."
+                                        : "Hold and drag the current pattern to your DAW, or click to save MIDI.");
+        const bool showAudio=!hatsSelected && !isSynthWorkspace() && !studio.producesMidi() && !studio.isDemo();
+        wave.setVisible(showAudio);
+        dragAudio.setVisible(showAudio);
         drumPatternsTab.setVisible(drumPage);
         hiHatPatternsTab.setVisible(drumPage);
         drumPatternsTab.setToggleState(!hatsSelected,dontSendNotification);
@@ -4665,6 +4736,7 @@ private:
         studio.publish();
         changeDrumLaneBank(3);
         generate.hit();
+        startPlayback(bgp::roleBit(bgp::drums));
         status.setText(hatVoice.getText()+" | "+hatRhythm.getText(),dontSendNotification);
     }
     void buildDrumKit() {
@@ -5080,12 +5152,20 @@ private:
     bgp::Pattern exportedPattern() const {
         bgp::Pattern selected;
         const auto scope=scopeForTab();
+        if (isHiHatMaker()) {
+            const auto voice=bgp::HatVoice(hatVoice.getSelectedId()-1);
+            std::copy_if(studio.pattern.begin(),studio.pattern.end(),std::back_inserter(selected),
+                         [voice](const auto& note) {
+                             return note.role==bgp::drums && bgp::matchesHatVoice(note.pitch,voice);
+                         });
+            return selected;
+        }
         std::copy_if(studio.pattern.begin(),studio.pattern.end(),std::back_inserter(selected),
                      [scope](auto n) { return (scope & bgp::roleBit(n.role))!=0; });
         return selected;
     }
     bool writeExport(const File& file,bool audio) {
-        if (studio.isDemo()) return false;
+        if (studio.isDemo() || (audio && isHiHatMaker())) return false;
         if (activeTab==19 && audio) {
             const auto [source,bank]=studio.currentChops();
             if (bank.count<=0) return false;
@@ -5113,7 +5193,8 @@ private:
     void dragExport(bool audio) {
         auto file=std::make_shared<TemporaryFile>(audio ? ".wav" : ".mid");
         if (!writeExport(file->getFile(),audio)) {
-            status.setText("Generate a pattern or load a sample before exporting.",dontSendNotification);
+            status.setText(isHiHatMaker() ? "Generate the selected hi-hat pattern before exporting."
+                                          : "Generate a pattern or load a sample before exporting.",dontSendNotification);
             return;
         }
         auto* source=audio ? &dragAudio : &dragMidi;

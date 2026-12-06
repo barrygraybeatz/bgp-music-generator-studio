@@ -625,6 +625,16 @@ int main() {
     }
     if (!hatVoice || hatVoice->getNumItems()!=3 || !hatRhythm || !routeClick("Hi Hat Maker")
         || !hatVoice->isVisible() || !hatRhythm->isVisible()) return 116;
+    bool hatMidiDrag=false;
+    for (auto* control:routedEditor->getChildren()) {
+        auto* button=dynamic_cast<juce::TextButton*>(control);
+        if (!button || !button->isVisible()) continue;
+        const auto label=button->getButtonText();
+        if (button->getTooltip().startsWith("Play pad ") || label=="Generate Drum Kit"
+            || label=="DRAG AUDIO" || label=="EXPORT WAV") return 141;
+        hatMidiDrag|=label=="DRAG MIDI";
+    }
+    if (!hatMidiDrag) return 142;
     hatVoice->setSelectedId(3,juce::dontSendNotification);
     hatRhythm->setSelectedId(4,juce::dontSendNotification);
     const auto beforeHat=arrangement();
@@ -645,7 +655,7 @@ int main() {
         if (child->getIntAttribute("role")==bgp::drums && child->getIntAttribute("pitch")==44)
             ++pedalHats;
     if (pedalHats<4 || rest(*beforeHat)!=rest(*afterHat)) return 118;
-    if (!routeClick("DRUM GEN") || !routeClick("Drum Pads") || !routeClick("Triplet Hats") || !routeClick("GENERATE DRUMS")
+    if (!routeClick("DRUM GEN") || !routeClick("Drum Machine") || !routeClick("Triplet Hats") || !routeClick("GENERATE DRUMS")
         || !shot("drum-gen-triplets.png")) return 119;
     const auto tripletPattern=arrangement();
     int hats=0,kicks=0,snares=0;
@@ -704,7 +714,7 @@ int main() {
     if (!routeClick("Generate Hi-Hats") || !shot("drum-machine-triplets.png")) return 123;
     const auto tripletHat=arrangement();
     if (rest(*tripletPattern)!=rest(*tripletHat)) return 124;
-    if (!routeClick("DRUM GEN") || !routeClick("Triplet Hats") || !routeClick("Drum Pads")
+    if (!routeClick("DRUM GEN") || !routeClick("Drum Machine") || !routeClick("Triplet Hats")
         || hatVoice->isVisible() || hatRhythm->isVisible()) return 125;
     juce::ComboBox* laneBank=nullptr;
     for (auto* member:routedEditor->getChildren())
