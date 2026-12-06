@@ -3252,7 +3252,7 @@ public:
         }
         if (studio.workspace==19) chops.setDefaultSliceCount(8);
         selectTab(studio.initialTab(),false);
-        if (studio.workspace<0 || studio.workspace==17 || hasRhythmRack() || hasMidiRack()) {
+        if (studio.workspace<0 || hasRhythmRack() || hasMidiRack()) {
             addAndMakeVisible(rackView);
             rackView.onClick=[this] { setRackView(!compactRack); };
             setRackView(true);
@@ -3326,8 +3326,7 @@ public:
     }
     bool rackLayoutActive() const {
         return compactRack && (hasMidiRack() ? workspace==0 :
-                              hasRhythmRack() ? activeTab==studio.initialTab()
-                              : studio.workspace==17 ? activeTab==17 : studio.workspace<0 && activeTab==0);
+                              hasRhythmRack() ? activeTab==studio.initialTab() : studio.workspace<0 && activeTab==0);
     }
     void setRackView(bool enabled) {
         compactRack=enabled;
@@ -3408,15 +3407,11 @@ public:
         blackPlate.closeSubPath();
         g.fillPath(blackPlate);
         bgp::drawRackWordmark(g,{28,17,195,27});
-        bgp::drawRackTitle(g,studio.workspace==17 ? "SYNTHESIZER" : "STUDIO",{17,53,214,66},48);
-        if (studio.workspace<0) {
-            Graphics::ScopedSaveState timeline(g);
-            g.addTransform(AffineTransform::translation(-242,-508)
-                     .scaled(1292.f/1336.f,245.f/185.f).translated(293,47));
-            paintStudioArrangement(g);
-        } else {
-            caption(g,"PRESETS",{302,16,190,23},14,Justification::centredLeft);
-        }
+        bgp::drawRackTitle(g,"STUDIO",{17,53,214,66},48);
+        Graphics::ScopedSaveState timeline(g);
+        g.addTransform(AffineTransform::translation(-242,-508)
+                 .scaled(1292.f/1336.f,245.f/185.f).translated(293,47));
+        paintStudioArrangement(g);
     }
     void layoutCompactRack() {
         for (auto* item : getChildren())
@@ -3434,33 +3429,94 @@ public:
         put(play,{30,333,64,40}); put(stop,{100,333,64,40}); put(loop,{170,333,76,40});
         put(rackView,{44,391,181,36});
         rackView.toFront(false);
-        if (studio.workspace<0) {
-            put(bars,{1314,12,123,28}); put(tempo,{1444,12,130,28});
-            auto area=rackBounds({293,300,1292,130});
-            masterStrip.setCompact(true);
-            masterStrip.setBounds(area.removeFromRight(area.getWidth()/8).reduced(2,0));
-            groupStrip.setBounds({});
-            mixerViewport.setBounds(area);
-            const auto width=area.getWidth()/bgp::tracks;
-            mixerViewport.setViewPosition(0,0);
-            mixerBank.setSize(width*bgp::tracks,area.getHeight());
-            for (int i=0;i<bgp::tracks;++i) {
-                mixer[i].setCompact(true);
-                mixer[i].setBounds(i*width,0,width,area.getHeight());
-            }
-        } else {
-            put(search,{299,42,208,28});
-            put(synthCategory,{299,75,208,29});
-            put(genreBrowser,{299,111,208,217});
-            put(auditionPreset,{299,336,101,28});
-            put(installSynthBank,{405,336,101,28});
-            put(presetWaveform,{520,15,1058,95});
-            put(synthDesigner,{520,115,1058,215});
-            put(synthKeyboard,{520,340,875,83});
-            synthKeyboard.setKeyWidth(std::max(14.f,synthKeyboard.getWidth()/29.f));
-            put(saveSynthPreset,{1410,370,158,40});
+        put(bars,{1314,12,123,28}); put(tempo,{1444,12,130,28});
+        auto area=rackBounds({293,300,1292,130});
+        masterStrip.setCompact(true);
+        masterStrip.setBounds(area.removeFromRight(area.getWidth()/8).reduced(2,0));
+        groupStrip.setBounds({});
+        mixerViewport.setBounds(area);
+        const auto width=area.getWidth()/bgp::tracks;
+        mixerViewport.setViewPosition(0,0);
+        mixerBank.setSize(width*bgp::tracks,area.getHeight());
+        for (int i=0;i<bgp::tracks;++i) {
+            mixer[i].setCompact(true);
+            mixer[i].setBounds(i*width,0,width,area.getHeight());
         }
     }
+
+    void paintFullSynth(Graphics& g) {
+        panel(g,{5,5,1590,990});
+        panel(g,{14,13,254,309});
+        bgp::drawRingsidePlate(g,{23,17,237,300});
+        Path plate;
+        plate.startNewSubPath(18,18);
+        plate.lineTo(246,18);
+        plate.lineTo(180,222);
+        plate.lineTo(18,270);
+        plate.closeSubPath();
+        g.setColour(Colour(0xff181410));
+        g.fillPath(plate);
+        bgp::drawRackWordmark(g,{43,21,185,30});
+        bgp::drawRackTitle(g,"SYNTHESIZER",{20,53,234,48},39);
+        panel(g,{14,331,254,649});
+        caption(g,"SYNTH PRESETS",{28,342,225,25},18,Justification::centredLeft);
+        panel(g,{279,13,1304,48});
+        panel(g,{279,69,1304,166});
+        panel(g,{279,244,411,135});
+        panel(g,{698,244,885,135});
+        caption(g,"ONE-KEY CHORDS",{296,254,341,23},18,Justification::centredLeft);
+        caption(g,"SOUND GENERATION",{716,254,360,23},18,Justification::centredLeft);
+        panel(g,{279,387,1304,438});
+        panel(g,{279,831,1304,91});
+        panel(g,{279,930,1304,50});
+    }
+
+    void layoutFullSynth() {
+        for (auto* child : getChildren())
+            if (dynamic_cast<ResizableCornerComponent*>(child)==nullptr) child->setBounds({});
+        auto put=[this](Component& control,int x,int y,int w,int h) { control.setBounds(scaled({x,y,w,h})); };
+        put(generate,42,99,199,176);
+        put(play,35,279,58,33); put(stop,98,279,58,33); put(loop,161,279,59,33);
+        put(search,26,371,228,32); put(synthCategory,26,410,228,30);
+        put(genreBrowser,26,449,228,356);
+        put(auditionPreset,25,813,111,31); put(installSynthBank,142,813,113,31);
+        put(synthRiffMode,25,850,230,30); put(editRiff,25,885,110,31); put(importRiff,141,885,114,31);
+        put(riffTakeMenu,25,924,230,32);
+
+        put(load,290,21,106,30); put(undo,405,21,62,30); put(redo,474,21,63,30);
+        put(linkGroup,549,21,97,30); put(sendLink,654,21,119,30); put(receiveLink,780,21,126,30);
+        put(controllerProfiles,912,21,130,30); put(midiActivity,1049,21,218,30);
+        put(hostSync,1267,21,97,30); put(tempo,1364,21,114,30); put(master,1490,15,80,44);
+        put(presetWaveform,289,79,1283,145);
+        put(chordScaleMenu,295,287,165,32); put(chordPlayMenu,466,287,205,32);
+        put(learnChord,295,329,165,32); put(resetChord,466,329,205,32);
+        put(synthDesignGenre,714,286,201,32); put(synthDesignType,925,286,199,32);
+        put(synthPatch,1136,286,223,32); put(synthRegen,1369,286,196,32);
+        put(polyRandomLabel,714,330,129,29); put(polyRandom,847,330,279,30);
+        put(strumDirection,1136,330,188,30); put(strumTime,1338,330,227,30);
+        put(synthDesignPage,295,397,137,34); put(synthPromptPage,441,397,137,34);
+        put(synthRollToggle,1318,397,119,34); put(synthFxToggle,1453,397,112,34);
+        if (roll.isVisible()) {
+            put(draw,595,399,83,29); put(select,685,399,86,29); put(erase,778,399,86,29);
+            put(snap,873,399,76,29); put(grid,962,399,144,29); put(quantize,1118,399,117,29);
+            put(roll,294,442,1276,468);
+        }
+        if (synthDesigner.isVisible()) {
+            put(portamento,295,459,115,28);
+            for (size_t i=0;i<pitchControls.size();++i) {
+                put(pitchLabels[i],421+int(i)*143,438,139,19);
+                put(pitchControls[i],421+int(i)*143,458,139,28);
+            }
+        }
+        put(synthDesigner,292,492,1278,319); put(synthRackView,292,448,1278,363);
+        put(soundDescription,296,464,980,42); put(promptResult,296,516,980,40);
+        put(synthKeyboard,289,837,1282,77);
+        synthKeyboard.setKeyWidth(std::max(14.f,synthKeyboard.getWidth()/29.f));
+        put(status,294,937,816,36); put(saveSynthPreset,1278,937,292,36);
+        genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*.024f)));
+        updatePresets();
+    }
+
     void layoutMidiRack() {
         auto put=[this](Component& control,Rectangle<int> box) { control.setBounds(rackBounds(box)); };
         put(generate,{67,141,198,198});
@@ -3608,6 +3664,7 @@ public:
         if (rackLayoutActive()) { paintCompactRack(g); return; }
         Graphics::ScopedSaveState state(g);
         g.addTransform(layoutTransform());
+        if (studio.workspace==17) { paintFullSynth(g); return; }
         const bool dedicatedDrums=isDedicatedDrumEditor();
         const bool dedicatedSampler=studio.workspace==19;
         const bool hats=isHiHatMaker();
@@ -3758,10 +3815,15 @@ public:
         }
     }
     void resized() override {
-        const bool useTransportSymbols=rackLayoutActive();
+        const bool useTransportSymbols=rackLayoutActive() || studio.workspace==17;
         play.getProperties().set("rackTransport",useTransportSymbols ? 1 : 0);
         stop.getProperties().set("rackTransport",useTransportSymbols ? 2 : 0);
         loop.getProperties().set("rackTransport",useTransportSymbols ? 3 : 0);
+        if (studio.workspace==17) {
+            generate.setCompactLabel(true);
+            layoutFullSynth();
+            return;
+        }
         chops.setRackLayout(rackLayoutActive() && studio.workspace==19);
         drumGrid.setRackSteps(rackLayoutActive() && studio.workspace==8 && !isHiHatMaker());
         if (hasRhythmRack() || hasMidiRack()) {

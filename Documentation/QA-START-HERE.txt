@@ -308,7 +308,7 @@ COMPACT RACK VIEW
 Studio, Synthesizer and the FX Generator open in a short rack view.
 Select Full Controls for the full editor, then Rack View to return.
 The compact Studio view shows the arrangement and channel faders.
-The Synthesizer keeps the source waveform, editing pages, and keyboard in view.
+The full Synthesizer opens with presets, waveform, chords, sound controls, keyboard and the Generate bell in one editor.
 FX opens a new instance with Drive, Echo and Space in the first three slots.
 Previously saved FX chains restore their saved order.
 
@@ -320,7 +320,7 @@ roll with sound selection, one-shot loading and MIDI and WAV drag controls.
 Sampler puts the playable slices below the waveform and starts with eight.
 The MIDI tools keep generation on the left and put grid and snap above the
 roll. In MIDI Generator, sample analysis remains available below the roll.
-Click Full Controls for the expanded editor and Rack View to return.
+In the other rack-style tools, click Full Controls for the expanded editor and Rack View to return.
 
 PAD ACTIVITY
 Drum Machine and Sampler pads flash amber on playback. They also flash on
