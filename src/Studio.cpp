@@ -1596,7 +1596,7 @@ public:
         const float step = float(area.getWidth()) / (barsForEdit() * 16);
         const float row = float(area.getHeight()) / pitches;
         if (area.isEmpty()) return;
-        const std::array<Colour,bgp::tracks> palette{Colour(studio.workspace<0 ? 0xffb3bdd1 : 0xffff210b),Colour(0xffffdc19),Colour(0xfff3cb86),
+        const std::array<Colour,bgp::tracks> palette{Colour(0xffad4244),Colour(0xffe3a548),Colour(0xfff3cb86),
             Colour(0xff6da8ff),Colour(0xff8fb0dd),Colour(0xffdc7cdd),Colour(0xff42dfd7)};
         const char* names[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
         g.setFont(FontOptions(float(std::max(8,area.getY()-5))));
@@ -1610,7 +1610,7 @@ public:
             g.fillRect(area.getX(),y,area.getWidth(),height);
             g.setColour(Colour(0xff303030));
             g.drawHorizontalLine(y,float(area.getX()),float(area.getRight()));
-            g.setColour(Colour(0xffe9e5e1));
+            g.setColour(Colour(0xffead8bb));
             g.fillRect(0,y,area.getX()-1,height);
             if (black) {
                 g.setColour(Colour(0xff222222));
@@ -2129,7 +2129,7 @@ public:
         switch (studio.workspace) {
             case -1: look.setAccent(Colour(0xffce262e)); break;
             case 1: look.setAccent(Colour(0xff9874dc)); break;
-            case 2: look.setAccent(Colour(0xff26a5e8)); break;
+            case 2: look.setAccent(Colour(0xffbb1825)); break;
             case Studio::melodyWorkspace: look.setAccent(Colour(0xff79adff)); break;
             case 6: look.setAccent(Colour(0xffe53359)); break;
             case 8: look.setAccent(Colour(0xffde8a37)); break;
@@ -2205,9 +2205,7 @@ public:
             if (activeTab == 19) generate.setEnabled(chops.hasSample());
         };
         chops.trigger = [this](int pad) { studio.chopTrigger.store(pad); };
-        masthead=bgp::loadMasthead();
-        bgp::loadGloveArtwork(generate,look.accent);
-        if (studio.workspace<0) generate.setGloveGlow(Colour(0xffffc35c));
+        generate.setAccent(look.accent);
         genreBrowser.setModel(this);
         genreBrowser.setName("Genre browser");
         addAndMakeVisible(genreBrowser);
@@ -2499,6 +2497,7 @@ public:
         sampleTarget.setName("Sample output");
         sampleTempo.setRange(40,240,1);
         sampleTempo.setTextValueSuffix(" BPM");
+        sampleTempo.onValueChange=[this] { repaint(); };
         sampleTempo.setTextBoxStyle(Slider::TextBoxLeft,false,70,24);
         sampleTempo.setValue(96,dontSendNotification);
         sampleTarget.addItemList({"Melody","Bassline","Drum pattern","Percussion","Chords","Arpeggio"},1);
@@ -3197,6 +3196,50 @@ public:
             }
         loadReference(File(files[0]));
     }
+    bool showsReferenceWaveform() const {
+        return studio.workspace==2 && workspace==0 && roll.isVisible();
+    }
+
+    void drawReferenceWaveform(Graphics& g) const {
+        const Rectangle<float> strip(240,837,1338,45);
+        g.setColour(Colour(0xff11100e));
+        g.fillRect(strip);
+        g.setColour(Colour(0xff574737));
+        g.drawRect(strip,.8f);
+        caption(g,"REFERENCE",{246,837,101,45},12);
+        const auto timeline=strip.withTrimmedLeft(111);
+        for (int bar=0;bar<int(bars.getValue());++bar) {
+            g.setColour(Colour(0xff40352b));
+            const auto x=timeline.getX()+timeline.getWidth()*bar/bars.getValue();
+            g.drawLine(float(x),timeline.getY(),float(x),timeline.getBottom(),.7f);
+        }
+        if (referencePeaks.empty()) {
+            g.setColour(Colour(0xffbeaa90));
+            g.setFont(FontOptions(14.f));
+            g.drawText(referenceSample==File{} ? "Drop audio to see its waveform" : "MIDI reference loaded",
+                       timeline.toNearestInt().reduced(11,0),Justification::centredLeft);
+            return;
+        }
+        const double visibleSeconds=4.0*bars.getValue()*60.0/sampleTempo.getValue();
+        if (visibleSeconds<=0) return;
+        const float shown=float(std::min(1.0,referenceSeconds/visibleSeconds))*timeline.getWidth();
+        const auto points=std::min(referencePeaks.size(),
+            size_t(std::ceil(referencePeaks.size()*visibleSeconds/referenceSeconds)));
+        const auto middle=timeline.getCentreY();
+        g.setColour(Colour(0xffd2ad73));
+        for (size_t i=0;i<points;++i) {
+            const auto x=timeline.getX()+shown*float(i)/std::max<size_t>(1,points);
+            const auto range=referencePeaks[i];
+            const auto height=timeline.getHeight()*.47f;
+            g.drawLine(x,middle-range.second*height,x,middle-range.first*height,1.f);
+        }
+    }
+
+    bool usesRingsideControls() const {
+        return !isHiHatMaker() && usesGenerationOptions(activeTab)
+            && (workspace==0 || workspace==2);
+    }
+
     void paint(Graphics& g) override {
         g.fillAll(look.surface(Colour(0xff050505),.10f));
         Graphics::ScopedSaveState state(g);
@@ -3222,7 +3265,12 @@ public:
             caption(g,"4 / 4",{1252,94,66,23},15);
         }
         panel(g,{workspaceX,302,workspaceWidth,157});
+        if (usesRingsideControls() && studio.workspace!=2)
+            bgp::drawRingsidePlate(g,{245,306,222,149});
+        if (studio.workspace==2) bgp::drawRingsidePlate(g,{20,222,190,230});
+        if (hats) bgp::drawRingsidePlate(g,{37,306,220,149});
         panel(g,{workspaceX,465,workspaceWidth,427});
+        if (showsReferenceWaveform()) drawReferenceWaveform(g);
         panel(g,{12,900,1576,49});
         panel(g,{12,955,1576,34});
         const char* captions[]={"GENRE","SOUND","KEY","SCALE","BARS","OCTAVE","SOUND LOCK"};
@@ -3231,7 +3279,8 @@ public:
             caption(g,captions[i],{25+i*226,147,190,22},16,Justification::centredLeft);
         }
         if (!dedicatedSampler && !hats)
-            caption(g,isSynthWorkspace() ? "SYNTH PRESETS" : "GENRE BROWSER",{23,dedicatedDrums ? 307 : 217,188,30},20);
+            caption(g,isSynthWorkspace() ? "SYNTH PRESETS" : "GENRE BROWSER",
+                {23,studio.workspace==2 ? 454 : dedicatedDrums ? 307 : 217,188,30},20);
         if (!dedicatedDrums)
             caption(g,studio.workspace<0 ? String("WORKSPACES") : studio.productName.fromFirstOccurrenceOf(" ",false,false).toUpperCase(),{dedicatedSampler ? 24 : 244,216,365,20},15,Justification::centredLeft);
         if (dedicatedDrums && bars.isVisible())
@@ -3246,7 +3295,7 @@ public:
             caption(g,"ONE-KEY CHORDS",{255,317,300,24},18,Justification::centredLeft);
             caption(g,"Choose a scale, then play one key",{255,421,300,20},13,Justification::centredLeft);
         } else if (usesGenerationOptions(activeTab) && !hats)
-            caption(g,"PARAMETERS",{244,304,350,19},15,Justification::centredLeft);
+            caption(g,"PARAMETERS",{usesRingsideControls() && studio.workspace!=2 ? 485 : 244,304,350,19},15,Justification::centredLeft);
         if (activeTab==5) {
             caption(g,"PRIMARY",{250,550,120,38},16);
             caption(g,"SECONDARY",{630,550,119,38},16);
@@ -3320,7 +3369,7 @@ public:
             caption(g,"Velocity",{440,325,102,19},14);
         } else if (usesGenerationOptions(activeTab))
             for (int i=0;i<int(parameters.size());++i) {
-                const int x=240+i%5*70, y=325+i/5*65;
+                const int x=(usesRingsideControls() && studio.workspace!=2 ? 480 : 240)+i%5*70, y=325+i/5*65;
                 caption(g,parameterNames[size_t(i)],{x,y,69,19},12);
             }
         String footer;
@@ -3414,10 +3463,11 @@ public:
         put(arpRhythm,888,470,140,28);
         genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*0.024f)));
         const bool synthBrowser=isSynthWorkspace();
-        const int genreTop=synthBrowser ? 324 : isDedicatedDrumEditor() ? 339 : 248;
-        put(genreBrowser,22,genreTop,191,synthBrowser ? 442 : 666-genreTop);
+        const int genreTop=synthBrowser ? 324 : studio.workspace==2 ? 485 : isDedicatedDrumEditor() ? 339 : 248;
+        put(genreBrowser,22,genreTop,191,synthBrowser ? (studio.workspace==17 ? 518 : 442) : 666-genreTop);
         put(synthCategory,22,286,191,29);
-        put(presetWaveform,22,772,191,64);
+        if (studio.workspace==17) put(presetWaveform,242,147,1336,58);
+        else put(presetWaveform,22,772,191,64);
         put(chordScaleMenu,255,348,145,29);
         put(chordPlayMenu,410,348,148,29);
         put(learnChord,255,384,145,29);
@@ -3431,12 +3481,15 @@ public:
         put(search,22,synthBrowser ? 248 : 707,191,30); put(browserLibrary,22,743,191,28);
         updatePresets();
         for (int i=0;i<int(parameters.size());++i)
-            put(parameters[size_t(i)],240+i%5*70,343+i/5*65,69,48);
+            put(parameters[size_t(i)],(usesRingsideControls() && studio.workspace!=2 ? 480 : 240)+i%5*70,343+i/5*65,69,48);
         if (isHiHatMaker()) {
             put(parameters[2],320,347,102,64);
             put(parameters[5],440,347,102,64);
         }
-        put(generate,595,307,410,147);
+        if (isHiHatMaker()) put(generate,76,307,145,147);
+        else if (studio.workspace==2) put(generate,30,237,173,188);
+        else if (usesRingsideControls()) put(generate,283,307,145,147);
+        else put(generate,595,307,410,147);
         put(undo,1018,315,77,54); put(redo,1104,315,77,54);
         put(regenerate,1190,315,177,54); put(variation,1376,315,195,54);
         put(play,1018,384,83,41); put(stop,1110,384,83,41); put(loop,1202,384,81,41);
@@ -3490,7 +3543,7 @@ public:
         put(draw,411,506,107,32); put(select,528,506,107,32); put(erase,645,506,107,32);
         put(quantize,762,506,128,32); put(snap,900,506,110,32); put(grid,1382,506,194,32);
         const bool hasOptions=activeTab==4 || activeTab==5;
-        put(roll,240,hasOptions ? 597 : 544,1338,hasOptions ? 284 : 337);
+        put(roll,240,hasOptions ? 597 : 544,1338,hasOptions ? 284 : studio.workspace==2 ? 288 : 337);
         for (int role=0;role<bgp::tracks;++role)
             put(flexParts[size_t(role)],252+role*181,550,176,38);
         put(primaryStyle,378,550,246,38);
@@ -3687,12 +3740,8 @@ private:
         const bool hiHatMaker=dedicatedDrums && isHiHatMaker();
         const auto subtitle=hiHatMaker ? String("HI HAT MAKER")
                                        : studio.workspace<0 ? String("STUDIO") : moduleName.toUpperCase();
-        if (dedicatedDrums || studio.workspace==19)
-            bgp::drawInstrumentMasthead(g,area,masthead,subtitle,look.accent);
-        else
-            bgp::drawHitmakerMasthead(g,area,masthead,look.accent,subtitle);
+        bgp::drawRingsideMasthead(g,area,subtitle,look.accent);
     }
-    Image masthead;
     ComboBox chordMode, chordType, strumDirection;
     Slider strumTime,polyRandom;
     Label polyRandomLabel;
@@ -3894,6 +3943,8 @@ private:
     ComboBox sound, octaveMenu, grid, sampleTarget;
     Slider sampleTempo;
     bgp::SampleAnalysis analysis;
+    std::vector<std::pair<float,float>> referencePeaks;
+    double referenceSeconds=0;
     uint32_t referenceHarmonySeed=1;
     File referenceSample;
     int activeTab = 0;
@@ -4795,6 +4846,8 @@ private:
                 return;
             }
             analysis=*midi;
+            referencePeaks.clear();
+            referenceSeconds=0;
         } else {
             bgp::Sample sample;
             String error;
@@ -4803,6 +4856,14 @@ private:
                 return;
             }
             analysis=bgp::analyseSample(sample);
+            referenceSeconds=double(sample.mono.size())/sample.rate;
+            referencePeaks.resize(std::min<size_t>(1024,sample.mono.size()));
+            for (size_t i=0;i<referencePeaks.size();++i) {
+                const auto first=sample.mono.begin()+i*sample.mono.size()/referencePeaks.size();
+                const auto last=sample.mono.begin()+(i+1)*sample.mono.size()/referencePeaks.size();
+                const auto limits=std::minmax_element(first,last);
+                referencePeaks[i]={jlimit(-1.f,1.f,*limits.first),jlimit(-1.f,1.f,*limits.second)};
+            }
         }
         referenceSample=file;
         referenceHarmonySeed=uint32_t(file.getFileName().hashCode());
@@ -4821,6 +4882,7 @@ private:
         }
         sampleDrop.setTooltip(message);
         status.setText(message,dontSendNotification);
+        repaint();
     }
     void generateFromReference() {
         if (referenceSample==File{}) return;

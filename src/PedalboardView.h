@@ -2,6 +2,7 @@
 #include "Pedalboard.h"
 #include "ContentLocation.h"
 #include "HitmakerBrand.h"
+#include "HitmakerArtwork.h"
 
 namespace bgp {
 class PedalboardView final : public juce::Component, private juce::Timer, private juce::ListBoxModel {
@@ -31,7 +32,7 @@ public:
         };
         addAndMakeVisible(roll);
         roll.setButtonText("Generate Unique Effect");
-        loadGloveArtwork(roll,fxAccent());
+        roll.setAccent(juce::Colour(0xffbb1825));
         addAndMakeVisible(compare);
         roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff790c09));
         roll.setTooltip("Generate a new effect chain and vary every pedal’s controls.");
@@ -108,7 +109,7 @@ public:
             StudioLook::strokeGold(g,bounds.reduced(.7f),8,1.3f);
         };
         drawPanel({5,5,getWidth()-10,130});
-        drawInstrumentMasthead(g,{0,0,float(getWidth()),140},masthead,"FX GENERATOR",fxAccent());
+        drawRingsideMasthead(g,{0,0,float(getWidth()),140},"FX GENERATOR",fxAccent());
         drawPanel(presetPanel());
         const auto workspace=workspaceBounds();
         drawPanel(workspace.withTrimmedBottom(99));
@@ -426,9 +427,11 @@ private:
         const auto& finish=liquidChrome(pedal);
         if (finish.isValid()) {
             g.setImageResamplingQuality(Graphics::highResamplingQuality);
+            g.setOpacity(.29f);
             g.drawImage(finish,face,RectanglePlacement::stretchToFit);
+            g.setOpacity(1.f);
         }
-        const auto enamel=Colour(colors[pedal]).interpolatedWith(Colour(0xff15171c),.83f);
+        const auto enamel=Colour(colors[pedal]).interpolatedWith(Colour(0xff15171c),.58f);
         ColourGradient coat(enamel.withAlpha(.98f),face.getCentreX(),face.getY(),
                             Colour(0x29000000),face.getCentreX(),face.getBottom(),false);
         coat.addColour(.20,enamel.darker(.22f).withAlpha(.96f));
@@ -842,7 +845,6 @@ private:
     juce::TextButton savePreset{"Save Preset"},openPreset{"Load Preset"},randomPreset{"Random Factory"};
     std::unique_ptr<juce::FileChooser> presetChooser;
     HitmakerGenerateButton roll;
-    juce::Image masthead=loadMasthead();
     juce::ToggleButton compare;
     juce::Random random;
     int page=0, dragSlot=-1, targetSlot=-1;
