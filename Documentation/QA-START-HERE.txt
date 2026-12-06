@@ -311,3 +311,13 @@ The compact Studio view shows the arrangement and channel faders.
 The Synthesizer keeps the source waveform, editing pages, and keyboard in view.
 FX opens a new instance with Drive, Echo and Space in the first three slots.
 Previously saved FX chains restore their saved order.
+
+RHYTHM, SAMPLING AND MIDI RACKS
+Bassline 808 puts the Bassline and 808 modes above the piano roll, with glide
+controls for 808 mode. Drum Machine puts its 16 pads beside a one-bar step
+grid. Use the bar selector to edit the other bars. Hi Hat Maker has a pitched
+roll with sound selection, one-shot loading and MIDI and WAV drag controls.
+Sampler puts the playable slices below the waveform and starts with eight.
+The MIDI tools keep generation on the left and put grid and snap above the
+roll. In MIDI Generator, sample analysis remains available below the roll.
+Click Full Controls for the expanded editor and Rack View to return.

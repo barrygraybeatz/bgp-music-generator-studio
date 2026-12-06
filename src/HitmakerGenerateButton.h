@@ -8,6 +8,8 @@ public:
 
     void setAccent(juce::Colour colour) { accent=colour; repaint(); }
 
+    void setCompactLabel(bool compact) { compactLabel=compact; repaint(); }
+
     void hit() {
         pulseStart=juce::Time::getMillisecondCounterHiRes();
         startTimerHz(30);
@@ -59,12 +61,13 @@ public:
                              : enamel.withSizeKeepingCentre(enamel.getWidth()*.85f,enamel.getHeight()*.56f);
         g.setColour(Colour(0xffffefd4));
         g.setFont(FontOptions(jlimit(10.f,23.f,diameter*(wide ? .24f : .19f))).withStyle("Bold"));
-        g.drawFittedText(getButtonText(),label.getSmallestIntegerContainer(),Justification::centred,wide ? 2 : 3,.72f);
+        g.drawFittedText(compactLabel ? juce::String("GENERATE") : getButtonText(),label.getSmallestIntegerContainer(),Justification::centred,wide ? 2 : 3,.72f);
     }
 
 private:
     juce::Colour accent{0xffbb1825};
     double pulseStart=-1;
+    bool compactLabel=false;
 
     void timerCallback() override {
         if (juce::Time::getMillisecondCounterHiRes()-pulseStart>=440) {

@@ -20,6 +20,7 @@ public:
         for (const int n : {4, 8, 12, 16}) count.addItem(String(n) + " pads", n);
         count.setSelectedId(16);
         count.setName("Chop pad count");
+        count.onChange=[this] { resized(); };
         bpm.setRange(40, 240, 1);
         bpm.setValue(120);
         bpm.setTextValueSuffix(" BPM");
@@ -65,6 +66,7 @@ public:
         filename=file.getFileName();
         selected=-1;
         refresh();
+        resized();
     }
     void load(const juce::File& file) {
         juce::String error;
@@ -87,6 +89,15 @@ public:
         if (fromHost || bank.count==0) bpm.setValue(tempo,juce::dontSendNotification);
     }
 
+    void setDefaultSliceCount(int slices) { count.setSelectedId(slices,juce::dontSendNotification); }
+
+    void setRackLayout(bool active) {
+        if (rackLayout==active) return;
+        rackLayout=active;
+        resized();
+        repaint();
+    }
+
     void resized() override {
         auto area = getLocalBounds().reduced(16, 9);
         auto row = area.removeFromTop(38);
@@ -100,6 +111,18 @@ public:
         auto info=area.removeFromTop(26);
         output.setBounds(info.removeFromRight(info.getWidth()/4).reduced(3,0));
         status.setBounds(info);
+        if (rackLayout) {
+            const int columns=std::max(8,bank.count);
+            auto padRow=area.removeFromBottom(53);
+            waveform=area.reduced(3,5);
+            for (int i=0;i<16;++i) {
+                const int left=padRow.getX()+padRow.getWidth()*i/columns;
+                const int right=padRow.getX()+padRow.getWidth()*(i+1)/columns;
+                pads[size_t(i)].setBounds(i<columns ? juce::Rectangle<int>(left,padRow.getY(),right-left,53).reduced(3)
+                                                   : juce::Rectangle<int>());
+            }
+            return;
+        }
         const int pitch = std::min(area.getHeight() / 4, area.getWidth() / 8);
         auto padArea = area.removeFromLeft(pitch * 4 + 14).withTrimmedRight(14);
         waveform = area.reduced(3, 8);
@@ -136,9 +159,11 @@ public:
             g.drawVerticalLine(waveform.getX()+x, y - std::clamp(*peak.second,-1.0f,1.0f) * height,
                                y - std::clamp(*peak.first,-1.0f,1.0f) * height);
         }
-        g.setColour(Colour(0xffff3628));
-        for (int i = 1; i <= bank.count; ++i)
-            g.drawLine(xAt(bank.edges[size_t(i)]), float(waveform.getY()), xAt(bank.edges[size_t(i)]), float(waveform.getBottom()));
+        for (int i = 1; i <= bank.count; ++i) {
+            g.setColour(rackLayout && i%2==0 ? Colour(0xff9cd749) : Colour(0xffef9f35));
+            g.drawLine(xAt(bank.edges[size_t(i)]), float(waveform.getY()),
+                       xAt(bank.edges[size_t(i)]), float(waveform.getBottom()));
+        }
     }
 
     void mouseDown(const juce::MouseEvent& e) override {
@@ -180,6 +205,7 @@ private:
     juce::ToggleButton reverse{"Reverse Pad"};
     juce::Label status;
     int selected = -1, dragging = -1;
+    bool rackLayout=false;
 
     size_t frameAt(int x) const {
         return size_t(std::clamp(x-waveform.getX(),0,waveform.getWidth())) * bank.source.mono.size() / size_t(waveform.getWidth());
@@ -190,6 +216,7 @@ private:
         if (selectedPadChanged) selectedPadChanged();
         publish(bank);
         refresh();
+        resized();
     }
     void refresh() {
         using namespace juce;

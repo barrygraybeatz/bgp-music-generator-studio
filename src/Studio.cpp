@@ -1837,6 +1837,11 @@ public:
         resized();
         repaint();
     }
+    void setRackSteps(bool enabled) {
+        if (rackSteps==enabled) return;
+        rackSteps=enabled;
+        repaint();
+    }
     void selectPad(int index) { selectedPitch=bgp::Kit::notes[size_t(index)]; repaint(); }
     void setHatVoice(bgp::HatVoice voice) { selectedHat=voice; repaint(); }
     int bar=0;
@@ -1898,6 +1903,25 @@ public:
                              Justification::centredLeft,1);
         }
         const int gridStep=gridTicks;
+        if (rackSteps) {
+            const float cellWidth=float(gridStep)*view.getWidth()/float(span);
+            for (int tick=start;tick<start+span;tick+=gridStep) {
+                const float x=xFor(tick);
+                for (size_t lane=0;lane<laneCount();++lane) {
+                    auto cell=Rectangle<float>(x+1.f,yFor(lane)+2.f,
+                        std::max(1.f,std::min(cellWidth,view.getRight()-x)-2.f),rowHeight-4.f);
+                    g.setColour(Colour(0xff2a2520));
+                    g.fillRoundedRectangle(cell,2.f);
+                    g.setColour(Colour(0xff504030));
+                    g.drawRoundedRectangle(cell,2.f,.65f);
+                }
+                if (cellWidth>=19.f && tick-start!=0) {
+                    g.setColour(Colour(0xfff4ce79));
+                    g.drawText(String((tick-start)/gridStep+1),Rectangle<float>(x,0,cellWidth,header),
+                               Justification::centred);
+                }
+            }
+        }
         for (int tick=start;tick<=start+span;tick+=gridStep) {
             const float x=xFor(tick);
             const bool barLine=tick%bgp::ticksPerBar==0;
@@ -1925,6 +1949,14 @@ public:
                     const float y=yFor(lane)+(rowHeight-h)*0.5f;
                     g.setColour(Colour(0xffffc078).withMultipliedAlpha(0.55f+note.velocity/300.f));
                     g.fillRoundedRectangle(x+0.5f,y,w,h,1.f);
+                    break;
+                }
+                if (rackSteps) {
+                    const auto cellRight=std::min(view.getRight(),xFor(note.startTick()+gridStep));
+                    auto pad=Rectangle<float>(x+1.f,yFor(lane)+2.f,std::max(1.f,cellRight-x-2.f),rowHeight-4.f);
+                    g.setGradientFill(ColourGradient(Colour(0xffffd37a),pad.getCentre(),Colour(0xffb75b18),
+                                                       pad.getBottomRight(),true));
+                    g.fillRoundedRectangle(pad,2.f);
                     break;
                 }
                 const float h=hat ? juce::jlimit(3.f,rowHeight*0.57f,rowHeight*note.velocity/158.f) : rowHeight*0.67f;
@@ -2069,7 +2101,8 @@ private:
     const char* laneLabel(size_t lane) const {
         return laneNames[size_t(laneBank)*8+lane];
     }
-    int visibleBars() const { return std::max(1,std::min(4,studio.settings.bars-bar)); }
+    bool rackSteps=false;
+    int visibleBars() const { return std::max(1,std::min(rackSteps ? 1 : 4,studio.settings.bars-bar)); }
     Rectangle<float> timeline() const {
         const int gutter=jlimit(66,102,getWidth()/8);
         return {float(gutter),float(header),float(getWidth()-gutter-(laneBank==2 ? 4 : side)),float(getHeight()-header)};
@@ -3148,8 +3181,9 @@ public:
             };
             syncBassTab();
         }
+        if (studio.workspace==19) chops.setDefaultSliceCount(8);
         selectTab(studio.initialTab(),false);
-        if (studio.workspace<0 || studio.workspace==17) {
+        if (studio.workspace<0 || studio.workspace==17 || hasRhythmRack() || hasMidiRack()) {
             addAndMakeVisible(rackView);
             rackView.onClick=[this] { setRackView(!compactRack); };
             setRackView(true);
@@ -3214,8 +3248,17 @@ public:
             }
         loadReference(File(files[0]));
     }
+    bool hasRhythmRack() const {
+        return studio.workspace==6 || studio.workspace==8 || studio.workspace==19;
+    }
+    bool hasMidiRack() const {
+        return studio.workspace==2 || studio.workspace==Studio::melodyWorkspace ||
+               studio.workspace==1 || studio.workspace==11;
+    }
     bool rackLayoutActive() const {
-        return compactRack && (studio.workspace==17 ? activeTab==17 : studio.workspace<0 && activeTab==0);
+        return compactRack && (hasMidiRack() ? workspace==0 :
+                              hasRhythmRack() ? activeTab==studio.initialTab()
+                              : studio.workspace==17 ? activeTab==17 : studio.workspace<0 && activeTab==0);
     }
     void setRackView(bool enabled) {
         compactRack=enabled;
@@ -3227,7 +3270,7 @@ public:
             setWorkspace(workspace);
         }
         setResizeLimits(800,enabled ? 240 : 500,3200,2000);
-        setSize(getWidth(),enabled ? 450 : 1000);
+        setSize(getWidth(),enabled ? (hasRhythmRack() ? 340 : 450) : (isDedicatedDrumEditor() ? 900 : 1000));
         resized();
         repaint();
     }
@@ -3239,6 +3282,42 @@ public:
         Graphics::ScopedSaveState clip(g);
         g.addTransform(AffineTransform::scale(getWidth()/1600.f,getHeight()/450.f));
         panel(g,{5,5,1590,440});
+        if (hasMidiRack()) {
+            bgp::drawRingsidePlate(g,{22,12,322,424});
+            panel(g,{353,50,1229,380});
+            caption(g,"H I T M A K E R",{32,22,269,30},18);
+            const String title=studio.workspace==2 ? "MIDI\nGENERATOR" :
+                studio.workspace==Studio::melodyWorkspace ? "MELODY\nGENERATOR" :
+                studio.workspace==1 ? "CHORDS" : "ARP\nGENERATOR";
+            g.setColour(Colour(0xfff3dcb3));
+            g.setFont(FontOptions(43.f).withStyle("Bold Italic"));
+            g.drawFittedText(title,{29,57,270,86},Justification::centred,2);
+            if (showsReferenceWaveform()) {
+                Graphics::ScopedSaveState strip(g);
+                g.addTransform(AffineTransform::translation(-240,-837).scaled(1215.f/1338,39.f/45).translated(360,339));
+                drawReferenceWaveform(g);
+            }
+            return;
+        }
+        if (hasRhythmRack()) {
+            bgp::drawRingsidePlate(g,{20,10,380,430});
+            Path face;
+            face.startNewSubPath(17,14);
+            face.lineTo(387,14);
+            face.lineTo(308,296);
+            face.lineTo(17,296);
+            face.closeSubPath();
+            g.setColour(Colour(0xff151411));
+            g.fillPath(face);
+            caption(g,"H I T M A K E R",{29,29,176,25},15);
+            const String title=studio.workspace==6 ? "BASSLINE 808" : studio.workspace==19 ? "SAMPLER"
+                : isHiHatMaker() ? "HI HAT\nMAKER" : "DRUM\nMACHINE";
+            g.setColour(Colour(0xfff3dcb3));
+            g.setFont(FontOptions(35.f).withStyle("Bold Italic"));
+            g.drawFittedText(title,{22,76,181,146},Justification::centred,2);
+            panel(g,{414,49,1168,380});
+            return;
+        }
         bgp::drawRingsidePlate(g,{31,10,250,430});
         g.setColour(Colour(0xff181410));
         Path blackPlate;
@@ -3263,6 +3342,14 @@ public:
         for (auto* item : getChildren())
             if (dynamic_cast<ResizableCornerComponent*>(item)==nullptr) item->setBounds({});
         auto put=[this](Component& control,Rectangle<int> bounds) { control.setBounds(rackBounds(bounds)); };
+        if (hasMidiRack()) {
+            layoutMidiRack();
+            return;
+        }
+        if (hasRhythmRack()) {
+            layoutRhythmRack();
+            return;
+        }
         put(generate,{39,129,192,195});
         put(play,{30,333,64,40}); put(stop,{100,333,64,40}); put(loop,{170,333,76,40});
         put(rackView,{44,391,181,36});
@@ -3294,6 +3381,59 @@ public:
             put(saveSynthPreset,{1410,370,158,40});
         }
     }
+    void layoutMidiRack() {
+        auto put=[this](Component& control,Rectangle<int> box) { control.setBounds(rackBounds(box)); };
+        put(generate,{67,141,198,198});
+        put(play,{37,341,71,42}); put(stop,{115,341,71,42}); put(loop,{193,341,86,42});
+        put(rackView,{53,391,204,38});
+        rackView.toFront(false);
+        if (studio.workspace==Studio::melodyWorkspace) {
+            for (int i=2;i<=5;++i) put(nav[size_t(i)],{360+(i-2)*141,12,133,32});
+        }
+        put(undo,{984,12,63,32}); put(redo,{1053,12,65,32});
+        put(grid,{1125,12,123,32}); put(snap,{1254,12,87,32}); put(quantize,{1347,12,109,32});
+        put(bars,{1462,12,113,32});
+        put(roll,{360,54,1215,showsReferenceWaveform() ? 281 : 324});
+        put(sampleDrop,{363,389,233,33});
+        put(key,{604,389,83,33}); put(scale,{694,389,143,33});
+        put(tempo,{844,389,103,33}); put(sampleTarget,{954,389,144,33}); put(sampleGenerate,{1105,389,201,33});
+        put(dragMidi,{1395,389,177,33});
+    }
+
+    void layoutRhythmRack() {
+        auto put=[this](Component& control,Rectangle<int> box) { control.setBounds(rackBounds(box)); };
+        put(generate,{197,47,191,254});
+        put(play,{26,314,61,53});
+        put(stop,{94,314,61,53});
+        put(loop,{162,314,67,53});
+        put(rackView,{26,383,203,40});
+        rackView.toFront(false);
+        if (studio.workspace==6) {
+            put(basslineTab,{425,13,135,42}); put(eightOhEightTab,{567,13,114,42});
+            put(bassVoice,{687,13,174,42});
+            put(bassSlideMode,{867,13,142,42}); put(bassSlideTime,{1016,13,142,42});
+            put(grid,{1165,13,111,42}); put(snap,{1282,13,91,42});
+            put(dragMidi,{1378,13,198,42});
+            put(roll,{425,65,1150,359});
+        } else if (studio.workspace==19) {
+            put(chops,{424,53,1154,372});
+        } else if (isHiHatMaker()) {
+            put(hatVoice,{424,12,181,43}); put(loadHatSound,{612,12,149,43});
+            put(dragMidi,{767,12,131,43}); put(dragAudio,{904,12,130,43});
+            put(hatKey,{1040,12,90,43}); put(hatScale,{1136,12,139,43});
+            put(drumGridSize,{1281,12,116,43}); put(hatRhythm,{1403,12,173,43});
+            put(drumGrid,{424,66,1152,358});
+        } else {
+            put(factoryKit,{424,13,220,43}); put(loadKit,{650,13,89,43});
+            put(parameters[2],{771,8,112,51}); put(tempo,{918,13,104,43});
+            put(drumBar,{1032,13,151,43});
+            put(hiHatPatternsTab,{1190,13,146,43}); put(drumGridSize,{1344,13,232,43});
+            for (int i=0;i<16;++i)
+                put(pads[size_t(i)],{425+(i%4)*62,75+(3-i/4)*86,55,78});
+            put(drumGrid,{683,67,892,357});
+        }
+    }
+
     TextButton rackView{"Rack View"};
     bool compactRack=false;
 
@@ -3536,6 +3676,14 @@ public:
         }
     }
     void resized() override {
+        chops.setRackLayout(rackLayoutActive() && studio.workspace==19);
+        drumGrid.setRackSteps(rackLayoutActive() && studio.workspace==8 && !isHiHatMaker());
+        if (hasRhythmRack() || hasMidiRack()) {
+            const auto compact=rackLayoutActive();
+            generate.setAccent(compact ? Colour(studio.workspace==6 ? 0xffb51719 :
+                               studio.workspace==19 ? 0xff427e17 : hasMidiRack() ? 0xffbb1825 : 0xffb2640e) : look.accent);
+            generate.setCompactLabel(compact);
+        }
         if (pedalView) pedalView->setBounds(getLocalBounds());
         chops.setBounds(scaled(studio.workspace==19 ? Rectangle<int>{12,503,1576,389} : Rectangle<int>{230,503,1358,389}));
         granularView.setBounds(scaled({230, 503, 1358, 445}));
