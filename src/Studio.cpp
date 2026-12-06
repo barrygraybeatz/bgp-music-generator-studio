@@ -4044,8 +4044,12 @@ private:
         importHouseMidi.setVisible(show && !studio.isDemo());
     }
 
-    static File houseMidiDirectory() {
+    static File legacyHouseMidiDirectory() {
         return Studio::libraryLocationFile().getSiblingFile("House MIDI");
+    }
+    static File houseMidiDirectory() {
+        return bgp::contentRoot()!=File{} ? bgp::userContentFolder("MIDIs").getChildFile("House")
+                                         : legacyHouseMidiDirectory();
     }
 
     static std::optional<bgp::HouseGroove> readHouseMidi(const File& file) {
@@ -4075,8 +4079,13 @@ private:
     void refreshHouseMidiBank() {
         const String selected=houseMidi.getText();
         houseGrooves=bgp::houseMidiBank;
-        auto files=houseMidiDirectory().findChildFiles(File::findFiles,false,"*.mid;*.midi");
-        files.sort();
+        auto files=legacyHouseMidiDirectory().findChildFiles(File::findFiles,false,"*.mid;*.midi");
+        const auto content=bgp::contentRoot();
+        if (content!=File{} && (studio.workspace<0 || studio.workspace==8)) {
+            const auto installed=content.getChildFile("MIDIs/Uploaded MIDI/House");
+            files.insertArray(0,installed.findChildFiles(File::findFiles,false,"*.mid;*.midi"));
+            files.addArray(houseMidiDirectory().findChildFiles(File::findFiles,false,"*.mid;*.midi"));
+        }
         for (const auto& file:files) {
             if (auto groove=readHouseMidi(file)) {
                 const auto prior=std::find_if(houseGrooves.begin(),houseGrooves.end(),
@@ -4085,6 +4094,9 @@ private:
                 else *prior=std::move(*groove);
             }
         }
+        std::stable_sort(houseGrooves.begin(),houseGrooves.end(),[](const auto& a,const auto& b) {
+            return String(a.name).compareNatural(String(b.name))<0;
+        });
         houseMidi.clear(dontSendNotification);
         houseMidi.addItem("House MIDI • Generator",1);
         houseMidi.addItem("House MIDI • Random",2);
@@ -4807,6 +4819,7 @@ private:
             return false;
         }
         installSynthBank.setButtonText("Install Bank");
+        if (studio.workspace<0 || studio.workspace==8) refreshHouseMidiBank();
         if (isSynthWorkspace() && factoryBankFile().existsAsFile()) readFactoryBank(factoryBankFile(),false);
         riffTakeMenu.clear(dontSendNotification);
         updatePhraseControls();

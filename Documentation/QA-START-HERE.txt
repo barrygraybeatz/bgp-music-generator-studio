@@ -24,7 +24,8 @@ Source waveform shows the selected sample or the dry synthesized signal.
 MIDI LIBRARY
 In MIDI Generator, open the audio or MIDI reference picker and select a
 file from MIDIs/Beat Starters or MIDIs/Uploaded MIDI. Generate from
-the reference for a new pattern. In Synthesizer, choose Beat Starters
+the reference for a new pattern. Drum Machine also lists the installed
+House grooves in its House MIDI menu. In Synthesizer, choose Beat Starters
 or import a MIDI riff for one-key playback.
 
 
