@@ -1216,7 +1216,7 @@ double renderVoice(const Settings& s,int role,int pitch,double age,double releas
         auto value=voice(synth,pitch,age,release,velocity,s.genre,bassPresetFor(s),0,nullptr,rate,phaseAge);
         if (s.bassDecay!=100) value*=std::exp(-age*(100-s.bassDecay)*.12);
         if (s.bassDrive>0) value=std::tanh(value*(1.0+s.bassDrive*.05));
-        return value*s.bassLevel*.01;
+        return value*(s.bassLevel/100.0);
     }
     const int preset=role==synth ? s.synthSound : role==drums ? s.drumSound : s.sound;
     return voice(role,pitch,age,release,velocity,s.genre,preset,s.synthVariation,perNotePatch ? perNotePatch : &s.synthPatch,rate,phaseAge);
