@@ -2,6 +2,8 @@
 
 HITMAKER Studio is the all-in-one app for the generators, instruments, sampler, mixer, and effects. The suite also installs nine separate DAW plugins and their standalone editions. Every plugin uses black panels with its name and boxing gloves in its own accent color. Studio pairs red accents with a gold glove glow. [See the Studio app and all nine plugins](Documentation/Plugin-Gallery.md).
 
+[Watch the suite promo reel](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Suite-Promo-Reel.mp4).
+
 ## Download the latest verified desktop bundle
 
 ### Windows and macOS
