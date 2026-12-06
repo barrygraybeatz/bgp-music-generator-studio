@@ -2831,6 +2831,9 @@ public:
         Graphics::ScopedSaveState state(g);
         g.addTransform(layoutTransform());
         const bool dedicatedDrums=isDedicatedDrumEditor();
+        const bool dedicatedSampler=studio.workspace==19;
+        const float workspaceX=dedicatedSampler ? 12.f : 230.f;
+        const float workspaceWidth=1588.f-workspaceX;
         if (dedicatedDrums) {
             panel(g,{5,105,1590,130});
             drawHeader(g);
@@ -2840,14 +2843,14 @@ public:
             caption(g,"MASTER",{1490,274,94,16},12);
         } else {
             panel(g,{5,5,1590,130});
-            panel(g,{12,214,211,678});
-            panel(g,{230,214,1358,81});
+            if (!dedicatedSampler) panel(g,{12,214,211,678});
+            panel(g,{workspaceX,214,workspaceWidth,81});
             drawHeader(g);
             caption(g,"MASTER",{1490,95,94,22},14);
             caption(g,"4 / 4",{1252,94,66,23},15);
         }
-        panel(g,{230,302,1358,157});
-        panel(g,{230,465,1358,427});
+        panel(g,{workspaceX,302,workspaceWidth,157});
+        panel(g,{workspaceX,465,workspaceWidth,427});
         panel(g,{12,900,1576,49});
         panel(g,{12,955,1576,34});
         const char* captions[]={"GENRE","SOUND","KEY","SCALE","BARS","OCTAVE","SOUND LOCK"};
@@ -2855,16 +2858,17 @@ public:
             panel(g,{12+i*226.0f,145,220,60});
             caption(g,captions[i],{25+i*226,147,190,22},16,Justification::centredLeft);
         }
-        caption(g,isSynthWorkspace() ? "SYNTH PRESETS" : "GENRE BROWSER",{23,dedicatedDrums ? 307 : 217,188,30},20);
+        if (!dedicatedSampler)
+            caption(g,isSynthWorkspace() ? "SYNTH PRESETS" : "GENRE BROWSER",{23,dedicatedDrums ? 307 : 217,188,30},20);
         if (!dedicatedDrums)
-            caption(g,studio.workspace<0 ? String("WORKSPACES") : studio.productName.fromFirstOccurrenceOf(" ",false,false).toUpperCase(),{244,216,365,20},15,Justification::centredLeft);
+            caption(g,studio.workspace<0 ? String("WORKSPACES") : studio.productName.fromFirstOccurrenceOf(" ",false,false).toUpperCase(),{dedicatedSampler ? 24 : 244,216,365,20},15,Justification::centredLeft);
         if (dedicatedDrums && bars.isVisible())
             caption(g,"BARS",{529,252,54,26},14,Justification::centredLeft);
         if (usesChordOptions(activeTab)) {
             caption(g,"CHORD MODE",{248,466,126,36},15,Justification::centredLeft);
             caption(g,"CHORD TYPE",{579,466,126,36},15,Justification::centredLeft);
         }
-        if (!isSynthWorkspace()) caption(g,"SOUNDS",{23,678,188,29},17);
+        if (!dedicatedSampler && !isSynthWorkspace()) caption(g,"SOUNDS",{23,678,188,29},17);
         if (isSynthWorkspace() && !studio.isDemo()) {
             panel(g,{242,309,330,144});
             caption(g,"ONE-KEY CHORDS",{255,317,300,24},18,Justification::centredLeft);
@@ -2934,11 +2938,17 @@ public:
                 const int x=240+i%5*70, y=325+i/5*65;
                 caption(g,parameterNames[size_t(i)],{x,y,69,19},12);
             }
-        auto footer=genre.getText().toUpperCase();
-        if (!dedicatedDrums)
-            footer+="   |   "+key.getText()+" "+scale.getText().toUpperCase()
-                +"   |   "+(studio.workspace==6 ? bassVoice.getText() : sound.getText()).toUpperCase();
-        caption(g,footer+"   |   "+String(int(bars.getValue()))+" BARS",{30,956,790,31},17,Justification::centredLeft);
+        String footer;
+        if (dedicatedSampler) {
+            footer=chops.hasSample() ? chops.loadedFile().getFileName() : "No sample loaded";
+        } else {
+            footer=genre.getText().toUpperCase();
+            if (!dedicatedDrums)
+                footer+="   |   "+key.getText()+" "+scale.getText().toUpperCase()
+                    +"   |   "+(studio.workspace==6 ? bassVoice.getText() : sound.getText()).toUpperCase();
+            footer+="   |   "+String(int(bars.getValue()))+" BARS";
+        }
+        caption(g,footer,{30,956,790,31},17,Justification::centredLeft);
         caption(g,studio.isDemo() ? "FREE DEMO" : studio.producesMidi() ? "MIDI OUT" : "V1.0",{1380,956,188,31},17,Justification::centredRight);
         if (workspace == 1 || workspace == 2) {
             g.addTransform(layoutTransform().inverted());
@@ -2947,7 +2957,7 @@ public:
     }
     void resized() override {
         if (pedalView) pedalView->setBounds(getLocalBounds());
-        chops.setBounds(scaled({230,503,1358,389}));
+        chops.setBounds(scaled(studio.workspace==19 ? Rectangle<int>{12,503,1576,389} : Rectangle<int>{230,503,1358,389}));
         granularView.setBounds(scaled({230, 503, 1358, 445}));
         synthDesigner.setBounds(scaled({235, 544, 1348, 280}));
         synthRackView.setBounds(synthDesigner.getBounds());
@@ -2991,7 +3001,7 @@ public:
             arrangeTabs({17,14,18,19,granularTab,8,9,10,13,12,15,16},264);
         } else {
             const auto putTabs=[&](std::initializer_list<int> tabs) {
-                int x=243;
+                int x=studio.workspace==19 ? 24 : 243;
                 for (int tab : tabs) { put(nav[size_t(tab)],x,251,170,31); x+=180; }
             };
             if (studio.workspace==Studio::melodyWorkspace) putTabs({2,3,4,5});
@@ -3263,11 +3273,14 @@ private:
     void drawHeader(Graphics& g) {
         const bool dedicatedDrums=isDedicatedDrumEditor();
         const Rectangle<float> area{0,dedicatedDrums ? 100.f : 0.f,1600,140};
+        auto moduleName=studio.productName;
+        if (moduleName.startsWithIgnoreCase("HITMAKER "))
+            moduleName=moduleName.fromFirstOccurrenceOf(" ",false,false);
+        const auto subtitle=studio.workspace<0 ? String("STUDIO") : moduleName.toUpperCase();
         if (dedicatedDrums || studio.workspace==19)
-            bgp::drawInstrumentMasthead(g,area,masthead,dedicatedDrums ? "DRUM MACHINE" : "SAMPLER",look.accent);
+            bgp::drawInstrumentMasthead(g,area,masthead,subtitle,look.accent);
         else
-            bgp::drawHitmakerMasthead(g,area,masthead,look.accent,
-                studio.workspace==Studio::melodyWorkspace ? "MELODY GENERATOR" : "MUSIC GENERATOR SUITE");
+            bgp::drawHitmakerMasthead(g,area,masthead,look.accent,subtitle);
     }
     Image masthead;
     ComboBox chordMode, chordType, strumDirection;
@@ -3528,7 +3541,10 @@ private:
 
     void updatePresets() {
         const bool synthBrowser=isSynthWorkspace();
-        browserLibrary.setVisible(!synthBrowser && !studio.isDemo());
+        const bool showBrowser=studio.workspace!=19;
+        genreBrowser.setVisible(showBrowser);
+        search.setVisible(showBrowser);
+        browserLibrary.setVisible(showBrowser && !synthBrowser && !studio.isDemo());
         if (isDedicatedDrumEditor())
             browserLibrary.setButtonText(activeTab==12 ? "BACK TO DRUMS" : "FACTORY LIBRARY");
         synthCategory.setVisible(synthBrowser);
@@ -3565,7 +3581,7 @@ private:
         int row=0;
         for (int i=0;i<int(presets.size());++i) {
             auto& button=presets[size_t(i)];
-            const bool match=!synthBrowser && button.getButtonText().containsIgnoreCase(search.getText());
+            const bool match=showBrowser && !synthBrowser && button.getButtonText().containsIgnoreCase(search.getText());
             button.setVisible(match);
             if (match) button.setBounds(scaled({22,777+row++*26,191,24}));
             button.setColour(TextButton::buttonColourId,Colour(sound.getSelectedId()==i+1 ? 0xff790c09 : 0xff171717));

@@ -1,6 +1,6 @@
 # HITMAKER Plugin Gallery
 
-All nine plugins use black panels with their own accent colors on the top subtitle and boxing gloves. Click a screenshot to open it full size.
+All nine plugins use black panels with their own accent colors on the plugin name and boxing gloves. Click a screenshot to open it full size.
 
 ![All 9 HITMAKER plugins](images/suite/suite-overview-9.jpg)
 
@@ -39,6 +39,8 @@ Open **Hi-Hats** to generate or edit hat rhythms within the drum sequencer.
 [Open the Hi-Hats screenshot full size](images/suite/hi-hats.jpg)
 
 ### Sampler
+
+The dedicated Sampler uses the full width for its waveform, slice pads, and chop controls.
 
 ![HITMAKER Sampler plugin](images/suite/sampler.jpg)
 
