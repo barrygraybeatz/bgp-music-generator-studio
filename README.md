@@ -8,7 +8,7 @@ HITMAKER Studio is the all-in-one app for the generators, instruments, sampler, 
 
 ### Windows and macOS
 
-[Download HITMAKER for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-c090b3d/HITMAKER-Complete-Download.zip) · [Release and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-c090b3d)
+[Download HITMAKER for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-6b9af36/HITMAKER-Complete-Download.zip) · [Release and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-6b9af36)
 
 The bundle includes unsigned Windows x64 and macOS universal installers, VST3, macOS Audio Unit, standalone apps, the factory library and MIDI references. Run the installer, then open **Synthesizer → Install Content** and choose where to store the library. The installed content is about 442 MB before saved user presets or MIDI exports.
 
@@ -17,9 +17,9 @@ The bundle includes unsigned Windows x64 and macOS universal installers, VST3, m
 - **MIDIs** holds Beat Starters and uploaded MIDI references.
 - **User** holds saved presets and MIDI exports.
 
-[Watch the Synthesizer walkthrough](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-c090b3d/HITMAKER-Synthesizer-Guide.mp4) · [Read the Synthesizer guide](Documentation/HITMAKER-Synth-Guide.md) · [See all nine plugins](Documentation/Plugin-Gallery.md)
+[Watch the Synthesizer walkthrough](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-6b9af36/HITMAKER-Synthesizer-Guide.mp4) · [Read the Synthesizer guide](Documentation/HITMAKER-Synth-Guide.md) · [See all nine plugins](Documentation/Plugin-Gallery.md)
 
-[Download the standalone factory library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-c090b3d/BGP_Factory_Sound_Library_v1.0.zip) · [Download the standalone Beat Starters MIDI archive](https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.zip)
+[Download the standalone factory library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-6b9af36/BGP_Factory_Sound_Library_v1.0.zip) · [Download the standalone Beat Starters MIDI archive](https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.zip)
 
 ## One-Key Chords and source waveforms
 
@@ -29,9 +29,13 @@ Choose **C Major** or **C Minor** in the Synthesizer. Play one key to trigger an
 
 The Pedalboard uses slim, near-black 3D enclosures with tinted liquid-chrome faces. Choose a factory preset on the left, swap pedals in the center, or use **Generate Unique Effect** to create a new chain setting. [See the FX Generator screenshot](Documentation/images/suite/fx.jpg).
 
+## Standalone MIDI controllers
+
+Enable your device under **Options → Audio/MIDI Settings → Active MIDI Inputs**. Then choose a preset in **Controller Profiles** for Komplete Kontrol, Maschine, MPC, MPD/MPK, Launchpad/Launchkey, or Push. For chromatic pad profiles, **Learn first pad** maps a custom pad bank. **MIDI IN** shows the incoming note or CC and channel.
+
 ## Hi-Hat Generator
 
-In Drum Generator or Drum Machine, open **Hi Hat Maker**, choose a hat type and rhythm, then click **Generate Hi-Hats**. Choose closed, open, or pedal hats and rhythms including offbeats, rolls, and triplets. Generate replaces only the chosen lane. Hi-Hat Presets set the rhythm and Tune, Reverb, Delay, and Level for that lane. The dedicated Drum Generator opens directly to its drum controls. In the House genre, the **House MIDI groove** selector offers reference patterns and a random selection.
+In Drum Generator or Drum Machine, open **Hi Hat Maker**, choose a hat type and rhythm, then use the main **Generate** button. Generate replaces only the chosen lane and previews it using a built-in trap hi-hat. Drag **DRAG MIDI** into your DAW or click it to save the selected lane as a MIDI file. Hi-Hat Presets set the rhythm and Tune, Reverb, Delay, and Level for that lane. **Trap Mix** combines accents, triplet rolls, stutters, and gaps. Set the Key and Scale to generate pitched hats on the piano roll. Select closed, open, or pedal hats, shaker, cowbell, tambourine, or rim tick. Choose a straight or triplet grid size to snap MIDI edits. Click to add, double-click to delete, and drag a note’s right edge to resize it. Drop a WAV or AIFF to audition your own one-shot, or drop a MIDI file to edit its notes in the current lane. Drag WAV exports the selected sound. The hosted plugin follows DAW BPM, with Host Sync for timeline playback. Press Escape to return to Drum Machine. The dedicated Drum Generator opens directly to its drum controls. In the House genre, the **House MIDI groove** selector offers reference patterns and a random selection.
 
 
 ## Drum and synth menus

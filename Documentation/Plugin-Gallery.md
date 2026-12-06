@@ -30,7 +30,7 @@ Hybrid, Flex, and Type Beat are available inside Melody Generator.
 
 ### Drum Generator / Drum Machine
 
-Open **Hi Hat Maker** to generate or edit hat rhythms within the drum sequencer.
+Open **Hi Hat Maker** for a pitched piano roll with selectable sounds, custom one-shots, and MIDI and WAV drag-and-drop.
 
 ![HITMAKER Drum Machine plugin](images/suite/drums.jpg)
 
