@@ -4,16 +4,24 @@ A suite of DAW plugins for generating and editing music, plus a standalone Studi
 
 ## Download the latest verified desktop bundle
 
-### Windows and macOS test bundle
+### Windows and macOS
 
-[Download HITMAKER for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-cb3f210/HITMAKER-Complete-Download.zip) · [Release and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-cb3f210)
+[Download HITMAKER for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-1ed84f4/HITMAKER-Complete-Download.zip) · [Release and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-1ed84f4)
 
-Includes unsigned Windows x64 and macOS universal installers, VST3s, macOS Audio Units, standalone apps, factory sounds, the 1,600-preset synth bank, and setup instructions.
+The bundle includes unsigned Windows x64 and macOS universal installers, VST3, macOS Audio Unit, standalone apps, the factory library and MIDI references. Run the installer, then open **Synthesizer → Install Content** and choose where to store the library. The installed content is about 441 MB before saved user presets or MIDI exports.
 
-[Download the Beat Starters MIDI library](https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.zip) · [Beat Starters SHA-256](https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.sha256)
-The library preserves 12,867 source files. The Synthesizer imports pitched MIDI up to 16 bars and 4,096 notes. Longer files and percussion-only MIDI can be opened separately in your DAW.
+- **Sounds** holds the factory drum kits, recordings, and 2,434 Sampler WAVs.
+- **Presets** holds the factory synthesis bank.
+- **MIDIs** holds Beat Starters and uploaded MIDI references.
+- **User** holds saved presets and MIDI exports.
 
-[Download the factory sound library separately](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-cb3f210/BGP_Factory_Sound_Library_v1.0.zip)
+[Watch the Synthesizer walkthrough](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-1ed84f4/HITMAKER-Synthesizer-Guide.mp4) · [Read the Synthesizer guide](Documentation/HITMAKER-Synth-Guide.md) · [See all nine plugins](Documentation/Plugin-Gallery.md)
+
+[Download the standalone factory library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-1ed84f4/BGP_Factory_Sound_Library_v1.0.zip) · [Download the standalone Beat Starters MIDI archive](https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.zip)
+
+## One-Key Chords and source waveforms
+
+Choose **C Major** or **C Minor** in the Synthesizer. Play one key to trigger an in-scale chord. Use **Learn Chord** and **Lock Chord** to play your own voicing. Choose **Block**, **Strum**, or **Arp**. The preset browser shows the source waveform for the selected sound.
 
 ## FX Generator
 
@@ -34,7 +42,7 @@ Choose **One-key riff bank** in the Synthesizer. Each of the 40 genre banks has 
 
 Choose a riff number and **Edit Riff** to open the piano roll, or drag in a MIDI file. Imported pitched MIDI can contain chords and supports up to 16 bars. The synth follows the host BPM when available. Standalone playback uses the phrase BPM.
 
-Choose **Beat Starters** for 20 Melody + Bass pairs. **Edit Starter** opens the piano roll. To use the additional MIDI library, extract it, select **Locate MIDI Library**, and point to the extracted folder. Browse the Major, Minor, or Trap folders from the Beat Starters menu. Custom riffs and starters are saved separately with the project.
+Choose **Beat Starters** for 20 Melody + Bass pairs. **Edit Starter** opens the piano roll. The shared installer supplies the additional MIDI library. Browse the Major, Minor, or Trap folders from the Beat Starters menu. Custom riffs and starters are saved separately with the project.
 
 ## Arp and Create Sound
 
@@ -65,8 +73,8 @@ Try melody generation by genre, key, and scale. Edit notes in the piano roll, pr
 1. Extract the complete bundle and then extract the desktop ZIP for your operating system.
 2. On **Windows 10 or 11**, run the Windows Setup EXE. In FL Studio, select **Options → Manage plugins → Find installed plugins**.
 3. On **macOS**, run the Mac Installer PKG. Rescan VST3 in your DAW or Audio Units in Logic Pro.
-4. In **HITMAKER**, choose **Install Factory Sounds** in the Library and select the included factory ZIP and your preferred folder. If you already unpacked the sounds, choose **Locate / Change** and select the extracted library folder.
-5. For DAW-free use, open the installed Studio or Pedalboard app and select an audio device. For Pedalboard, select an input and output, then unmute the input when your monitoring setup is ready.
+4. In **Synthesizer**, click **Install Content** and choose a writable folder or external drive. To reconnect a library, choose **Locate / Change** in the Library and select the **HITMAKER Content** folder.
+5. For DAW-free use, open any of the installed standalone apps and select an audio device. For Pedalboard, select an input and output, then unmute the input when your monitoring setup is ready.
 
 [Full installation and quick-start guide](Documentation/QA-START-HERE.txt) · [Download the PDF guide](Documentation/HITMAKER-Instruction-Sheet.pdf) · [Watch the silent workflow guide](media/HITMAKER-Genre-Workflow-Guide.mp4)
 
@@ -81,7 +89,7 @@ Choose from 211 kits in the current factory library, with 16 sounds per kit. Bas
 [Try the sourced drum audition kits and see the genre references](Documentation/Sound-Sourcing.md).
 
 
-- [Factory Drum Kits](Documentation/Drum-Kits.md) lists the core 200 kits by genre. Install the drum kits from their separate WAV library ZIP.
+- [Factory Drum Kits](Documentation/Drum-Kits.md) lists 211 factory kits by genre. Both suite installers carry the factory sounds.
 - [Synth Preset Banks](Documentation/Synth-Presets.md) lists 225 built-in presets across 16 banks. Open the Synthesizer preset browser to use them.
 
 ## Beatmaker Essentials
@@ -98,7 +106,7 @@ Choose **Strum Low to High** or **Strum High to Low**, set the spacing in millis
 
 ## Dedicated MIDI generators
 
-The updated source adds four independent DAW plugins with their own entries and project state. They send MIDI to a routed instrument such as HITMAKER Synthesizer, and support MIDI export. The verified download above will be updated when the new installers pass CI.
+The updated source adds four independent DAW plugins with their own entries and project state. They send MIDI to a routed instrument such as HITMAKER Synthesizer, and support MIDI export. The verified Windows and macOS installers are linked above.
 
 | Plugin | What it generates |
 |---|---|
@@ -157,7 +165,7 @@ In **Synthesizer**, choose a preset bank in the left browser, search within it, 
 
 ### Factory Synthesis expansion
 
-[Download the 1,600-patch Factory Synthesis bank](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/assets/synth/HITMAKER-Factory-Synthesis.json). In a compatible HITMAKER build, open **Synthesizer → Install Bank** and choose the JSON file. Choose an **Expansion** category in the left browser and use **Preview Preset** to audition sounds. Search terms include **Stab** and **String/Orchestra**.
+[Download the 1,600-patch Factory Synthesis bank](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/assets/synth/HITMAKER-Factory-Synthesis.json). The shared content installer copies the bank into **Presets**. To import the JSON separately, use **Synthesizer → Install Bank**. Choose an **Expansion** category in the left browser and use **Preview Preset** to audition sounds. Search terms include **Stab** and **String/Orchestra**.
 
 The bank contains original three-oscillator patches. Keys, brass and plucked instrument tones are synthesized. The motion bank uses per-note LFOs, and HITMAKER's separate Arp generator produces arpeggiated MIDI. This patch bank is separate from the sampled instrument library.
 
