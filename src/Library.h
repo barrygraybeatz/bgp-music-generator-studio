@@ -21,6 +21,7 @@ using RecordedBank = std::array<RecordedInstrument,synthPresetNames.size()>;
 class Library {
 public:
     Library();
+    static juce::Result installContentArchive(const juce::File& archive,const juce::File& destination);
     static juce::Result installFactoryArchive(const juce::File& archive, const juce::File& destination);
     static std::vector<LibraryKit> scan(const juce::File& root);
     static juce::File padFile(const juce::File& directory,int pad);

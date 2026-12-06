@@ -23,6 +23,7 @@ $setup = Start-Process -PassThru -Wait -FilePath $installer -ArgumentList @(
 )
 if ($setup.ExitCode -ne 0) { throw "Installer failed with exit code $($setup.ExitCode)" }
 
+Assert-SameFile "build/content/HITMAKER Content.zip" (Join-Path $env:ProgramData "HITMAKER/HITMAKER Content.zip")
 Assert-SameFile "$products/Standalone/$product.exe" "$installDir/$product.exe"
 Assert-SameFile "$products/VST3/$product.vst3/Contents/x86_64-win/$product.vst3" "$bundle/Contents/x86_64-win/$product.vst3"
 Assert-SameFile "$products/VST3/$product.vst3/Contents/Resources/moduleinfo.json" "$bundle/Contents/Resources/moduleinfo.json"

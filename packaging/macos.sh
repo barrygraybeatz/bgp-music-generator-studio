@@ -24,4 +24,7 @@ for module in Midi Melody Chords Arp Bass Drums Sampler Synth; do
     ditto "$plugin" "$root/Library/Audio/Plug-Ins/Components/${plugin##*/}"
   done
 done
+content="$(dirname "$(dirname "$products")")/content/HITMAKER Content.zip"
+mkdir -p "$root/Library/Application Support/HITMAKER"
+ditto "$content" "$root/Library/Application Support/HITMAKER/HITMAKER Content.zip"
 pkgbuild --scripts "$(dirname "$0")/macos-scripts" --root "$root" --identifier com.bgp.musicgeneratorstudio --version 1.0.0 --install-location / "$output"

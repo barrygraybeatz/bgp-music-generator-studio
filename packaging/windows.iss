@@ -15,6 +15,7 @@ SolidCompression=yes
 UninstallDisplayIcon={app}\BGP_Music_Generator_Studio.exe
 
 [Files]
+Source: "..\build\content\HITMAKER Content.zip"; DestDir: "{commonappdata}\HITMAKER"; Flags: ignoreversion nocompression
 Source: "..\build\BGPStudio_artefacts\Release\Standalone\BGP_Music_Generator_Studio.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\BGPStudio_artefacts\Release\VST3\BGP_Music_Generator_Studio.vst3\*"; DestDir: "{commoncf64}\VST3\BGP_Music_Generator_Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build\HitmakerPedalboard_artefacts\Release\Standalone\HITMAKER Pedalboard.exe"; DestDir: "{app}"; Flags: ignoreversion

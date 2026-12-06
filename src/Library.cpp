@@ -6,6 +6,42 @@ using namespace juce;
 
 Library::Library() { formats.registerBasicFormats(); }
 
+Result Library::installContentArchive(const File& archive,const File& destination) {
+    const auto target=destination.getChildFile("HITMAKER Content");
+    if (target.exists() || target.isSymbolicLink())
+        return Result::fail("Choose a folder without an existing HITMAKER Content library.");
+    ZipFile zip(archive);
+    if (zip.getNumEntries()<3200 || zip.getNumEntries()>25000)
+        return Result::fail("The HITMAKER content archive is incomplete.");
+    const auto stage=destination.getNonexistentChildFile(".hitmaker-content","",false);
+    if (auto result=stage.createDirectory(); result.failed()) return result;
+    struct Cleanup { File file; ~Cleanup() { file.deleteRecursively(); } } cleanup{stage};
+    int64 total=0;
+    for (int i=0;i<zip.getNumEntries();++i) {
+        const auto* entry=zip.getEntry(i);
+        const auto name=entry->filename;
+        auto parts=StringArray::fromTokens(name,"/",{});
+        if (entry->isSymbolicLink || name.containsAnyOf("\\:") || parts.size()<2 || parts.size()>8 ||
+            parts.contains({}) || parts.contains(".") || parts.contains("..") ||
+            (parts[0]!="Sounds" && parts[0]!="Presets" && parts[0]!="MIDIs") ||
+            entry->uncompressedSize<0 || entry->uncompressedSize>64*1024*1024 ||
+            (total+=entry->uncompressedSize)>int64(4)*1024*1024*1024)
+            return Result::fail("The installer contains an invalid content entry.");
+        const auto output=stage.getChildFile(name);
+        if (output.exists() || zip.uncompressEntry(i,stage,false).failed() ||
+            !output.existsAsFile() || output.getSize()!=entry->uncompressedSize)
+            return Result::fail("Could not extract "+name);
+    }
+    if (!stage.getChildFile("Sounds").isDirectory() || !stage.getChildFile("MIDIs").isDirectory() ||
+        !stage.getChildFile("Presets").getChildFile("Factory Synthesis.json").existsAsFile() ||
+        stage.getChildFile("User/Presets").createDirectory().failed() ||
+        stage.getChildFile("User/MIDIs").createDirectory().failed())
+        return Result::fail("The installer could not prepare all content folders.");
+    if (target.exists() || !stage.moveFileTo(target))
+        return Result::fail("Could not move the content into the selected folder.");
+    return Result::ok();
+}
+
 Result Library::installFactoryArchive(const File& archive,const File& destination) {
     const String folderName("Factory Sound Library");
     const auto target=destination.getChildFile(folderName);

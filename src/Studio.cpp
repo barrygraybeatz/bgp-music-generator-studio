@@ -1,4 +1,5 @@
 #include "SongStarterBank.h"
+#include "SynthChord.h"
 #include <string_view>
 #include <random>
 #include "HouseMidiBank.h"
@@ -6,6 +7,7 @@
 #include "PedalboardView.h"
 #include "SuiteLink.h"
 #include "Library.h"
+#include "ContentLocation.h"
 #include "StudioLook.h"
 #include "HitmakerBrand.h"
 #include "HitmakerGenerateButton.h"
@@ -61,7 +63,7 @@ public:
         audition.store(workspace<0 ? bgp::midiRoles : settings.mask);
         pattern = bgp::generate(settings);
         if (workspace==17) {
-            const auto saved=libraryLocationFile().loadFileAsString().trim();
+            const auto saved=defaultSoundPath();
             if (File::isAbsolutePath(saved) && File(saved).isDirectory()) {
                 libraryRoot=File(saved);
                 publishKit();
@@ -73,6 +75,12 @@ public:
     static File libraryLocationFile() {
         return File::getSpecialLocation(File::userApplicationDataDirectory)
             .getChildFile("HITMAKER MIDI Generator Studio").getChildFile("factory-library-path.txt");
+    }
+    static String defaultSoundPath() {
+        const auto root=bgp::contentRoot();
+        if (root!=File{} && root.getChildFile("Sounds").isDirectory())
+            return root.getChildFile("Sounds").getFullPathName();
+        return libraryLocationFile().loadFileAsString().trim();
     }
     const int workspace;
     const String productName;
@@ -100,6 +108,9 @@ public:
     std::array<std::atomic<int>,128> synthAuditionKeys{};
     std::atomic<bool> previewSynth{false};
     std::atomic<int> synthRiffBank{0};
+    std::atomic<int> chordScale{0}, chordPlay{0};
+    std::atomic<bool> chordLearning{false};
+    std::atomic<uint64_t> chordVoicing{0}, chordCapture{0};
     static constexpr int customRiffBank=41, songStarterBank=42;
     struct UserPhrase {
         bgp::Pattern notes;
@@ -258,9 +269,12 @@ public:
         ++chopRevision;
     }
 
+    std::array<bool,bgp::synthPresetNames.size()> recordedSources{};
     void publishKit() {
         if (libraryRoot!=recordedRoot) {
             auto bank=libraryRoot.isDirectory() ? library.readRecordedBank(libraryRoot) : nullptr;
+            for (size_t i=0;i<recordedSources.size();++i)
+                recordedSources[i]=bank && !(*bank)[i].zones.empty();
             const SpinLock::ScopedLockType guard(exchange);
             pendingRecorded.swap(bank);
             recordedRoot=libraryRoot;
@@ -436,7 +450,18 @@ public:
             : scope==bgp::roleBit(bgp::synth) ? bgp::synth : bgp::melody;
         if (previewSynth.exchange(false) && keyboardRole==bgp::synth) synthPreviewAge=0;
         if (keyboardRole!=bgp::synth) synthPreviewAge=-1;
-        const int riffBank=keyboardRole==bgp::synth ? synthRiffBank.load() : 0;
+        const int chordMode=keyboardRole==bgp::synth ? chordScale.load() : 0;
+        const bool learning=chordMode && chordLearning.load();
+        const int chordStyle=chordPlay.load();
+        const int chordState=chordMode ? chordMode*8+chordStyle*2+int(learning) : 0;
+        if (chordState!=lastChordState || chordStop!=stopped) {
+            keys={};
+            pendingStrum={};
+            chordTrigger=-1;
+            lastChordState=chordState;
+            chordStop=stopped;
+        }
+        const int riffBank=keyboardRole==bgp::synth && !chordMode ? synthRiffBank.load() : 0;
         if (riffBank!=lastRiffBank || riffStop!=stopped || (riffBank>=customRiffBank && riffUpdated)) {
             if (lastRiffBank || riffBank) keys={};
             riffRoot=-1;
@@ -471,12 +496,43 @@ public:
             }
             lastPitch=pitch;
         };
+        const auto releaseChord=[&] {
+            for (int n=0;n<playingChord.count;++n) keys[playingChord.pitches[n]].held=false;
+            pendingStrum={};
+            chordTrigger=-1;
+        };
+        const auto playChord=[&](int pitch,int velocity) {
+            if (learning) {
+                chordCapture.store(bgp::learnChordNote(chordCapture.load(),pitch));
+                startKey(pitch,velocity/127.0);
+                return;
+            }
+            releaseChord();
+            playingChord=bgp::makeChord(pitch,chordMode==2,chordVoicing.load());
+            chordTrigger=pitch;
+            chordVelocity=velocity;
+            arpFrame=0;
+            arpIndex=0;
+            const int spacing=std::max(1,roundToInt(activeSettings.strumMs*.001*rate));
+            for (int n=0;n<playingChord.count;++n) {
+                const int note=playingChord.pitches[n];
+                if (chordStyle==0) startKey(note,velocity/127.0);
+                if (chordStyle==1) pendingStrum[note]={n*spacing,velocity};
+            }
+        };
+        const auto releaseChordKey=[&](int pitch) {
+            if (learning) keys[pitch].held=false;
+            else if (pitch==chordTrigger) releaseChord();
+        };
         for (size_t pitch=0;pitch<synthAuditionKeys.size();++pitch) {
             const auto event=synthAuditionKeys[pitch].load();
             if (event==lastSynthKey[pitch]) continue;
             lastSynthKey[pitch]=event;
             if (keyboardRole!=bgp::synth) continue;
-            if (riffBank) {
+            if (chordMode) {
+                if (event>0) playChord(int(pitch),event);
+                else releaseChordKey(int(pitch));
+            } else if (riffBank) {
                 if (event>0) triggerRiff(int(pitch),event);
                 else if (riffRoot==int(pitch)) releaseRiff();
             } else if (event>0) startKey(int(pitch),event/127.0);
@@ -535,6 +591,7 @@ public:
             return;
         }
         if (!run) resetPlayback();
+        const auto arpStep=std::max(1,roundToInt(rate*15.0/tempo));
         auto event = midi.begin();
         const auto finish = midi.end();
         smoothedMaster.setTargetValue(masterGain());
@@ -592,26 +649,43 @@ public:
                     if (chopMode && kind == 144 && m.data[2])
                         startChop(pitch - 36, m.data[2] / 127.0f);
                     if (externalKeys && kind == 144 && m.data[2]) {
-                        if (riffBank) triggerRiff(pitch,m.data[2]);
+                        if (chordMode) playChord(pitch,m.data[2]);
+                        else if (riffBank) triggerRiff(pitch,m.data[2]);
                         else if (strumEnabled) {
                             strumChord[pitch]=m.data[2];
                             chordInput=true;
                         } else startKey(pitch,m.data[2]/127.0);
                     }
                     if (kind==128 || (kind==144 && !m.data[2])) {
-                        if (riffBank) {
-                            if (pitch==riffRoot) releaseRiff();
-                        } else keys[pitch].held=false;
-                        pendingStrum[pitch]={};
+                        if (chordMode) releaseChordKey(pitch);
+                        else {
+                            if (riffBank) {
+                                if (pitch==riffRoot) releaseRiff();
+                            } else keys[pitch].held=false;
+                            pendingStrum[pitch]={};
+                        }
                         strumChord[pitch]=0;
                     }
                     if (kind==176 && (m.data[1]==120 || m.data[1]==123)) {
                         releaseRiff();
+                        releaseChord();
                         keys={};
                         lastPitch=-1;
                         pendingStrum={};
                         strumChord={};
                     }
+                }
+            }
+            if (chordMode && !learning && chordStyle==2 && chordTrigger>=0 && playingChord.count>0) {
+                if (arpFrame==0) {
+                    startKey(playingChord.pitches[arpIndex],chordVelocity/127.0);
+                } else if (arpFrame==std::max(1,arpStep*3/4)) {
+                    keys[playingChord.pitches[arpIndex]].held=false;
+                }
+                if (++arpFrame>=arpStep) {
+                    keys[playingChord.pitches[arpIndex]].held=false;
+                    arpFrame=0;
+                    arpIndex=(arpIndex+1)%playingChord.count;
                 }
             }
             if (chordInput) {
@@ -952,6 +1026,9 @@ public:
         if (pedalboard) pedalboard->save(xml);
         xml.setAttribute("suiteLinkGroup",linkGroup.load());
         xml.setAttribute("synthRiffBank",synthRiffBank.load());
+        xml.setAttribute("chordScale",chordScale.load());
+        xml.setAttribute("chordPlay",chordPlay.load());
+        xml.setAttribute("chordVoicing",String::toHexString(static_cast<int64>(chordVoicing.load())));
         const auto savePhrase=[&](const char* attribute,const UserPhrase& phrase) {
             if (phrase.notes.empty()) return;
             XmlElement savedRiff("Riff");
@@ -1097,6 +1174,9 @@ public:
             return File::isAbsolutePath(value) ? File(value) : File{};
         };
         libraryRoot = restoreFile("libraryRoot");
+        const auto configuredSounds=defaultSoundPath();
+        if (!libraryRoot.isDirectory() && File::isAbsolutePath(configuredSounds))
+            libraryRoot=File(configuredSounds);
         kitFolder = restoreFile("kitFolder");
         if (workspace==19) {
             const auto source=restoreFile("chopSource");
@@ -1159,6 +1239,10 @@ public:
         if (bank>0 && bank<customRiffBank) synthRiffs();
         if (bank>=customRiffBank) publishCustomRiff(bank);
         synthRiffBank.store(bank);
+        chordScale.store(jlimit(0,2,xml->getIntAttribute("chordScale")));
+        chordPlay.store(jlimit(0,2,xml->getIntAttribute("chordPlay")));
+        chordVoicing.store(static_cast<uint64_t>(xml->getStringAttribute("chordVoicing").getHexValue64()));
+        chordLearning.store(false);
         settings = restored;
         pattern = std::move(notes);
         publishKit();
@@ -1182,6 +1266,9 @@ private:
     std::array<Key, 128> keys{};
     struct PendingStrum { int samples=0,velocity=0; };
     std::array<PendingStrum,128> pendingStrum{};
+    bgp::ChordVoicing playingChord;
+    int chordTrigger=-1, chordVelocity=0, arpFrame=0, arpIndex=0, lastChordState=0;
+    unsigned chordStop=0;
     std::array<int,128> lastSynthKey{};
     int lastRiffBank=0, riffRoot=-1, riffVelocity=0, riffTake=riffsPerGenre-1;
     std::array<int,128> riffEnds{};
@@ -1937,6 +2024,42 @@ public:
         addChildComponent(auditionPreset);
         addChildComponent(installSynthBank);
         addChildComponent(synthRiffMode);
+        addChildComponent(chordScaleMenu);
+        addChildComponent(chordPlayMenu);
+        addChildComponent(learnChord);
+        addChildComponent(resetChord);
+        chordScaleMenu.addItem("Chords Off",1);
+        chordScaleMenu.addItem("C Major",2);
+        chordScaleMenu.addItem("C Minor",3);
+        chordScaleMenu.setTooltip("Play one key to trigger a chord. Notes snap down to the selected C scale.");
+        chordScaleMenu.onChange=[this] {
+            studio.chordScale.store(chordScaleMenu.getSelectedId()-1);
+            studio.chordLearning.store(false);
+            updateChordControls();
+        };
+        chordPlayMenu.addItem("Block",1);
+        chordPlayMenu.addItem("Strum",2);
+        chordPlayMenu.addItem("Arp",3);
+        chordPlayMenu.setTooltip("Play the chord together, strum it upward, or repeat its notes in tempo.");
+        chordPlayMenu.onChange=[this] { studio.chordPlay.store(chordPlayMenu.getSelectedId()-1); };
+        learnChord.setTooltip("Press Learn, play up to eight notes, then press Lock. Play C to hear your voicing in the selected scale.");
+        learnChord.onClick=[this] {
+            if (studio.chordLearning.exchange(false)) {
+                const auto captured=studio.chordCapture.load();
+                if (captured) studio.chordVoicing.store(captured);
+            } else {
+                studio.chordCapture.store(0);
+                studio.chordLearning.store(true);
+            }
+            updateChordControls();
+        };
+        resetChord.setButtonText("Triad");
+        resetChord.setTooltip("Clear the learned voicing and use the scale's triad.");
+        resetChord.onClick=[this] {
+            studio.chordLearning.store(false);
+            studio.chordVoicing.store(0);
+            updateChordControls();
+        };
         addChildComponent(editRiff);
         addChildComponent(importRiff);
         addChildComponent(riffTakeMenu);
@@ -1983,6 +2106,8 @@ public:
             studio.synthRiffBank.store(bank);
             updatePhraseControls();
         };
+        if (bgp::contentRoot()==File{} && bgp::installedContentArchive().existsAsFile())
+            installSynthBank.setButtonText("Install Content");
         installSynthBank.onClick=[this] { chooseFactoryBank(); };
         synthCategory.setName("Synth preset category");
         updateSynthCategoryMenu();
@@ -2026,6 +2151,7 @@ public:
         grid.onChange = [this] { roll.division = 1 << std::max(0,grid.getSelectedId()-1); };
         setTool(Roll::draw);
         sampleDrop.onClick = [this] { chooseReferenceSample(); };
+        sampleDrop.setButtonText("Browse or drop audio / MIDI");
         sampleTempo.setName("Sample BPM");
         sampleTarget.setName("Sample output");
         sampleTempo.setRange(40,240,1);
@@ -2209,7 +2335,7 @@ public:
         preview.onClick = [this] { triggerPad(samplePad.getSelectedId() - 1); };
         importSample.onClick = [this] { chooseSample(); };
         if (studio.libraryRoot==File{}) {
-            const auto saved=Studio::libraryLocationFile().loadFileAsString().trim();
+            const auto saved=Studio::defaultSoundPath();
             if (File::isAbsolutePath(saved) && File(saved).isDirectory()) {
                 studio.libraryRoot=File(saved);
                 studio.publishKit();
@@ -2817,8 +2943,12 @@ public:
         genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*0.024f)));
         const bool synthBrowser=isSynthWorkspace();
         const int genreTop=synthBrowser ? 324 : isDedicatedDrumEditor() ? 339 : 248;
-        put(genreBrowser,22,genreTop,191,synthBrowser ? 516 : 666-genreTop);
+        put(genreBrowser,22,genreTop,191,synthBrowser ? 450 : 666-genreTop);
         put(synthCategory,22,286,191,29);
+        put(chordScaleMenu,22,780,107,27);
+        put(chordPlayMenu,133,780,80,27);
+        put(learnChord,22,812,120,27);
+        put(resetChord,146,812,67,27);
         put(auditionPreset,22,850,97,29);
         put(installSynthBank,122,850,91,29);
         put(synthRiffMode,22,882,191,24);
@@ -3016,7 +3146,12 @@ private:
         g.setColour(Colour(0xfff7f2ed));
         g.setFont(FontOptions(float(std::min(17,height-4))));
         if (isSynthWorkspace()) {
-            g.drawFittedText(browserPresetName(synthBrowserRows[size_t(row)]),26,0,width-29,height,Justification::centredLeft,1);
+            const int index=synthBrowserRows[size_t(row)];
+            g.drawFittedText(browserPresetName(index),26,0,std::max(0,width-84),height,Justification::centredLeft,1);
+            g.setColour(Colour(0xffe6bc67));
+            g.setFont(FontOptions(float(std::min(11,height-4))));
+            const bool sampled=index<builtInPresets && studio.recordedSources[size_t(index)];
+            g.drawText(sampled ? "Sampled" : "Synth",width-56,0,51,height,Justification::centredRight);
             return;
         }
         const int index=genreRows[size_t(row)];
@@ -3079,7 +3214,8 @@ private:
     std::array<Slider,pitchSpecs.size()> pitchControls;
     std::array<Label,pitchSpecs.size()> pitchLabels;
     std::vector<int> synthBrowserRows;
-    ComboBox synthCategory,synthRiffMode,riffTakeMenu;
+    ComboBox synthCategory,synthRiffMode,riffTakeMenu,chordScaleMenu,chordPlayMenu;
+    TextButton learnChord,resetChord;
     bool starterMenuVisible=false;
     static constexpr int starterLocateLibrary=1001, starterFirstCategory=1002;
     static constexpr std::array<const char*,3> starterCategories{"Major","Minor","Trap"};
@@ -3095,7 +3231,12 @@ private:
     int selectedFactory=-1;
     static constexpr int builtInPresets=int(bgp::synthPresetNames.size());
 
-    static File factoryBankFile() {
+    static File factoryBankFile(bool preferInstalled=true) {
+        const auto root=bgp::contentRoot();
+        if (preferInstalled && root!=File{}) {
+            const auto bank=root.getChildFile("Presets/Factory Synthesis.json");
+            if (bank.existsAsFile()) return bank;
+        }
         auto directory=File::getSpecialLocation(File::userApplicationDataDirectory);
        #if JUCE_LINUX
         const auto configured=SystemStats::getEnvironmentVariable("XDG_CONFIG_HOME",{});
@@ -3110,6 +3251,10 @@ private:
     }
 
     void chooseFactoryBank() {
+        if (bgp::contentRoot()==File{} && bgp::installedContentArchive().existsAsFile()) {
+            chooseFactoryArchive();
+            return;
+        }
         chooser=std::make_unique<FileChooser>("Install HITMAKER factory synth bank",File{}, "*.json");
         const Component::SafePointer<Editor> safe(this);
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
@@ -3157,7 +3302,7 @@ private:
             return;
         }
         if (install) {
-            const auto target=factoryBankFile();
+            const auto target=factoryBankFile(false);
             if (target.getParentDirectory().createDirectory().failed() || !target.replaceWithText(text)) {
                 status.setText("Could not install the factory synth bank",dontSendNotification);
                 return;
@@ -3289,6 +3434,24 @@ private:
         for (auto* control : {&draw,&select,&erase})
             control->setColour(TextButton::buttonColourId,Colour(index++==selected ? 0xff790c09 : 0xff171717));
     }
+    void updateChordControls() {
+        const bool visible=isSynthWorkspace() && !studio.isDemo();
+        const bool enabled=studio.chordScale.load()!=0;
+        chordScaleMenu.setVisible(visible);
+        chordPlayMenu.setVisible(visible);
+        learnChord.setVisible(visible);
+        resetChord.setVisible(visible);
+        chordPlayMenu.setEnabled(enabled);
+        learnChord.setEnabled(enabled);
+        resetChord.setEnabled(enabled);
+        learnChord.setButtonText(studio.chordLearning.load() ? "Lock Chord" :
+                                 studio.chordVoicing.load() ? "Relearn Chord" : "Learn Chord");
+        synthRiffMode.setEnabled(!enabled);
+        editRiff.setVisible(visible && !enabled);
+        importRiff.setVisible(visible && !enabled);
+        riffTakeMenu.setVisible(visible && !enabled);
+    }
+
     void updatePresets() {
         const bool synthBrowser=isSynthWorkspace();
         browserLibrary.setVisible(!synthBrowser && !studio.isDemo());
@@ -3300,7 +3463,7 @@ private:
         synthRiffMode.setVisible(synthBrowser && !studio.isDemo());
         editRiff.setVisible(synthRiffMode.isVisible());
         importRiff.setVisible(synthRiffMode.isVisible());
-        riffTakeMenu.setVisible(synthRiffMode.isVisible());
+        updateChordControls();
         search.setTextToShowWhenEmpty(synthBrowser ? "Search presets..." : "Search sounds...",Colour(0xffada6a0));
         if (synthBrowser) {
             synthBrowserRows.clear();
@@ -3881,7 +4044,9 @@ private:
             });
     }
     void chooseReferenceSample() {
-        chooser=std::make_unique<FileChooser>("Choose an audio or MIDI reference",File{},"*.wav;*.aif;*.aiff;*.mid;*.midi");
+        const auto root=bgp::contentRoot();
+        const auto library=root==File{} ? File{} : root.getChildFile("MIDIs");
+        chooser=std::make_unique<FileChooser>("Choose an audio or MIDI reference",library,"*.wav;*.aif;*.aiff;*.mid;*.midi");
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
             [this](const FileChooser& fc) { if (fc.getResult().existsAsFile()) loadReference(fc.getResult()); });
     }
@@ -3893,6 +4058,9 @@ private:
             riffTakeMenu.clear(dontSendNotification);
             if (starter) {
                 riffTakeMenu.setTextWhenNothingSelected("Choose a Beat Starter");
+                const auto content=bgp::contentRoot();
+                if (content!=File{} && content.getChildFile("MIDIs/Beat Starters").isDirectory())
+                    starterLibraryFolder=content.getChildFile("MIDIs/Beat Starters");
                 const auto savedPath=starterLibraryLocation().loadFileAsString().trim();
                 if (starterLibraryFolder==File{} && File::isAbsolutePath(savedPath))
                     starterLibraryFolder=File(savedPath);
@@ -4508,6 +4676,11 @@ private:
     }
     void chooseFactoryArchive() {
         if (installingFactory) return;
+        const auto bundled=bgp::installedContentArchive();
+        if (bundled.existsAsFile()) {
+            chooseFactoryDestination(bundled);
+            return;
+        }
         chooser=std::make_unique<FileChooser>("Choose the Factory Sound Library ZIP",
             File::getSpecialLocation(File::userDocumentsDirectory),"*.zip");
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
@@ -4518,7 +4691,7 @@ private:
             });
     }
     void chooseFactoryDestination(const File& archive) {
-        chooser=std::make_unique<FileChooser>("Choose where to install Factory Sound Library",
+        chooser=std::make_unique<FileChooser>("Choose where to install HITMAKER content",
             File::getSpecialLocation(File::userDocumentsDirectory));
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
             [self=Component::SafePointer<Editor>(this),archive](const FileChooser& fc) {
@@ -4531,8 +4704,10 @@ private:
         installLibrary.setEnabled(false);
         libraryStatus.setText("Installing and verifying factory sounds…",dontSendNotification);
         factoryInstaller.addJob([self=Component::SafePointer<Editor>(this),archive,destination] {
-            const auto result=bgp::Library::installFactoryArchive(archive,destination);
-            MessageManager::callAsync([self,result,destination] {
+            const bool full=archive.getFileName()=="HITMAKER Content.zip";
+            const auto result=full ? bgp::Library::installContentArchive(archive,destination)
+                                   : bgp::Library::installFactoryArchive(archive,destination);
+            MessageManager::callAsync([self,result,destination,full] {
                 if (!self) return;
                 self->installingFactory=false;
                 self->installLibrary.setEnabled(true);
@@ -4540,19 +4715,39 @@ private:
                     self->libraryStatus.setText(result.getErrorMessage(),dontSendNotification);
                     return;
                 }
-                self->studio.libraryRoot=destination.getChildFile("Factory Sound Library");
+                const auto root=destination.getChildFile("HITMAKER Content");
+                if (full && !self->activateContent(root)) return;
+                self->studio.libraryRoot=full ? root.getChildFile("Sounds") : destination.getChildFile("Factory Sound Library");
                 self->studio.publishKit();
                 self->scanLibrary();
                 self->saveLibraryLocation();
             });
         });
     }
+    bool activateContent(const File& root) {
+        const auto pointer=bgp::contentLocationFile();
+        if (pointer.getParentDirectory().createDirectory().failed() ||
+            !pointer.replaceWithText(root.getFullPathName())) {
+            libraryStatus.setText("Could not save the content location",dontSendNotification);
+            return false;
+        }
+        installSynthBank.setButtonText("Install Bank");
+        if (isSynthWorkspace() && factoryBankFile().existsAsFile()) readFactoryBank(factoryBankFile(),false);
+        riffTakeMenu.clear(dontSendNotification);
+        updatePhraseControls();
+        return true;
+    }
     void chooseLibrary() {
-        chooser = std::make_unique<FileChooser>("Locate Factory Sound Library",studio.libraryRoot);
+        chooser = std::make_unique<FileChooser>("Locate HITMAKER Content or Factory Sound Library",studio.libraryRoot);
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
             [this](const FileChooser& fc) {
                 auto root = fc.getResult();
                 if (!root.isDirectory()) return;
+                if (root.getChildFile("Sounds").isDirectory() && root.getChildFile("MIDIs").isDirectory()
+                        && root.getChildFile("Presets").isDirectory()) {
+                    if (!activateContent(root)) return;
+                    root=root.getChildFile("Sounds");
+                }
                 if (studio.libraryRoot != File{} && studio.kitFolder.isAChildOf(studio.libraryRoot)) {
                     const auto moved = root.getChildFile(studio.kitFolder.getRelativePathFrom(studio.libraryRoot));
                     String error;
@@ -4677,6 +4872,9 @@ private:
     }
 
     void syncSettings() {
+        chordScaleMenu.setSelectedId(studio.chordScale.load()+1,dontSendNotification);
+        chordPlayMenu.setSelectedId(studio.chordPlay.load()+1,dontSendNotification);
+        updateChordControls();
         updatePhraseControls();
         synthRiffMode.setSelectedId(studio.synthRiffBank.load()+1,dontSendNotification);
         if (studio.workspace>=0 && !studio.isDemo()) linkGroup.setSelectedId(studio.linkGroup,dontSendNotification);
@@ -4804,13 +5002,13 @@ private:
             || key=="synthDrive" || key=="synthTone" || key=="polyRandom"
             || key=="strumDirection" || key=="strumMs" || key.startsWith("prompt")
             || key.startsWith("customSynth") || key.startsWith("synthFx")
-            || key.startsWith("pitchMotion");
+            || key.startsWith("pitchMotion") || key=="chordScale" || key=="chordPlay" || key=="chordVoicing";
     }
 
     void chooseSynthPreset(bool reading) {
         const String extension=".hitmakersynth";
         chooser=std::make_unique<FileChooser>(reading ? "Load Synth Preset" : saveSynthPreset.getButtonText(),
-            reading ? File{} : File::getSpecialLocation(File::userDocumentsDirectory).getNonexistentChildFile("HITMAKER Preset",extension),
+            reading ? bgp::userContentFolder("Presets") : bgp::userContentFolder("Presets").getNonexistentChildFile("HITMAKER Preset",extension),
             "*"+extension);
         const Component::SafePointer<Editor> safe(this);
         chooser->launchAsync(FileBrowserComponent::canSelectFiles | (reading ? FileBrowserComponent::openMode
@@ -4859,7 +5057,7 @@ private:
         }
         const bool reading = button == &load;
         const String suffix = button == &midi ? ".mid" : button == &wave ? ".wav" : ".bgp";
-        chooser = std::make_unique<FileChooser>(button->getButtonText(), File{}, "*" + suffix);
+        chooser = std::make_unique<FileChooser>(button->getButtonText(), button==&midi ? bgp::userContentFolder("MIDIs") : File{}, "*" + suffix);
         chooser->launchAsync((reading ? FileBrowserComponent::openMode :
             FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting)
             | FileBrowserComponent::canSelectFiles, [this,button,suffix,reading](const FileChooser& selected) {

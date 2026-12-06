@@ -1,5 +1,6 @@
 #pragma once
 #include "Pedalboard.h"
+#include "ContentLocation.h"
 #include "HitmakerBrand.h"
 
 namespace bgp {
@@ -790,7 +791,7 @@ private:
         using namespace juce;
         presetChooser.reset();
         presetChooser=std::make_unique<FileChooser>(saving ? "Save FX preset" : "Load FX preset",
-            File{}, "*.hmfx",true);
+            userContentFolder("Presets"), "*.hmfx",true);
         const auto mode=saving ? FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting
                                : FileBrowserComponent::openMode;
         presetChooser->launchAsync(mode | FileBrowserComponent::canSelectFiles,
