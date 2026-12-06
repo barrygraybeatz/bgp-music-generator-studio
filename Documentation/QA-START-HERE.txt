@@ -269,3 +269,18 @@ Choose One-key riff bank in the Synthesizer. Each of the 40 genre banks has 15 r
 Choose a riff number and Edit Riff to open the piano roll, or drag in a MIDI file. Imported pitched MIDI can contain chords and supports up to 16 bars. The synth follows the host BPM when available. Standalone playback uses the phrase BPM.
 
 Choose Beat Starters for 20 Melody + Bass pairs. Edit Starter opens the piano roll. The shared installer supplies the additional MIDI library automatically. Browse the Major, Minor, or Trap folders from the Beat Starters menu. Custom riffs and starters are saved separately with the project.
+
+HI HAT MAKER
+Open Drum Machine and select Hi Hat Maker. Choose a sound, key, scale,
+rhythm, and edit grid. Drop a WAV or AIFF to replace the preview sound,
+or drop a MIDI file to import notes into the currently selected lane.
+Click to add notes, double-click to delete, and drag a right edge to
+resize. Use Drag MIDI or Drag WAV to move the current lane into a DAW.
+Press Escape to return to Drum Machine.
+
+DAW TEMPO AND CONTROLLERS
+Hosted plugins follow the DAW BPM. Use Host Sync to follow the DAW
+transport and playhead. Standalone mode uses its project BPM.
+For a standalone controller, enable the device under Options > Audio/MIDI
+Settings and select a preset in Controller Profiles. Those presets use
+standard MIDI input and pad-note mappings.

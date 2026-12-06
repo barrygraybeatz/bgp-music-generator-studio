@@ -210,7 +210,7 @@ private:
 using Mix = std::array<std::array<double,2>,tracks>;
 Mix mixFor(const Settings&);
 bool exportMidi(const std::filesystem::path&, const Settings&, const Pattern&);
-bool exportWave(const std::filesystem::path&, const Settings&, const Pattern&, const Kit* = nullptr, float masterGain = 1.0f);
+bool exportWave(const std::filesystem::path&, const Settings&, const Pattern&, const Kit* = nullptr, float masterGain = 1.0f, const Sample* hatOneShot = nullptr);
 double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre = 0, int sound = -1, int variation = 0, const SynthPatch* designer = nullptr, double sampleRate = 44100,double phaseAge = -1);
 double renderVoiceTail(const Settings&,int role,double fallback);
 double renderVoice(const Settings& settings,int role,int pitch,double age,double release,double velocity,double rate,int slideFrom=-1,double phaseAge=-1,const SynthPatch* perNotePatch=nullptr);

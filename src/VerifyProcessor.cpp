@@ -127,6 +127,26 @@ int main() {
                     ++index;
                 }
         if (index!=expected.size()) return 253;
+        auto* drop=dynamic_cast<juce::FileDragAndDropTarget*>(editor.get());
+        const juce::StringArray midiDrop{output.getFile().getFullPathName()};
+        if (!drop || !drop->isInterestedInFileDrag(midiDrop)) return 236;
+        drop->filesDropped(midiDrop,1,1);
+        if (!state().contains("hatMidiPitch=")) return 237;
+        juce::TemporaryFile wave(".wav");
+        {
+            std::unique_ptr<juce::OutputStream> stream=wave.getFile().createOutputStream();
+            juce::WavAudioFormat format;
+            auto writer=format.createWriterFor(stream,juce::AudioFormatWriterOptions{}
+                .withSampleRate(44100).withNumChannels(1).withBitsPerSample(16));
+            juce::AudioBuffer<float> waveData(1,128);
+            waveData.clear();
+            waveData.setSample(0,0,0.5f);
+            if (!writer || !writer->writeFromAudioSampleBuffer(waveData,0,128)) return 238;
+        }
+        const juce::StringArray waveDrop{wave.getFile().getFullPathName()};
+        if (!drop->isInterestedInFileDrag(waveDrop)) return 239;
+        drop->filesDropped(waveDrop,1,1);
+        if (!state().contains(wave.getFile().getFullPathName())) return 240;
     }
     std::unique_ptr<juce::AudioProcessor> plugin(createPluginFilter());
     plugin->prepareToPlay(48000, 256);
@@ -738,7 +758,7 @@ int main() {
     }
     if (!hatVoice || hatVoice->getNumItems()!=7 || !hatRhythm || !routeClick("Hi Hat Maker")
         || !hatVoice->isVisible() || !hatRhythm->isVisible()) return 116;
-    bool hatMidiDrag=false;
+    bool hatMidiDrag=false,hatWavDrag=false;
     for (auto* control:routedEditor->getChildren()) {
         auto* button=dynamic_cast<juce::TextButton*>(control);
         if (!button || !button->isVisible()) continue;
@@ -746,8 +766,9 @@ int main() {
         if (button->getTooltip().startsWith("Play pad ") || label=="Generate Drum Kit"
             || label=="DRAG AUDIO" || label=="EXPORT WAV" || label=="Generate Hi-Hats") return 141;
         hatMidiDrag|=label=="DRAG MIDI";
+        hatWavDrag|=label=="DRAG WAV";
     }
-    if (!hatMidiDrag) return 142;
+    if (!hatMidiDrag || !hatWavDrag) return 142;
     hatVoice->setSelectedId(3,juce::dontSendNotification);
     hatRhythm->setSelectedId(4,juce::dontSendNotification);
     const auto beforeHat=arrangement();

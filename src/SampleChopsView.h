@@ -82,7 +82,10 @@ public:
         autoChop();
         return true;
     }
-    void setTempo(double tempo) { if (bank.count == 0) bpm.setValue(tempo, juce::dontSendNotification); }
+    void setTempo(double tempo,bool fromHost=false) {
+        bpm.setEnabled(!fromHost);
+        if (fromHost || bank.count==0) bpm.setValue(tempo,juce::dontSendNotification);
+    }
 
     void resized() override {
         auto area = getLocalBounds().reduced(16, 9);

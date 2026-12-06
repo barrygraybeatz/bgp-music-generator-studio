@@ -14,6 +14,14 @@ inline constexpr std::array<const char*,12> pedalControlNames{
     "Drive","Cutoff","Crush","Rate","Depth","Drift","Time","Decay","Window","Length","Spread","Window"
 };
 
+inline double dawTempo(const juce::Optional<juce::AudioPlayHead::PositionInfo>& position) {
+    if (position) {
+        const auto bpm=position->getBpm();
+        if (bpm && std::isfinite(*bpm) && *bpm>=1.0 && *bpm<=1000.0) return *bpm;
+    }
+    return 0.0;
+}
+
 class Pedalboard {
 public:
     explicit Pedalboard(juce::AudioProcessor& owner) {
@@ -122,7 +130,14 @@ public:
     void setDryComparison(bool enabled) { dryComparison.store(enabled); }
     bool isDryComparison() const { return dryComparison.load(); }
 
-    void beginBlock() {
+    void beginBlock(double bpm=0) {
+        const double beat=bpm>0 ? 60.0/bpm : 0.0;
+        constexpr std::array<double,6> beatDivisions{0.125,0.25,1.0/3.0,0.5,0.75,1.0};
+        auto syncedSeconds=[&](double amount,double maximum) {
+            auto index=size_t(std::clamp(int(amount*beatDivisions.size()),0,int(beatDivisions.size())-1));
+            while (index>0 && beat*beatDivisions[index]>maximum) --index;
+            return std::min(maximum,beat*beatDivisions[index]);
+        };
         processingOrder=order();
         comparison.setTargetValue(dryComparison.load() ? 0.0 : 1.0);
         for (size_t i=0;i<state.size();++i) {
@@ -131,7 +146,12 @@ public:
             slot.amount=amount[i]->get();
             slot.wetGain=juce::Decibels::decibelsToGain(double(level[i]->get()));
             slot.mix=slot.active ? mix[i]->get() : 0.0;
-            slot.step=6.283185307179586*(0.15+slot.amount*(i==3 ? 11.0 : 1.8))/rate;
+            const double interval=beat>0 ? syncedSeconds(slot.amount,1e9) : 0.0;
+            const double hz=interval>0 ? 1.0/interval : 0.15+slot.amount*(i==3 ? 11.0 : 1.8);
+            slot.step=6.283185307179586*hz/rate;
+            slot.delay=rate*(beat>0 ? syncedSeconds(slot.amount,1.99) : 0.055+slot.amount*0.67);
+            slot.stereoOffset=beat>0 ? 1.0 : 1.13;
+            slot.window=std::max(1u,unsigned(rate*(beat>0 ? syncedSeconds(slot.amount,0.64) : 0.075+0.36*slot.amount)));
             slot.filter=1-std::exp(-6.283185307179586*(120+slot.amount*9500)/rate);
         }
     }
@@ -178,14 +198,14 @@ public:
                         signal[c]=read(rate*((i==4 ? 0.016 : 0.009)+depth*std::sin(slot.phase+c*1.2)),c);
                         if (i==4) signal[c]=0.58*dry[c]+0.42*signal[c];
                     } else if (i==6) {
-                        signal[c]=read(rate*(0.055+a*0.67)*(c==0 ? 1.0 : 1.13),c);
+                        signal[c]=read(slot.delay*(c==0 ? 1.0 : slot.stereoOffset),c);
                         feedback[c]=0.46*signal[c];
                     } else if (i==7) {
                         signal[c]=(read(rate*(0.029+c*0.006),c)+0.7*read(rate*(0.053+c*0.011),1-c)
                             +0.55*read(rate*0.083,c))/2.25;
                         feedback[c]=(0.22+0.57*a)*signal[c];
                     } else {
-                        const auto window=unsigned(rate*(0.075+0.36*a));
+                        const auto window=slot.window;
                         const auto pos=slot.counter%window;
                         const auto fade=std::min({1.0,pos/(rate*0.006),(window-pos)/(rate*0.006)});
                         const auto back=i==8 ? 2.0*pos+1 : i==9 ? double(window*(1+(slot.counter/window)%3))
@@ -254,7 +274,8 @@ private:
         std::vector<std::array<double,2>> line;
         std::array<double,2> memory{};
         size_t index=0;
-        unsigned counter=0;
+        unsigned counter=0,window=1;
+        double delay=1,stereoOffset=1.13;
         double phase=0, step=0, amount=0, mix=0, wetGain=1, filter=0;
         bool active=false;
     };

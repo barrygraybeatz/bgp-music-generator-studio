@@ -26,7 +26,8 @@ public:
     void processBlock(AudioBuffer<float>& audio,MidiBuffer&) override {
         ScopedNoDenormals noDenormals;
         if (audio.getNumChannels()==0) return;
-        board.beginBlock();
+        auto* head=getPlayHead();
+        board.beginBlock(head ? bgp::dawTempo(head->getPosition()) : 0.0);
         auto* left=audio.getWritePointer(0);
         auto* right=audio.getNumChannels()>1 ? audio.getWritePointer(1) : nullptr;
         for (int i=0;i<audio.getNumSamples();++i) {

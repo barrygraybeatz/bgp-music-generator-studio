@@ -1265,16 +1265,21 @@ double renderDrumNote(const Settings& s,const Note& note,const Sample* pad,doubl
     return value*shape.level*0.01;
 }
 
-bool exportWave(const std::filesystem::path& path, const Settings& s, const Pattern& pattern, const Kit* kit, float masterGain) {
+bool exportWave(const std::filesystem::path& path, const Settings& s, const Pattern& pattern, const Kit* kit,float masterGain,const Sample* hatOneShot) {
     if (!validPattern(s, pattern)) return false;
     constexpr int rate = 44100;
+    const auto sourceFor=[&](const Note& note) -> const Sample* {
+        if (hatOneShot && hatLane(note)>=0) return hatOneShot;
+        if (!kit || !rhythmic(note.role) || (note.role==drums && s.drumSound!=0)) return nullptr;
+        return kit->forNote(note.pitch);
+    };
     const double step = rate * 15.0 / s.tempo;
     const auto tail=std::max(renderVoiceTail(s,synth,0.25),renderVoiceTail(s,melody,0.25));
     int frames = int(step * s.bars * 16) + int(rate * std::max(0.25,tail));
     if (s.synthRack.wet[SynthRackSettings::delay] || s.synthRack.wet[SynthRackSettings::reverb]) frames+=2*rate;
     for (const auto& n : pattern) {
         if (!rhythmic(n.role)) continue;
-        const auto* pad=kit && (n.role!=drums || s.drumSound==0) ? kit->forNote(n.pitch) : nullptr;
+        const auto* pad=sourceFor(n);
         const double held=n.durationTicks()*step/(ticksPerStep*rate);
         frames=std::max(frames,int(n.startTick()*step/ticksPerStep+drumNoteDuration(s,n,pad,held)*rate)+1);
     }
@@ -1307,7 +1312,7 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
                 if (route>0 && route<=padChannels) channel=tracks+route-1;
             }
         }
-        const auto* sample=kit && rhythmic(note.role) && (note.role!=drums || s.drumSound==0) ? kit->forNote(note.pitch) : nullptr;
+        const auto* sample=sourceFor(note);
         const int start=int(note.startTick()*step/ticksPerStep);
         const double held=note.durationTicks()*step/(ticksPerStep*rate);
         const double duration=rhythmic(note.role) ? drumNoteDuration(s,note,sample,held)

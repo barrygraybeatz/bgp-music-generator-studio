@@ -99,6 +99,7 @@ public:
     std::atomic<unsigned> audition{bgp::midiRoles}, stopRevision{0};
     std::atomic<int> auditionHatVoice{-1};
     std::atomic<unsigned> midiInputRevision{0};
+    std::atomic<double> hostTempo{0.0};
     std::atomic<int> lastMidiInput{0};
     std::atomic<int> controllerProfile{0}, controllerFirstPad{36};
     std::atomic<bool> learnControllerFirstPad{false};
@@ -244,6 +245,15 @@ public:
     File libraryRoot, kitFolder;
     std::array<File, 16> customSamples;
     std::unique_ptr<bgp::Kit> selectedKit;
+    std::shared_ptr<const bgp::Sample> hatOneShot;
+    File hatOneShotFile;
+    void useHatOneShot(File file,std::shared_ptr<const bgp::Sample> sample) {
+        hatOneShot=std::move(sample);
+        const SpinLock::ScopedLockType lock(exchange);
+        hatOneShotFile=std::move(file);
+        pendingHatOneShot=hatOneShot;
+        ++hatOneShotRevision;
+    }
 
     std::atomic<bool> chopWorkspace{false};
     File chopFile;
@@ -406,6 +416,10 @@ public:
                 appliedKit = kitRevision;
                 previewing = -1;
             }
+            if (guard.isLocked() && hatOneShotRevision!=appliedHatOneShot) {
+                activeHatOneShot.swap(pendingHatOneShot);
+                appliedHatOneShot=hatOneShotRevision;
+            }
             if (guard.isLocked() && applied != revision) {
                 activeSettings = snapshot;
                 activeCount = count;
@@ -422,13 +436,18 @@ public:
         const auto scope=audition.load();
         const auto stopped=stopRevision.load();
         const int hatVoice=auditionHatVoice.load();
-        bgp::Settings trapHatSettings;
+        auto* head=getPlayHead();
+        const auto hostPosition=head ? head->getPosition() : Optional<AudioPlayHead::PositionInfo>{};
+        const double dawBpm=bgp::dawTempo(hostPosition);
+        hostTempo.store(dawBpm,std::memory_order_relaxed);
+        const double tempo=dawBpm>0 ? dawBpm : activeSettings.tempo;
+        bgp::Settings syncedDrums=activeSettings;
+        syncedDrums.tempo=roundToInt(tempo);
         if (hatVoice>=0) {
-            trapHatSettings=activeSettings;
-            trapHatSettings.drumSound=2; // Tight & Bright built-in hats.
-            trapHatSettings.genre=1; // Trap.
+            syncedDrums.drumSound=2;
+            syncedDrums.genre=1;
         }
-        const auto& drumPlaybackSettings=hatVoice>=0 ? trapHatSettings : activeSettings;
+        const auto& drumPlaybackSettings=dawBpm>0 || hatVoice>=0 ? syncedDrums : activeSettings;
         if (scope!=lastScope || stopped!=lastStop || hatVoice!=lastHatVoice) {
             lastHatVoice=hatVoice;
             keys={};
@@ -579,34 +598,20 @@ public:
             } else if (event>0) startKey(int(pitch),event/127.0);
             else keys[pitch].held=false;
         }
-        double tempo = activeSettings.tempo;
-        bool run = playing.load();
-        bool hostDriven = false;
-        double hostStep = 0;
-        const int steps = activeSettings.bars * bgp::stepsPerBar;
-        if (hostSync.load()) {
-            if (auto* head = getPlayHead()) {
-                if (const auto position = head->getPosition()) {
-                    const auto bpm = position->getBpm();
-                    const auto ppq = position->getPpqPosition();
-                    if (bpm && ppq && std::isfinite(*bpm) && std::isfinite(*ppq)
-                        && *bpm >= 1 && *bpm <= 1000) {
-                        tempo = *bpm;
-                        run = position->getIsPlaying() && *ppq >= 0;
-                        hostDriven = true;
-                        hostStep = std::fmod(*ppq, steps / 4.0) * 4;
-                    }
-                }
+        bool run=playing.load();
+        bool hostDriven=false;
+        double hostStep=0;
+        const int steps=activeSettings.bars*bgp::stepsPerBar;
+        if (hostSync.load() && hostPosition && dawBpm>0) {
+            const auto ppq=hostPosition->getPpqPosition();
+            if (ppq && std::isfinite(*ppq)) {
+                run=hostPosition->getIsPlaying() && *ppq>=0;
+                hostDriven=true;
+                hostStep=std::fmod(*ppq,steps/4.0)*4;
             }
         }
-        double riffTempo=riffBank>=customRiffBank ? activeRiffTiming[1]
+        const double riffTempo=dawBpm>0 ? dawBpm : riffBank>=customRiffBank ? activeRiffTiming[1]
             : riffBank ? bgp::genreTempo(riffBank-1) : tempo;
-        if (riffBank) {
-            if (auto* head=getPlayHead())
-                if (const auto position=head->getPosition())
-                    if (const auto bpm=position->getBpm(); bpm && std::isfinite(*bpm) && *bpm>=1 && *bpm<=1000)
-                        riffTempo=*bpm;
-        }
         const auto riffTicksPerSample=riffTempo*bgp::ticksPerQuarter/(60.0*rate);
         const double stepSize = rate * 15.0 / tempo;
         const int64_t total = std::max<int64_t>(1, std::llround(stepSize * steps));
@@ -637,7 +642,7 @@ public:
         auto event = midi.begin();
         const auto finish = midi.end();
         smoothedMaster.setTargetValue(masterGain());
-        if (pedalboard) pedalboard->beginBlock();
+        if (pedalboard) pedalboard->beginBlock(dawBpm);
         const bool granularKeys = granularKeyboardEnabled.load();
         if (!granularKeys || granularStop!=stopped) granularVoices={};
         granularStop=stopped;
@@ -767,7 +772,10 @@ public:
             if (run) {
                 while (first < activeCount) {
                     auto n = active[first];
-                    const auto* pad = hatVoice<0 && activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
+                    const bool customHat=hatVoice>=0 && activeHatOneShot && bgp::matchesHatVoice(n,bgp::HatVoice(hatVoice));
+                    const auto* pad=customHat ? activeHatOneShot.get()
+                        : hatVoice<0 && activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0)
+                        ? activeKit->forNote(n.pitch) : nullptr;
                     const double held=n.durationTicks()*stepSize/(bgp::ticksPerStep*rate);
                     const auto duration = bgp::rhythmic(n.role) ? bgp::drumNoteDuration(drumPlaybackSettings,n,pad,held) : held+voiceTail(n.role,0.21);
                     if (frame < int64_t(n.startTick()*stepSize/bgp::ticksPerStep + duration * rate)) break;
@@ -782,7 +790,10 @@ public:
                     if (!(scope & bgp::roleBit(n.role))) continue;
                     if (hatVoice>=0 && (n.role!=bgp::drums
                         || !bgp::matchesHatVoice(n,bgp::HatVoice(hatVoice)))) continue;
-                    const auto* pad = hatVoice<0 && activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0) ? activeKit->forNote(n.pitch) : nullptr;
+                    const bool customHat=hatVoice>=0 && activeHatOneShot && bgp::matchesHatVoice(n,bgp::HatVoice(hatVoice));
+                    const auto* pad=customHat ? activeHatOneShot.get()
+                        : hatVoice<0 && activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0)
+                        ? activeKit->forNote(n.pitch) : nullptr;
                     const bool shapedHat=bgp::hatLane(n)>=0;
                     const bool sounding=shapedHat ? age<bgp::drumNoteDuration(drumPlaybackSettings,n,pad,held)
                                                   : pad || released<voiceTail(n.role,0.21);
@@ -868,11 +879,11 @@ public:
             }
             if (controllerHatAge>=0) {
                 constexpr double hold=.18;
-                const double sample=bgp::renderDrumNote(drumPlaybackSettings,controllerHat,nullptr,controllerHatAge,hold,rate);
+                const double sample=bgp::renderDrumNote(drumPlaybackSettings,controllerHat,activeHatOneShot.get(),controllerHatAge,hold,rate);
                 roles[bgp::drums][0]+=sample*mix[bgp::drums][0];
                 roles[bgp::drums][1]+=sample*mix[bgp::drums][1];
                 controllerHatAge+=1/rate;
-                if (controllerHatAge>=bgp::drumNoteDuration(drumPlaybackSettings,controllerHat,nullptr,hold))
+                if (controllerHatAge>=bgp::drumNoteDuration(drumPlaybackSettings,controllerHat,activeHatOneShot.get(),hold))
                     controllerHatAge=-1;
             }
             if (previewing >= 0) {
@@ -965,7 +976,7 @@ public:
         bgp::Settings saved;
         bgp::Pattern notes;
         notes.reserve(maxNotes);
-        File root, folder, sampleSource;
+        File root, folder, sampleSource, hatSource;
         std::array<size_t,17> sliceEdges{};
         unsigned sliceReverse=0;
         int sliceCount=0;
@@ -976,6 +987,7 @@ public:
             root = publishedRoot;
             folder = publishedFolder;
             samples = publishedSamples;
+            hatSource=hatOneShotFile;
             if (workspace==19) {
                 sampleSource=chopFile;
                 const auto& chops=chopRevision==appliedChops ? activeChops : pendingChops;
@@ -1023,6 +1035,7 @@ public:
         }
         xml.setAttribute("controllerProfile",controllerProfile.load());
         xml.setAttribute("controllerFirstPad",controllerFirstPad.load());
+        xml.setAttribute("hatOneShotFile",hatSource.getFullPathName());
         xml.setAttribute("hatVoice",int(saved.hatVoice));
         xml.setAttribute("hatKey",saved.hatKey);
         xml.setAttribute("hatScale",saved.hatScale);
@@ -1253,6 +1266,14 @@ public:
             const auto value = xml->getStringAttribute(name);
             return File::isAbsolutePath(value) ? File(value) : File{};
         };
+        const auto nextHatFile=restoreFile("hatOneShotFile");
+        if (nextHatFile!=hatOneShotFile) {
+            auto sample=std::make_shared<bgp::Sample>();
+            String error;
+            if (nextHatFile.existsAsFile() && library.readSample(nextHatFile,*sample,error))
+                useHatOneShot(nextHatFile,std::move(sample));
+            else useHatOneShot({},{});
+        }
         libraryRoot = restoreFile("libraryRoot");
         const auto configuredSounds=defaultSoundPath();
         if (!libraryRoot.isDirectory() && File::isAbsolutePath(configuredSounds))
@@ -1367,6 +1388,8 @@ private:
     std::unique_ptr<bgp::RecordedBank> pendingRecorded,activeRecorded;
     uint64_t recordedRevision=0,appliedRecorded=0;
     std::unique_ptr<bgp::Kit> pendingKit, activeKit;
+    std::shared_ptr<const bgp::Sample> pendingHatOneShot,activeHatOneShot;
+    uint64_t hatOneShotRevision=0,appliedHatOneShot=0;
     std::unique_ptr<bgp::ChopBank> pendingChops, activeChops;
     std::unique_ptr<bgp::GranularStack> pendingGranular, activeGranular;
     uint64_t granularRevision=0, appliedGranular=0;
@@ -2565,6 +2588,24 @@ public:
         };
         setWantsKeyboardFocus(true);
         addChildComponent(hatVoice);
+        addChildComponent(loadHatSound);
+        addChildComponent(clearHatSound);
+        loadHatSound.setTooltip("Load a WAV or AIFF one-shot. Drop a MIDI file to import its pattern.");
+        clearHatSound.setTooltip("Use the built-in preview sound again.");
+        loadHatSound.onClick=[this] {
+            chooser=std::make_unique<FileChooser>("Load Hat One-Shot",File{},"*.wav;*.aif;*.aiff");
+            chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles,
+                [safe=Component::SafePointer<Editor>(this)](const FileChooser& dialog) {
+                    if (safe && dialog.getResult()!=File{}) safe->importHatOneShot(dialog.getResult());
+                });
+        };
+        clearHatSound.onClick=[this] {
+            if (!studio.hatOneShot) return;
+            checkpoint();
+            studio.useHatOneShot({},{});
+            clearHatSound.setEnabled(false);
+            repaint();
+        };
         addChildComponent(hatKey);
         addChildComponent(hatScale);
         hatKey.setName("Hi-hat Key");
@@ -2844,6 +2885,13 @@ public:
             slider->setTextBoxStyle(Slider::TextBoxLeft,false,78,25);
             slider->onValueChange = [this] { repaint(); };
         }
+        tempo.onValueChange=[this] {
+            if (studio.hostTempo.load()<=0.0) {
+                studio.settings.tempo=int(tempo.getValue());
+                studio.publish(false);
+            }
+            repaint();
+        };
         const char* flexNames[]{"Chords","Melody","Counter","Bass","Drums","Percussion","Synth"};
         for (int role=0;role<bgp::tracks;++role) {
             auto& part=flexParts[size_t(role)];
@@ -2923,8 +2971,9 @@ public:
             midiActivity.setColour(Label::textColourId,Colour(0xffefcf96));
             midiActivity.setText("MIDI IN  /  WAITING",dontSendNotification);
             midiActivity.setTooltip("Enable your controller in Options > Audio/MIDI Settings > Active MIDI Inputs.");
-            startTimerHz(12);
         }
+        startTimerHz(12);
+        hostSync.setTooltip("Follow the DAW playhead and transport. BPM follows the DAW automatically.");
         hostSync.onClick = [this] {
             const bool enabled=hostSync.getToggleState();
             studio.stopAudition(playbackScope());
@@ -3104,7 +3153,10 @@ public:
         return true;
     }
     bool isInterestedInFileDrag(const StringArray& files) override {
-        return !isHiHatMaker() && !studio.isDemo() && (!pedalView || !pedalView->isVisible()) && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
+        if (isHiHatMaker())
+            return !studio.isDemo() && files.size()==1 && File::isAbsolutePath(files[0])
+                && File(files[0]).hasFileExtension("wav;aif;aiff;mid;midi");
+        return !studio.isDemo() && (!pedalView || !pedalView->isVisible()) && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
             && (File(files[0]).hasFileExtension("wav;aif;aiff") ||
                ((usesReferenceSample(activeTab) || isSynthWorkspace()) && File(files[0]).hasFileExtension("mid;midi")));
     }
@@ -3118,6 +3170,12 @@ public:
         if (studio.isDemo()) return;
         fileDragExit(files);
         if (!isInterestedInFileDrag(files)) return;
+        if (isHiHatMaker()) {
+            const File input(files[0]);
+            if (input.hasFileExtension("mid;midi")) importHatMidi(input);
+            else importHatOneShot(input);
+            return;
+        }
         if (isSynthWorkspace() && File(files[0]).hasFileExtension("mid;midi")) {
             loadSynthRiff(File(files[0]));
             return;
@@ -3198,7 +3256,8 @@ public:
             caption(g,"HI-HAT PIANO ROLL",{34,484,375,30},20,Justification::centredLeft);
             const auto previewName=hatVoice.getSelectedId()<=int(bgp::HatVoice::pedal)+1
                 ? String("BASIC TRAP HI-HAT") : hatVoice.getText().toUpperCase();
-            caption(g,"PREVIEW SOUND  /  "+previewName,{565,484,480,30},15,Justification::centredLeft);
+            caption(g,studio.hatOneShot ? "ONE-SHOT  /  "+studio.hatOneShotFile.getFileNameWithoutExtension()
+                      : "PREVIEW SOUND  /  "+previewName,{340,484,485,30},15,Justification::centredLeft);
             caption(g,"BAR",{1300,484,71,30},14);
             caption(g,"KEY",{790,536,60,36},13);
             caption(g,"SCALE",{1005,536,70,36},13);
@@ -3402,6 +3461,8 @@ public:
         put(houseMidi,641,621,246,29);
         put(importHouseMidi,895,621,144,29);
         if (isHiHatMaker()) {
+            put(loadHatSound,844,484,148,30);
+            put(clearHatSound,1001,484,73,30);
             put(hatVoice,34,536,190,36);
             put(hatRhythm,236,536,239,36);
             put(hatPreset,487,536,250,36);
@@ -3439,9 +3500,13 @@ public:
         put(sampleDrop,21,906,345,36); put(sampleTempo,375,904,177,38);
         put(sampleTarget,562,906,166,36); put(sampleGenerate,737,906,210,36);
         put(saveSynthPreset,650,906,300,36);
-        if (isHiHatMaker()) put(dragMidi,515,906,570,36);
-        else put(dragMidi,960,906,175,36);
-        put(dragAudio,1145,906,185,36);
+        if (isHiHatMaker()) {
+            put(dragMidi,405,906,380,36);
+            put(dragAudio,815,906,380,36);
+        } else {
+            put(dragMidi,960,906,175,36);
+            put(dragAudio,1145,906,185,36);
+        }
         put(status,820,956,550,29);
         put(linkGroup,1000,251,125,31);
         put(sendLink,1133,251,160,31);
@@ -4318,7 +4383,9 @@ private:
         const int previousKey=s.key, previousScale=s.scale, previousSound=s.sound;
         const int previousBars=s.bars, previousTempo=s.tempo;
         s.key=key.getSelectedId()-1; s.scale=scale.getSelectedId()-1;
-        s.bars=int(bars.getValue()); s.tempo=int(tempo.getValue());
+        s.bars=int(bars.getValue());
+        const auto dawBpm=studio.hostTempo.load();
+        s.tempo=dawBpm>0 ? jlimit(40,240,roundToInt(dawBpm)) : int(tempo.getValue());
         s.genre=genre.getSelectedId()-1; s.sound=sound.getSelectedId()-1;
         s.complexity=int(parameters[0].getValue()); s.density=int(parameters[1].getValue());
         s.swing=int(parameters[2].getValue()); s.groove=int(parameters[3].getValue());
@@ -4757,7 +4824,7 @@ private:
     static constexpr std::array<const char*,4> hatSoundLabels{"Tune","Reverb","Delay","Level"};
     static constexpr std::array<int bgp::HatSound::*,4> hatSoundFields{
         &bgp::HatSound::tune,&bgp::HatSound::reverb,&bgp::HatSound::delay,&bgp::HatSound::level};
-    TextButton hiHatPatternsTab{"Hi Hat Maker"};
+    TextButton hiHatPatternsTab{"Hi Hat Maker"},loadHatSound{"Load One-Shot"},clearHatSound{"Clear"};
     int lastDrumPadBank=1;
     ToggleButton tripletHats{"Triplet Hats"};
     std::vector<bgp::LibraryKit> kits;
@@ -4944,6 +5011,10 @@ private:
         const bool drumPage=drumGrid.isVisible();
         const bool hatsSelected=isHiHatMaker();
         const bool showPads=drumPage && !hatsSelected;
+        if (JUCEApplicationBase::isStandaloneApp()) {
+            midiActivity.setVisible(!hatsSelected);
+            controllerProfiles.setVisible(!hatsSelected);
+        }
         updateGenerationHeader();
         for (auto* control : std::initializer_list<Component*>{&linkGroup,&sendLink,&receiveLink})
             control->setVisible(control->getParentComponent()==this && !hatsSelected);
@@ -4964,9 +5035,15 @@ private:
         updateHatAudition();
         dragMidi.setTooltip(hatsSelected ? "Drag the selected hi-hat pattern to your DAW as MIDI, or click to save."
                                         : "Hold and drag the current pattern to your DAW, or click to save MIDI.");
-        const bool showAudio=!hatsSelected && !isSynthWorkspace() && !studio.producesMidi() && !studio.isDemo();
-        wave.setVisible(showAudio);
+        const bool showAudio=!isSynthWorkspace() && !studio.producesMidi() && !studio.isDemo();
+        wave.setVisible(showAudio && !hatsSelected);
         dragAudio.setVisible(showAudio);
+        dragAudio.setButtonText(hatsSelected ? "DRAG WAV" : "DRAG AUDIO");
+        dragAudio.setTooltip(hatsSelected ? "Drag the selected hat pattern as a rendered WAV."
+                                         : "Hold and drag a rendered WAV to your DAW, or click to save audio.");
+        loadHatSound.setVisible(hatsSelected);
+        clearHatSound.setVisible(hatsSelected);
+        clearHatSound.setEnabled(bool(studio.hatOneShot));
         hiHatPatternsTab.setVisible(drumPage && !hatsSelected);
         drumLaneBank.setVisible(drumPage && !hatsSelected);
         hatVoice.setVisible(drumPage && hatsSelected);
@@ -5009,6 +5086,74 @@ private:
         drumGrid.repaint();
         status.setText("Regenerated "+String(name),dontSendNotification);
     }
+    void importHatOneShot(const File& file) {
+        auto sample=std::make_shared<bgp::Sample>();
+        String error;
+        if (!studio.library.readSample(file,*sample,error)) {
+            status.setText(error,dontSendNotification);
+            return;
+        }
+        checkpoint();
+        studio.useHatOneShot(file,std::move(sample));
+        clearHatSound.setEnabled(true);
+        status.setText("One-shot loaded: "+file.getFileName(),dontSendNotification);
+        repaint();
+    }
+    void importHatMidi(const File& file) {
+        auto stream=file.getSize()<=2*1024*1024 ? file.createInputStream() : nullptr;
+        MidiFile midiFile;
+        if (!stream || !midiFile.readFrom(*stream) || midiFile.getTimeFormat()<=0) {
+            status.setText("Choose a standard MIDI file with beat-based timing.",dontSendNotification);
+            return;
+        }
+        const auto voice=bgp::HatVoice(hatVoice.getSelectedId()-1);
+        const int sourcePitch=bgp::hatVoicePitch(voice);
+        constexpr int maxTicks=32*bgp::ticksPerBar;
+        auto toTick=[&](double value) {
+            return roundToInt(std::clamp(value*bgp::ticksPerQuarter/midiFile.getTimeFormat(),0.0,double(maxTicks)));
+        };
+        bgp::Pattern imported;
+        int lastTick=0;
+        for (int track=0;track<midiFile.getNumTracks();++track)
+            for (auto* event:*midiFile.getTrack(track)) {
+                const auto& message=event->message;
+                if (!message.isNoteOn()) continue;
+                const int start=toTick(message.getTimeStamp());
+                if (start>=maxTicks || imported.size()==maxNotes) {
+                    status.setText("This MIDI pattern exceeds 32 bars or the note limit.",dontSendNotification);
+                    return;
+                }
+                const int end=event->noteOffObject ? toTick(event->noteOffObject->message.getTimeStamp())
+                    : start+bgp::ticksPerStep;
+                const int noteNumber=message.getNoteNumber();
+                const int pitched=message.getChannel()==10 ? bgp::hatRootMidiPitch+studio.settings.hatKey
+                    : bgp::hatRootMidiPitch+noteNumber%bgp::hatPianoRollNotes;
+                bgp::Note note{0,1,sourcePitch,message.getVelocity(),bgp::drums,0,0,-1,pitched};
+                midiGrid::setStart(note,start);
+                resizeMidiGate(note,end-start,maxTicks);
+                lastTick=std::max(lastTick,note.endTick());
+                imported.push_back(note);
+            }
+        if (imported.empty()) {
+            status.setText("The MIDI file contains no notes.",dontSendNotification);
+            return;
+        }
+        auto& pattern=studio.pattern;
+        const auto selected=[voice](const auto& note) { return bgp::matchesHatVoice(note,voice); };
+        const auto kept=std::count_if(pattern.begin(),pattern.end(),[&](const auto& note) { return !selected(note); });
+        if (size_t(kept)+imported.size()>maxNotes) {
+            status.setText("Not enough room for the full MIDI pattern.",dontSendNotification);
+            return;
+        }
+        checkpoint();
+        studio.settings.bars=std::max(studio.settings.bars,(lastTick+bgp::ticksPerBar-1)/bgp::ticksPerBar);
+        pattern.erase(std::remove_if(pattern.begin(),pattern.end(),selected),pattern.end());
+        pattern.insert(pattern.end(),imported.begin(),imported.end());
+        studio.publish();
+        syncSettings();
+        status.setText("MIDI loaded: "+file.getFileName(),dontSendNotification);
+    }
+
     void generateHatLanes(bool variation=false) {
         if (hatVoice.getSelectedId()==0 || hatRhythm.getSelectedId()==0) return;
         const auto voice=bgp::HatVoice(hatVoice.getSelectedId()-1);
@@ -5437,7 +5582,7 @@ private:
         for (int i=0;i<10;++i) parameters[size_t(i)].setValue(values[i],dontSendNotification);
         updatePresets();
         bars.setValue(studio.settings.bars,dontSendNotification);
-        tempo.setValue(studio.settings.tempo,dontSendNotification);
+        updateTempoDisplay();
         for (int i=0;i<Studio::mixerTracks;++i) {
             auto& strip=mixer[i];
             const bool pad=i>=bgp::tracks;
@@ -5475,7 +5620,7 @@ private:
         return selected;
     }
     bool writeExport(const File& file,bool audio) {
-        if (studio.isDemo() || (audio && isHiHatMaker())) return false;
+        if (studio.isDemo()) return false;
         if (activeTab==19 && audio) {
             const auto [source,bank]=studio.currentChops();
             if (bank.count<=0) return false;
@@ -5496,8 +5641,16 @@ private:
         const auto pattern=exportedPattern();
         if (pattern.empty()) return false;
         const auto path=std::filesystem::u8path(file.getFullPathName().toStdString());
-        return audio ? bgp::exportWave(path,studio.settings,pattern,studio.selectedKit.get(),studio.masterGain())
-                     : bgp::exportMidi(path,studio.settings,pattern);
+        auto settings=studio.settings;
+        if (const auto bpm=studio.hostTempo.load();bpm>0)
+            settings.tempo=jlimit(40,240,roundToInt(bpm));
+        if (isHiHatMaker() && audio) {
+            settings.genre=1;
+            settings.drumSound=2;
+            return bgp::exportWave(path,settings,pattern,nullptr,studio.masterGain(),studio.hatOneShot.get());
+        }
+        return audio ? bgp::exportWave(path,settings,pattern,studio.selectedKit.get(),studio.masterGain())
+                     : bgp::exportMidi(path,settings,pattern);
     }
 
     void dragExport(bool audio) {
@@ -5745,7 +5898,23 @@ private:
     }
     Label midiActivity;
     unsigned shownMidiRevision=0;
+    bool showingDawTempo=false;
+    void updateTempoDisplay() {
+        const auto dawBpm=studio.hostTempo.load();
+        const bool follows=dawBpm>0.0;
+        if (showingDawTempo!=follows) {
+            showingDawTempo=follows;
+            tempo.setRange(follows ? 1.0 : 40.0,follows ? 1000.0 : 240.0,follows ? 0.01 : 1.0);
+            tempo.setTextValueSuffix(follows ? " DAW BPM" : " BPM");
+            tempo.setEnabled(!follows);
+        }
+        const double bpm=follows ? dawBpm : studio.settings.tempo;
+        tempo.setValue(bpm,dontSendNotification);
+        if (chops.isVisible()) chops.setTempo(bpm,follows);
+    }
     void timerCallback() override {
+        updateTempoDisplay();
+        if (!JUCEApplicationBase::isStandaloneApp()) return;
         const auto revision=studio.midiInputRevision.load(std::memory_order_acquire);
         if (shownMidiRevision==revision) return;
         shownMidiRevision=revision;

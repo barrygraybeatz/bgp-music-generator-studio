@@ -24,6 +24,27 @@ int main() {
     plugin->processBlock(audio,midi);
     if (audio.getSample(0,27)!=first) return 2;
     const auto parameters=plugin->getParameters();
+    struct HostTempo final : juce::AudioPlayHead {
+        PositionInfo position;
+        juce::Optional<PositionInfo> getPosition() const override { return position; }
+    } host;
+    host.position.setBpm(120.0);
+    plugin->setPlayHead(&host);
+    parameters[18]->setValueNotifyingHost(1);
+    parameters[19]->setValueNotifyingHost(0.5f);
+    parameters[20]->setValueNotifyingHost(1);
+    prepare();
+    for (int block=0;block<24;++block) {
+        audio.clear();
+        if (block==0) audio.setSample(0,0,1.f);
+        plugin->processBlock(audio,midi);
+        if (block<23 && audio.getMagnitude(0,512)>0.00001f) return 34;
+        if (block==23 && (audio.getMagnitude(0,224)>0.00001f || audio.getSample(0,224)<0.99f)) return 35;
+    }
+    plugin->setPlayHead(nullptr);
+    parameters[18]->setValueNotifyingHost(0);
+
+
     for (int pedal=0;pedal<12;++pedal) {
         auto* enable=parameters[pedal*3];
         enable->setValueNotifyingHost(1);
