@@ -30,13 +30,13 @@ Hybrid, Flex, and Type Beat are available inside Melody Generator.
 
 ### Drum Generator / Drum Machine
 
-Open **Hi-Hats** to generate or edit hat rhythms within the drum sequencer.
+Open **Hi Hat Maker** to generate or edit hat rhythms within the drum sequencer.
 
 ![HITMAKER Drum Machine plugin](images/suite/drums.jpg)
 
-![HITMAKER Drum Generator with the Hi-Hats tab, sound controls, and closed triplets](images/suite/hi-hats.jpg)
+![HITMAKER Drum Generator with Hi Hat Maker, sound controls, and closed triplets](images/suite/hi-hats.jpg)
 
-[Open the Hi-Hats screenshot full size](images/suite/hi-hats.jpg)
+[Open the Hi Hat Maker screenshot full size](images/suite/hi-hats.jpg)
 
 ### Sampler
 
@@ -58,6 +58,6 @@ The black FX Generator carries the HITMAKER masthead and boxing-glove Generate b
 
 ### Studio app
 
-Studio is the all-in-one app. It puts the generators, instruments, mixer, and effects in the same window, with graphite accents and the gold HITMAKER masthead.
+Studio is the all-in-one app. It puts the generators, instruments, mixer, and effects in the same window, with red accents, a gold glow behind the gloves, and the gold HITMAKER masthead.
 
 ![HITMAKER Music Generator Suite Studio](images/suite/studio.jpg)

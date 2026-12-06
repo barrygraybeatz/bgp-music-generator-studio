@@ -1855,7 +1855,7 @@ class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, 
 public:
     explicit Editor(Studio& p) : AudioProcessorEditor(p), studio(p), roll(p), drumGrid(p), chops(p.library) {
         switch (studio.workspace) {
-            case -1: look.setAccent(Colour(0xff5b5e65)); break;
+            case -1: look.setAccent(Colour(0xffce262e)); break;
             case 1: look.setAccent(Colour(0xff9874dc)); break;
             case 2: look.setAccent(Colour(0xff26a5e8)); break;
             case Studio::melodyWorkspace: look.setAccent(Colour(0xff79adff)); break;
@@ -1935,6 +1935,7 @@ public:
         chops.trigger = [this](int pad) { studio.chopTrigger.store(pad); };
         masthead=bgp::loadMasthead();
         bgp::loadGloveArtwork(generate,look.accent);
+        if (studio.workspace<0) generate.setGloveGlow(Colour(0xffffc35c));
         genreBrowser.setModel(this);
         genreBrowser.setName("Genre browser");
         addAndMakeVisible(genreBrowser);
@@ -2642,6 +2643,7 @@ public:
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
         generate.onClick = [this] {
+            if (generateHats.isVisible()) { generateHatLanes(); return; }
             if (activeTab==13) return;
             if (activeTab==17 && studio.workspace==17) { generateSynthSound(); return; }
             if (activeTab == 11 && midiGenerator.getSelectedId() == 1) {
@@ -2663,6 +2665,7 @@ public:
             if (chops.generateChops()) generate.hit();
         };
         regenerate.onClick = [this] {
+            if (generateHats.isVisible()) { generateHatLanes(); return; }
             if (activeTab==17) { regenerateSynth(); return; }
             const auto scope=scopeForTab();
             if (studio.workspace==11) { generateMidiArp(false); return; }
@@ -2681,6 +2684,7 @@ public:
             status.setText("MIDI rearranged in the original key and scale",dontSendNotification);
         };
         variation.onClick = [this] {
+            if (generateHats.isVisible()) { generateHatLanes(); return; }
             if (studio.workspace==11) generateMidiArp(false);
             else generatePattern(2 + uint32_t(parameters[8].getValue()),-1,false);
         };
@@ -3067,7 +3071,7 @@ public:
         put(importHouseMidi,895,621,144,29);
         if (workspace==2) {
             put(drumPatternsTab,641,662,106,30);
-            put(hiHatPatternsTab,754,662,111,30);
+            put(hiHatPatternsTab,754,662,119,30);
             put(hatVoice,877,662,181,30);
             put(hatRhythm,1067,662,229,30);
             put(generateHats,1305,662,255,30);
@@ -3276,7 +3280,9 @@ private:
         auto moduleName=studio.productName;
         if (moduleName.startsWithIgnoreCase("HITMAKER "))
             moduleName=moduleName.fromFirstOccurrenceOf(" ",false,false);
-        const auto subtitle=studio.workspace<0 ? String("STUDIO") : moduleName.toUpperCase();
+        const bool hiHatMaker=dedicatedDrums && generateHats.isVisible();
+        const auto subtitle=hiHatMaker ? String("HI HAT MAKER")
+                                       : studio.workspace<0 ? String("STUDIO") : moduleName.toUpperCase();
         if (dedicatedDrums || studio.workspace==19)
             bgp::drawInstrumentMasthead(g,area,masthead,subtitle,look.accent);
         else
@@ -4417,7 +4423,7 @@ private:
     static constexpr std::array<const char*,4> hatSoundLabels{"Tune","Reverb","Delay","Level"};
     static constexpr std::array<int bgp::HatSound::*,4> hatSoundFields{
         &bgp::HatSound::tune,&bgp::HatSound::reverb,&bgp::HatSound::delay,&bgp::HatSound::level};
-    TextButton drumPatternsTab{"Drum Pads"},hiHatPatternsTab{"Hi-Hats"};
+    TextButton drumPatternsTab{"Drum Pads"},hiHatPatternsTab{"Hi Hat Maker"};
     TextButton generateHats{"Generate Hi-Hats"};
     int lastDrumPadBank=1;
     ToggleButton tripletHats{"Triplet Hats"};
@@ -4595,6 +4601,12 @@ private:
         hatVoice.setVisible(drumPage && hatsSelected);
         hatRhythm.setVisible(drumPage && hatsSelected);
         generateHats.setVisible(drumPage && hatsSelected);
+        if (drumPage) {
+            generate.setButtonText(hatsSelected ? "GENERATE HI HATS" : "GENERATE DRUMS");
+            regenerate.setButtonText(hatsSelected ? "REGEN HI HATS" : "REGEN DRUMS");
+            generate.setTooltip(hatsSelected ? "Generate a pattern for the selected hi-hat lane."
+                                              : "Generate a drum pattern.");
+        }
         hatPreset.setVisible(drumPage && hatsSelected);
         for (auto& control:hatSoundControls) control.setVisible(drumPage && hatsSelected);
     }
@@ -4652,6 +4664,7 @@ private:
         pattern.insert(pattern.end(),hats.begin(),hats.end());
         studio.publish();
         changeDrumLaneBank(3);
+        generate.hit();
         status.setText(hatVoice.getText()+" | "+hatRhythm.getText(),dontSendNotification);
     }
     void buildDrumKit() {

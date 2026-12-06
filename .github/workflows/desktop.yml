@@ -198,6 +198,8 @@ jobs:
           This update adds one-key C major and C minor chords, learnable voicings, Block, Strum and Arp playback, and a shared content installer with Beat Starters and uploaded MIDI references.
           Studio and the nine suite plugins use a black base. Each plugin keeps its accent color, including on the masthead subtitle, boxing gloves, and impact animation.
           Each masthead shows the plugin name in its accent color. Sampler devotes the full width to the waveform and chops.
+          Drum Machine identifies its dedicated hat workflow as Hi Hat Maker in the tab and masthead.
+          The all-in-one Studio pairs black panels and red accents with a gold glow behind its red gloves.
 
           These unsigned desktop installers passed automated CI. Commercial signing, notarization, and hands-on DAW validation are pending.
           EOF

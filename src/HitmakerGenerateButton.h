@@ -25,6 +25,7 @@ public:
 
     void setImpact(juce::Image image) { impactAtlas=std::move(image); }
     void setFrameGlow(juce::Colour colour) { frameGlow=colour; }
+    void setGloveGlow(juce::Colour colour) { gloveGlow=colour; }
 
     void hit() {
         started = juce::Time::getMillisecondCounterHiRes();
@@ -64,6 +65,17 @@ public:
             : elapsed <= impactTime ? float(elapsed/impactTime)
                                    : 1.0f-float((elapsed-impactTime)/(duration-impactTime));
         const auto separation = gloveWidth*(0.64f-0.145f*travel);
+        if (!gloveGlow.isTransparent()) {
+            Graphics::ScopedSaveState glowState(g);
+            g.reduceClipRegion(frame.getSmallestIntegerContainer());
+            const auto glowRadius=gloveWidth*.61f;
+            for (const auto x:{centre-separation,centre+separation}) {
+                ColourGradient halo(gloveGlow.withAlpha(.66f),x,y,Colours::transparentBlack,x+glowRadius,y,true);
+                halo.addColour(.45,gloveGlow.withAlpha(.28f));
+                g.setGradientFill(halo);
+                g.fillEllipse(x-glowRadius,y-glowRadius,2*glowRadius,2*glowRadius);
+            }
+        }
         if (started>=0 && elapsed<duration && impactAtlas.isValid()) {
             const auto frameIndex=std::clamp(int(elapsed*frames/duration),0,frames-1);
             const auto art=Rectangle<float>(std::min(area.getWidth()-12,gloveWidth*2.4f),area.getHeight()*0.72f)
@@ -91,6 +103,7 @@ private:
     static constexpr int columns=6,rows=5,frames=columns*rows;
     static constexpr double impactTime=112.0,duration=780.0;
     juce::Colour frameGlow{0x60c31d08};
+    juce::Colour gloveGlow{juce::Colours::transparentBlack};
     double started = -1;
     juce::Image rightFacingGlove,leftFacingGlove,impactAtlas;
 

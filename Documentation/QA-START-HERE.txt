@@ -146,7 +146,7 @@ QA tester bundle
    Click a pad to preview it and reveal its lane. Drop a WAV or AIFF on
    that pad so its sequencer notes play the new sample. Use the bank
    selector on the Drum Pads tab to see Pads 01-08 or Pads 09-16. Open the
-   Hi-Hats tab, choose Closed, Open, or Pedal Hats, then
+   Hi Hat Maker tab, choose Closed, Open, or Pedal Hats, then
    pick a rhythm and click Generate Hi-Hats. This replaces only the chosen
    hat lane across the beat and preserves the other hi-hat lanes.
    Optional Hi-Hat Presets set the rhythm and sound controls for the

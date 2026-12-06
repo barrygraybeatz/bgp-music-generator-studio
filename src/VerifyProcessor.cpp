@@ -329,14 +329,15 @@ int main() {
     if (!gloveButton) return 107;
     const auto gloveFrame=gloveButton->createComponentSnapshot(gloveButton->getLocalBounds());
     const auto width=gloveFrame.getWidth(), height=gloveFrame.getHeight();
-    const auto graphite=[](juce::Colour colour) {
-        return colour.getBrightness()>.10f && colour.getSaturation()<.17f;
+    const auto redLeather=[](juce::Colour colour) {
+        const auto hue=colour.getHue();
+        return colour.getBrightness()>.10f && colour.getSaturation()>.37f && (hue<.05f || hue>.94f);
     };
     int glovePixels=0, asymmetricPixels=0;
     for (int y=height/8;y<height*3/5;++y)
         for (int x=width/7;x<width/2;++x) {
-            const auto left=graphite(gloveFrame.getPixelAt(x,y));
-            const auto right=graphite(gloveFrame.getPixelAt(width-1-x,y));
+            const auto left=redLeather(gloveFrame.getPixelAt(x,y));
+            const auto right=redLeather(gloveFrame.getPixelAt(width-1-x,y));
             glovePixels+=left || right;
             asymmetricPixels+=left!=right;
         }
@@ -622,12 +623,12 @@ int main() {
         if (control->getName()=="Hi-hat Type") hatVoice=dynamic_cast<juce::ComboBox*>(control);
         if (control->getName()=="Hi-hat Rhythm") hatRhythm=dynamic_cast<juce::ComboBox*>(control);
     }
-    if (!hatVoice || hatVoice->getNumItems()!=3 || !hatRhythm || !routeClick("Hi-Hats")
+    if (!hatVoice || hatVoice->getNumItems()!=3 || !hatRhythm || !routeClick("Hi Hat Maker")
         || !hatVoice->isVisible() || !hatRhythm->isVisible()) return 116;
     hatVoice->setSelectedId(3,juce::dontSendNotification);
     hatRhythm->setSelectedId(4,juce::dontSendNotification);
     const auto beforeHat=arrangement();
-    if (!routeClick("Generate Hi-Hats") || !shot("drum-machine-hats.png")) return 117;
+    if (!routeClick("GENERATE HI HATS") || !shot("drum-machine-hats.png")) return 117;
     const auto afterHat=arrangement();
     int pedalHats=0;
     auto rest=[&](const juce::XmlElement& file) {
@@ -644,7 +645,7 @@ int main() {
         if (child->getIntAttribute("role")==bgp::drums && child->getIntAttribute("pitch")==44)
             ++pedalHats;
     if (pedalHats<4 || rest(*beforeHat)!=rest(*afterHat)) return 118;
-    if (!routeClick("DRUM GEN") || !routeClick("Triplet Hats") || !routeClick("GENERATE DRUMS")
+    if (!routeClick("DRUM GEN") || !routeClick("Drum Pads") || !routeClick("Triplet Hats") || !routeClick("GENERATE DRUMS")
         || !shot("drum-gen-triplets.png")) return 119;
     const auto tripletPattern=arrangement();
     int hats=0,kicks=0,snares=0;
@@ -696,7 +697,7 @@ int main() {
         || corners[0].getY()!=corners[1].getY() || corners[2].getY()!=corners[3].getY()
         || corners[0].getX()!=corners[2].getX() || corners[1].getX()!=corners[3].getX()
         || corners[0].getY()<=corners[2].getY() || corners[0].getX()>=corners[1].getX()) return 136;
-    if (hatVoice->isVisible() || hatRhythm->isVisible() || !routeClick("Hi-Hats")
+    if (hatVoice->isVisible() || hatRhythm->isVisible() || !routeClick("Hi Hat Maker")
         || !hatVoice->isVisible() || !hatRhythm->isVisible()) return 123;
     hatVoice->setSelectedId(3,juce::sendNotificationSync);
     hatRhythm->setSelectedId(6,juce::sendNotificationSync);
