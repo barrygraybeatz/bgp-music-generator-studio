@@ -1722,6 +1722,7 @@ public:
         const int start=bar*bgp::ticksPerBar;
         const int span=visibleBars()*bgp::ticksPerBar;
         const auto rowHeight=view.getHeight()/float(laneCount());
+        const bool hatTimeline=laneBank==2;
         const auto xFor=[&](int tick) { return view.getX()+float(tick-start)*view.getWidth()/float(span); };
         const auto yFor=[&](size_t lane) { return view.getY()+float(lane)*rowHeight; };
         g.setFont(FontOptions(12).withStyle("Bold"));
@@ -1735,15 +1736,28 @@ public:
             const auto laneColour=Colour(selected ? 0xff303136 : even ? 0xff1c1d20 : 0xff141518);
             g.setColour(bgp::StudioLook::surfaceFor(*this,laneColour,selected ? .42f : .03f));
             g.fillRect(0.f,y,float(getWidth()),rowHeight-1);
+            if (hatTimeline) {
+                g.setColour(Colour(0xff101217));
+                g.fillRect(view.getX(),y,view.getWidth(),rowHeight-1);
+                const auto centre=y+rowHeight*0.5f;
+                g.setColour(Colour(0xff272a30));
+                g.fillRect(view.getX(),centre-rowHeight*0.09f,view.getWidth(),rowHeight*0.18f);
+                g.setColour(Colour(0xff282a31));
+                for (int i=1;i<6;++i)
+                    g.drawHorizontalLine(roundToInt(y+rowHeight*i/6.f),view.getX(),view.getRight());
+            }
             g.setColour(Colour(0xfff1d9a5));
             g.drawFittedText(laneLabel(lane),Rectangle<float>(4,y,view.getX()-6,rowHeight).getSmallestIntegerContainer(),
                              Justification::centredLeft,1);
         }
-        for (int tick=start;tick<=start+span;tick+=bgp::ticksPerStep) {
+        const int gridStep=hatTimeline
+            ? (preferTriplets ? bgp::ticksPerTriplet : bgp::ticksPerStep)/2 : bgp::ticksPerStep;
+        for (int tick=start;tick<=start+span;tick+=gridStep) {
             const float x=xFor(tick);
             const bool barLine=tick%bgp::ticksPerBar==0;
             const bool beatLine=tick%bgp::ticksPerQuarter==0;
-            g.setColour(Colour(barLine ? 0xff96713c : beatLine ? 0xff614c40 : 0xff292b30));
+            g.setColour(Colour(barLine ? 0xff96713c : beatLine ? 0xff614c40
+                : hatTimeline && tick%(gridStep*2)==0 ? 0xff363840 : 0xff292b30));
             g.drawVerticalLine(roundToInt(x),view.getY(),view.getBottom());
             if (barLine && tick<start+span) {
                 g.setColour(Colour(0xfff4ce79));
@@ -1756,7 +1770,14 @@ public:
                 if (note.pitch!=pitchAt(lane)) continue;
                 const auto hat=bgp::matchesHatVoice(note.pitch,bgp::HatVoice::alternating);
                 const float x=xFor(note.startTick());
-                const float w=std::max(2.f,xFor(note.endTick())-x-1);
+                const float w=std::max(2.f,std::min(view.getRight(),xFor(note.endTick()))-x-1);
+                if (hatTimeline) {
+                    const float h=juce::jlimit(3.f,8.f,rowHeight*(0.075f+note.velocity/1800.f));
+                    const float y=yFor(lane)+(rowHeight-h)*0.5f;
+                    g.setColour(Colour(0xffffc078).withMultipliedAlpha(0.55f+note.velocity/300.f));
+                    g.fillRoundedRectangle(x+0.5f,y,w,h,1.f);
+                    break;
+                }
                 const float h=hat ? juce::jlimit(3.f,rowHeight*0.57f,rowHeight*note.velocity/158.f) : rowHeight*0.67f;
                 g.setColour(Colour(hat ? 0xffeec97d : 0xffbf623b).withMultipliedAlpha(0.58f+note.velocity/310.f));
                 g.fillRoundedRectangle(Rectangle<float>(x+0.5f,yFor(lane)+(rowHeight-h)/2,w,h),hat ? 1.5f : 3.f);
@@ -2913,7 +2934,7 @@ public:
             caption(g,"PREVIEW SOUND  /  BASIC TRAP HI-HAT",{565,484,480,30},15,Justification::centredLeft);
             caption(g,"BAR",{1300,484,71,30},14);
             for (size_t i=0;i<hatSoundLabels.size();++i)
-                caption(g,hatSoundLabels[i],{34+int(i)*290,612,75,32},15,Justification::centredLeft);
+                caption(g,hatSoundLabels[i],{34+int(i)*290,833,75,32},15,Justification::centredLeft);
         } else if (workspace==2) {
             panel(g,{243,509,371,374});
             panel(g,{626,509,948,104});
@@ -3112,8 +3133,8 @@ public:
             put(generateHats,907,536,280,36);
             put(drumBar,1370,484,188,30);
             for (size_t i=0;i<hatSoundControls.size();++i)
-                put(hatSoundControls[i],112+int(i)*290,612,194,32);
-            put(drumGrid,34,668,1524,205);
+                put(hatSoundControls[i],112+int(i)*290,833,194,32);
+            put(drumGrid,34,590,1524,224);
         } else if (workspace==2) {
             put(hiHatPatternsTab,641,662,134,30);
             put(drumGrid,641,705,919,162);
