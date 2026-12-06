@@ -3262,6 +3262,7 @@ public:
     }
     void setRackView(bool enabled) {
         compactRack=enabled;
+        generate.setCompactLabel(enabled);
         rackView.setButtonText(enabled ? "Full Controls" : "Rack View");
         if (studio.workspace<0) masterStrip.gain.setSliderStyle(
             enabled ? Slider::LinearVertical : Slider::RotaryHorizontalVerticalDrag);
@@ -3284,6 +3285,15 @@ public:
         panel(g,{5,5,1590,440});
         if (hasMidiRack()) {
             bgp::drawRingsidePlate(g,{22,12,322,424});
+            Path face;
+            face.startNewSubPath(16,15);
+            face.lineTo(326,15);
+            face.lineTo(253,303);
+            face.lineTo(16,335);
+            face.closeSubPath();
+            ColourGradient coating(Colour(0xff25201b),18,16,Colour(0xff100e0d),290,331,false);
+            g.setGradientFill(coating);
+            g.fillPath(face);
             panel(g,{353,50,1229,380});
             caption(g,"H I T M A K E R",{32,22,269,30},18);
             const String title=studio.workspace==2 ? "MIDI\nGENERATOR" :

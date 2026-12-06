@@ -57,6 +57,10 @@ public:
                                 glint.getHeight()*.5f,0,-1.1f,-.22f,true);
         g.setColour(Colour(0xffffefd2).withAlpha(.88f));
         g.strokePath(highlight,PathStrokeType(std::max(1.f,diameter*.031f),PathStrokeType::curved,PathStrokeType::rounded));
+        if (compactLabel && !wide) {
+            paintBellHardware(g,center,diameter);
+            return;
+        }
         const auto label=wide ? area.withLeft(rim.getRight()+8).reduced(4,0)
                              : enamel.withSizeKeepingCentre(enamel.getWidth()*.85f,enamel.getHeight()*.56f);
         g.setColour(Colour(0xffffefd4));
@@ -65,6 +69,44 @@ public:
     }
 
 private:
+    static void paintBellHardware(juce::Graphics& g,juce::Point<float> centre,float diameter) {
+        using namespace juce;
+        const auto striker=Rectangle<float>(diameter*.172f,diameter*.172f).withCentre(centre.translated(0,diameter*.067f));
+        g.setColour(Colour(0xb2120703));
+        g.fillEllipse(striker.expanded(diameter*.015f).translated(0,diameter*.017f));
+        ColourGradient metal(Colour(0xffffe5b7),striker.getTopLeft(),Colour(0xff38221a),striker.getBottomRight(),false);
+        metal.addColour(.30,Colour(0xff8d602f));
+        metal.addColour(.48,Colour(0xffffe6b0));
+        metal.addColour(.76,Colour(0xffad7746));
+        g.setGradientFill(metal);
+        g.fillEllipse(striker);
+        g.setColour(Colour(0xff654624));
+        g.drawEllipse(striker.reduced(diameter*.011f),std::max(0.75f,diameter*.007f));
+        for (float angle : {0.f,MathConstants<float>::halfPi,-MathConstants<float>::halfPi}) {
+            const auto point=centre.translated(std::sin(angle)*diameter*.466f,-std::cos(angle)*diameter*.466f);
+            const auto screw=Rectangle<float>(diameter*.048f,diameter*.048f).withCentre(point);
+            g.setColour(Colour(0xff3a291b));
+            g.fillEllipse(screw);
+            g.setColour(Colour(0xffdfbc82));
+            g.fillEllipse(screw.reduced(diameter*.0045f));
+            g.setColour(Colour(0xff694b31));
+            g.drawLine(point.x-diameter*.01f,point.y+diameter*.01f,
+                       point.x+diameter*.01f,point.y-diameter*.01f,1.f);
+        }
+        const String title("GENERATE");
+        const float radius=diameter*.317f;
+        const float size=jlimit(10.f,27.f,diameter*.134f);
+        g.setFont(FontOptions(size).withStyle("Bold"));
+        g.setColour(Colour(0xffffe6b5));
+        for (int i=0;i<title.length();++i) {
+            const float theta=(float(i)-3.5f)*.222f;
+            const auto where=centre.translated(std::sin(theta)*radius,diameter*.10f-std::cos(theta)*radius);
+            Graphics::ScopedSaveState transform(g);
+            g.addTransform(AffineTransform::rotation(theta,where.x,where.y));
+            g.drawText(title.substring(i,i+1),Rectangle<float>(size,size*1.2f).withCentre(where),Justification::centred);
+        }
+    }
+
     juce::Colour accent{0xffbb1825};
     double pulseStart=-1;
     bool compactLabel=false;

@@ -99,12 +99,14 @@ public:
         addAndMakeVisible(layoutMode);
         layoutMode.onClick=[this] {
             compact=!compact;
+            roll.setCompactLabel(compact);
             layoutMode.setButtonText(compact ? "Full Controls" : "Rack View");
             if (onRackMode) onRackMode(compact);
             resized();
             repaint();
         };
         compact=true;
+        roll.setCompactLabel(true);
     }
 
     static juce::Colour fxAccent() { return juce::Colour(0xffb48c50); }
