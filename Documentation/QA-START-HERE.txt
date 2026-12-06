@@ -294,3 +294,12 @@ in Sample Output, then click Generate from sample. The suggestion
 uses the selected key and follows accents from the reference rhythm.
 Generate Chords first if you want a following Bassline to use their
 roots. Melody and Arpeggio share the melody lane. Drag MIDI to your DAW.
+
+RINGSIDE STUDIO, SYNTHESIZER AND FX
+Studio Home opens with a track arrangement and a compact mixer underneath.
+Choose Piano Roll for note editing, or Mixer for routing and effect inserts.
+Synthesizer places the source waveform in the center and keeps its cutoff
+control beside the Oscillators, Filter, Envelope, and LFO pages.
+FX Generator places Generate beside the preset browser. Rotate the three
+controls on an active pedal to adjust its main parameter, wet level and mix.
+The footswitch toggles the effect. The rack still lets you swap in other pedals.

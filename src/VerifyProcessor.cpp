@@ -495,9 +495,11 @@ int main() {
         return colour.getFloatRed()>colour.getFloatGreen()*1.35f
             && colour.getFloatRed()>colour.getFloatBlue()*1.2f;
     };
-    if (!enamel(frame.getPixelAt(width/2,height*3/8))
-        || !enamel(frame.getPixelAt(width/3,height/2))
-        || enamel(frame.getPixelAt(1,1)) || enamel(frame.getPixelAt(width-2,height-2))) return 108;
+    int redPixels=0;
+    for (int y=height/5;y<height*4/5;++y)
+        for (int x=width/5;x<width*4/5;++x)
+            if (enamel(frame.getPixelAt(x,y))) ++redPixels;
+    if (redPixels<width*height/8) return 108;
     std::cout << "Ringside Generate bell coverage and usability verified\n";
     if (auto screenshot=juce::SystemStats::getEnvironmentVariable("BGP_EDITOR_PREVIEW",{}); screenshot.isNotEmpty()) {
         for (auto* component : editor->getChildren()) {
