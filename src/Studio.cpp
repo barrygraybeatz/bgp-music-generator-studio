@@ -2220,13 +2220,13 @@ public:
         switch (studio.workspace) {
             case -1: look.setAccent(Colour(0xffce262e)); break;
             case 1: look.setAccent(Colour(0xff9874dc)); break;
-            case 2: look.setAccent(Colour(0xffbb1825)); break;
+            case 2: look.setAccent(Colour(0xff36b6d3)); break;
             case Studio::melodyWorkspace: look.setAccent(Colour(0xff79adff)); break;
             case 6: look.setAccent(Colour(0xffe53359)); break;
-            case 8: look.setAccent(Colour(0xffde8a37)); break;
+            case 8: look.setAccent(Colour(0xffdfb94f)); break;
             case 11: look.setAccent(Colour(0xff27bf9b)); break;
-            case 17: look.setAccent(Colour(0xffce65c5)); break;
-            case 19: look.setAccent(Colour(0xffa4b853)); break;
+            case 17: look.setAccent(Colour(0xffff7828)); break;
+            case 19: look.setAccent(Colour(0xff83ba63)); break;
             default: look.setAccent(look.accent); break;
         }
         setLookAndFeel(&look);
@@ -2286,7 +2286,11 @@ public:
             studio.settings.synthRack=rack;
             studio.publish(false);
         };
-        if (studio.workspace==17) synthDesigner.useRackPages();
+        if (studio.workspace==17) {
+            synthDesigner.useFullPanel();
+            synthKeyboard.setColour(MidiKeyboardComponent::whiteNoteColourId,Colour(0xffe6d5ad));
+            synthKeyboard.setColour(MidiKeyboardComponent::blackNoteColourId,Colour(0xff1a1614));
+        }
         synthDesigner.onEdit = [this](const bgp::SynthPatch& patch) {
             studio.settings.synthPatch = patch;
             if (patch.enabled) studio.settings.promptPatch={};
@@ -2431,6 +2435,12 @@ public:
                 studio.publish(false);
             };
         }
+        if (studio.workspace==17)
+            for (auto* slider : {&pitchControls[0],&strumTime,&polyRandom}) {
+                slider->setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
+                slider->setTextBoxStyle(Slider::TextBoxBelow,false,64,16);
+                slider->getProperties().set("synthBrass",true);
+            }
         chordMode.addItemList({"Basic","Advanced"},1);
         chordType.addItemList({"Short","Long","Sustained"},1);
         chordMode.onChange = [this] { parameters[0].setValue(chordMode.getSelectedId()==2 ? 75 : 45); };
@@ -3351,6 +3361,8 @@ public:
         Graphics::ScopedSaveState clip(g);
         g.addTransform(AffineTransform::scale(getWidth()/1600.f,getHeight()/450.f));
         panel(g,{5,5,1590,440});
+        g.setColour(look.accent.withAlpha(.85f));
+        g.fillRoundedRectangle(Rectangle<float>(1578,20,7,408),2.f);
         if (hasMidiRack()) {
             bgp::drawRingsidePlate(g,{22,12,322,424});
             Path face;
@@ -3445,75 +3457,73 @@ public:
     }
 
     void paintFullSynth(Graphics& g) {
-        panel(g,{5,5,1590,990});
-        panel(g,{14,13,254,309});
-        bgp::drawRingsidePlate(g,{23,17,237,300});
-        Path plate;
-        plate.startNewSubPath(18,18);
-        plate.lineTo(246,18);
-        plate.lineTo(180,222);
-        plate.lineTo(18,270);
-        plate.closeSubPath();
-        g.setColour(Colour(0xff181410));
-        g.fillPath(plate);
-        bgp::drawRackWordmark(g,{43,21,185,30});
-        bgp::drawRackTitle(g,"SYNTHESIZER",{20,53,234,48},39);
-        panel(g,{14,331,254,649});
-        caption(g,"SYNTH PRESETS",{28,342,225,25},18,Justification::centredLeft);
-        panel(g,{279,13,1304,48});
-        panel(g,{279,69,1304,166});
-        panel(g,{279,244,411,135});
-        panel(g,{698,244,885,135});
-        caption(g,"ONE-KEY CHORDS",{296,254,341,23},18,Justification::centredLeft);
-        caption(g,"SOUND GENERATION",{716,254,360,23},18,Justification::centredLeft);
-        panel(g,{279,387,1304,438});
-        panel(g,{279,831,1304,91});
-        panel(g,{279,930,1304,50});
+        using bgp::SynthDesigner;
+        SynthDesigner::metalPanel(g,{5,5,1589,990});
+        const Rectangle<float> rail(1572,12,16,974);
+        g.setGradientFill(ColourGradient(Colour(0xffff8739),rail.getTopLeft(),Colour(0xff80321c),rail.getBottomRight(),false));
+        g.fillRoundedRectangle(rail,4);
+        for (const auto& panel : std::array<Rectangle<float>,8>{{
+            {15,14,276,469},{15,490,276,489},{301,14,1264,44},{309,70,541,159},
+            {301,682,594,104},{902,682,662,104},{301,793,1263,183},{1140,241,424,215}
+        }})
+            SynthDesigner::metalPanel(g,panel);
+        g.setColour(Colour(0xffef732d));
+        g.fillRect(37,37,8,23);
+        g.fillRect(49,37,8,23);
+        g.fillRect(61,37,8,23);
+        caption(g,"HITMAKER",{80,23,190,44},33,Justification::centredLeft);
+        caption(g,"SYNTHESIZER",{34,63,238,33},21,Justification::centredLeft);
+        caption(g,"FACTORY PRESETS",{28,104,229,31},18,Justification::centredLeft);
+        caption(g,"ONE-KEY CHORDS",{318,685,360,27},17,Justification::centredLeft);
+        caption(g,"RIFFS AND SONG STARTERS",{919,685,408,27},17,Justification::centredLeft);
+        caption(g,"PERFORMANCE",{1154,245,336,29},17,Justification::centredLeft);
+        if (strumTime.isVisible()) caption(g,"Strum Time",{1309,335,76,18},13);
     }
 
     void layoutFullSynth() {
         for (auto* child : getChildren())
             if (dynamic_cast<ResizableCornerComponent*>(child)==nullptr) child->setBounds({});
         auto put=[this](Component& control,int x,int y,int w,int h) { control.setBounds(scaled({x,y,w,h})); };
-        put(generate,42,99,199,176);
-        put(play,35,279,58,33); put(stop,98,279,58,33); put(loop,161,279,59,33);
-        put(search,26,371,228,32); put(synthCategory,26,410,228,30);
-        put(genreBrowser,26,449,228,356);
-        put(auditionPreset,25,813,111,31); put(installSynthBank,142,813,113,31);
-        put(synthRiffMode,25,850,230,30); put(editRiff,25,885,110,31); put(importRiff,141,885,114,31);
-        put(riffTakeMenu,25,924,230,32);
+        put(search,29,138,249,27); put(synthCategory,29,171,249,28);
+        put(genreBrowser,29,205,248,225); put(auditionPreset,29,440,119,29);
+        put(installSynthBank,155,440,122,29);
+        put(generate,50,503,206,195);
+        put(play,47,707,62,32); put(stop,121,707,62,32); put(loop,195,707,62,32);
+        put(saveSynthPreset,30,751,245,41);
+        put(synthDesignPage,30,806,118,33); put(synthPromptPage,155,806,120,33);
+        put(synthRollToggle,32,849,110,28); put(synthFxToggle,153,849,116,28);
+        put(status,31,888,242,77);
 
-        put(load,290,21,106,30); put(undo,405,21,62,30); put(redo,474,21,63,30);
-        put(linkGroup,549,21,97,30); put(sendLink,654,21,119,30); put(receiveLink,780,21,126,30);
-        put(controllerProfiles,912,21,130,30); put(midiActivity,1049,21,218,30);
-        put(hostSync,1267,21,97,30); put(tempo,1364,21,114,30); put(master,1490,15,80,44);
-        put(presetWaveform,289,79,1283,145);
-        put(chordScaleMenu,295,287,165,32); put(chordPlayMenu,466,287,205,32);
-        put(learnChord,295,329,165,32); put(resetChord,466,329,205,32);
-        put(synthDesignGenre,714,286,201,32); put(synthDesignType,925,286,199,32);
-        put(synthPatch,1136,286,223,32); put(synthRegen,1369,286,196,32);
-        put(polyRandomLabel,714,330,129,29); put(polyRandom,847,330,279,30);
-        put(strumDirection,1136,330,188,30); put(strumTime,1338,330,227,30);
-        put(synthDesignPage,295,397,137,34); put(synthPromptPage,441,397,137,34);
-        put(synthRollToggle,1318,397,119,34); put(synthFxToggle,1453,397,112,34);
+        put(load,315,20,109,31); put(undo,433,20,62,31); put(redo,501,20,63,31);
+        put(linkGroup,576,20,88,31); put(sendLink,672,20,115,31); put(receiveLink,795,20,122,31);
+        put(controllerProfiles,925,20,136,31); put(midiActivity,1068,20,170,31);
+        put(hostSync,1244,20,91,31); put(tempo,1341,20,112,31); put(master,1474,16,73,39);
+        put(presetWaveform,319,98,520,121);
+        presetWaveform.toFront(false);
+        put(synthDesigner,302,62,1262,613); put(synthRackView,309,465,1247,199);
+        put(synthDesignGenre,1151,277,110,24); put(synthDesignType,1267,277,84,24);
+        put(synthPatch,1357,277,196,24); put(synthRegen,1393,302,155,24);
+        put(portamento,1151,306,113,23); put(strumDirection,1272,306,119,23);
+        put(pitchLabels[0],1150,335,74,18); put(pitchControls[0],1151,351,72,88);
+        put(polyRandomLabel,1226,335,83,18); put(polyRandom,1231,351,72,88);
+        put(strumTime,1311,351,72,88);
+        for (size_t i=1;i<pitchControls.size();++i) {
+            put(pitchLabels[i],1393,327+int(i-1)*20,69,20);
+            put(pitchControls[i],1461,327+int(i-1)*20,88,20);
+        }
         if (roll.isVisible()) {
-            put(draw,595,399,83,29); put(select,685,399,86,29); put(erase,778,399,86,29);
-            put(snap,873,399,76,29); put(grid,962,399,144,29); put(quantize,1118,399,117,29);
-            put(roll,294,442,1276,468);
+            put(draw,315,243,86,28); put(select,407,243,86,28); put(erase,499,243,86,28);
+            put(snap,591,243,73,28); put(grid,670,243,136,28); put(quantize,813,243,110,28);
+            put(roll,309,281,784,388);
         }
-        if (synthDesigner.isVisible()) {
-            put(portamento,295,459,115,28);
-            for (size_t i=0;i<pitchControls.size();++i) {
-                put(pitchLabels[i],421+int(i)*143,438,139,19);
-                put(pitchControls[i],421+int(i)*143,458,139,28);
-            }
-        }
-        put(synthDesigner,292,492,1278,319); put(synthRackView,292,448,1278,363);
-        put(soundDescription,296,464,980,42); put(promptResult,296,516,980,40);
-        put(synthKeyboard,289,837,1282,77);
+        put(soundDescription,316,264,774,47); put(promptResult,316,324,774,100);
+        put(chordScaleMenu,315,718,135,33); put(chordPlayMenu,459,718,130,33);
+        put(learnChord,598,718,139,33); put(resetChord,747,718,135,33);
+        put(synthRiffMode,918,718,176,33); put(riffTakeMenu,1101,718,101,33);
+        put(editRiff,1210,718,150,33); put(importRiff,1368,718,180,33);
+        put(synthKeyboard,313,804,1240,161);
         synthKeyboard.setKeyWidth(std::max(14.f,synthKeyboard.getWidth()/29.f));
-        put(status,294,937,816,36); put(saveSynthPreset,1278,937,292,36);
-        genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*.024f)));
+        genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*.022f)));
         updatePresets();
     }
 
@@ -4286,7 +4296,8 @@ private:
                 const auto values=entry.getProperty("values",{});
                 const auto* controls=values.getArray();
                 if (name.isEmpty() || name.length()>80 || bank.isEmpty() || bank.length()>60 ||
-                    names.contains(name,true) || !controls || controls->size()!=bgp::SynthPatch::size) break;
+                    names.contains(name,true) || !controls ||
+                    (controls->size()!=bgp::SynthPatch::lfoShape1 && controls->size()!=bgp::SynthPatch::size)) break;
                 StringArray tags;
                 const auto tagList=entry.getProperty("tags",{});
                 if (const auto* items=tagList.getArray())
@@ -4294,7 +4305,7 @@ private:
                 FactoryPatch patch{name,bank,tags.joinIntoString(" "),{}};
                 patch.patch.enabled=true;
                 bool valid=true;
-                for (int i=0;i<bgp::SynthPatch::size;++i) {
+                for (int i=0;i<controls->size();++i) {
                     const auto& control=controls->getReference(i);
                     const int value=int(control);
                     if (!control.isInt() || value<bgp::SynthPatch::minimum[size_t(i)] ||

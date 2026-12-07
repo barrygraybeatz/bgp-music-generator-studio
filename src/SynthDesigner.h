@@ -17,7 +17,7 @@ public:
         constexpr std::array<const char*, SynthPatch::size> names{
             "Wave A", "Wave B", "A/B Blend", "B Detune", "Cutoff", "Attack", "Decay",
             "Sustain", "Release", "Rate", "Depth", "Destination", "Wave C", "C Blend",
-            "C Detune", "Rate", "Depth", "Destination", "Rate", "Depth", "Destination"};
+            "C Detune", "Rate", "Depth", "Destination", "Rate", "Depth", "Destination", "Shape", "Shape", "Shape"};
         StringArray oscillatorShapes;
         for (auto* shape : SynthPatch::shapeNames) oscillatorShapes.add(shape);
         for (size_t slot=0;slot<SynthPatch::waveControls.size();++slot) {
@@ -55,16 +55,45 @@ public:
         sync(patch);
     }
 
-    void useRackPages() {
-        paged=true;
-        constexpr std::array<const char*,4> names{"Oscillators","Filter","Envelope","LFO"};
-        for (size_t i=0;i<pageButtons.size();++i) {
-            auto& button=pageButtons[i];
-            button.setButtonText(names[i]);
-            button.onClick=[this,i] { page=int(i); resized(); repaint(); };
-            addAndMakeVisible(button);
+    void useFullPanel() {
+        fullPanel=true;
+        juce::StringArray shapes;
+        for (auto* shape : SynthPatch::lfoShapeNames) shapes.add(shape);
+        for (size_t i=0;i<lfoShapes.size();++i)
+            configureMenu(lfoShapes[i],SynthPatch::lfoShapeControls[i],
+                          "LFO "+juce::String(int(i)+1)+" Shape",shapes);
+        sync(patch);
+    }
+
+    static void metalPanel(juce::Graphics& g,juce::Rectangle<float> box) {
+        using namespace juce;
+        static const auto grain=[] {
+            Image tile(Image::ARGB,128,128,true);
+            Random random(4529);
+            for (int y=0;y<tile.getHeight();++y)
+                for (int x=0;x<tile.getWidth();++x)
+                    tile.setPixelAt(x,y,Colour::fromFloatRGBA(.75f,.69f,.59f,random.nextFloat()*.12f));
+            return tile;
+        }();
+        g.setColour(Colour(0xff080808));
+        g.fillRoundedRectangle(box.translated(0,2),5);
+        g.setGradientFill(ColourGradient(Colour(0xff393638),box.getTopLeft(),Colour(0xff171719),box.getBottomRight(),false));
+        g.fillRoundedRectangle(box,5);
+        g.setTiledImageFill(grain,0,0,.8f);
+        g.fillRoundedRectangle(box.reduced(1),4);
+        g.setColour(Colour(0xff766352));
+        g.drawRoundedRectangle(box.reduced(.5f),5,1);
+        g.setColour(Colour(0xff0a0a0b));
+        g.drawRoundedRectangle(box.reduced(2),4,1.2f);
+        for (float x : {box.getX()+7,box.getRight()-7}) {
+            for (float y : {box.getY()+7,box.getBottom()-7}) {
+                const Rectangle<float> screw(x-2.5f,y-2.5f,5,5);
+                g.setGradientFill(ColourGradient(Colour(0xffb58f6c),screw.getTopLeft(),Colour(0xff35271e),screw.getBottomRight(),false));
+                g.fillEllipse(screw);
+                g.setColour(Colour(0xff201611));
+                g.drawLine(x-1.2f,y+1.2f,x+1.2f,y-1.2f,1);
+            }
         }
-        resized();
     }
 
     void sync(const SynthPatch& settings) {
@@ -74,6 +103,7 @@ public:
         for (size_t i=0;i<waveMenus.size();++i) {
             waveMenus[i].setSelectedId(patch.values[SynthPatch::waveControls[i]]+1,dontSendNotification);
             lfoMenus[i].setSelectedId(patch.values[SynthPatch::targetControls[i]]+1,dontSendNotification);
+            lfoShapes[i].setSelectedId(patch.values[SynthPatch::lfoShapeControls[i]]+1,dontSendNotification);
         }
         for (size_t i=0;i<knobs.size();++i)
             if (knobs[i].getName().isNotEmpty()) knobs[i].setValue(patch.values[i],dontSendNotification);
@@ -83,59 +113,8 @@ public:
     void resized() override {
         auto body = getLocalBounds().reduced(10);
         enable.setBounds(body.removeFromTop(26));
-        if (paged) {
-            auto tabs=body.removeFromTop(32);
-            for (size_t i=0;i<pageButtons.size();++i) {
-                auto& button=pageButtons[i];
-                button.setBounds(tabs.removeFromLeft(132).reduced(2));
-                button.setToggleState(int(i)==page,juce::dontSendNotification);
-            }
-            body.removeFromTop(4);
-            panels.fill({});
-            graphs.fill({});
-            lfoHeaders.fill({});
-            for (auto* list : {&waveMenus,&lfoMenus})
-                for (auto& menu : *list) menu.setVisible(false);
-            for (size_t i=0;i<knobs.size();++i) {
-                knobs[i].setVisible(false);
-                labels[i].setVisible(false);
-            }
-            const auto reserve=std::min(232,body.getWidth()/4);
-            const auto filter=body.removeFromRight(reserve).reduced(5,2);
-            filterPanel=filter;
-            auto filterControl=filter.reduced(14).withTrimmedTop(23);
-            if (page==1) {
-                filterPanel=filterPanel.getUnion(body.reduced(4));
-                filterControl=filterPanel.reduced(14).withTrimmedTop(23);
-            }
-            placeKnobs(filterControl.withSizeKeepingCentre(std::min(220,filterControl.getWidth()),filterControl.getHeight()),
-                       {SynthPatch::cutoff});
-            if (page==1) return;
-            const auto panelIndex=page==0 ? 0 : page==2 ? 1 : 2;
-            panels[size_t(panelIndex)]=body.reduced(4);
-            auto interior=panels[size_t(panelIndex)].reduced(8).withTrimmedTop(23);
-            if (page==0) {
-                auto menus=interior.removeFromTop(26);
-                auto traces=interior.removeFromTop(interior.getHeight()/3);
-                for (int i=0;i<3;++i) {
-                    waveMenus[i].setVisible(true);
-                    waveMenus[i].setBounds(menus.removeFromLeft(menus.getWidth()/(3-i)).reduced(3,0));
-                    graphs[i]=traces.removeFromLeft(traces.getWidth()/(3-i)).reduced(4,5);
-                }
-                placeKnobs(interior,{SynthPatch::blend,SynthPatch::detune,SynthPatch::levelC,SynthPatch::detuneC});
-            } else if (page==2) {
-                graphs[3]=interior.removeFromTop(interior.getHeight()/2).reduced(3,5);
-                placeKnobs(interior,{SynthPatch::attack,SynthPatch::decay,SynthPatch::sustain,SynthPatch::release});
-            } else {
-                for (int i=0;i<3;++i) {
-                    auto column=interior.removeFromLeft(interior.getWidth()/(3-i)).reduced(5,0);
-                    lfoHeaders[i]=column.removeFromTop(17);
-                    lfoMenus[i].setVisible(true);
-                    lfoMenus[i].setBounds(column.removeFromTop(24));
-                    graphs[i+4]=column.removeFromTop(column.getHeight()/2).reduced(0,5);
-                    placeKnobs(column,{SynthPatch::rateControls[i],SynthPatch::depthControls[i]});
-                }
-            }
+        if (fullPanel) {
+            layoutInstrument();
             return;
         }
         const int osc = body.getWidth() * 41 / 100;
@@ -167,23 +146,41 @@ public:
 
     void paint(juce::Graphics& g) override {
         using namespace juce;
-        g.fillAll(StudioLook::surfaceFor(*this,Colour(0xff101012),.13f));
-        const char* titles[]{"OSCILLATORS A / B / C","AMPLITUDE ENVELOPE","MODULATION"};
-        if (paged && !filterPanel.isEmpty()) {
-            StudioLook::strokeGold(g,filterPanel.toFloat(),5,1);
-            g.setColour(Colour(0xffffd691));
-            g.setFont(FontOptions(15.f).withStyle("Bold"));
-            g.drawFittedText("FILTER",filterPanel.withHeight(23).reduced(8,0),Justification::centredLeft,1);
+        if (fullPanel) {
+            const auto title=[&](const String& text,Rectangle<int> box) {
+                g.setColour(Colour(0xffffe0b2));
+                g.setFont(FontOptions(19.f).withStyle("Bold").withHorizontalScale(.88f));
+                g.drawFittedText(text,box.withHeight(28).reduced(14,0),Justification::centredLeft,1);
+            };
+            for (size_t i=0;i<instrumentPanels.size();++i)
+                metalPanel(g,instrumentPanels[i].toFloat());
+            title("OSCILLATORS",instrumentPanels[0]);
+            g.setFont(FontOptions(12.f).withStyle("Bold"));
+            for (size_t i=0;i<waveMenus.size();++i) {
+                auto label=waveMenus[i].getBounds().withX(waveMenus[i].getX()-47).withWidth(44);
+                g.drawFittedText("OSC "+String::charToString(juce_wchar('A'+i)),label,Justification::centredLeft,1);
+            }
+            title("FILTER",instrumentPanels[1]);
+            title("AMP ENVELOPE",instrumentPanels[2]);
+            for (int i=0;i<3;++i) {
+                title("LFO "+String(i+1),instrumentPanels[size_t(3+i)]);
+                auto destination=lfoMenus[size_t(i)].getBounds().translated(0,-19).withHeight(18);
+                g.setFont(FontOptions(12.f).withStyle("Bold"));
+                g.drawFittedText("DESTINATION",destination,Justification::centredLeft,1);
+            }
+        } else {
+            g.fillAll(StudioLook::surfaceFor(*this,Colour(0xff101012),.13f));
+            const char* titles[]{"OSCILLATORS A / B / C","AMPLITUDE ENVELOPE","MODULATION"};
+            for (size_t i=0;i<panels.size();++i) {
+                if (panels[i].isEmpty()) continue;
+                StudioLook::strokeGold(g,panels[i].toFloat(),5,1);
+                g.setColour(Colour(0xffffd691));
+                g.setFont(FontOptions(15.f).withStyle("Bold"));
+                g.drawFittedText(titles[i],panels[i].withHeight(23).reduced(8,0),Justification::centredLeft,1);
+            }
+            for (size_t i=0;i<lfoHeaders.size();++i)
+                g.drawFittedText("LFO "+String(int(i)+1),lfoHeaders[i],Justification::centred,1);
         }
-        for (size_t i=0; i<panels.size(); ++i) {
-            if (panels[i].isEmpty()) continue;
-            StudioLook::strokeGold(g,panels[i].toFloat(),5,1);
-            g.setColour(Colour(0xffffd691));
-            g.setFont(FontOptions(15.f).withStyle("Bold"));
-            g.drawFittedText(titles[i],panels[i].withHeight(23).reduced(8,0),Justification::centredLeft,1);
-        }
-        for (size_t i=0;i<lfoHeaders.size();++i)
-            g.drawFittedText("LFO "+String(int(i)+1),lfoHeaders[i],Justification::centred,1);
         for (size_t i=0; i<graphs.size(); ++i) {
             const auto bounds = graphs[i].toFloat();
             if (bounds.isEmpty()) continue;
@@ -198,7 +195,8 @@ public:
                 const auto t=x/128.0;
                 double v;
                 if (i < 3) v = SynthPatch::wave(patch.values[SynthPatch::waveControls[i]], t*SynthPatch::tau, 12);
-                else if (i >= 4) v = std::sin(t*SynthPatch::tau) * patch.values[SynthPatch::depthControls[i-4]]/100.0;
+                else if (i >= 4) v = SynthPatch::lfoWave(patch.values[SynthPatch::lfoShapeControls[i-4]],t*SynthPatch::tau)
+                                          * patch.values[SynthPatch::depthControls[i-4]]/100.0;
                 else {
                     const double a = patch.values[SynthPatch::attack]/2500.0 + 0.02;
                     const double d = patch.values[SynthPatch::decay]/4000.0 + 0.02;
@@ -219,17 +217,48 @@ public:
 
 private:
     SynthPatch patch;
-    bool paged=false;
-    int page=0;
-    juce::Rectangle<int> filterPanel;
-    std::array<juce::TextButton,4> pageButtons;
+    bool fullPanel=false;
+    std::array<juce::Rectangle<int>,6> instrumentPanels;
     juce::ToggleButton enable{"Use custom patch for playing and generation"};
-    std::array<juce::ComboBox,3> waveMenus, lfoMenus;
+    std::array<juce::ComboBox,3> waveMenus, lfoMenus, lfoShapes;
     std::array<juce::Slider,SynthPatch::size> knobs;
     std::array<juce::Label,SynthPatch::size> labels;
     std::array<juce::Rectangle<int>,3> panels;
     std::array<juce::Rectangle<int>,7> graphs;
     std::array<juce::Rectangle<int>,3> lfoHeaders;
+
+    void layoutInstrument() {
+        using namespace juce;
+        auto area=getLocalBounds().reduced(6);
+        auto top=area.removeFromTop(area.getHeight()*29/100);
+        top.removeFromLeft(top.getWidth()*43/100);
+        auto middle=area.removeFromTop(area.getHeight()*53/100);
+        auto filter=middle.removeFromLeft(middle.getWidth()/5);
+        auto envelope=middle.removeFromLeft(middle.getWidth()*58/100);
+        instrumentPanels[0]=top.reduced(3);
+        instrumentPanels[1]=filter.reduced(3);
+        instrumentPanels[2]=envelope.reduced(3);
+        for (int i=0;i<3;++i)
+            instrumentPanels[size_t(3+i)]=area.removeFromLeft(area.getWidth()/(3-i)).reduced(3);
+        enable.setBounds(getLocalBounds().withHeight(24).withTrimmedLeft(14).translated(0,6));
+        auto oscillators=instrumentPanels[0].reduced(10).withTrimmedTop(21);
+        auto shapes=oscillators.removeFromLeft(oscillators.getWidth()*30/100).withTrimmedLeft(47);
+        for (size_t i=0;i<waveMenus.size();++i)
+            waveMenus[i].setBounds(shapes.removeFromTop(shapes.getHeight()/int(waveMenus.size()-i)).reduced(3,3));
+        placeKnobs(oscillators.reduced(3,0),{SynthPatch::blend,SynthPatch::detune,SynthPatch::levelC,SynthPatch::detuneC});
+        placeKnobs(instrumentPanels[1].reduced(22,8).withTrimmedTop(21),{SynthPatch::cutoff});
+        placeKnobs(instrumentPanels[2].reduced(12,8).withTrimmedTop(21),
+                   {SynthPatch::attack,SynthPatch::decay,SynthPatch::sustain,SynthPatch::release});
+        for (size_t i=0;i<lfoMenus.size();++i) {
+            auto cell=instrumentPanels[3+i].reduced(12);
+            auto heading=cell.removeFromTop(23);
+            lfoShapes[i].setBounds(heading.removeFromRight(std::min(96,heading.getWidth()/3)));
+            auto destination=cell.removeFromRight(cell.getWidth()*41/100).reduced(3,0);
+            lfoMenus[i].setBounds(destination.withSizeKeepingCentre(destination.getWidth(),25));
+            placeKnobs(cell,{SynthPatch::rateControls[i],SynthPatch::depthControls[i]});
+        }
+        for (auto& knob : knobs) knob.getProperties().set("synthBrass",true);
+    }
 
     void configureMenu(juce::ComboBox& menu, int index, const juce::String& name, const juce::StringArray& options) {
         menu.setName(name);

@@ -325,3 +325,9 @@ In the other rack-style tools, click Full Controls for the expanded editor and R
 PAD ACTIVITY
 Drum Machine and Sampler pads flash amber on playback. They also flash on
 a direct click or when triggered by MIDI input.
+
+SYNTHESIZER FRONT PANEL
+The orange Synthesizer puts the three oscillators, cutoff, amp envelope and
+all three LFOs on the Designer panel. Each LFO has an independent shape,
+rate, depth and destination. Enable the custom patch to hear these changes
+on new notes. Saved projects and presets with no LFO shape use Sine.

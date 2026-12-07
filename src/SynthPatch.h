@@ -6,20 +6,34 @@
 
 namespace bgp {
 struct SynthPatch {
-    enum Control { waveA, waveB, blend, detune, cutoff, attack, decay, sustain, release, lfoRate, lfoDepth, lfoTarget, waveC, levelC, detuneC, lfoRate2, lfoDepth2, lfoTarget2, lfoRate3, lfoDepth3, lfoTarget3, size };
+    enum Control { waveA, waveB, blend, detune, cutoff, attack, decay, sustain, release, lfoRate, lfoDepth, lfoTarget, waveC, levelC, detuneC, lfoRate2, lfoDepth2, lfoTarget2, lfoRate3, lfoDepth3, lfoTarget3, lfoShape1, lfoShape2, lfoShape3, size };
     enum Shape { sine, saw, triangle, square, supersaw, fm, wavetable, phaseDistortion, additive, shapeCount };
     inline static constexpr std::array<const char*,shapeCount> shapeNames{
         "Sine","Saw","Triangle","Square","Supersaw","FM","Morph Wavetable","Phase Distortion","Additive Organ"};
-    inline static constexpr std::array<int, size> defaults{1,2,35,7,65,10,150,75,180,20,25,0,0,0,-12,5,0,1,70,0,0};
-    inline static constexpr std::array<int, size> minimum{0,0,0,-50,0,1,1,0,5,1,0,0,0,0,-50,1,0,0,1,0,0};
-    inline static constexpr std::array<int, size> maximum{shapeCount-1,shapeCount-1,100,50,100,500,1000,100,1000,200,100,1,shapeCount-1,100,50,200,100,1,200,100,1};
+    inline static constexpr std::array<int, size> defaults{1,2,35,7,65,10,150,75,180,20,25,0,0,0,-12,5,0,1,70,0,0,0,0,0};
+    inline static constexpr std::array<int, size> minimum{0,0,0,-50,0,1,1,0,5,1,0,0,0,0,-50,1,0,0,1,0,0,0,0,0};
+    inline static constexpr std::array<int, size> maximum{shapeCount-1,shapeCount-1,100,50,100,500,1000,100,1000,200,100,1,shapeCount-1,100,50,200,100,1,200,100,1,3,3,3};
     std::array<int, size> values = defaults;
     bool enabled = false;
     inline static constexpr std::array<Control,3> waveControls{waveA,waveB,waveC};
     inline static constexpr std::array<Control,3> rateControls{lfoRate,lfoRate2,lfoRate3};
     inline static constexpr std::array<Control,3> depthControls{lfoDepth,lfoDepth2,lfoDepth3};
     inline static constexpr std::array<Control,3> targetControls{lfoTarget,lfoTarget2,lfoTarget3};
+    inline static constexpr std::array<Control,3> lfoShapeControls{lfoShape1,lfoShape2,lfoShape3};
+    inline static constexpr std::array<const char*,4> lfoShapeNames{"Sine","Triangle","Square","Saw"};
     static constexpr double tau = 6.283185307179586;
+
+    static double lfoWave(int shape,double phase) {
+        if (shape==0) return std::sin(phase);
+        const auto turns=phase/tau;
+        const auto cycle=turns-std::floor(turns);
+        switch (shape) {
+            case 1: return 1.0-4.0*std::abs(cycle-.5);
+            case 2: return cycle<.5 ? 1.0 : -1.0;
+            case 3: return 2.0*cycle-1.0;
+            default: return std::sin(phase);
+        }
+    }
 
     static double randomBipolar(uint32_t seed, uint32_t lane) {
         auto bits=seed+0x9e3779b9u*(lane+1);
@@ -54,6 +68,10 @@ struct SynthPatch {
             for (auto waveControl:waveControls) {
                 const int offset=1+int((randomBipolar(seed,uint32_t(waveControl))+1)*.5*(shapeCount-2));
                 result.values[waveControl]=(values[waveControl]+offset)%shapeCount;
+            }
+            for (auto shape:lfoShapeControls) {
+                const auto offset=1+int((randomBipolar(seed,uint32_t(shape))+1)*.99);
+                result.values[shape]=(values[shape]+offset)%int(lfoShapeNames.size());
             }
             for (auto target:targetControls)
                 if (randomBipolar(seed,uint32_t(target))>0) result.values[target]=1-values[target];
@@ -184,7 +202,7 @@ struct SynthPatch {
         for (size_t i=0;i<rateControls.size();++i) {
             const auto depth = values[depthControls[i]] * 0.01;
             if (depth == 0) continue;
-            const auto lfo = std::sin(tau * (values[rateControls[i]] * 0.1) * age);
+            const auto lfo = lfoWave(values[lfoShapeControls[i]],tau * (values[rateControls[i]] * 0.1) * age);
             if (values[targetControls[i]] == 1) sweep += depth * lfo * 30;
             else amp *= 1.0 - depth * (0.5 + 0.5*lfo);
         }

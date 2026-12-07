@@ -9,7 +9,7 @@ class PedalboardView final : public juce::Component, private juce::Timer, privat
 public:
     explicit PedalboardView(Pedalboard& board,bool studio) : board(board),inStudio(studio) {
         look.setAccent(juce::Colour(0xff434344));
-        look.setColour(juce::ScrollBar::thumbColourId,fxAccent());
+        look.setAccent(fxAccent());
         setLookAndFeel(&look);
         if (studio) addAndMakeVisible(back);
         addAndMakeVisible(previous);
@@ -109,7 +109,7 @@ public:
         roll.setCompactLabel(true);
     }
 
-    static juce::Colour fxAccent() { return juce::Colour(0xffb48c50); }
+    static juce::Colour fxAccent() { return juce::Colour(0xff536dcc); }
 
     void paint(juce::Graphics& g) override {
         using namespace juce;
@@ -126,6 +126,8 @@ public:
             drawPanel({5,5,getWidth()-10,130});
             drawRingsideMasthead(g,{0,0,float(getWidth()),140},"FX GENERATOR",fxAccent());
         } else drawPanel(getLocalBounds().reduced(5));
+        g.setColour(fxAccent().withAlpha(.85f));
+        g.fillRoundedRectangle(Rectangle<float>(float(getWidth()-13),18,5,float(getHeight()-36)),2.f);
         const auto left=bellPanel();
         drawPanel(left);
         drawRingsidePlate(g,left.reduced(8).toFloat());

@@ -37,3 +37,9 @@
 ## Check your setup
 
 If preset sources show **Synth** when you expected **Sampled**, verify that the shared library is connected and that its **Sounds/Recorded Instruments** folder exists. Reload the plugin after reconnecting the content location. If your DAW and standalone app have different tempos, check Host Sync and the standalone tempo separately.
+
+SYNTHESIZER FRONT PANEL
+The orange Synthesizer puts the three oscillators, cutoff, amp envelope and
+all three LFOs on the Designer panel. Each LFO has an independent shape,
+rate, depth and destination. Enable the custom patch to hear these changes
+on new notes. Saved projects and presets with no LFO shape use Sine.
