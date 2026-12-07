@@ -1,4 +1,5 @@
 #pragma once
+#include "HandheldFiles.h"
 #include "ContentLocation.h"
 #include "Granular.h"
 #include "Library.h"
@@ -24,7 +25,7 @@ public:
         browse.onClick = [this] {
             chooser = std::make_unique<FileChooser>("Load a granular source",bgp::installedInstrumentFolder(),"*.wav;*.aif;*.aiff");
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-                [this](const FileChooser& dialog) { if (dialog.getResult().existsAsFile()) load(dialog.getResult()); });
+                [this](const FileChooser& dialog) { const auto file=importedFile(dialog); if (file.existsAsFile()) load(file); });
         };
         addChildComponent(preset);
         preset.onClick=[this] { if (usePreset) usePreset(); };
@@ -315,7 +316,7 @@ private:
             status.setText("Load a sample before exporting.",dontSendNotification);
             return;
         }
-        chooser=std::make_unique<FileChooser>("Export granular texture",File{}.getChildFile("HITMAKER Texture.wav"),"*.wav");
+        chooser=std::make_unique<FileChooser>("Export granular texture",File{}.getChildFile("HITMAKER Texture.wav"),"*.wav",!JUCE_ANDROID);
         chooser->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
             [this,exportLayer](const FileChooser& dialog) {
                 if (dialog.getResult()==File{}) return;

@@ -1,4 +1,5 @@
 #pragma once
+#include "HandheldFiles.h"
 #include "ContentLocation.h"
 #include "Library.h"
 #include "DrumPad.h"
@@ -32,7 +33,7 @@ public:
         browse.onClick = [this] {
             chooser = std::make_unique<FileChooser>("Load a sample to chop", bgp::installedInstrumentFolder(), "*.wav;*.aif;*.aiff");
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-                [this](const FileChooser& browser) { if (browser.getResult().existsAsFile()) load(browser.getResult()); });
+                [this](const FileChooser& browser) { const auto file=importedFile(browser); if (file.existsAsFile()) load(file); });
         };
         chop.onClick = [this] { autoChop(); };
         reverse.onClick = [this] {

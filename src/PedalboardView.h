@@ -1,4 +1,5 @@
 #pragma once
+#include "HandheldFiles.h"
 #include "Pedalboard.h"
 #include "ContentLocation.h"
 #include "HitmakerBrand.h"
@@ -812,13 +813,13 @@ private:
         using namespace juce;
         presetChooser.reset();
         presetChooser=std::make_unique<FileChooser>(saving ? "Save FX preset" : "Load FX preset",
-            userContentFolder("Presets"), "*.hmfx",true);
+            userContentFolder("Presets"), "*.hmfx",!JUCE_ANDROID || !saving);
         const auto mode=saving ? FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting
                                : FileBrowserComponent::openMode;
         presetChooser->launchAsync(mode | FileBrowserComponent::canSelectFiles,
             [safe=Component::SafePointer<PedalboardView>(this),saving](const FileChooser& chooser) {
                 if (!safe) return;
-                const auto file=chooser.getResult();
+                const auto file=saving ? chooser.getResult() : importedFile(chooser);
                 if (file==File{}) return;
                 if (saving) {
                     auto target=file.withFileExtension("hmfx");

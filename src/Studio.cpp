@@ -1,3 +1,4 @@
+#include "HandheldFiles.h"
 #include <tuple>
 #include "SongStarterBank.h"
 #include "SynthChord.h"
@@ -2785,7 +2786,7 @@ public:
             const Component::SafePointer<Editor> editor(this);
             chooser->launchAsync(FileBrowserComponent::openMode|FileBrowserComponent::canSelectFiles,
                 [editor](const FileChooser& dialog) {
-                    if (editor && dialog.getResult()!=File{}) editor->importHatOneShot(dialog.getResult());
+                    if (editor && bgp::importedFile(dialog)!=File{}) editor->importHatOneShot(bgp::importedFile(dialog));
                 });
         };
         clearHatSound.onClick=[this] {
@@ -4412,7 +4413,7 @@ private:
         const Component::SafePointer<Editor> safe(this);
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
             [safe](const FileChooser& browser) {
-                if (safe && browser.getResult().existsAsFile()) safe->readFactoryBank(browser.getResult(),true);
+                if (safe && bgp::importedFile(browser).existsAsFile()) safe->readFactoryBank(bgp::importedFile(browser),true);
             });
     }
 
@@ -5282,7 +5283,7 @@ private:
         const auto library=root==File{} ? File{} : root.getChildFile("MIDIs");
         chooser=std::make_unique<FileChooser>("Choose an audio or MIDI reference",library,"*.wav;*.aif;*.aiff;*.mid;*.midi");
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-            [this](const FileChooser& fc) { if (fc.getResult().existsAsFile()) loadReference(fc.getResult()); });
+            [this](const FileChooser& fc) { const auto file=bgp::importedFile(fc); if (file.existsAsFile()) loadReference(file); });
     }
     void updatePhraseControls() {
         const bool starter=studio.synthRiffBank.load()==Studio::songStarterBank;
@@ -5387,7 +5388,7 @@ private:
         chooser=std::make_unique<FileChooser>("Import a MIDI riff",folder,"*.mid;*.midi");
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
             [safe=Component::SafePointer<Editor>(this)](const FileChooser& fc) {
-                if (safe && fc.getResult().existsAsFile()) safe->loadSynthRiff(fc.getResult());
+                const auto file=bgp::importedFile(fc); if (safe && file.existsAsFile()) safe->loadSynthRiff(file);
             });
     }
     void loadSynthRiff(const File& file) {
@@ -6113,7 +6114,7 @@ private:
             File::getSpecialLocation(File::userDocumentsDirectory),"*.zip");
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
             [self=Component::SafePointer<Editor>(this)](const FileChooser& fc) {
-                const auto archive=fc.getResult();
+                const auto archive=bgp::importedFile(fc);
                 if (archive.existsAsFile())
                     MessageManager::callAsync([self,archive] { if (self) self->chooseFactoryDestination(archive); });
             });
@@ -6236,6 +6237,17 @@ private:
             });
     }
     void chooseKitFolder() {
+       #if JUCE_ANDROID
+        chooser=std::make_unique<FileChooser>("Open one drum kit folder",File{});
+        chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
+            [safe=Component::SafePointer<Editor>(this)](const FileChooser& fc) {
+                if (!safe) return;
+                const auto kit=bgp::importedKit(fc);
+                if (kit.isDirectory()) safe->openDrumSounds(kit);
+                else if (!fc.getURLResult().isEmpty())
+                    safe->status.setText("No readable WAV or AIFF files in that kit.",dontSendNotification);
+            });
+       #else
         chooser=std::make_unique<FileChooser>("Open a drum kit folder or a single sound",
             studio.kitFolder.isDirectory() ? studio.kitFolder : studio.libraryRoot,"*.wav;*.aif;*.aiff",false);
         const Component::SafePointer<Editor> safe(this);
@@ -6244,6 +6256,7 @@ private:
             [safe](const FileChooser& fc) {
                 if (safe && fc.getResult().exists()) safe->openDrumSounds(fc.getResult());
             });
+       #endif
     }
 
     void openDrumSounds(const File& input) {
@@ -6291,7 +6304,7 @@ private:
         chooser = std::make_unique<FileChooser>("Import drum sample",bgp::installedInstrumentFolder(),"*.wav;*.aif;*.aiff");
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
             [this,pad](const FileChooser& fc) {
-                auto file = fc.getResult();
+                auto file=bgp::importedFile(fc);
                 if (!file.existsAsFile()) return;
                 importPad(file,pad);
             });
@@ -6571,12 +6584,12 @@ private:
         const String extension=".hitmakersynth";
         chooser=std::make_unique<FileChooser>(reading ? "Load Synth Preset" : saveSynthPreset.getButtonText(),
             reading ? bgp::userContentFolder("Presets") : bgp::userContentFolder("Presets").getNonexistentChildFile("HITMAKER Preset",extension),
-            "*"+extension);
+            "*"+extension,!JUCE_ANDROID || reading);
         const Component::SafePointer<Editor> safe(this);
         chooser->launchAsync(FileBrowserComponent::canSelectFiles | (reading ? FileBrowserComponent::openMode
             : FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting),
             [safe,reading,extension](const FileChooser& browser) {
-                auto file=browser.getResult();
+                auto file=bgp::importedFile(browser);
                 if (!safe || file==File{}) return;
                 MemoryBlock data;
                 safe->studio.getStateInformation(data);
@@ -6619,11 +6632,21 @@ private:
         }
         const bool reading = button == &load;
         const String suffix = button == &midi ? ".mid" : button == &wave ? ".wav" : ".bgp";
-        chooser = std::make_unique<FileChooser>(button->getButtonText(), button==&midi ? bgp::userContentFolder("MIDIs") : File{}, "*" + suffix);
+        chooser = std::make_unique<FileChooser>(button->getButtonText(), button==&midi ? bgp::userContentFolder("MIDIs") : File{}, "*" + suffix,!JUCE_ANDROID || reading || button==&midi || button==&wave);
         chooser->launchAsync((reading ? FileBrowserComponent::openMode :
             FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting)
             | FileBrowserComponent::canSelectFiles, [this,button,suffix,reading](const FileChooser& selected) {
-                auto file = selected.getResult();
+                auto file=reading ? bgp::importedFile(selected) : selected.getResult();
+               #if JUCE_ANDROID
+                if (!reading && selected.getURLResult().getScheme()=="content") {
+                    const auto temporary=File::createTempFile(suffix);
+                    const bool success=writeExport(temporary,button==&wave)
+                        && bgp::deliverHandheldFile(selected,temporary);
+                    temporary.deleteFile();
+                    status.setText(success ? "Export saved" : "Export failed",dontSendNotification);
+                    return;
+                }
+               #endif
                 if (file == File{}) return;
                 if (!reading && !file.hasFileExtension(suffix)) file = file.withFileExtension(suffix);
                 bool success = false;

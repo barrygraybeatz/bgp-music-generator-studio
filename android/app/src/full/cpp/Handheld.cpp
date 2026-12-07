@@ -181,11 +181,13 @@ private:
                 break;
             }
         } else if (file==juce::File{}) {
-            auto stream=source.createInputStream(juce::URL::InputStreamOptions(juce::URL::ParameterHandling::inAddress));
+            auto stream=juce::AndroidDocument::fromDocument(source).createInputStream();
             file=dataFiles().getChildFile("pedal-preview.wav");
-            if (!stream || !file.replaceWithData(nullptr,0)) return;
+            playHitmakerPedalFile(*processors[size_t(pedalboard)],{});
+            if (!stream || (file.exists() && !file.deleteFile())) return;
             juce::FileOutputStream output(file);
-            if (!output.openedOk() || output.writeFromInputStream(*stream,-1)<=0) return;
+            if (!output.openedOk() || output.writeFromInputStream(*stream,256*1024*1024+1)>256*1024*1024
+                || !stream->isExhausted()) return;
             output.flush();
         }
         if (file.existsAsFile()) playHitmakerPedalFile(*processors[size_t(pedalboard)],file);
