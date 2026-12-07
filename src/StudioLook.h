@@ -51,39 +51,102 @@ public:
     }
     juce::Colour accent{0xfff0321c};
     const juce::Colour ink{0xfff1eee9}, edge{0xff9b732c};
-    void drawButtonBackground(juce::Graphics& g, juce::Button& button, const juce::Colour& colour,
-                              bool highlighted, bool down) override {
+    static juce::Path bevel(juce::Rectangle<float> face,float cut) {
+        juce::Path path;
+        path.startNewSubPath(face.getX()+cut,face.getY());
+        path.lineTo(face.getRight()-cut,face.getY());
+        path.lineTo(face.getRight(),face.getY()+cut);
+        path.lineTo(face.getRight(),face.getBottom()-cut);
+        path.lineTo(face.getRight()-cut,face.getBottom());
+        path.lineTo(face.getX()+cut,face.getBottom());
+        path.lineTo(face.getX(),face.getBottom()-cut);
+        path.lineTo(face.getX(),face.getY()+cut);
+        path.closeSubPath();
+        return path;
+    }
+
+    void drawButtonBackground(juce::Graphics& g,juce::Button& button,const juce::Colour& colour,
+                              bool hover,bool down) override {
         using namespace juce;
-        const bool main = button.getButtonText() == "GENERATE MIDI";
-        const bool active = main || colour == Colour(0xff790c09) || button.getToggleState();
-        const auto box = button.getLocalBounds().toFloat().reduced(main ? 4.0f : 1.3f);
-        const auto radius = main ? box.getHeight()*0.5f : 5.0f;
-        const float opacity = button.isEnabled() ? 1.0f : 0.40f;
+        const auto face=button.getLocalBounds().toFloat().reduced(1.6f);
+        if (face.getWidth()<6 || face.getHeight()<6) return;
+        const auto cut=std::min(5.f,face.getHeight()*.16f);
+        const bool active=colour==Colour(0xff790c09) || button.getToggleState();
+        const bool save=button.getButtonText().startsWithIgnoreCase("Save");
+        const auto path=bevel(face,cut);
         Graphics::ScopedSaveState state(g);
-        g.setOpacity(opacity);
+        g.setOpacity(button.isEnabled() ? 1.f : .44f);
+        g.setColour(Colour(0xd8060504));
+        g.fillPath(path,AffineTransform::translation(0,1.5f));
+        const auto high=Colour(active ? 0xff473022 : save ? 0xff4a3726 : hover ? 0xff33302a : 0xff25231f);
+        const auto low=Colour(down ? 0xff1d130e : 0xff0a0908);
+        ColourGradient skin(down ? high.darker(.45f) : high,face.getCentreX(),face.getY(),
+                            low,face.getCentreX(),face.getBottom(),false);
+        skin.addColour(.38,high.darker(.50f));
+        g.setGradientFill(skin);
+        g.fillPath(path);
+        ColourGradient edgeLight(Colour(0xffcfac76),face.getTopLeft(),Colour(0xff3a2517),face.getBottomRight(),false);
+        edgeLight.addColour(.52,Colour(0xff87603a));
+        edgeLight.addColour(.84,Colour(0xff4f3924));
+        g.setGradientFill(edgeLight);
+        g.strokePath(path,PathStrokeType(button.hasKeyboardFocus(false) ? 1.8f : 1.f));
+        g.setColour(Colour(0x8fd9b98d));
+        g.drawHorizontalLine(roundToInt(face.getY()+2.f),face.getX()+cut+1.f,face.getRight()-cut-1.f);
         if (active) {
-            g.setColour(accent.withAlpha(0.58f));
-            g.drawRoundedRectangle(box.expanded(0.7f),radius,main ? 7.0f : 2.5f);
-        }
-        const auto top=Colour(highlighted ? 0xff36373d : 0xff27282d);
-        ColourGradient face(active ? top.interpolatedWith(accent,.13f) : top,
-                            0,box.getY(),Colour(0xff070708),0,box.getBottom(),false);
-        face.addColour(.44,active ? Colour(0xff202126).interpolatedWith(accent,.08f) : Colour(0xff18191c));
-        face.addColour(.57,Colour(0xff0b0b0c));
-        if (down) g.setColour(Colour(0xff16171a).interpolatedWith(accent,active ? .18f : .04f));
-        else g.setGradientFill(face);
-        g.fillRoundedRectangle(box,radius);
-        strokeGold(g,box,radius,main ? 3.8f : 1.15f);
-        if (main) {
-            g.setColour(Colour(0xffffca67));
-            g.drawRoundedRectangle(box.reduced(4),radius-4,1.3f);
-            g.setColour(accent);
-            g.drawRoundedRectangle(box.reduced(7),radius-7,1);
-        } else if (active) {
-            g.setColour(accent.brighter(0.15f));
-            g.drawRoundedRectangle(box.reduced(2),radius-1,0.85f);
+            const auto insert=face.reduced(cut+3.f,2.f).withHeight(1.6f).withY(face.getBottom()-3.8f);
+            g.setColour(accent.brighter(.45f));
+            g.fillRect(insert);
         }
     }
+
+    static int selectorWidth(int width,int height) {
+        return juce::jlimit(9,27,std::min(width/4,height-6));
+    }
+
+    void drawComboBox(juce::Graphics& g,int width,int height,bool down,
+                      int,int,int,int,juce::ComboBox& box) override {
+        using namespace juce;
+        if (width<12 || height<10) return;
+        Graphics::ScopedSaveState opacity(g);
+        g.setOpacity(box.isEnabled() ? 1.f : .50f);
+        const auto frame=Rectangle<float>(float(width),float(height)).reduced(1.2f);
+        const auto outline=bevel(frame,3.2f);
+        g.setGradientFill(ColourGradient(Colour(0xff211b16),frame.getTopLeft(),
+                                         Colour(0xff0b0908),frame.getBottomLeft(),false));
+        g.fillPath(outline);
+        g.setColour(Colour(box.hasKeyboardFocus(false) ? 0xffefc995 : 0xff695138));
+        g.strokePath(outline,PathStrokeType(1.f));
+        const auto bay=frame.withTrimmedLeft(frame.getWidth()-selectorWidth(width,height)).reduced(2.f);
+        const auto inlay=bevel(bay,2.0f);
+        ColourGradient metal(Colour(down ? 0xffab8054 : 0xffe9c69b),bay.getTopLeft(),
+                             Colour(0xff513521),bay.getBottomRight(),false);
+        metal.addColour(.46,Colour(0xff9f7855));
+        metal.addColour(.63,Colour(0xffb89164));
+        g.setGradientFill(metal);
+        g.fillPath(inlay);
+        g.setColour(Colour(0xff4d3523));
+        g.strokePath(inlay,PathStrokeType(.8f));
+        const auto c=bay.getCentre();
+        const auto r=std::min(4.1f,bay.getWidth()*.29f);
+        Path arrow;
+        arrow.startNewSubPath(c.x-r,c.y-r*.38f);
+        arrow.lineTo(c.x,c.y+r*.56f);
+        arrow.lineTo(c.x+r,c.y-r*.38f);
+        g.setColour(Colour(0xff261609));
+        g.strokePath(arrow,PathStrokeType(1.45f));
+    }
+
+    juce::Font getComboBoxFont(juce::ComboBox& box) override {
+        return juce::Font(juce::FontOptions(juce::jlimit(9.f,17.f,box.getHeight()*.55f))
+            .withStyle("Bold").withHorizontalScale(.89f));
+    }
+
+    void positionComboBoxText(juce::ComboBox& box,juce::Label& label) override {
+        const auto width=box.getWidth();
+        label.setBounds(7,0,std::max(0,width-selectorWidth(width,box.getHeight())-9),box.getHeight());
+        label.setFont(getComboBoxFont(box));
+    }
+
     static void strokeGold(juce::Graphics& g,juce::Rectangle<float> box,float radius,float width) {
         using namespace juce;
         ColourGradient metal(Colour(0xfffff7d2),0,box.getY(),Colour(0xffffba32),0,box.getBottom(),false);
@@ -102,21 +165,16 @@ public:
             drawTransportSymbol(g,button,transport);
             return;
         }
-        if (button.getButtonText()=="GEN") {
-            g.setColour(juce::Colour(0xffffedcc));
-            g.setFont(juce::FontOptions(juce::jlimit(8.f,13.f,button.getHeight()*0.36f)).withStyle("Bold"));
-            g.drawFittedText("GEN",button.getLocalBounds().reduced(3),juce::Justification::centred,1);
-            return;
-        }
-        if (button.getButtonText() != "GENERATE MIDI") {
-            LookAndFeel_V4::drawButtonText(g,button,highlighted,down);
-            return;
-        }
-        g.setColour(juce::Colour(0xfffff1e7));
+        juce::ignoreUnused(highlighted);
+        const auto box=button.getLocalBounds().reduced(5,1).translated(0,down ? 1 : 0);
+        const auto legend=button.getButtonText().toUpperCase();
         g.setFont(getTextButtonFont(button,button.getHeight()));
-        g.drawFittedText(button.getButtonText(),button.getLocalBounds().reduced(6),
-                         juce::Justification::centred,1);
+        g.setColour(juce::Colour(0xa5080503));
+        g.drawFittedText(legend,box.translated(0,1),juce::Justification::centred,1,.69f);
+        g.setColour(juce::Colour(button.isEnabled() ? 0xffead6af : 0xffa18e76));
+        g.drawFittedText(legend,box,juce::Justification::centred,1,.69f);
     }
+
     void drawToggleButton(juce::Graphics& g,juce::ToggleButton& button,bool hover,bool down) override {
         if (int(button.getProperties()["rackTransport"])!=3) {
             LookAndFeel_V4::drawToggleButton(g,button,hover,down);
@@ -157,8 +215,8 @@ public:
     }
 
     juce::Font getTextButtonFont(juce::TextButton& button,int height) override {
-        return juce::Font(juce::FontOptions(juce::jlimit(9.0f,38.0f,height *
-            (button.getButtonText() == "GENERATE MIDI" ? 0.47f : 0.43f))).withStyle("Bold"));
+        const auto size=juce::jlimit(8.f,23.f,height*(button.getButtonText().length()>17 ? .41f : .47f));
+        return juce::Font(juce::FontOptions(size).withStyle("Bold").withHorizontalScale(.84f));
     }
     void drawRotarySlider(juce::Graphics& g,int x,int y,int width,int height,float position,
                           float start,float end,juce::Slider&) override {
