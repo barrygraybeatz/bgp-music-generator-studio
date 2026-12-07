@@ -301,7 +301,7 @@ private:
     static constexpr int header=185;
     juce::Rectangle<int> bellPanel() const {
         const int top=compact ? 12 : 140;
-        const int width=compact ? std::clamp(getWidth()*15/100,126,241) : std::clamp(getWidth()/9,108,170);
+        const int width=compact ? std::clamp(getWidth()*15/100,126,241) : std::clamp(getWidth()/8,118,194);
         return {12,top,width,getHeight()-top-12};
     }
     juce::Rectangle<int> presetPanel() const {
