@@ -1510,14 +1510,23 @@ int main() {
         synth->getStateInformation(firstPatch);
         const auto first=juce::AudioProcessor::getXmlFromBinary(firstPatch.getData(),int(firstPatch.getSize()));
         if (!first || !first->getBoolAttribute("customSynthEnabled") ||
-            first->getIntAttribute("customSynth0")!=bgp::SynthPatch::triangle) return 193;
+            first->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::attack))>15) return 193;
         soundType->setSelectedId(bgp::SynthPatch::padSound+1,juce::dontSendNotification);
         generateSound->onClick();
         juce::MemoryBlock secondPatch;
         synth->getStateInformation(secondPatch);
         const auto second=juce::AudioProcessor::getXmlFromBinary(secondPatch.getData(),int(secondPatch.getSize()));
-        if (!second || second->getIntAttribute("customSynth0")!=bgp::SynthPatch::wavetable ||
+        if (!second || second->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::attack))<200 ||
             first->getNumChildElements()!=second->getNumChildElements()) return 194;
+        generateSound->onClick();
+        juce::MemoryBlock nextPatch;
+        synth->getStateInformation(nextPatch);
+        const auto next=juce::AudioProcessor::getXmlFromBinary(nextPatch.getData(),int(nextPatch.getSize()));
+        if (!next) return 194;
+        for (int i=0;i<bgp::SynthPatch::size;++i) {
+            const auto key="customSynth"+juce::String(i);
+            if (next->getIntAttribute(key)==second->getIntAttribute(key)) return 194;
+        }
         synth->prepareToPlay(48000,256);
         juce::AudioBuffer<float> preview(2,256);
         juce::MidiBuffer events;

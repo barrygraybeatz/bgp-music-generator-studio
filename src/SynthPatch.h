@@ -83,7 +83,7 @@ struct SynthPatch {
     inline static constexpr std::array<const char*,soundTypeCount> soundTypeNames{
         "Bass","Lead","Pad","Pluck","Keys"};
 
-    static SynthPatch generateSound(int genre,SoundType type,uint32_t seed) {
+    static SynthPatch generateSound(int genre,SoundType type,uint32_t seed,const SynthPatch& previous) {
         struct Recipe {
             int first,second,third,cutoff,attack,decay,sustain,release,motion;
         };
@@ -128,7 +128,35 @@ struct SynthPatch {
         v[lfoDepth]=recipe.motion;
         v[lfoDepth2]=type==padSound ? 12 : 4;
         v[lfoDepth3]=type==leadSound ? 8 : 0;
-        return patch.randomized(seed,42);
+        patch=patch.randomized(seed,42);
+
+        // Vary oscillator character within the chosen sound family.
+        constexpr std::array<std::array<Shape,4>,soundTypeCount> alternatives{{
+            {{sine,triangle,saw,square}},
+            {{saw,square,phaseDistortion,supersaw}},
+            {{triangle,supersaw,wavetable,additive}},
+            {{triangle,square,fm,phaseDistortion}},
+            {{sine,triangle,fm,additive}}
+        }};
+        const auto unit=[seed](Control c) { return (randomBipolar(seed ^ 0xa511e9b3u,uint32_t(c))+1.0)*.5; };
+        for (const auto oscillator:waveControls) {
+            const auto& options=alternatives[size_t(type)];
+            const auto choice=int(unit(oscillator)*5.0);
+            if (choice<4) patch.values[oscillator]=options[size_t(choice)];
+            if (patch.values[oscillator]==previous.values[oscillator])
+                patch.values[oscillator]=*std::find_if(options.begin(),options.end(),
+                    [&](int shape) { return shape!=previous.values[oscillator]; });
+        }
+        for (size_t i=0;i<lfoShapeControls.size();++i) {
+            const auto shape=lfoShapeControls[i], target=targetControls[i];
+            patch.values[shape]=(previous.values[shape]+1+std::min(2,int(unit(shape)*3.0)))%int(lfoShapeNames.size());
+            patch.values[target]=1-previous.values[target];
+        }
+        // Integer rounding or a clamped range can otherwise leave a knob unchanged.
+        for (size_t i=0;i<patch.values.size();++i)
+            if (patch.values[i]==previous.values[i])
+                patch.values[i]+=patch.values[i]<maximum[i] ? 1 : -1;
+        return patch;
     }
 
     static double wave(int shape, double phase, int harmonics, double rolloff = 1e9,

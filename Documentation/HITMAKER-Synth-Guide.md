@@ -43,3 +43,10 @@ The orange Synthesizer puts the three oscillators, cutoff, amp envelope and
 all three LFOs on the Designer panel. Each LFO has an independent shape,
 rate, depth and destination. Enable the custom patch to hear these changes
 on new notes. Saved projects and presets with no LFO shape use Sine.
+
+GENERATE A NEW PATCH
+In Designer, click Generate to change all 24 synthesis values from the
+previous patch. The new values still use the chosen genre and sound type.
+This includes oscillator shapes, blend, detune, cutoff, ADSR, and the shape,
+rate, depth and destination of each LFO. Save the result with Save New
+Unique Preset. Chord, riff, and performance settings keep their values.
