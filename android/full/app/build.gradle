@@ -8,14 +8,14 @@ android {
     ndkVersion '27.2.12479018'
     defaultConfig {
         applicationId 'com.bgp.hitmaker.gcloud.full'
-        minSdk 26
+        minSdk 30
         targetSdk 34
         versionCode 1
         versionName '1.0-desktop-editors-qa'
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
         externalNativeBuild {
             cmake {
-                arguments "-DJUCE_DIR=${juce.absolutePath}", '-DANDROID_STL=c++_static'
+                arguments "-DJUCE_DIR=${juce.absolutePath}", '-DANDROID_STL=c++_static', '-DANDROID_WEAK_API_DEFS=ON'
                 targets 'juce_jni'
             }
         }
