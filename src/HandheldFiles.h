@@ -3,6 +3,12 @@
 
 namespace bgp {
 #if JUCE_ANDROID
+inline constexpr bool isAndroidStandalone=true;
+#else
+inline constexpr bool isAndroidStandalone=false;
+#endif
+
+#if JUCE_ANDROID
 inline bool copyHandheldDocument(const juce::AndroidDocument& document, const juce::File& destination) {
     constexpr juce::int64 maxBytes=256*1024*1024;
     const auto input=document.createInputStream();
