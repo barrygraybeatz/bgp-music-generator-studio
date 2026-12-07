@@ -3487,7 +3487,7 @@ public:
             layoutRhythmRack();
             return;
         }
-        put(generate,{39,129,192,195});
+        put(generate,{31,119,208,211});
         put(play,{30,333,64,40}); put(stop,{100,333,64,40}); put(loop,{170,333,76,40});
         put(rackView,{44,391,181,36});
         rackView.toFront(false);
@@ -3538,7 +3538,7 @@ public:
         put(search,29,138,249,27); put(synthCategory,29,171,249,28);
         put(genreBrowser,29,205,248,225); put(auditionPreset,29,440,119,29);
         put(installSynthBank,155,440,122,29);
-        put(generate,50,503,206,195);
+        put(generate,48,490,210,211);
         put(play,47,707,62,32); put(stop,121,707,62,32); put(loop,195,707,62,32);
         put(saveSynthPreset,30,751,245,41);
         put(synthDesignPage,30,806,118,33); put(synthPromptPage,155,806,120,33);
@@ -3587,7 +3587,7 @@ public:
 
     void layoutMidiRack() {
         auto put=[this](Component& control,Rectangle<int> box) { control.setBounds(rackBounds(box)); };
-        put(generate,{67,141,198,198});
+        put(generate,{58,127,216,212});
         put(play,{37,341,71,42}); put(stop,{115,341,71,42}); put(loop,{193,341,86,42});
         put(rackView,{53,391,204,38});
         rackView.toFront(false);
@@ -3606,7 +3606,7 @@ public:
 
     void layoutRhythmRack() {
         auto put=[this](Component& control,Rectangle<int> box) { control.setBounds(rackBounds(box)); };
-        put(generate,{197,47,191,254});
+        put(generate,{189,47,207,254});
         put(play,{26,314,61,53});
         put(stop,{94,314,61,53});
         put(loop,{162,314,67,53});
@@ -3992,10 +3992,10 @@ public:
             put(parameters[2],320,347,102,64);
             put(parameters[5],440,347,102,64);
         }
-        if (isHiHatMaker()) put(generate,76,307,145,147);
-        else if (studio.workspace==2 || showsStudioArrangement() || studio.workspace==17) put(generate,30,237,173,188);
-        else if (usesRingsideControls()) put(generate,283,307,145,147);
-        else put(generate,595,307,410,147);
+        if (isHiHatMaker()) put(generate,67,298,163,165);
+        else if (studio.workspace==2 || showsStudioArrangement() || studio.workspace==17) put(generate,22,225,189,197);
+        else if (usesRingsideControls()) put(generate,274,298,163,165);
+        else put(generate,595,298,410,165);
         if (studio.workspace==17) {
             put(undo,1426,218,64,27); put(redo,1499,218,64,27);
         } else {

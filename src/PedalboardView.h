@@ -251,10 +251,10 @@ public:
         const int buttonWidth=std::min(102,footer.getWidth()/6);
         previous.setBounds(footer.removeFromLeft(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
         next.setBounds(footer.removeFromRight(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
-        auto bell=bellPanel().reduced(12).withTrimmedTop(62);
+        auto bell=bellPanel().reduced(5,12).withTrimmedTop(58);
         const int diameter=bell.getWidth();
         roll.setBounds(bell.removeFromTop(diameter+8));
-        compare.setBounds(bell.removeFromTop(36).reduced(0,3));
+        compare.setBounds(bell.removeFromTop(36).reduced(7,3));
         const auto order=board.order();
         displayedOrder=order;
         for (auto& card:cards) {
