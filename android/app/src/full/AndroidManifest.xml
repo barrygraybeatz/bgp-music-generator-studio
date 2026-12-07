@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:name="com.bgp.hitmaker.gcloud.HandheldApplication"
+        android:label="HITMAKER G Cloud" android:icon="@drawable/hitmaker_icon"
+        android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <receiver android:name="com.rmsl.juce.Receiver" android:exported="false"/>
+        <activity android:name="com.rmsl.juce.JuceActivity" android:screenOrientation="landscape"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|navigation|smallestScreenSize|screenLayout"
+            android:launchMode="singleTask" android:hardwareAccelerated="true" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <provider android:name="com.rmsl.juce.JuceSharingContentProvider"
+            android:authorities="com.bgp.hitmaker.gcloud.full.sharingcontentprovider"
+            android:grantUriPermissions="true" android:exported="false"/>
+    </application>
+</manifest>

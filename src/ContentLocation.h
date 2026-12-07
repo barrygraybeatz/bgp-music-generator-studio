@@ -18,6 +18,12 @@ inline juce::File contentRoot() {
     const auto path=contentLocationFile().loadFileAsString().trim();
     if (juce::File::isAbsolutePath(path) && juce::File(path).getChildFile("Sounds").isDirectory())
         return juce::File(path);
+   #if JUCE_ANDROID
+    const auto bundled=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("files/Factory Content");
+    if (bundled.getChildFile(".complete").existsAsFile() && bundled.getChildFile("Sounds").isDirectory())
+        return bundled;
+   #endif
     const auto shared=sharedContentFolder();
     const auto registered=shared.getChildFile("factory-location.txt").loadFileAsString().trim();
     if (juce::File::isAbsolutePath(registered) && juce::File(registered).getChildFile("Sounds").isDirectory())

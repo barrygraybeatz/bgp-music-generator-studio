@@ -2276,6 +2276,9 @@ private:
 
 class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, public DragAndDropContainer, private ListBoxModel, private MidiKeyboardStateListener, private Timer {
 public:
+   #if JUCE_ANDROID
+    void openHandheldHiHats() { changeDrumLaneBank(3); }
+   #endif
     explicit Editor(Studio& p) : AudioProcessorEditor(p), studio(p), roll(p), drumGrid(p), chops(p.library) {
         switch (studio.workspace) {
             case -1: look.setAccent(Colour(0xffce262e)); break;
@@ -6841,3 +6844,9 @@ private:
 AudioProcessorEditor* Studio::createEditor() { return new Editor(*this); }
 }
 juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name) { return new Studio(workspace,name); }
+
+#if JUCE_ANDROID
+void openHitmakerHiHats(juce::AudioProcessorEditor& editor) {
+    if (auto* workspaceEditor=dynamic_cast<Editor*>(&editor)) workspaceEditor->openHandheldHiHats();
+}
+#endif

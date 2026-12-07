@@ -1,3 +1,4 @@
+#include <juce_audio_utils/juce_audio_utils.h>
 #include "PedalboardView.h"
 
 namespace {
@@ -21,9 +22,38 @@ public:
         const auto input=layout.getMainInputChannelSet(), output=layout.getMainOutputChannelSet();
         return input==output && (input==AudioChannelSet::mono() || input==AudioChannelSet::stereo());
     }
-    void prepareToPlay(double rate,int) override { board.prepare(rate); }
-    void releaseResources() override {}
+    void prepareToPlay(double rate,int blockSize) override {
+        board.prepare(rate);
+       #if JUCE_ANDROID
+        preview.prepareToPlay(blockSize,rate);
+       #else
+        ignoreUnused(blockSize);
+       #endif
+    }
+    void releaseResources() override {
+       #if JUCE_ANDROID
+        preview.releaseResources();
+       #endif
+    }
+   #if JUCE_ANDROID
+    void playFile(const File& file) {
+        preview.setSource(nullptr);
+        previewReader.reset();
+        if (!file.existsAsFile()) return;
+        AudioFormatManager formats;
+        formats.registerBasicFormats();
+        if (auto* reader=formats.createReaderFor(file)) {
+            const auto rate=reader->sampleRate;
+            previewReader=std::make_unique<AudioFormatReaderSource>(reader,true);
+            preview.setSource(previewReader.get(),0,nullptr,rate);
+            preview.start();
+        }
+    }
+   #endif
     void processBlock(AudioBuffer<float>& audio,MidiBuffer&) override {
+       #if JUCE_ANDROID
+        preview.getNextAudioBlock(AudioSourceChannelInfo(audio));
+       #endif
         ScopedNoDenormals noDenormals;
         if (audio.getNumChannels()==0) return;
         auto* head=getPlayHead();
@@ -67,7 +97,18 @@ public:
     }
 private:
     bgp::Pedalboard board{*this};
+   #if JUCE_ANDROID
+    std::unique_ptr<AudioFormatReaderSource> previewReader;
+    AudioTransportSource preview;
+   #endif
 };
 }
 
+#if JUCE_ANDROID
+juce::AudioProcessor* createHitmakerPedalboard() { return new PedalProcessor(); }
+void playHitmakerPedalFile(juce::AudioProcessor& processor,const juce::File& file) {
+    static_cast<PedalProcessor&>(processor).playFile(file);
+}
+#else
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new PedalProcessor(); }
+#endif
