@@ -2,9 +2,9 @@ package com.bgp.hitmaker.gcloud;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.media.AudioAttributes;
 import android.content.Intent;
 import android.content.res.ColorStateList;
-import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -16,10 +16,11 @@ import android.os.Bundle;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
+import android.text.TextUtils;
 import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.Spinner;
@@ -36,17 +37,19 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final int BG = 0xff151211, PANEL = 0xff211c19, GOLD = 0xffffd6a1, INK = 0xfff8ead8;
+    private static final String INSTALLING = "Installing sounds in the background. Built-in sounds are ready.";
+    private static final int BG = 0xff101214, PANEL = 0xff23272c, GOLD = 0xffffbd70, INK = 0xfffafafa;
     private static final int DRUMS=0, HATS=1, SYNTH=7, STARTERS=8, SAMPLER=9, FX=10;
     private static final int OPEN=100, SAVE_MIDI=101, SAVE_WAV=102, PADS=8;
     private static final String[] MODES={"Drum Machine","Hi Hat Maker","MIDI Generator","Melody Generator",
         "Chords","Arp","Bassline 808","Synthesizer","Song Starters","Sampler","FX Generator"};
     private static final String[] KEYS={"C","C♯","D","E♭","E","F","F♯","G","A♭","A","B♭","B"};
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
+    private final ExecutorService installer=Executors.newSingleThreadExecutor();
     private final Button[] slicePads=new Button[PADS];
     private final int[] edges=new int[PADS+1];
     private Spinner mode, genre, key, preset, kitMenu;
-    private TextView status, bpmLabel, heading;
+    private TextView status, bpmLabel;
     private SeekBar drive, echo, room;
     private LinearLayout musical, sampleControls, fxControls, pads;
     private Timeline timeline;
@@ -80,9 +83,9 @@ public final class MainActivity extends Activity {
             | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         buildLayout();
-        generate();
-        status.setText("Installing factory sounds and MIDI…");
-        worker.execute(() -> {
+        generate(false);
+        status.setText(INSTALLING);
+        installer.execute(() -> {
             try {
                 final File installed=FactoryContent.install(this);
                 final List<File> library=FactoryContent.kits(installed);
@@ -94,8 +97,7 @@ public final class MainActivity extends Activity {
                     for (File dir:kits) names.add(dir.getName());
                     names.add(0,"Auto · genre kit");
                     attach(kitMenu,names.toArray(new String[0]));
-                    status.setText("Factory content ready · "+kits.size()+" drum kits");
-                    if (take!=null && (take.mode==DRUMS || take.mode==HATS)) generate();
+                    if (INSTALLING.contentEquals(status.getText())) status.setText("Factory sounds ready · "+kits.size()+" drum kits");
                 });
             } catch (IOException error) {
                 runOnUiThread(() -> status.setText(error.getMessage()));
@@ -133,20 +135,33 @@ public final class MainActivity extends Activity {
         b.setText(title);
         b.setAllCaps(false);
         b.setTextColor(INK);
+        b.setTextSize(16);
+        b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        b.setPadding(dp(6),0,dp(6),0);
         b.setBackgroundTintList(new ColorStateList(new int[][]{{android.R.attr.state_focused},{}},
-            new int[]{0xff8b4c28,0xff453024}));
+            new int[]{0xff8e4b22,0xff353b42}));
         b.setOnClickListener(v -> action.run());
         return b;
     }
 
     private void weighted(LinearLayout parent,View view) {
-        final LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,dp(48),1);
+        final LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,dp(52),1);
         size.setMargins(dp(3),0,dp(3),0);
         parent.addView(view,size);
     }
 
     private void attach(Spinner view,String[] values) {
-        final ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,values);
+        final ArrayAdapter<String> adapter=new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,values) {
+            @Override public View getView(int position,View reusable,ViewGroup parent) {
+                final TextView item=(TextView)super.getView(position,reusable,parent);
+                item.setTextColor(INK);
+                item.setTextSize(17);
+                item.setSingleLine(true);
+                item.setEllipsize(TextUtils.TruncateAt.END);
+                item.setPadding(dp(8),0,0,0);
+                return item;
+            }
+        };
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         view.setAdapter(adapter);
     }
@@ -154,6 +169,7 @@ public final class MainActivity extends Activity {
     private Spinner spinner(String caption,String[] choices) {
         final Spinner view=new Spinner(this);
         view.setContentDescription(caption);
+        view.setBackgroundTintList(ColorStateList.valueOf(GOLD));
         attach(view,choices);
         return view;
     }
@@ -179,23 +195,18 @@ public final class MainActivity extends Activity {
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setPadding(dp(16),dp(8),dp(16),dp(6));
         shell.setBackgroundColor(BG);
-        final LinearLayout masthead=row();
-        final TextView brand=label("HITMAKER",24);
+        final LinearLayout top=row();
+        final TextView brand=label("HITMAKER",19);
         brand.setTextColor(GOLD);
         brand.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
-        brand.setLetterSpacing(.12f);
-        masthead.addView(brand,new LinearLayout.LayoutParams(0,dp(38),1));
-        masthead.addView(label("HANDHELD",13));
-        shell.addView(masthead);
-
-        final LinearLayout top=row();
+        top.addView(brand);
         mode=spinner("Tool",MODES);
-        weighted(top,mode);
+        top.addView(mode,new LinearLayout.LayoutParams(0,dp(52),3));
         bpmLabel=label("94 BPM",16);
         bpmLabel.setGravity(Gravity.CENTER);
-        weighted(top,button("−",() -> changeTempo(-1)));
-        weighted(top,bpmLabel);
-        weighted(top,button("+",() -> changeTempo(1)));
+        top.addView(button("−",() -> changeTempo(-1)),new LinearLayout.LayoutParams(dp(48),dp(52)));
+        top.addView(bpmLabel,new LinearLayout.LayoutParams(dp(77),dp(52)));
+        top.addView(button("+",() -> changeTempo(1)),new LinearLayout.LayoutParams(dp(48),dp(52)));
         final SeekBar output=dial("Output volume",78);
         output.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar control,int progress,boolean byUser) {
@@ -209,39 +220,8 @@ public final class MainActivity extends Activity {
         weighted(top,output);
         shell.addView(top);
 
-        final LinearLayout body=row();
-        final LinearLayout sidebar=new LinearLayout(this);
-        sidebar.setOrientation(LinearLayout.VERTICAL);
-        sidebar.setGravity(Gravity.CENTER_HORIZONTAL);
-        sidebar.setPadding(dp(8),dp(4),dp(8),dp(4));
-        sidebar.setBackground(face(PANEL,0xff62503f,9));
-        body.addView(sidebar,new LinearLayout.LayoutParams(dp(138),-1));
-        final ImageButton bell=new ImageButton(this);
-        bell.setContentDescription("Generate");
-        bell.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        bell.setBackground(face(0xff2a1814,0xff966439,100));
-        try (InputStream image=getAssets().open("hitmaker-generate-bell.png")) {
-            bell.setImageBitmap(BitmapFactory.decodeStream(image));
-        } catch (IOException ignored) { bell.setImageResource(R.drawable.hitmaker_icon); }
-        bell.setOnClickListener(v -> generate());
-        sidebar.addView(bell,new LinearLayout.LayoutParams(dp(94),dp(94)));
-        final TextView mark=label("GENERATE",13);
-        mark.setTextColor(GOLD);
-        sidebar.addView(mark);
-        final LinearLayout transport=row();
-        weighted(transport,button("Play",this::play));
-        weighted(transport,button("Stop",this::stop));
-        sidebar.addView(transport,new LinearLayout.LayoutParams(-1,dp(48)));
-        sidebar.addView(button("Save MIDI",() -> beginSave(false)),new LinearLayout.LayoutParams(-1,dp(44)));
-        sidebar.addView(button("Save WAV",() -> beginSave(true)),new LinearLayout.LayoutParams(-1,dp(44)));
-
         final LinearLayout desk=new LinearLayout(this);
         desk.setOrientation(LinearLayout.VERTICAL);
-        desk.setPadding(dp(10),0,0,0);
-        body.addView(desk,new LinearLayout.LayoutParams(0,-1,1));
-        heading=label(MODES[0],18);
-        heading.setTextColor(GOLD);
-        desk.addView(heading);
         musical=row();
         genre=spinner("Genre",NativeEngine.genres());
         key=spinner("Key",KEYS);
@@ -274,10 +254,22 @@ public final class MainActivity extends Activity {
             weighted(pads,slicePads[i]);
         }
         desk.addView(pads);
-        shell.addView(body,new LinearLayout.LayoutParams(-1,0,1));
-        status=label("",13);
-        status.setMaxLines(1);
-        shell.addView(status,new LinearLayout.LayoutParams(-1,dp(24)));
+        shell.addView(desk,new LinearLayout.LayoutParams(-1,0,1));
+
+        final LinearLayout transport=row();
+        final Button generate=button("Generate",() -> generate(true));
+        generate.setTextColor(0xff20150c);
+        generate.setBackgroundTintList(new ColorStateList(new int[][]{{android.R.attr.state_focused},{}},
+            new int[]{0xffffdfa7,GOLD}));
+        weighted(transport,generate);
+        weighted(transport,button("Play",this::play));
+        weighted(transport,button("Stop",this::stopPlayback));
+        weighted(transport,button("Save MIDI",() -> beginSave(false)));
+        weighted(transport,button("Save WAV",() -> beginSave(true)));
+        shell.addView(transport);
+        status=label("",16);
+        status.setMaxLines(2);
+        shell.addView(status,new LinearLayout.LayoutParams(-1,-2));
         setContentView(shell);
         onSelection(mode,this::showMode);
         onSelection(genre,() -> {
@@ -287,10 +279,13 @@ public final class MainActivity extends Activity {
     }
 
     private void showMode() {
-        stop();
-        currentMode=Math.max(0,mode.getSelectedItemPosition());
+        final int selected=Math.max(0,mode.getSelectedItemPosition());
+        if (currentMode!=selected) {
+            stop();
+            status.setText(selected<SAMPLER ? "Ready · Generate or Play" : "Ready · Choose a sound");
+        }
+        currentMode=selected;
         final boolean hasNotes=currentMode < SAMPLER;
-        heading.setText(MODES[currentMode]);
         musical.setVisibility(hasNotes ? View.VISIBLE : View.GONE);
         preset.setVisibility(currentMode==SYNTH || currentMode==STARTERS ? View.VISIBLE : View.GONE);
         kitMenu.setVisibility(currentMode==DRUMS || currentMode==HATS ? View.VISIBLE : View.GONE);
@@ -317,11 +312,12 @@ public final class MainActivity extends Activity {
         return kits.get(0).getAbsolutePath();
     }
 
-    private void generate() {
+    private void generate(boolean audition) {
         stop();
         if (currentMode==SAMPLER) {
             if (sample==null) { status.setText("Open a WAV or choose a factory sound first."); return; }
             slice();
+            if (audition) play();
             return;
         }
         if (currentMode==FX) {
@@ -329,12 +325,14 @@ public final class MainActivity extends Activity {
             echo.setProgress(18+(int)(Math.random()*42));
             room.setProgress(8+(int)(Math.random()*35));
             status.setText("New Drive, Echo and Space settings");
+            if (audition && (sample!=null || take!=null)) play();
             return;
         }
         take=new Take(currentMode,Math.max(0,genre.getSelectedItemPosition()),bpm,
             Math.max(0,key.getSelectedItemPosition()),Math.max(0,preset.getSelectedItemPosition()),++seed,kitPath());
         timeline.invalidate();
         status.setText(take.notes.length/5+" notes · "+take.tempo+" BPM");
+        if (audition) play();
     }
 
     private void chooseWave() {
@@ -407,7 +405,12 @@ public final class MainActivity extends Activity {
             render(fxWriter(),false);
             return;
         }
-        if (take==null || take.mode!=currentMode) generate();
+        if (take==null || take.mode!=currentMode) generate(false);
+        if (currentMode==DRUMS || currentMode==HATS) {
+            final String selectedKit=kitPath();
+            if (!take.kit.equals(selectedKit))
+                take=new Take(take.mode,take.genre,take.tempo,take.key,take.preset,take.seed,selectedKit);
+        }
         final Take selected=take;
         render(file -> writeTake(selected,file,true),true);
     }
@@ -454,18 +457,30 @@ public final class MainActivity extends Activity {
 
     private void startPlayer(File file,int request,boolean loop) {
         if (isDestroyed() || request!=revision) { file.delete(); return; }
-        try {
+        try (FileInputStream source=new FileInputStream(file)) {
             player=new MediaPlayer();
             playingFile=file;
-            player.setDataSource(file.getAbsolutePath());
+            player.setAudioAttributes(new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build());
+            player.setDataSource(source.getFD());
             player.setLooping(loop);
             player.setVolume(volume,volume);
             player.setOnPreparedListener(ready -> {
                 if (ready!=player) return;
                 ready.start();
-                status.setText("Playing "+MODES[currentMode]);
+                status.postDelayed(() -> {
+                    if (ready!=player) return;
+                    if (ready.isPlaying() && ready.getCurrentPosition()>0)
+                        status.setText("Playing "+MODES[currentMode]);
+                    else {
+                        stop();
+                        status.setText("Audio did not advance. Press Play to retry.");
+                    }
+                },450);
             });
-            player.setOnCompletionListener(ready -> { if (ready==player) stop(); });
+            player.setOnCompletionListener(ready -> { if (ready==player) stopPlayback(); });
             player.setOnErrorListener((mp,what,extra) -> {
                 if (mp==player) {
                     stop();
@@ -478,6 +493,11 @@ public final class MainActivity extends Activity {
             stop();
             status.setText("Audio playback could not start.");
         }
+    }
+
+    private void stopPlayback() {
+        stop();
+        status.setText("Stopped");
     }
 
     private void stop() {
@@ -532,36 +552,37 @@ public final class MainActivity extends Activity {
         });
     }
 
-    @Override public boolean onKeyDown(int code,KeyEvent event) {
-        if (event.getRepeatCount()==0) {
-            if (code==KeyEvent.KEYCODE_BUTTON_A) { generate(); return true; }
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        final int code=event.getKeyCode();
+        if (event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0) {
+            if (code==KeyEvent.KEYCODE_BUTTON_A) { generate(true); return true; }
             if (code==KeyEvent.KEYCODE_BUTTON_START || code==KeyEvent.KEYCODE_BUTTON_X) { play(); return true; }
-            if (code==KeyEvent.KEYCODE_BUTTON_B) { stop(); return true; }
+            if (code==KeyEvent.KEYCODE_BUTTON_B) { stopPlayback(); return true; }
             if (code==KeyEvent.KEYCODE_BUTTON_L1 || code==KeyEvent.KEYCODE_BUTTON_R1) {
                 final int offset=code==KeyEvent.KEYCODE_BUTTON_L1 ? -1 : 1;
                 mode.setSelection(Math.floorMod(currentMode+offset,MODES.length));
                 return true;
             }
         }
-        return super.onKeyDown(code,event);
+        return super.dispatchKeyEvent(event);
     }
 
     @Override protected void onPause() { stop(); super.onPause(); }
-    @Override protected void onDestroy() { worker.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { worker.shutdown(); installer.shutdown(); super.onDestroy(); }
 
     private final class Timeline extends View {
         private final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
         Timeline() { super(MainActivity.this); setContentDescription("Pattern timeline or sample waveform"); }
 
         @Override protected void onDraw(Canvas canvas) {
-            final float left=dp(12), top=dp(20), width=getWidth()-left*2, height=getHeight()-top-dp(14);
+            final float left=dp(12), top=dp(25), width=getWidth()-left*2, height=getHeight()-top-dp(14);
             if (width<=0 || height<=0) return;
             final boolean waves=currentMode>=SAMPLER;
             final int columns=waves && currentMode==SAMPLER ? PADS : 16;
-            pen.setTextSize(dp(11));
+            pen.setTextSize(dp(15));
             for (int i=0;i<=columns;++i) {
                 final float x=left+i*width/columns;
-                pen.setColor(i%4==0 ? 0xff6e5947 : 0xff332b25);
+                pen.setColor(i%4==0 ? 0xff8a8f96 : 0xff494e54);
                 canvas.drawLine(x,top,x,top+height,pen);
                 if (i<columns && (waves || i%4==0)) {
                     pen.setColor(GOLD);
@@ -591,8 +612,8 @@ public final class MainActivity extends Activity {
                     final float x=left+take.notes[i]*width/7680;
                     final float y=top+(max-take.notes[i+2]+1)*lane;
                     final float length=Math.max(dp(3),take.notes[i+1]*width/7680);
-                    pen.setColor(take.notes[i+4]==0 ? 0xffd66558 :
-                        take.notes[i+4]==1 ? 0xffecb15c : 0xff74a9b9);
+                    pen.setColor(take.notes[i+4]==0 ? 0xffff8a83 :
+                        take.notes[i+4]==1 ? 0xffffc675 : 0xff8fe0f8);
                     canvas.drawRoundRect(x,y,Math.min(left+width,x+length),y+Math.max(2,lane-1),2,2,pen);
                 }
             } else {
