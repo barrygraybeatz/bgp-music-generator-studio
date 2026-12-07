@@ -2671,6 +2671,10 @@ public:
             pad.voice=padNames[i];
             pad.setTooltip("Play pad "+String(i+1)+" or drop a WAV / AIFF sample here.");
             pad.onClick = [this,i] { selectDrumPad(i); triggerPad(i); };
+            pad.onSampleDrop=[this,i](const File& file) {
+                selectDrumPad(i);
+                importPad(file,i);
+            };
             addChildComponent(pad);
             samplePad.addItem(padNames[i], i + 1);
         }
@@ -6182,7 +6186,6 @@ private:
     void openDrumSounds(const File& input) {
         const auto loadOne=[this](const File& sound) {
             const int pad=std::clamp(samplePad.getSelectedId()-1,0,15);
-            checkpoint(true);
             importPad(sound,pad);
         };
         if (input.existsAsFile() && input.hasFileExtension("wav;aif;aiff")) {
@@ -6233,17 +6236,20 @@ private:
     void importPad(const File& file, int pad) {
         String error;
         bgp::Sample result;
-        if (studio.library.readSample(file,result,error)) {
-            if (!studio.selectedKit) studio.selectedKit = std::make_unique<bgp::Kit>();
-            studio.selectedKit->pads[size_t(pad)] = std::move(result);
-            studio.customSamples[size_t(pad)] = file;
-            studio.settings.drumSound=0;
-            drumSounds.setSelectedId(1,dontSendNotification);
-            studio.publish(false);
-            studio.publishKit();
-            libraryStatus.setText("Imported " + file.getFileName(),dontSendNotification);
-            repaint();
-        } else libraryStatus.setText(error,dontSendNotification);
+        if (!studio.library.readSample(file,result,error)) {
+            libraryStatus.setText(error,dontSendNotification);
+            return;
+        }
+        checkpoint(true);
+        if (!studio.selectedKit) studio.selectedKit = std::make_unique<bgp::Kit>();
+        studio.selectedKit->pads[size_t(pad)]=std::move(result);
+        studio.customSamples[size_t(pad)]=file;
+        studio.settings.drumSound=0;
+        drumSounds.setSelectedId(1,dontSendNotification);
+        studio.publishKit();
+        studio.publish(false);
+        pads[size_t(pad)].flash();
+        libraryStatus.setText("Pad "+String(pad+1)+" loaded "+file.getFileName(),dontSendNotification);
     }
     TextButton arrangementMode{"Piano Roll"};
     Component mixerBank;

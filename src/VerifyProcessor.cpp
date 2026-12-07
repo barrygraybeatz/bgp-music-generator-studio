@@ -441,6 +441,29 @@ int main() {
         for (int j = 0; j < 256; ++j) source.setSample(0,j,-0.52f);
         if (!writer || !writer->writeFromAudioSampleBuffer(source,0,256)) return 19;
     }
+    {
+        std::unique_ptr<juce::AudioProcessor> drums(createHitmakerStudio(8,"HITMAKER Drum Machine"));
+        std::unique_ptr<juce::AudioProcessorEditor> drumEditor(detailedEditor(*drums));
+        juce::TextButton* snare=nullptr;
+        for (auto* child:drumEditor->getChildren())
+            if (auto* button=dynamic_cast<juce::TextButton*>(child); button && button->getButtonText()=="2  Snare")
+                snare=button;
+        auto* target=dynamic_cast<juce::FileDragAndDropTarget*>(snare);
+        const juce::StringArray files{aiff.getFullPathName()};
+        if (!target || !target->isInterestedInFileDrag(files)) return 20;
+        target->filesDropped(files,5,5);
+        juce::MemoryBlock bytes;
+        drums->getStateInformation(bytes);
+        const auto xml=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+        if (!xml || xml->getStringAttribute("sample1")!=aiff.getFullPathName()
+            || xml->getStringAttribute("sample0").isNotEmpty()) return 20;
+        drums->prepareToPlay(44100,256);
+        snare->onClick();
+        juce::AudioBuffer<float> padAudio(2,256);
+        juce::MidiBuffer noMidi;
+        drums->processBlock(padAudio,noMidi);
+        if (std::abs(padAudio.getSample(0,0)+0.13f)>0.001f) return 22;
+    }
     auto* drag = dynamic_cast<juce::FileDragAndDropTarget*>(editor.get());
     if (!drag || !drag->isInterestedInFileDrag({aiff.getFullPathName()})) return 20;
     for (auto* component : editor->getChildren())
