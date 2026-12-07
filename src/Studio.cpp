@@ -6584,7 +6584,7 @@ private:
         const String extension=".hitmakersynth";
         chooser=std::make_unique<FileChooser>(reading ? "Load Synth Preset" : saveSynthPreset.getButtonText(),
             reading ? bgp::userContentFolder("Presets") : bgp::userContentFolder("Presets").getNonexistentChildFile("HITMAKER Preset",extension),
-            "*"+extension,!JUCE_ANDROID || reading);
+            "*"+extension,!bgp::isAndroidStandalone || reading);
         const Component::SafePointer<Editor> safe(this);
         chooser->launchAsync(FileBrowserComponent::canSelectFiles | (reading ? FileBrowserComponent::openMode
             : FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting),
@@ -6632,7 +6632,7 @@ private:
         }
         const bool reading = button == &load;
         const String suffix = button == &midi ? ".mid" : button == &wave ? ".wav" : ".bgp";
-        chooser = std::make_unique<FileChooser>(button->getButtonText(), button==&midi ? bgp::userContentFolder("MIDIs") : File{}, "*" + suffix,!JUCE_ANDROID || reading || button==&midi || button==&wave);
+        chooser = std::make_unique<FileChooser>(button->getButtonText(), button==&midi ? bgp::userContentFolder("MIDIs") : File{}, "*" + suffix,!bgp::isAndroidStandalone || reading || button==&midi || button==&wave);
         chooser->launchAsync((reading ? FileBrowserComponent::openMode :
             FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting)
             | FileBrowserComponent::canSelectFiles, [this,button,suffix,reading](const FileChooser& selected) {

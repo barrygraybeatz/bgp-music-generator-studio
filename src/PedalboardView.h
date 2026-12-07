@@ -813,7 +813,7 @@ private:
         using namespace juce;
         presetChooser.reset();
         presetChooser=std::make_unique<FileChooser>(saving ? "Save FX preset" : "Load FX preset",
-            userContentFolder("Presets"), "*.hmfx",!JUCE_ANDROID || !saving);
+            userContentFolder("Presets"), "*.hmfx",!bgp::isAndroidStandalone || !saving);
         const auto mode=saving ? FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting
                                : FileBrowserComponent::openMode;
         presetChooser->launchAsync(mode | FileBrowserComponent::canSelectFiles,

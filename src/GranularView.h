@@ -316,7 +316,7 @@ private:
             status.setText("Load a sample before exporting.",dontSendNotification);
             return;
         }
-        chooser=std::make_unique<FileChooser>("Export granular texture",File{}.getChildFile("HITMAKER Texture.wav"),"*.wav",!JUCE_ANDROID);
+        chooser=std::make_unique<FileChooser>("Export granular texture",File{}.getChildFile("HITMAKER Texture.wav"),"*.wav",!bgp::isAndroidStandalone);
         chooser->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
             [this,exportLayer](const FileChooser& dialog) {
                 if (dialog.getResult()==File{}) return;
