@@ -57,3 +57,9 @@ Choose another factory preset or click Use Current Preset to refresh the
 source. You can also load a WAV or AIFF. Shape the grains with the layer
 controls or click Generate, then play the result from the keyboard.
 Designer Generate alternates brighter and mellower patch voicings.
+
+PLUGIN VIEWS
+Individual plugins open directly in their full editors. Studio offers
+Rack View for the combined workspace and Full Controls for detailed editing.
+Designer Generate alternates rounded and harmonically richer oscillator
+voicings for the selected sound type.

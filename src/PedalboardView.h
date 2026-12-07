@@ -94,21 +94,6 @@ public:
     }
 
     juce::TextButton back{"Back to Studio"};
-    std::function<void(bool)> onRackMode;
-    void useCompactRack() {
-        addAndMakeVisible(layoutMode);
-        layoutMode.onClick=[this] {
-            compact=!compact;
-            roll.setCompactLabel(compact);
-            layoutMode.setButtonText(compact ? "Full Controls" : "Rack View");
-            if (onRackMode) onRackMode(compact);
-            resized();
-            repaint();
-        };
-        compact=true;
-        roll.setCompactLabel(true);
-    }
-
     static juce::Colour fxAccent() { return juce::Colour(0xff536dcc); }
 
     void paint(juce::Graphics& g) override {
@@ -270,7 +255,6 @@ public:
         const int diameter=bell.getWidth();
         roll.setBounds(bell.removeFromTop(diameter+8));
         compare.setBounds(bell.removeFromTop(36).reduced(0,3));
-        layoutMode.setBounds(bellPanel().withY(bellPanel().getBottom()-41).withHeight(34).reduced(9,3));
         const auto order=board.order();
         displayedOrder=order;
         for (auto& card:cards) {
@@ -313,7 +297,6 @@ private:
         resized();
         repaint();
     }
-    juce::TextButton layoutMode{"Full Controls"};
     bool compact=false;
     static constexpr int header=185;
     juce::Rectangle<int> bellPanel() const {

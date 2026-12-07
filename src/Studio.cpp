@@ -3312,7 +3312,7 @@ public:
         }
         if (studio.workspace==19) chops.setDefaultSliceCount(8);
         selectTab(studio.initialTab(),false);
-        if (studio.workspace<0 || hasRhythmRack() || hasMidiRack()) {
+        if (studio.workspace<0) {
             addAndMakeVisible(rackView);
             rackView.onClick=[this] { setRackView(!compactRack); };
             setRackView(true);

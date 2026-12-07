@@ -25,6 +25,16 @@ static juce::AudioProcessorEditor* detailedEditor(juce::AudioProcessor& processo
 
 int main() {
     juce::ScopedJuceInitialiser_GUI init;
+    for (int workspace : {1,2,6,8,11,17,19,102}) {
+        std::unique_ptr<juce::AudioProcessor> plugin(createHitmakerStudio(workspace,"Standalone full editor"));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(plugin->createEditor());
+        if (editor->getHeight()!=(workspace==8 ? 900 : 1000)) return 249;
+        for (auto* child:editor->getChildren())
+            if (auto* button=dynamic_cast<juce::TextButton*>(child);
+                button && (button->getButtonText()=="Full Controls" || button->getButtonText()=="Rack View"))
+                return 250;
+    }
+
     {
         std::unique_ptr<juce::AudioProcessor> studio(createHitmakerStudio(-1,"HITMAKER Music Generator Suite"));
         std::unique_ptr<juce::AudioProcessorEditor> editor(studio->createEditor());

@@ -1,3 +1,5 @@
+[View all HITMAKER plugins at full size](Full-Plugin-Gallery.md)
+
 # HITMAKER Plugin Gallery
 
 These screenshots come from the working Ringside editors on Linux. The Synthesizer has one full-size editor. The other screenshots show Rack View, with Full Controls available in those plugins. Click any screenshot to open it at its original 1,600-pixel width.

@@ -86,11 +86,11 @@ int main() {
     parameters[36]->setValueNotifyingHost(parameters[36]->getDefaultValue());
     std::unique_ptr<juce::AudioProcessorEditor> editor(plugin->createEditor());
     auto* view=editor->getChildComponent(0);
-    if (editor->getHeight()!=450) return 36;
-    for (auto* child:view->getChildren())
-        if (auto* button=dynamic_cast<juce::TextButton*>(child); button && button->getButtonText()=="Full Controls")
-            button->onClick();
     if (editor->getHeight()!=830) return 37;
+    for (auto* child:view->getChildren())
+        if (auto* button=dynamic_cast<juce::TextButton*>(child);
+            button && (button->getButtonText()=="Full Controls" || button->getButtonText()=="Rack View"))
+            return 36;
     juce::ListBox* presets=nullptr;
     int visibleSliders=0;
     for (auto* child:view->getChildren()) {
