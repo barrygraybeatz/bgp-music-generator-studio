@@ -237,12 +237,12 @@ Array<File> Library::kitAudioFiles(const File& directory,bool includeSubfolders)
 }
 
 static int padForName(const String& name) {
-    if (name.contains("kick")) return 0;
+    if (name.contains("kick")) return name.contains("alt") ? 15 : 0;
     if (name.contains("snare")) return 1;
     if (name.contains("clap")) return 2;
     if (name.contains("hat")) return name.contains("open") ? 4 : 3;
     if (name.contains("crash") || name.contains("ride")) return 5;
-    if (name.contains("tom")) return name.contains("high") ? 7 : 6;
+    if (name.contains("tom")) return (name.contains("high") || name.contains("hi tom")) ? 7 : 6;
     if (name.contains("rim")) return 8;
     if (name.contains("shaker")) return 9;
     if (name.contains("conga")) return 10;
@@ -252,10 +252,6 @@ static int padForName(const String& name) {
     if (name.contains("wood")) return 14;
     if (name.contains("808")) return 15;
     return -1;
-}
-
-bool Library::isDrumTypeFolder(const File& directory) {
-    return padForName(directory.getFileName().toLowerCase())>=0;
 }
 
 std::unique_ptr<Kit> Library::readUserKit(const File& directory,std::array<File,16>& sources,String& error) {
@@ -291,15 +287,14 @@ std::unique_ptr<Kit> Library::readUserKit(const File& directory,std::array<File,
         int slot=padForName(file.getFileNameWithoutExtension().toLowerCase());
         const auto parent=file.getParentDirectory();
         if (slot<0 && parent!=directory) slot=padForName(parent.getFileName().toLowerCase());
+        if (slot==0 && sources[0]!=File{}) slot=15;
+        if (slot==6 && sources[6]!=File{}) slot=7;
         if (isPositiveAndBelow(slot,int(sources.size())) && sources[size_t(slot)]==File{}
             && !place(file,slot)) return {};
     }
     if (std::none_of(sources.begin(),sources.end(),[](const File& file) { return file.existsAsFile(); })) {
-        int pad=0;
-        for (const auto& file:files) {
-            if (!place(file,pad)) return {};
-            if (++pad==int(sources.size())) break;
-        }
+        error="Name each hit for its drum type or number it 01–16 to assign it to a pad.";
+        return {};
     }
     return kit;
 }

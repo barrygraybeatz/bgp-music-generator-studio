@@ -2695,7 +2695,7 @@ public:
             libraryStatus.setText(result ? "Selected kit verified. All 16 pads decoded." : error,dontSendNotification);
         };
         factoryKit.setName("Factory drum kit");
-        loadKit.setTooltip("Open a WAV or AIFF, a drum-kit folder, or a folder containing several kits.");
+        loadKit.setTooltip("Open one drum kit folder, or choose a WAV or AIFF for the selected pad.");
         loadKit.onClick = [this] { chooseKitFolder(); };
         factoryKit.onChange = [this] { loadSelectedKit(); };
         clearKit.onClick = [this] {
@@ -5502,7 +5502,7 @@ private:
     std::array<bgp::DrumPad,16> pads;
     TextButton installLibrary{"Install Factory Sounds"}, installPrompt{"Install factory sounds?"},
                downloadLibrary{"Download Factory Kits"}, location{"Locate / Change"},
-               rescan{"Rescan"}, verify{"Verify Selected"}, loadKit{"Open Sounds / Pack"}, clearKit{"Built-in Drums"},
+               rescan{"Rescan"}, verify{"Verify Selected"}, loadKit{"Open Kit / Sample"}, clearKit{"Built-in Drums"},
                importSample{"Import WAV / AIFF"}, preview{"Preview Pad"};
     Label libraryTitle, libraryStatus;
     ComboBox factoryKit, samplePad, drumSounds, drumOutput,kitGenre,kitStyle;
@@ -5897,8 +5897,6 @@ private:
         startPlayback(bgp::roleBit(bgp::drums));
         status.setText(hatVoice.getText()+" | "+hatRhythm.getText(),dontSendNotification);
     }
-    std::vector<bgp::LibraryKit> personalKits;
-
     int defaultDrumKitForGenre(int genreIndex) const {
         const auto prefix=String(genreIndex+1).paddedLeft('0',2)+" ";
         const auto found=std::find_if(kits.begin(),kits.end(),[&](const auto& kit) {
@@ -5990,11 +5988,6 @@ private:
         const int selected=factoryKit.getSelectedId()-1;
         if (!isPositiveAndBelow(selected,int(kits.size()))) return;
         const auto& item=kits[size_t(selected)];
-        if (item.personal) {
-            loadUserKit(item.directory);
-            factoryKit.setSelectedId(selected+1,dontSendNotification);
-            return;
-        }
         String error;
         if (auto loaded=studio.library.readKit(item.directory,error)) {
             studio.selectedKit=std::move(loaded);
@@ -6018,9 +6011,6 @@ private:
 
     void scanLibrary() {
         kits = studio.libraryRoot.isDirectory() ? bgp::Library::scan(studio.libraryRoot) : std::vector<bgp::LibraryKit>{};
-        for (const auto& item:personalKits)
-            if (std::none_of(kits.begin(),kits.end(),[&](const auto& kit) { return kit.directory==item.directory; }))
-                kits.push_back(item);
         factoryKit.clear(dontSendNotification);
         factoryKit.setTextWhenNothingSelected(kits.empty() ? "Install kits in Library" : "Choose a factory kit");
         int index = 1;
@@ -6152,7 +6142,7 @@ private:
             [this](const FileChooser& fc) {
                 auto root = fc.getResult();
                 if (!root.isDirectory()) return;
-                if (studio.workspace==8) {
+                if (studio.workspace==8 && !bgp::Library::kitAudioFiles(root,false).isEmpty()) {
                     openDrumSounds(root);
                     return;
                 }
@@ -6179,7 +6169,7 @@ private:
             });
     }
     void chooseKitFolder() {
-        chooser=std::make_unique<FileChooser>("Open a sound, kit folder, or pack folder",
+        chooser=std::make_unique<FileChooser>("Open a drum kit folder or a single sound",
             studio.kitFolder.isDirectory() ? studio.kitFolder : studio.libraryRoot,"*.wav;*.aif;*.aiff",false);
         const Component::SafePointer<Editor> safe(this);
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories |
@@ -6200,42 +6190,7 @@ private:
             return;
         }
         if (!input.isDirectory()) return;
-        auto folder=input;
-        const auto sounds=input.getChildFile("Sounds");
-        const auto factory=input.getChildFile("Factory Sound Library");
-        if (sounds.isDirectory()) folder=sounds;
-        else if (factory.isDirectory()) folder=factory;
-
-        auto pack=bgp::Library::scan(folder);
-        if (pack.empty() && bgp::Library::kitAudioFiles(folder,false).isEmpty()) {
-            for (const auto& child:folder.findChildFiles(File::findDirectories,false))
-                if (!child.isSymbolicLink() && !bgp::Library::isDrumTypeFolder(child)
-                    && !bgp::Library::kitAudioFiles(child,true).isEmpty())
-                    pack.push_back({folder.getFileName()+" / "+child.getFileName(),child,true});
-        }
-        std::sort(pack.begin(),pack.end(),[](const auto& a,const auto& b) {
-            return a.name.compareNatural(b.name)<0;
-        });
-        if (!pack.empty()) {
-            const auto first=pack.front().directory;
-            for (const auto& item:pack) {
-                auto entry=item;
-                entry.personal=true;
-                if (std::none_of(personalKits.begin(),personalKits.end(),[&](const auto& existing) {
-                        return existing.directory==entry.directory;
-                    })) personalKits.push_back(std::move(entry));
-            }
-            scanLibrary();
-            const auto choice=std::find_if(kits.begin(),kits.end(),[&](const auto& kit) { return kit.directory==first; });
-            if (choice!=kits.end()) {
-                factoryKit.setSelectedId(int(choice-kits.begin())+1,dontSendNotification);
-                loadSelectedKit();
-            }
-            return;
-        }
-        const auto files=bgp::Library::kitAudioFiles(folder,true);
-        if (files.size()==1) loadOne(files[0]);
-        else loadUserKit(folder);
+        loadUserKit(input);
     }
 
     void loadUserKit(const File& directory) {
@@ -6257,7 +6212,9 @@ private:
         factoryKit.setSelectedId(0,dontSendNotification);
         studio.publishKit();
         studio.publish(false);
-        const auto message=directory.getFileName()+" • "+String(count)+" pads loaded";
+        const auto available=bgp::Library::kitAudioFiles(directory,true).size();
+        auto message=directory.getFileName()+" • "+String(count)+" pads loaded";
+        if (available>count) message+=" ("+String(available-count)+" hits without a free matching pad)";
         libraryStatus.setText(message,dontSendNotification);
         status.setText(message,dontSendNotification);
         repaint();

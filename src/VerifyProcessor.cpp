@@ -20,6 +20,9 @@ static juce::AudioProcessorEditor* detailedEditor(juce::AudioProcessor& processo
             button->onClick();
             break;
         }
+    // Mouse-coordinate tests use the authored dimensions, independent of screen size.
+    const bool drumLayout=editor->getHeight()*100<editor->getWidth()*59;
+    editor->setSize(1600,drumLayout ? 900 : 1000);
     return editor;
 }
 
@@ -358,26 +361,12 @@ int main() {
         const auto xml=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
         if (!xml || xml->getStringAttribute("sample0")!=kick.getFullPathName()
             || xml->getStringAttribute("sample1")!=snare.getFullPathName()) return 15;
-        const auto pack=kit.getSiblingFile("User Pack");
-        const auto firstPackKick=pack.getChildFile("Kit A/Kick A.wav");
-        const auto secondPackKick=pack.getChildFile("Kit B/Kick B.wav");
-        for (const auto& file:{firstPackKick,secondPackKick})
-            if (!file.getParentDirectory().createDirectory().wasOk() || !kick.copyFileTo(file)) return 15;
-        target->filesDropped({pack.getFullPathName()},550,600);
-        juce::ComboBox* kitMenu=nullptr;
-        for (auto* child:drumEditor->getChildren())
-            if (child->getName()=="Factory drum kit") kitMenu=dynamic_cast<juce::ComboBox*>(child);
-        if (!kitMenu || kitMenu->getSelectedId()<=0 || kitMenu->getText()!="User Pack / Kit A") return 15;
-        kitMenu->setSelectedId(kitMenu->getSelectedId()+1,juce::sendNotificationSync);
-        drums->getStateInformation(bytes);
-        auto selected=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
-        if (!selected || selected->getStringAttribute("sample0")!=secondPackKick.getFullPathName()) return 15;
-        const auto single=kit.getSiblingFile("Single Hit").getChildFile("Loose WAV.wav");
+        const auto single=kit.getSiblingFile("Single Hit").getChildFile("Snare.wav");
         if (!single.getParentDirectory().createDirectory().wasOk() || !kick.copyFileTo(single)) return 15;
         target->filesDropped({single.getParentDirectory().getFullPathName()},550,600);
         drums->getStateInformation(bytes);
-        selected=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
-        if (!selected || selected->getStringAttribute("sample0")!=single.getFullPathName()) return 15;
+        const auto selected=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+        if (!selected || selected->getStringAttribute("sample1")!=single.getFullPathName()) return 15;
     }
     xml->setAttribute("libraryRoot", directory.getFullPathName());
     xml->setAttribute("kitFolder", kit.getFullPathName());
@@ -1620,7 +1609,7 @@ int main() {
     {
         using namespace juce;
         const auto synth=std::unique_ptr<AudioProcessor>(createHitmakerStudio(17,"Granular factory preset test"));
-        const auto editor=std::unique_ptr<AudioProcessorEditor>(synth->createEditor());
+        const auto editor=std::unique_ptr<AudioProcessorEditor>(detailedEditor(*synth));
         const auto findButton=[](Component& component,const String& name,auto&& find) -> TextButton* {
             for (auto* item : component.getChildren()) {
                 if (!item->isVisible() || item->getBounds().isEmpty()) continue;

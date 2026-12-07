@@ -64,6 +64,12 @@ jobs:
         run: cmake --build build --config Release --parallel 3
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Report macOS processor failure code
+        if: failure() && runner.os == 'macOS'
+        run: |
+          if [[ -x build/bgp_verify_processor ]]; then
+            build/bgp_verify_processor || echo "Processor test exit code: $?"
+          fi
       - name: Build Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
