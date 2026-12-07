@@ -130,39 +130,51 @@ struct SynthPatch {
         v[lfoDepth3]=type==leadSound ? 8 : 0;
         patch=patch.randomized(seed,42);
 
-        // Vary oscillator character within the chosen sound family.
-        constexpr std::array<std::array<Shape,4>,soundTypeCount> alternatives{{
-            {{sine,triangle,saw,square}},
-            {{saw,square,phaseDistortion,supersaw}},
-            {{triangle,supersaw,wavetable,additive}},
-            {{triangle,square,fm,phaseDistortion}},
-            {{sine,triangle,fm,additive}}
+        // Put the main oscillator into a different harmonic family each click.
+        // Use the envelope and modulation to contrast the voicing as a whole.
+        constexpr std::array<std::array<Shape,2>,soundTypeCount> roundWaves{{
+            {{sine,triangle}}, {{triangle,wavetable}}, {{triangle,wavetable}},
+            {{sine,triangle}}, {{sine,triangle}},
+        }};
+        constexpr std::array<std::array<Shape,2>,soundTypeCount> edgedWaves{{
+            {{square,phaseDistortion}}, {{supersaw,square}}, {{supersaw,additive}},
+            {{fm,phaseDistortion}}, {{fm,additive}},
         }};
         const auto unit=[seed](Control c) { return (randomBipolar(seed ^ 0xa511e9b3u,uint32_t(c))+1.0)*.5; };
-        for (const auto oscillator:waveControls) {
-            const auto& options=alternatives[size_t(type)];
-            const auto choice=int(unit(oscillator)*5.0);
-            if (choice<4) patch.values[oscillator]=options[size_t(choice)];
-            if (patch.values[oscillator]==previous.values[oscillator])
-                patch.values[oscillator]=*std::find_if(options.begin(),options.end(),
-                    [&](int shape) { return shape!=previous.values[oscillator]; });
-        }
-        // Alternate a dark, softer patch with a brighter, faster one.
-        // The selected genre and sound family still set the recipe and oscillator choices.
-        const bool brightPatch=previous.values[cutoff]<55;
+        const auto& round=roundWaves[size_t(type)];
+        const auto& edged=edgedWaves[size_t(type)];
+        const auto previousWave=previous.values[waveA];
+        const bool brightPatch=previousWave==round[0] || previousWave==round[1]
+            || ((previousWave!=edged[0] && previousWave!=edged[1]) && previous.values[cutoff]<55);
+        const auto& dominant=brightPatch ? edged : round;
+        v[waveA]=dominant[unit(waveA)>.5];
+        v[waveB]=brightPatch ? recipe.second : sine;
+        v[waveC]=brightPatch ? square : triangle;
         if (brightPatch) {
-            v[cutoff]=std::clamp(v[cutoff]+23,68,88);
-            v[attack]=type==padSound ? std::clamp(v[attack],200,280) : std::clamp(v[attack],2,12);
-            v[release]=type==padSound ? std::clamp(v[release],350,550) : std::clamp(v[release],65,180);
-            v[blend]=std::clamp(v[blend]-12,13,35);
+            v[cutoff]=std::clamp(v[cutoff]+40,83,100);
+            v[attack]=type==padSound ? std::clamp(v[attack],200,245) : std::clamp(v[attack],1,5);
+            v[release]=type==padSound ? std::clamp(v[release],320,480) : std::clamp(v[release],45,100);
+            v[blend]=std::clamp(v[blend]-19,8,24);
+            v[levelC]=type==bassSound ? 24 : 7;
+            v[detune]=type==bassSound ? 3 : 16;
+            if (type==keysSound || type==pluckSound) {
+                v[decay]=std::clamp(v[decay]/2,95,240);
+                v[sustain]=std::clamp(v[sustain]/3,4,16);
+            }
         } else {
-            v[cutoff]=std::clamp(v[cutoff]-26,23,44);
+            v[cutoff]=std::clamp(v[cutoff]-39,18,35);
             v[attack]=type==padSound ? std::clamp(v[attack]+115,385,480)
-                : type==keysSound ? std::clamp(v[attack]+62,64,102) : std::clamp(v[attack]+12,13,36);
+                : type==keysSound ? std::clamp(v[attack]+70,75,115) : std::clamp(v[attack]+12,13,36);
             v[release]=type==padSound ? std::clamp(v[release]+130,680,950)
-                : type==keysSound ? std::clamp(v[release]+320,380,630) : std::clamp(v[release]+135,190,390);
-            v[blend]=std::clamp(v[blend]+22,53,78);
+                : type==keysSound ? std::clamp(v[release]+390,480,750) : std::clamp(v[release]+135,190,390);
+            v[blend]=std::clamp(v[blend]-23,5,19);
+            v[levelC]=5;
+            v[detune]=1;
+            v[sustain]=type==pluckSound ? 25 : std::clamp(v[sustain]+22,64,94);
         }
+        // Keep coincident secondary shapes in the same harmonic family.
+        if (v[waveB]==previous.values[waveB]) v[waveB]=brightPatch ? fm : triangle;
+        if (v[waveC]==previous.values[waveC]) v[waveC]=brightPatch ? saw : sine;
         for (size_t i=0;i<lfoShapeControls.size();++i) {
             const auto shape=lfoShapeControls[i], target=targetControls[i];
             patch.values[shape]=(previous.values[shape]+1+std::min(2,int(unit(shape)*3.0)))%int(lfoShapeNames.size());
