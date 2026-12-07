@@ -5,13 +5,12 @@ user="$(stat -f %Su /dev/console)"
 [[ -n "$user" && "$user" != root && "$user" != loginwindow && "$user" != _mbsetupuser ]] || exit 0
 home="$(dscl . -read "/Users/$user" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //')"
 [[ "$home" == /* ]] || exit 0
-for name in 'BGP_Music_Generator_Studio' 'HITMAKER Pedalboard' 'HITMAKER MIDI Generator' 'HITMAKER Melody Generator' \
+for name in 'HITMAKER Pedalboard' 'HITMAKER MIDI Generator' 'HITMAKER Melody Generator' \
     'HITMAKER Chords' \
     'HITMAKER Arp' 'HITMAKER Bassline 808' 'HITMAKER Drum Machine' 'HITMAKER Sampler' 'HITMAKER Synthesizer'; do
   app="/Applications/$name.app"
   [[ -d "$app" ]] || continue
   case "$name" in
-    BGP_Music_Generator_Studio) name='HITMAKER Studio' ;;
     'HITMAKER Pedalboard') name='HITMAKER FX Generator' ;;
   esac
   [[ ! -e "$home/Desktop/$name.app" && ! -L "$home/Desktop/$name.app" ]] || continue

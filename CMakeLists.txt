@@ -21,13 +21,10 @@ target_link_libraries(bgp_verify PRIVATE bgp_core)
 enable_testing()
 add_test(NAME generation COMMAND bgp_verify "${CMAKE_CURRENT_BINARY_DIR}")
 if(BGP_DESKTOP)
-  set(formats Standalone VST3)
-  if(APPLE)
-    list(APPEND formats AU)
-  endif()
   juce_add_plugin(BGPStudio COMPANY_NAME "B-G-P" PLUGIN_MANUFACTURER_CODE BgpS PLUGIN_CODE Bg01
     PRODUCT_NAME "BGP_Music_Generator_Studio" PLUGIN_NAME "HITMAKER Music Generator Suite" IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE
-    FORMATS ${formats})
+    FORMATS Standalone)
+  set_target_properties(BGPStudio_Standalone PROPERTIES EXCLUDE_FROM_ALL TRUE)
   target_sources(BGPStudio PRIVATE src/Studio.cpp src/StudioEntry.cpp src/Library.cpp)
   target_compile_definitions(BGPStudio PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
   juce_add_binary_data(HitmakerArtwork HEADER_NAME HitmakerArtwork.h NAMESPACE HitmakerArtwork

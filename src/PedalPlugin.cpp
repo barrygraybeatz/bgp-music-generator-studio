@@ -42,7 +42,14 @@ public:
             explicit Editor(PedalProcessor& owner) : AudioProcessorEditor(owner),view(owner.board,false) {
                 addAndMakeVisible(view);
                 setResizable(true,true);
-                setResizeLimits(950,520,2400,1400);
+                setResizeLimits(720,420,2400,1400);
+               #if JUCE_MAC
+                if (const auto* display=Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+                    const auto area=display->userArea;
+                    const auto scale=std::clamp(std::min(area.getWidth()/1600.0,(area.getHeight()-72)/830.0),.51,1.);
+                    setSize(roundToInt(1600*scale),roundToInt(830*scale));
+                } else
+               #endif
                 setSize(1600,830);
             }
             void resized() override { view.setBounds(getLocalBounds()); }

@@ -12,12 +12,10 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 Compression=lzma2
 SolidCompression=yes
-UninstallDisplayIcon={app}\BGP_Music_Generator_Studio.exe
+UninstallDisplayIcon={app}\HITMAKER Synthesizer.exe
 
 [Files]
-Source: "..\build\content\HITMAKER Content.zip"; DestDir: "{commonappdata}\HITMAKER"; Flags: ignoreversion nocompression
-Source: "..\build\BGPStudio_artefacts\Release\Standalone\BGP_Music_Generator_Studio.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\build\BGPStudio_artefacts\Release\VST3\BGP_Music_Generator_Studio.vst3\*"; DestDir: "{commoncf64}\VST3\BGP_Music_Generator_Studio.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build\InstalledFactory\*"; DestDir: "{code:FactoryDestination}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\build\HitmakerPedalboard_artefacts\Release\Standalone\HITMAKER Pedalboard.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\build\HitmakerPedalboard_artefacts\Release\VST3\HITMAKER Pedalboard.vst3\*"; DestDir: "{commoncf64}\VST3\HITMAKER Pedalboard.vst3"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -40,8 +38,6 @@ Source: "..\build\HitmakerSampler_artefacts\Release\Standalone\HITMAKER Sampler.
 Source: "..\build\HitmakerSynth_artefacts\Release\Standalone\HITMAKER Synthesizer.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\HITMAKER Studio"; Filename: "{app}\BGP_Music_Generator_Studio.exe"
-Name: "{commondesktop}\HITMAKER Studio"; Filename: "{app}\BGP_Music_Generator_Studio.exe"
 Name: "{group}\HITMAKER FX Generator"; Filename: "{app}\HITMAKER Pedalboard.exe"
 Name: "{commondesktop}\HITMAKER FX Generator"; Filename: "{app}\HITMAKER Pedalboard.exe"
 Name: "{group}\HITMAKER MIDI Generator"; Filename: "{app}\HITMAKER MIDI Generator.exe"
@@ -60,3 +56,33 @@ Name: "{group}\HITMAKER Sampler"; Filename: "{app}\HITMAKER Sampler.exe"
 Name: "{commondesktop}\HITMAKER Sampler"; Filename: "{app}\HITMAKER Sampler.exe"
 Name: "{group}\HITMAKER Synthesizer"; Filename: "{app}\HITMAKER Synthesizer.exe"
 Name: "{commondesktop}\HITMAKER Synthesizer"; Filename: "{app}\HITMAKER Synthesizer.exe"
+
+[Code]
+var
+  FactoryPage: TInputDirWizardPage;
+
+procedure InitializeWizard;
+begin
+  FactoryPage := CreateInputDirPage(wpSelectDir, 'Factory sounds and presets',
+    'Choose where to install HITMAKER content.',
+    'Choose a drive and folder for the sounds, presets and MIDI library.', False, '');
+  FactoryPage.Add('');
+  FactoryPage.Values[0] := ExpandConstant('{commonappdata}\HITMAKER\Factory Content');
+end;
+
+function FactoryDestination(Param: String): String;
+begin
+  Result := FactoryPage.Values[0];
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Shared: String;
+begin
+  if CurStep = ssPostInstall then begin
+    Shared := ExpandConstant('{commonappdata}\HITMAKER');
+    if not ForceDirectories(Shared) or
+       not SaveStringToFile(Shared + '\factory-location.txt', UTF8Encode(FactoryDestination('')), False) then
+      RaiseException('Could not register the factory content folder.');
+  end;
+end;

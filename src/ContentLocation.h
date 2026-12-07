@@ -6,17 +6,27 @@ inline juce::File contentLocationFile() {
     return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
         .getChildFile("HITMAKER MIDI Generator Studio").getChildFile("content-path.txt");
 }
-inline juce::File contentRoot() {
-    const auto path=contentLocationFile().loadFileAsString().trim();
-    return juce::File::isAbsolutePath(path) && juce::File(path).isDirectory() ? juce::File(path) : juce::File{};
-}
-inline juce::File installedContentArchive() {
+inline juce::File sharedContentFolder() {
    #if JUCE_MAC
     const juce::File shared("/Library/Application Support");
    #else
     const auto shared=juce::File::getSpecialLocation(juce::File::commonApplicationDataDirectory);
    #endif
-    return shared.getChildFile("HITMAKER").getChildFile("HITMAKER Content.zip");
+    return shared.getChildFile("HITMAKER");
+}
+inline juce::File contentRoot() {
+    const auto path=contentLocationFile().loadFileAsString().trim();
+    if (juce::File::isAbsolutePath(path) && juce::File(path).getChildFile("Sounds").isDirectory())
+        return juce::File(path);
+    const auto shared=sharedContentFolder();
+    const auto registered=shared.getChildFile("factory-location.txt").loadFileAsString().trim();
+    if (juce::File::isAbsolutePath(registered) && juce::File(registered).getChildFile("Sounds").isDirectory())
+        return juce::File(registered);
+    const auto installed=shared.getChildFile("Factory Content");
+    return installed.getChildFile("Sounds").isDirectory() ? installed : juce::File{};
+}
+inline juce::File installedContentArchive() {
+    return sharedContentFolder().getChildFile("HITMAKER Content.zip");
 }
 inline juce::File installedInstrumentFolder() {
     const auto root=contentRoot();
@@ -27,7 +37,10 @@ inline juce::File installedInstrumentFolder() {
 inline juce::File userContentFolder(const char* name) {
     const auto root=contentRoot();
     if (root==juce::File{}) return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
-    const auto folder=root.getChildFile("User").getChildFile(name);
+    const auto userRoot=root.isAChildOf(sharedContentFolder())
+        ? contentLocationFile().getParentDirectory().getChildFile("User")
+        : root.getChildFile("User");
+    const auto folder=userRoot.getChildFile(name);
     return folder.createDirectory().wasOk() ? folder : juce::File::getSpecialLocation(juce::File::userDocumentsDirectory);
 }
 }

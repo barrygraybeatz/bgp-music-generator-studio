@@ -3,12 +3,9 @@ Set-StrictMode -Version Latest
 
 $product = 'BGP_Music_Generator_Studio'
 $installer = (Resolve-Path "${product}_v1.0_Windows_Setup.exe").Path
-$products = (Resolve-Path 'build/BGPStudio_artefacts/Release').Path
 $report = (New-Item -ItemType Directory -Force 'build/windows-validation').FullName
 $installDir = Join-Path $env:RUNNER_TEMP 'BGP-Studio-install-test'
-$bundle = Join-Path $env:CommonProgramFiles "VST3/$product.vst3"
 $installerLog = Join-Path $report 'installer.log'
-$validationLog = Join-Path $report 'pluginval.log'
 $pluginvalZip = Join-Path $env:RUNNER_TEMP 'pluginval-1.0.4-windows.zip'
 $pluginvalDir = Join-Path $env:RUNNER_TEMP 'pluginval-1.0.4-windows'
 
@@ -23,21 +20,18 @@ $setup = Start-Process -PassThru -Wait -FilePath $installer -ArgumentList @(
 )
 if ($setup.ExitCode -ne 0) { throw "Installer failed with exit code $($setup.ExitCode)" }
 
-Assert-SameFile "build/content/HITMAKER Content.zip" (Join-Path $env:ProgramData "HITMAKER/HITMAKER Content.zip")
-Assert-SameFile "$products/Standalone/$product.exe" "$installDir/$product.exe"
-Assert-SameFile "$products/VST3/$product.vst3/Contents/x86_64-win/$product.vst3" "$bundle/Contents/x86_64-win/$product.vst3"
-Assert-SameFile "$products/VST3/$product.vst3/Contents/Resources/moduleinfo.json" "$bundle/Contents/Resources/moduleinfo.json"
+$locationFile = Join-Path $env:ProgramData 'HITMAKER/factory-location.txt'
+$content = (Get-Content -Raw -Encoding UTF8 -LiteralPath $locationFile).Trim()
+foreach ($folder in @('Sounds','MIDIs','Presets')) {
+    if (!(Test-Path -LiteralPath (Join-Path $content $folder) -PathType Container)) { throw "Missing factory content: $folder" }
+}
+Assert-SameFile 'build/InstalledFactory/Presets/Factory Synthesis.json' (Join-Path $content 'Presets/Factory Synthesis.json')
+if (Test-Path -LiteralPath "$installDir/$product.exe") { throw 'Studio was unexpectedly installed' }
 
 Invoke-WebRequest -Uri 'https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip' -OutFile $pluginvalZip
 Expand-Archive -LiteralPath $pluginvalZip -DestinationPath $pluginvalDir -Force
 $validator = Get-ChildItem -LiteralPath $pluginvalDir -Filter pluginval.exe -File -Recurse | Select-Object -First 1
 if (!$validator) { throw 'pluginval.exe is missing from the downloaded archive' }
-
-& $validator.FullName --strictness-level 5 --validate-in-process --validate $bundle 2>&1 | Tee-Object -FilePath $validationLog
-$exitCode = $LASTEXITCODE
-if ($exitCode -ne 0 -or !(Select-String -LiteralPath $validationLog -Pattern '^SUCCESS\s*$' -Quiet)) {
-    throw "pluginval did not report success (exit code $exitCode)"
-}
 
 $pedals = 'HITMAKER Pedalboard'
 $pedalProducts = (Resolve-Path 'build/HitmakerPedalboard_artefacts/Release/VST3').Path
@@ -68,7 +62,6 @@ function Assert-DesktopShortcut([string] $label, [string] $target) {
     if (!(Test-Path -LiteralPath $link)) { throw "Missing desktop shortcut: $link" }
     if ($shell.CreateShortcut($link).TargetPath -ne $target) { throw "Wrong shortcut target: $link" }
 }
-Assert-DesktopShortcut 'HITMAKER Studio' ("$installDir/$product.exe".Replace('/', '\'))
 Assert-DesktopShortcut 'HITMAKER FX Generator' ("$installDir/$pedals.exe".Replace('/', '\'))
 foreach ($module in $modules.GetEnumerator()) {
     $app = "HITMAKER $($module.Value).exe"

@@ -86,7 +86,9 @@ int main() {
     parameters[36]->setValueNotifyingHost(parameters[36]->getDefaultValue());
     std::unique_ptr<juce::AudioProcessorEditor> editor(plugin->createEditor());
     auto* view=editor->getChildComponent(0);
-    if (editor->getHeight()!=830) return 37;
+    editor->setBoundsConstrained({0,0,800,450});
+    if (editor->getWidth()!=800 || editor->getHeight()!=450) return 37;
+    editor->setSize(1600,830);
     for (auto* child:view->getChildren())
         if (auto* button=dynamic_cast<juce::TextButton*>(child);
             button && (button->getButtonText()=="Full Controls" || button->getButtonText()=="Rack View"))

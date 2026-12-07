@@ -350,3 +350,13 @@ Individual plugins open directly in their full editors. Studio offers
 Rack View for the combined workspace and Full Controls for detailed editing.
 Designer Generate alternates rounded and harmonically richer oscillator
 voicings for the selected sound type.
+
+FACTORY CONTENT AND MIDI EXPORT
+Factory Sounds, Presets, and MIDIs install with the individual plugins.
+Windows Setup asks for the content drive and folder. On macOS, the package
+installs factory content under /Library/Application Support/HITMAKER.
+In Synthesizer, open Content Location to select an existing content folder
+or copy the factory content to a different drive. User files are kept
+separately. Studio is no longer included in the installer.
+Generate a MIDI pattern, then hold and drag DRAG MIDI onto your DAW track.
+You can also click the same control and save a standard .mid file.

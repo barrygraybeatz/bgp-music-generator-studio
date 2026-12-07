@@ -28,11 +28,42 @@ int main() {
     for (int workspace : {1,2,6,8,11,17,19,102}) {
         std::unique_ptr<juce::AudioProcessor> plugin(createHitmakerStudio(workspace,"Standalone full editor"));
         std::unique_ptr<juce::AudioProcessorEditor> editor(plugin->createEditor());
-        if (editor->getHeight()!=(workspace==8 ? 900 : 1000)) return 249;
+        editor->setBoundsConstrained({0,0,800,workspace==8 ? 450 : 500});
+        if (editor->getWidth()!=800 || editor->getHeight()!=(workspace==8 ? 450 : 500)) return 249;
         for (auto* child:editor->getChildren())
             if (auto* button=dynamic_cast<juce::TextButton*>(child);
                 button && (button->getButtonText()=="Full Controls" || button->getButtonText()=="Rack View"))
                 return 250;
+    }
+
+    {
+        std::unique_ptr<juce::AudioProcessor> midi(createHitmakerStudio(2,"HITMAKER MIDI Generator"));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(midi->createEditor());
+        juce::TextButton* generate=nullptr;
+        for (auto* child:editor->getChildren())
+            if (auto* button=dynamic_cast<juce::TextButton*>(child); button && button->getButtonText()=="GENERATE MIDI")
+                generate=button;
+        if (!generate || !generate->isEnabled()) return 253;
+        const auto notes=[&] {
+            juce::MemoryBlock bytes;
+            midi->getStateInformation(bytes);
+            const auto state=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+            juce::String output;
+            for (const auto* child:state->getChildIterator())
+                if (child->hasTagName("Note"))
+                    output<<child->getIntAttribute("step")<<":"<<child->getIntAttribute("pitch")<<":"
+                          <<child->getIntAttribute("length")<<":"<<child->getIntAttribute("gateTicks")<<";";
+            return output;
+        };
+        generate->onClick();
+        auto prior=notes();
+        if (prior.isEmpty()) return 254;
+        for (int repeat=0;repeat<4;++repeat) {
+            generate->onClick();
+            const auto current=notes();
+            if (current.isEmpty() || prior==current) return 255;
+            prior=current;
+        }
     }
 
     {

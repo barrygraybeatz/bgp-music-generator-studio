@@ -1,3 +1,4 @@
+#include <tuple>
 #include "SongStarterBank.h"
 #include "SynthChord.h"
 #include <string_view>
@@ -1867,7 +1868,10 @@ public:
         TextButton::mouseDown(event);
     }
     void mouseUp(const MouseEvent& event) override {
-        if (dragged) setState(buttonNormal);
+        if (dragged) {
+            setState(buttonNormal);
+            return;
+        }
         TextButton::mouseUp(event);
     }
 private:
@@ -2595,8 +2599,8 @@ public:
             studio.synthRiffBank.store(bank);
             updatePhraseControls();
         };
-        if (bgp::contentRoot()==File{} && bgp::installedContentArchive().existsAsFile())
-            installSynthBank.setButtonText("Install Content");
+        if (bgp::contentRoot()!=File{}) installSynthBank.setButtonText("Content Location");
+        else if (bgp::installedContentArchive().existsAsFile()) installSynthBank.setButtonText("Install Content");
         installSynthBank.onClick=[this] { chooseFactoryBank(); };
         synthCategory.setName("Synth preset category");
         updateSynthCategoryMenu();
@@ -3250,8 +3254,17 @@ public:
             stopTop.setVisible(false);
             loopTop.setVisible(false);
         }
-        setResizeLimits(800,isDedicatedDrumEditor() ? 450 : 500,3200,isDedicatedDrumEditor() ? 1800 : 2000);
-        setSize(1600,isDedicatedDrumEditor() ? 900 : 1000);
+        const int designHeight=isDedicatedDrumEditor() ? 900 : 1000;
+        setResizeLimits(640,designHeight*2/5,3200,designHeight*2);
+       #if JUCE_MAC
+        if (const auto* display=Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+            const auto available=display->userArea;
+            const auto scale=std::clamp(std::min(available.getWidth()/1600.0,
+                                                 (available.getHeight()-72)/double(designHeight)),.4,1.);
+            setSize(roundToInt(1600*scale),roundToInt(designHeight*scale));
+        } else
+       #endif
+        setSize(1600,designHeight);
         if (studio.workspace==2) midiGenerator.setSelectedId(2,dontSendNotification);
         if (studio.workspace==19) {
             auto [file,bank]=studio.currentChops();
@@ -4323,10 +4336,28 @@ private:
     }
 
     void chooseFactoryBank() {
+        if (bgp::contentRoot()!=File{} && installSynthBank.getButtonText()=="Content Location") {
+            PopupMenu menu;
+            menu.addItem(1,"Use an existing content folder");
+            menu.addItem(2,"Copy factory content to another drive or folder");
+            menu.addItem(3,"Install a synth preset bank");
+            const Component::SafePointer<Editor> safe(this);
+            menu.showMenuAsync(PopupMenu::Options{}.withTargetComponent(&installSynthBank),[safe](int choice) {
+                if (!safe) return;
+                if (choice==1) safe->chooseLibrary();
+                if (choice==2) safe->chooseContentCopy();
+                if (choice==3) safe->chooseSynthBankFile();
+            });
+            return;
+        }
         if (bgp::contentRoot()==File{} && bgp::installedContentArchive().existsAsFile()) {
             chooseFactoryArchive();
             return;
         }
+        chooseSynthBankFile();
+    }
+
+    void chooseSynthBankFile() {
         chooser=std::make_unique<FileChooser>("Install HITMAKER factory synth bank",File{}, "*.json");
         const Component::SafePointer<Editor> safe(this);
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
@@ -5006,6 +5037,29 @@ private:
             randomizeTonality(s);
         if (studio.workspace==17 && activeTab==17 && newKey) varySynthSound();
         auto generated=bgp::generate(s);
+        if (studio.workspace==2 && referenceRole<0 && !generated.empty()) {
+            const auto notesInScope=[&](const bgp::Pattern& pattern) {
+                std::vector<std::tuple<int,int,int,int>> notes;
+                for (const auto& n:pattern)
+                    if (s.mask & bgp::roleBit(n.role))
+                        notes.emplace_back(n.startTick(),n.durationTicks(),n.pitch,n.role);
+                std::sort(notes.begin(),notes.end());
+                return notes;
+            };
+            const auto previous=notesInScope(studio.pattern);
+            for (int retry=0;retry<6 && notesInScope(generated)==previous;++retry) {
+                ++s.seed;
+                generated=bgp::generate(s);
+            }
+            if (notesInScope(generated)==previous) {
+                auto& note=generated.front();
+                note.gateTicks=note.durationTicks()>bgp::ticksPerStep
+                    ? note.durationTicks()-bgp::ticksPerStep : std::max(1,note.durationTicks()-1);
+                if (note.length>1) --note.length;
+                else if (note.durationTicks()==1 && note.startTick()+2<=s.bars*bgp::stepsPerBar*bgp::ticksPerStep)
+                    note.gateTicks=2;
+            }
+        }
         if (referenceRole<0 && isHouseGenre() && (s.mask & bgp::roleBit(bgp::drums))) {
             const int id=houseMidi.getSelectedId();
             if (id>=2 && !houseGrooves.empty()) {
@@ -5972,6 +6026,43 @@ private:
                     MessageManager::callAsync([self,archive] { if (self) self->chooseFactoryDestination(archive); });
             });
     }
+    void chooseContentCopy() {
+        if (installingFactory) return;
+        chooser=std::make_unique<FileChooser>("Choose where to copy HITMAKER factory content",
+            File::getSpecialLocation(File::userDocumentsDirectory));
+        chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
+            [self=Component::SafePointer<Editor>(this)](const FileChooser& fc) {
+                const auto destination=fc.getResult();
+                if (!self || !destination.isDirectory()) return;
+                const auto source=bgp::contentRoot();
+                if (source==File{} || destination==source || destination.isAChildOf(source)) return;
+                const auto target=destination.getNonexistentChildFile("HITMAKER Content",{},false);
+                self->installingFactory=true;
+                self->installSynthBank.setEnabled(false);
+                self->factoryInstaller.addJob([self,source,target] {
+                    const bool copied=target.createDirectory().wasOk()
+                        && source.getChildFile("Sounds").copyDirectoryTo(target.getChildFile("Sounds"))
+                        && source.getChildFile("MIDIs").copyDirectoryTo(target.getChildFile("MIDIs"))
+                        && source.getChildFile("Presets").copyDirectoryTo(target.getChildFile("Presets"));
+                    if (!copied) target.deleteRecursively();
+                    MessageManager::callAsync([self,target,copied] {
+                        if (!self) return;
+                        self->installingFactory=false;
+                        self->installSynthBank.setEnabled(true);
+                        if (!copied) {
+                            self->status.setText("Could not copy factory content.",dontSendNotification);
+                            return;
+                        }
+                        if (!self->activateContent(target)) return;
+                        self->studio.libraryRoot=target.getChildFile("Sounds");
+                        self->scanLibrary();
+                        self->saveLibraryLocation();
+                        self->status.setText("Factory content location updated.",dontSendNotification);
+                    });
+                });
+            });
+    }
+
     void chooseFactoryDestination(const File& archive) {
         chooser=std::make_unique<FileChooser>("Choose where to install HITMAKER content",
             File::getSpecialLocation(File::userDocumentsDirectory));
@@ -6013,7 +6104,7 @@ private:
             libraryStatus.setText("Could not save the content location",dontSendNotification);
             return false;
         }
-        installSynthBank.setButtonText("Install Bank");
+        installSynthBank.setButtonText("Content Location");
         if (studio.workspace<0 || studio.workspace==8) refreshHouseMidiBank();
         if (isSynthWorkspace() && factoryBankFile().existsAsFile()) readFactoryBank(factoryBankFile(),false);
         riffTakeMenu.clear(dontSendNotification);
@@ -6297,16 +6388,26 @@ private:
     }
 
     void dragExport(bool audio) {
-        auto file=std::make_shared<TemporaryFile>(audio ? ".wav" : ".mid");
-        if (!writeExport(file->getFile(),audio)) {
-            status.setText(isHiHatMaker() ? "Generate the selected hi-hat pattern before exporting."
-                                          : "Generate a pattern or load a sample before exporting.",dontSendNotification);
+        const auto folder=File::getSpecialLocation(File::tempDirectory).getChildFile("HITMAKER Drag Exports");
+        if (folder.createDirectory().failed()) {
+            status.setText("Could not create a MIDI or audio drag file.",dontSendNotification);
+            return;
+        }
+        const auto expiry=Time::getCurrentTime()-RelativeTime::days(7);
+        for (const auto& old:folder.findChildFiles(File::findFiles,false,"HITMAKER-*.mid;HITMAKER-*.wav"))
+            if (old.getLastModificationTime()<expiry) old.deleteFile();
+        const auto file=folder.getNonexistentChildFile(audio ? "HITMAKER-Audio" : "HITMAKER-MIDI",
+                                                       audio ? ".wav" : ".mid",false);
+        if (!writeExport(file,audio)) {
+            file.deleteFile();
+            status.setText("Generate a pattern or load a sample before exporting.",dontSendNotification);
             return;
         }
         auto* source=audio ? &dragAudio : &dragMidi;
-        if (!DragAndDropContainer::performExternalDragDropOfFiles({file->getFile().getFullPathName()},
-                false,source,[file] {}))
+        if (!DragAndDropContainer::performExternalDragDropOfFiles({file.getFullPathName()},false,source)) {
+            file.deleteFile();
             status.setText("Drag unavailable in this host. Click the bar to save a file.",dontSendNotification);
+        }
     }
 
     static bool isSynthPresetAttribute(const String& key) {
