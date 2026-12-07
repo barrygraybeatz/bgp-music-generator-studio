@@ -147,10 +147,30 @@ struct SynthPatch {
                 patch.values[oscillator]=*std::find_if(options.begin(),options.end(),
                     [&](int shape) { return shape!=previous.values[oscillator]; });
         }
+        // Alternate a dark, softer patch with a brighter, faster one.
+        // The selected genre and sound family still set the recipe and oscillator choices.
+        const bool brightPatch=previous.values[cutoff]<55;
+        if (brightPatch) {
+            v[cutoff]=std::clamp(v[cutoff]+23,68,88);
+            v[attack]=type==padSound ? std::clamp(v[attack],200,280) : std::clamp(v[attack],2,12);
+            v[release]=type==padSound ? std::clamp(v[release],350,550) : std::clamp(v[release],65,180);
+            v[blend]=std::clamp(v[blend]-12,13,35);
+        } else {
+            v[cutoff]=std::clamp(v[cutoff]-26,23,44);
+            v[attack]=type==padSound ? std::clamp(v[attack]+115,385,480)
+                : type==keysSound ? std::clamp(v[attack]+62,64,102) : std::clamp(v[attack]+12,13,36);
+            v[release]=type==padSound ? std::clamp(v[release]+130,680,950)
+                : type==keysSound ? std::clamp(v[release]+320,380,630) : std::clamp(v[release]+135,190,390);
+            v[blend]=std::clamp(v[blend]+22,53,78);
+        }
         for (size_t i=0;i<lfoShapeControls.size();++i) {
             const auto shape=lfoShapeControls[i], target=targetControls[i];
             patch.values[shape]=(previous.values[shape]+1+std::min(2,int(unit(shape)*3.0)))%int(lfoShapeNames.size());
             patch.values[target]=1-previous.values[target];
+            if (i==0) {
+                v[rateControls[i]]=brightPatch ? 31+int(unit(shape)*25.0) : 5+int(unit(shape)*12.0);
+                v[depthControls[i]]=brightPatch ? 46+int(unit(target)*21.0) : 10+int(unit(target)*16.0);
+            }
         }
         // Integer rounding or a clamped range can otherwise leave a knob unchanged.
         for (size_t i=0;i<patch.values.size();++i)

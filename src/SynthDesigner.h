@@ -65,37 +65,6 @@ public:
         sync(patch);
     }
 
-    static void metalPanel(juce::Graphics& g,juce::Rectangle<float> box) {
-        using namespace juce;
-        static const auto grain=[] {
-            Image tile(Image::ARGB,128,128,true);
-            Random random(4529);
-            for (int y=0;y<tile.getHeight();++y)
-                for (int x=0;x<tile.getWidth();++x)
-                    tile.setPixelAt(x,y,Colour::fromFloatRGBA(.75f,.69f,.59f,random.nextFloat()*.12f));
-            return tile;
-        }();
-        g.setColour(Colour(0xff080808));
-        g.fillRoundedRectangle(box.translated(0,2),5);
-        g.setGradientFill(ColourGradient(Colour(0xff393638),box.getTopLeft(),Colour(0xff171719),box.getBottomRight(),false));
-        g.fillRoundedRectangle(box,5);
-        g.setTiledImageFill(grain,0,0,.8f);
-        g.fillRoundedRectangle(box.reduced(1),4);
-        g.setColour(Colour(0xff766352));
-        g.drawRoundedRectangle(box.reduced(.5f),5,1);
-        g.setColour(Colour(0xff0a0a0b));
-        g.drawRoundedRectangle(box.reduced(2),4,1.2f);
-        for (float x : {box.getX()+7,box.getRight()-7}) {
-            for (float y : {box.getY()+7,box.getBottom()-7}) {
-                const Rectangle<float> screw(x-2.5f,y-2.5f,5,5);
-                g.setGradientFill(ColourGradient(Colour(0xffb58f6c),screw.getTopLeft(),Colour(0xff35271e),screw.getBottomRight(),false));
-                g.fillEllipse(screw);
-                g.setColour(Colour(0xff201611));
-                g.drawLine(x-1.2f,y+1.2f,x+1.2f,y-1.2f,1);
-            }
-        }
-    }
-
     void sync(const SynthPatch& settings) {
         using namespace juce;
         patch = settings;
@@ -153,7 +122,7 @@ public:
                 g.drawFittedText(text,box.withHeight(28).reduced(14,0),Justification::centredLeft,1);
             };
             for (size_t i=0;i<instrumentPanels.size();++i)
-                metalPanel(g,instrumentPanels[i].toFloat());
+                StudioLook::metalPanel(g,instrumentPanels[i].toFloat());
             title("OSCILLATORS",instrumentPanels[0]);
             g.setFont(FontOptions(12.f).withStyle("Bold"));
             for (size_t i=0;i<waveMenus.size();++i) {
@@ -257,7 +226,6 @@ private:
             lfoMenus[i].setBounds(destination.withSizeKeepingCentre(destination.getWidth(),25));
             placeKnobs(cell,{SynthPatch::rateControls[i],SynthPatch::depthControls[i]});
         }
-        for (auto& knob : knobs) knob.getProperties().set("synthBrass",true);
     }
 
     void configureMenu(juce::ComboBox& menu, int index, const juce::String& name, const juce::StringArray& options) {

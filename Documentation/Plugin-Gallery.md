@@ -1,6 +1,6 @@
 # HITMAKER Plugin Gallery
 
-These screenshots come from the working Ringside editors on Linux. The Synthesizer has an orange-accented full-size editor. Studio is red, MIDI Generator is cyan, Melody Generator is sky blue, Chords is violet, Arp is teal, Bassline 808 is pink, Drum Machine is gold, Sampler is green, and FX Generator is indigo. The other screenshots show Rack View, with Full Controls available in those plugins. The Synthesizer has an orange-accented full-size editor. Studio is red, MIDI Generator is cyan, Melody Generator is sky blue, Chords is violet, Arp is teal, Bassline 808 is pink, Drum Machine is gold, Sampler is green, and FX Generator is indigo. The other screenshots show Rack View, with Full Controls available in those plugins. The Synthesizer has an orange-accented full-size editor. Studio is red, MIDI Generator is cyan, Melody Generator is sky blue, Chords is violet, Arp is teal, Bassline 808 is pink, Drum Machine is gold, Sampler is green, and FX Generator is indigo. The other screenshots show Rack View, with Full Controls available in those plugins. Click any screenshot to open it at its original 1,600-pixel width.
+These screenshots come from the working Ringside editors on Linux. The Synthesizer has an orange-accented full-size editor. Studio is red, MIDI Generator is cyan, Melody Generator is sky blue, Chords is violet, Arp is teal, Bassline 808 is pink, Drum Machine is gold, Sampler is green, and FX Generator is indigo. The other screenshots show Rack View, with Full Controls available in those plugins. The Synthesizer has an orange-accented full-size editor. Studio is red, MIDI Generator is cyan, Melody Generator is sky blue, Chords is violet, Arp is teal, Bassline 808 is pink, Drum Machine is gold, Sampler is green, and FX Generator is indigo. The other screenshots show Rack View, with Full Controls available in those plugins. Click any screenshot to open it at its original 1,600-pixel width.
 
 ![All nine HITMAKER plugins, Studio, and Hi Hat Maker](images/suite/suite-overview-9.jpg)
 
@@ -27,8 +27,6 @@ Hybrid, Flex, and Type Beat are available inside Melody Generator.
 ![HITMAKER Arp plugin](images/suite/arp.jpg)
 
 ### Bassline 808
-
-Switch between Bassline and 808 above the piano roll. Adjust Tune, Decay, Drive and Level with the four knobs.
 
 Switch between Bassline and 808 above the piano roll. Adjust Tune, Decay, Drive and Level with the four knobs.
 
@@ -71,3 +69,9 @@ FX Generator puts its red Generate bell and preset browser beside three wide ped
 Studio is the all-in-one app. It puts the generators, instruments, mixer, and effects in the same window, with a ruby Generate bell on the left, a track arrangement, and working mixer faders and meters beneath it. Switch to Piano Roll for direct note editing.
 
 ![HITMAKER Music Generator Suite Studio](images/suite/studio.jpg)
+
+## Synthesizer sound comparisons
+
+[Hear the same phrase through the previous patch, the new mellow patch, and the new bright patch](audio/before-after-contrast.wav).
+
+[View Granular controls](images/suite/synth-granular.jpg) · [Hear the dry factory preset](audio/Factory-Preset-Dry.wav) · [Hear it through Granular](audio/Factory-Preset-Granular.wav)

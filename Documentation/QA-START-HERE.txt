@@ -338,3 +338,10 @@ previous patch. The new values still use the chosen genre and sound type.
 This includes oscillator shapes, blend, detune, cutoff, ADSR, and the shape,
 rate, depth and destination of each LFO. Save the result with Save New
 Unique Preset. Chord, riff, and performance settings keep their values.
+
+GRANULAR SYNTHESIZER
+Open Granular to hear the selected factory preset through the grain engine.
+Choose another factory preset or click Use Current Preset to refresh the
+source. You can also load a WAV or AIFF. Shape the grains with the layer
+controls or click Generate, then play the result from the keyboard.
+Designer Generate alternates brighter and mellower patch voicings.

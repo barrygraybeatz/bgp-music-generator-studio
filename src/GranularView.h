@@ -12,6 +12,7 @@ public:
     std::function<void()> stop;
     std::function<void(const GranularStack&)> prepareKeys;
     std::function<void(int,int)> key;
+    std::function<void()> usePreset;
     explicit GranularView(Library& library) : library(library) {
         using namespace juce;
         for (auto* c : std::initializer_list<Component*>{&browse,&ambient,&phase,&freeze,&silence,&save,&stem,&mute,&lock,&status})
@@ -25,6 +26,8 @@ public:
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
                 [this](const FileChooser& dialog) { if (dialog.getResult().existsAsFile()) load(dialog.getResult()); });
         };
+        addChildComponent(preset);
+        preset.onClick=[this] { if (usePreset) usePreset(); };
         ambient.onClick = [this] { setMode(0); };
         phase.onClick = [this] { setMode(1); };
         freeze.onClick = [this] { setMode(2); };
@@ -96,15 +99,45 @@ public:
         syncKeyboardSound();
     }
 
-    void generate() {
+    void useFactoryPresets() {
+        preset.setVisible(true);
+    }
+
+    void loadPresetSource(Sample source,const juce::String& name) {
+        if (source.mono.empty()) return;
+        stop();
+        texture().source=std::move(source);
+        texture().frame=audibleFrame(texture().source,texture().frame);
+        knobs[0].setValue(texture().frame*100,juce::dontSendNotification);
+        sourceNames[selected]=name;
+        showSource();
+        repaint();
+        syncKeyboardSound();
+    }
+
+    bool hasSourceInLayer() const { return !stack.layers[selected].source.mono.empty(); }
+
+    void generate(bool reshape=false) {
         stopTimer();
         updateTexture();
         for (size_t i=0;i<stack.layers.size();++i) {
             if (stack.locked[i] || stack.muted[i]) continue;
             auto& layer=stack.layers[i];
             ++layer.seed;
-            if (layer.mode!=2)
+            if (reshape && !layer.source.mono.empty()) {
+                if (layer.mode!=2) {
+                    const auto candidate=std::fmod(layer.frame+.25+random.nextDouble()*.45,1.0);
+                    layer.frame=audibleFrame(layer.source,candidate);
+                }
+                const bool larger=layer.grain<.105;
+                layer.grain=larger ? .145+random.nextDouble()*.115
+                                  : .022+random.nextDouble()*.042;
+                layer.scatter=larger ? .42+random.nextDouble()*.35 : .05+random.nextDouble()*.21;
+                const int direction=layer.pitch>=0 ? -1 : 1;
+                layer.pitch=direction*(5+random.nextInt(8));
+            } else if (layer.mode!=2) {
                 layer.frame=std::clamp(layer.frame+random.nextDouble()*0.3-0.15,0.0,1.0);
+            }
         }
         syncLayer();
         if (hasSource()) play(stack);
@@ -125,9 +158,9 @@ public:
         mute.setBounds(layerRow.removeFromLeft(width).reduced(3));
         lock.setBounds(layerRow.reduced(3));
         auto row=area.removeFromTop(37);
-        int remaining=7;
-        for (auto* button : {&browse,&ambient,&phase,&freeze,&silence,&save,&stem})
-            button->setBounds(row.removeFromLeft(row.getWidth()/remaining--).reduced(3));
+        int remaining=preset.isVisible() ? 8 : 7;
+        for (auto* button : {&browse,&preset,&ambient,&phase,&freeze,&silence,&save,&stem})
+            if (button->isVisible()) button->setBounds(row.removeFromLeft(row.getWidth()/remaining--).reduced(3));
         status.setBounds(area.removeFromTop(28));
         waveform=area.removeFromTop(area.getHeight()*64/100).reduced(3);
         for (int i=0;i<4;++i) {
@@ -140,8 +173,7 @@ public:
 
     void paint(juce::Graphics& g) override {
         using namespace juce;
-        g.fillAll(StudioLook::surfaceFor(*this,Colour(0xff101012),.13f));
-        StudioLook::strokeGold(g,getLocalBounds().toFloat().reduced(1),6,1.3f);
+        StudioLook::metalPanel(g,getLocalBounds().toFloat().reduced(1),Colour(0xffdd753b));
         g.setColour(Colour(0xff050405));
         g.fillRoundedRectangle(waveform.toFloat(),5);
         const auto& data=texture().source.mono;
@@ -191,8 +223,30 @@ private:
     inline static constexpr std::array<const char*,3> layerNames{"Phrase","Melody","Texture"};
     std::array<juce::String,3> sourceNames;
     juce::ToggleButton mute{"Mute Layer"}, lock{"Lock Reroll"};
-    juce::TextButton stem{"Export Layer WAV"};
+    juce::TextButton stem{"Export Layer WAV"},preset{"Use Current Preset"};
     GranularTexture& texture() { return stack.layers[selected]; }
+    static double audibleFrame(const Sample& source,double proposed) {
+        if (source.mono.empty()) return proposed;
+        constexpr int count=40;
+        std::array<double,count> scores{};
+        for (int i=0;i<count;++i) {
+            for (int n=1;n<=48;++n) {
+                const auto position=(double(i)+double(n)/49.0)/count;
+                const auto sample=source.mono[size_t(position*source.mono.size())];
+                scores[size_t(i)]+=sample*sample;
+            }
+        }
+        const double threshold=*std::max_element(scores.begin(),scores.end())*.12;
+        const int closest=std::clamp(int(proposed*count),0,count-1);
+        if (scores[size_t(closest)]>=threshold) return proposed;
+        for (int offset=1;offset<count;++offset) {
+            const int forward=(closest+offset)%count, backward=(closest+count-offset)%count;
+            if (scores[size_t(forward)]>=threshold) return (forward+.5)/count;
+            if (scores[size_t(backward)]>=threshold) return (backward+.5)/count;
+        }
+        return proposed;
+    }
+
     bool hasSource() const {
         return std::any_of(stack.layers.begin(),stack.layers.end(),
             [](const auto& layer) { return !layer.source.mono.empty(); });
