@@ -6361,7 +6361,8 @@ private:
         auto& settings=studio.settings;
         const auto seed=uint32_t(Random::getSystemRandom().nextInt());
         const auto type=bgp::SynthPatch::SoundType(synthDesignType.getSelectedId()-1);
-        settings.synthPatch=bgp::SynthPatch::generateSound(synthDesignGenre.getSelectedId()-1,type,seed);
+        settings.synthPatch=bgp::SynthPatch::generateSound(
+            synthDesignGenre.getSelectedId()-1,type,seed,settings.synthPatch);
         settings.promptPatch={};
         settings.synthVariation=0;
         selectedFactory=-1;
