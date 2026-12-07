@@ -2,10 +2,6 @@
 
 Screenshots from the running plugin editors in Full Controls. Click any screenshot for its original size.
 
-## Studio
-
-[![Studio full editor](images/full-editors/studio.jpg)](images/full-editors/studio.jpg)
-
 ## MIDI Generator
 
 [![MIDI Generator full editor](images/full-editors/midi-generator.jpg)](images/full-editors/midi-generator.jpg)

@@ -1,10 +1,10 @@
 [View all HITMAKER plugins at full size](Documentation/Full-Plugin-Gallery.md)
 
-[Watch the silent HITMAKER suite promo](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Live-Promo-Impact-Silent.mp4)
+[Watch the silent HITMAKER suite promo](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/900f5d95517fd423a34fdb981a5c868eb9f0834f/media/HITMAKER-Live-Promo-Impact-Silent.mp4)
 
 # HITMAKER Music Generator Suite
 
-HITMAKER Studio is the all-in-one app for the generators, instruments, sampler, mixer, and effects. The suite also installs nine separate DAW plugins and their standalone editions. The Ringside redesign pairs black panels with brushed champagne metal and illuminated Generate bells. MIDI Generator places the reference waveform directly below the piano roll. [See the Studio app and all nine plugins](Documentation/Plugin-Gallery.md).
+HITMAKER installs nine separate DAW plugins. The optional standalone apps let you use each tool outside a DAW. [See the individual plugin editors](Documentation/Full-Plugin-Gallery.md).
 
 [Watch the suite promo reel](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Suite-Promo-Reel.mp4).
 
@@ -12,18 +12,18 @@ HITMAKER Studio is the all-in-one app for the generators, instruments, sampler, 
 
 ### Windows and macOS
 
-[Download HITMAKER for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-0e47dc0/HITMAKER-Complete-Download.zip) · [Release and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-0e47dc0)
+[Download HITMAKER for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-be9528c/HITMAKER-Complete-Download.zip) · [Release and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-be9528c)
 
-The bundle includes unsigned Windows x64 and macOS universal installers, VST3, macOS Audio Unit, standalone apps, the factory library and MIDI references. Run the installer, then open **Synthesizer → Install Content** and choose where to store the library. The installed content is about 442 MB before saved user presets or MIDI exports.
+The bundle contains unsigned Windows x64 and macOS universal installers, VST3, macOS Audio Unit, factory sounds, presets, and MIDI. Standalone apps are selected by default and can be unchecked during setup. Windows Setup lets you choose the content drive and folder. On macOS, content installs automatically and can be copied or relocated in **Synthesizer → Content Location**.
 
 - **Sounds** holds the factory drum kits, recordings, and 2,434 Sampler WAVs.
 - **Presets** holds the factory synthesis bank.
 - **MIDIs** holds Beat Starters and uploaded MIDI references.
 - **User** holds saved presets and MIDI exports.
 
-[Watch the Synthesizer walkthrough](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-0e47dc0/HITMAKER-Synthesizer-Guide.mp4) · [Read the Synthesizer guide](Documentation/HITMAKER-Synth-Guide.md) · [See all plugin editors](Documentation/Plugin-Gallery.md)
+[Watch the Synthesizer walkthrough](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-be9528c/HITMAKER-Synthesizer-Guide.mp4) · [Read the Synthesizer guide](Documentation/HITMAKER-Synth-Guide.md) · [See all plugin editors](Documentation/Plugin-Gallery.md)
 
-[Download the standalone factory library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-0e47dc0/BGP_Factory_Sound_Library_v1.0.zip) · [Download the standalone Beat Starters MIDI archive](https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.zip)
+[Download the standalone factory library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-be9528c/BGP_Factory_Sound_Library_v1.0.zip) · [Download the standalone Beat Starters MIDI archive](https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.zip)
 
 ## One-Key Chords and source waveforms
 
@@ -40,10 +40,6 @@ Drop a WAV, AIFF, or MIDI file into MIDI Generator. Review the estimated Major o
 ## Standalone MIDI controllers
 
 Enable your device under **Options → Audio/MIDI Settings → Active MIDI Inputs**. Then choose a preset in **Controller Profiles** for Komplete Kontrol, Maschine, MPC, MPD/MPK, Launchpad/Launchkey, or Push. For chromatic pad profiles, **Learn first pad** maps a custom pad bank. **MIDI IN** shows the incoming note or CC and channel.
-
-## Compact Rack View
-
-The suite uses hardware-style controls with a brass-striker Generate bell. The Synthesizer uses an orange accent and shows all three oscillators, the filter, the envelope, and all three LFOs together. Each LFO has an independent shape, rate, depth, and destination. Generate changes all 24 synthesis values from the previous patch. Granular mode plays the selected factory preset through its grain engine. The other plugins share the graphite panels and have distinct accent colors. Bassline 808 includes Tune, Decay, Drive, and Level. Drum Machine has a 16-pad bank and step grid, with pads that light when triggered. Hi Hat Maker uses a pitched roll, and Sampler puts its pads below the waveform. All individual plugins open directly in their full editors. [See every full plugin editor](Documentation/Plugin-Gallery.md).
 
 ## Hi-Hat Generator
 
@@ -91,7 +87,7 @@ Try melody generation by genre, key, and scale. Edit notes in the piano roll, pr
 1. Extract the complete bundle and then extract the desktop ZIP for your operating system.
 2. On **Windows 10 or 11**, run the Windows Setup EXE. In FL Studio, select **Options → Manage plugins → Find installed plugins**.
 3. On **macOS**, run the Mac Installer PKG. Rescan VST3 in your DAW or Audio Units in Logic Pro.
-4. In **Synthesizer**, click **Install Content** and choose a writable folder or external drive. To reconnect a library, choose **Locate / Change** in the Library and select the **HITMAKER Content** folder.
+4. To choose or copy the factory library to another folder after installing, use **Synthesizer → Content Location**.
 5. For DAW-free use, open any of the installed standalone apps and select an audio device. For Pedalboard, select an input and output, then unmute the input when your monitoring setup is ready.
 
 [Full installation and quick-start guide](Documentation/QA-START-HERE.txt) · [Download the PDF guide](Documentation/HITMAKER-Instruction-Sheet.pdf) · [Watch the silent workflow guide](media/HITMAKER-Genre-Workflow-Guide.mp4)
@@ -100,7 +96,7 @@ Try melody generation by genre, key, and scale. Edit notes in the piano roll, pr
 
 [Factory library installation instructions](Documentation/Recorded-Drum-Libraries.md)
 
-Choose from 211 kits in the current factory library, with 16 sounds per kit. Bassline 808 and Synthesizer share 80 genre-specific low-end presets. In Studio, drop a WAV, AIFF or MIDI reference at the bottom to generate a melody, bassline, drum pattern or percussion part. The bottom **Drag MIDI** and **Drag Audio** bars export the available formats for each workspace.
+Choose from 211 kits in the current factory library, with 16 sounds per kit. Bassline 808 and Synthesizer share 80 genre-specific low-end presets. In MIDI Generator, drop a WAV, AIFF or MIDI reference at the bottom to generate a melody, bassline, drum pattern or percussion part. The bottom **Drag MIDI** and **Drag Audio** bars export the available formats for each workspace.
 
 ## Sound banks
 
@@ -173,11 +169,11 @@ Open **Synthesizer → Designer** and turn on **Portamento**. Play a note, then 
 
 ## FX Generator presets
 
-Open **FX Generator** in Studio or launch the HITMAKER Pedalboard plugin. **Generate Unique Effect** creates a new chain. Choose **Save Preset** to name it and save a reusable `.hmfx` file, then **Load Preset** to recall its pedal order, levels and settings. The **Factory presets** menu offers 30 named chains, and **Random Factory** selects one for you.
+Open the HITMAKER Pedalboard plugin. **Generate Unique Effect** creates a new chain. Choose **Save Preset** to name it and save a reusable `.hmfx` file, then **Load Preset** to recall its pedal order, levels and settings. The **Factory presets** menu offers 30 named chains, and **Random Factory** selects one for you.
 
 ## Standalone apps and desktop shortcuts
 
-The updated desktop installer includes Studio and standalone apps for all nine suite plugins. On Windows, launch them from the desktop or Start menu. On macOS, use Applications or the desktop shortcuts created for the signed-in user when the Desktop folder is available. Standalone MIDI generators can audition their patterns through built-in sounds and export MIDI.
+The installer offers standalone apps for all nine suite plugins as an optional selection. On Windows, launch them from the desktop or Start menu. On macOS, use Applications or the desktop shortcuts created for the signed-in user when the Desktop folder is available. Standalone MIDI generators can audition their patterns through built-in sounds and export MIDI.
 
 In **Synthesizer**, choose a preset bank in the left browser, search within it, and use **Preview Preset** to hear the current sound without a MIDI controller. Switch to **Designer** or **FX Rack** to edit it.
 
