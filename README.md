@@ -10,7 +10,7 @@ HITMAKER Studio is the all-in-one app for the generators, instruments, sampler, 
 
 ### Windows and macOS
 
-[Download HITMAKER for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-5ec411e/HITMAKER-Complete-Download.zip) · [Release and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-5ec411e)
+[Download HITMAKER for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-0e47dc0/HITMAKER-Complete-Download.zip) · [Release and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-0e47dc0)
 
 The bundle includes unsigned Windows x64 and macOS universal installers, VST3, macOS Audio Unit, standalone apps, the factory library and MIDI references. Run the installer, then open **Synthesizer → Install Content** and choose where to store the library. The installed content is about 442 MB before saved user presets or MIDI exports.
 
@@ -19,9 +19,9 @@ The bundle includes unsigned Windows x64 and macOS universal installers, VST3, m
 - **MIDIs** holds Beat Starters and uploaded MIDI references.
 - **User** holds saved presets and MIDI exports.
 
-[Watch the Synthesizer walkthrough](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-5ec411e/HITMAKER-Synthesizer-Guide.mp4) · [Read the Synthesizer guide](Documentation/HITMAKER-Synth-Guide.md) · [See all nine plugins](Documentation/Plugin-Gallery.md)
+[Watch the Synthesizer walkthrough](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-0e47dc0/HITMAKER-Synthesizer-Guide.mp4) · [Read the Synthesizer guide](Documentation/HITMAKER-Synth-Guide.md) · [See all plugin editors](Documentation/Plugin-Gallery.md)
 
-[Download the standalone factory library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-5ec411e/BGP_Factory_Sound_Library_v1.0.zip) · [Download the standalone Beat Starters MIDI archive](https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.zip)
+[Download the standalone factory library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-0e47dc0/BGP_Factory_Sound_Library_v1.0.zip) · [Download the standalone Beat Starters MIDI archive](https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.zip)
 
 ## One-Key Chords and source waveforms
 
@@ -41,7 +41,7 @@ Enable your device under **Options → Audio/MIDI Settings → Active MIDI Input
 
 ## Compact Rack View
 
-The suite uses hardware-style controls with a brass-striker Generate bell. Synthesizer opens directly to its full editor. Bassline 808 includes Tune, Decay, Drive, and Level. Drum Machine has a 16-pad bank and step grid, with pads that light when triggered. Hi Hat Maker uses a pitched roll, and Sampler puts its pads below the waveform. The other rack-style tools offer **Full Controls** and **Rack View**. [See every rack layout at full size](Documentation/Plugin-Gallery.md).
+The suite uses hardware-style controls with a brass-striker Generate bell. The Synthesizer uses an orange accent and shows all three oscillators, the filter, the envelope, and all three LFOs together. Each LFO has an independent shape, rate, depth, and destination. Generate changes all 24 synthesis values from the previous patch. Granular mode plays the selected factory preset through its grain engine. The other plugins share the graphite panels and have distinct accent colors. Bassline 808 includes Tune, Decay, Drive, and Level. Drum Machine has a 16-pad bank and step grid, with pads that light when triggered. Hi Hat Maker uses a pitched roll, and Sampler puts its pads below the waveform. All individual plugins open directly in their full editors. [See every full plugin editor](Documentation/Plugin-Gallery.md).
 
 ## Hi-Hat Generator
 
