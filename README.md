@@ -1,6 +1,6 @@
 [View all HITMAKER plugins at full size](Documentation/Full-Plugin-Gallery.md)
 
-[Watch the silent HITMAKER suite promo](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Live-Suite-Promo-Silent.mp4)
+[Watch the silent HITMAKER suite promo](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Live-Promo-Impact-Silent.mp4)
 
 # HITMAKER Music Generator Suite
 
