@@ -1,16 +1,11 @@
 #pragma once
 #include "StudioLook.h"
 #include "HitmakerArtwork.h"
-#include <array>
 
 namespace bgp {
 class HitmakerGenerateButton final : public juce::TextButton, private juce::Timer {
 public:
     HitmakerGenerateButton() : TextButton("GENERATE MIDI") {}
-
-    void setAccent(juce::Colour colour) { accent=colour; repaint(); }
-
-    void setCompactLabel(bool compact) { compactLabel=compact; repaint(); }
 
     void hit() {
         pulseStart=juce::Time::getMillisecondCounterHiRes();
@@ -22,11 +17,9 @@ public:
         using namespace juce;
         const auto area=getLocalBounds().toFloat().reduced(3);
         if (area.isEmpty()) return;
-        const bool wide=area.getWidth()>area.getHeight()*1.65f;
-        const auto diameter=std::min(area.getHeight(),area.getWidth())*(wide ? .93f : .96f);
-        const auto center=wide ? Point<float>{area.getX()+diameter*.57f,area.getCentreY()} : area.getCentre();
-        const auto rim=Rectangle<float>(diameter,diameter).withCentre(center);
-        if (compactLabel && !wide && paintArtwork(g,rim,highlighted,down)) return;
+        const auto diameter=std::min(area.getHeight(),area.getWidth())*.96f;
+        const auto rim=Rectangle<float>(diameter,diameter).withCentre(area.getCentre());
+        if (paintArtwork(g,rim,highlighted,down)) return;
         const auto enamel=rim.reduced(diameter*.075f);
         ColourGradient brass(Colour(0xffffe0a5),rim.getTopLeft(),Colour(0xff47301d),rim.getBottomRight(),false);
         brass.addColour(.41,Colour(0xff8b5e37));
@@ -60,43 +53,17 @@ public:
                                 glint.getHeight()*.5f,0,-.71f,.12f,true);
         g.setColour(Colour(0xffffefd2).withAlpha(.88f));
         g.strokePath(highlight,PathStrokeType(std::max(1.f,diameter*.031f),PathStrokeType::curved,PathStrokeType::rounded));
-        const auto label=wide ? area.withLeft(rim.getRight()+8).reduced(4,0)
-                             : enamel.withSizeKeepingCentre(enamel.getWidth()*.85f,enamel.getHeight()*.56f);
+        const auto label=enamel.withSizeKeepingCentre(enamel.getWidth()*.85f,enamel.getHeight()*.56f);
         g.setColour(Colour(0xffffefd4));
-        g.setFont(FontOptions(jlimit(10.f,23.f,diameter*(wide ? .24f : .19f))).withStyle("Bold"));
-        g.drawFittedText(compactLabel ? juce::String("GENERATE") : getButtonText(),label.getSmallestIntegerContainer(),Justification::centred,wide ? 2 : 3,.72f);
+        g.setFont(FontOptions(jlimit(10.f,23.f,diameter*.19f)).withStyle("Bold"));
+        g.drawFittedText("GENERATE",label.getSmallestIntegerContainer(),Justification::centred,1,.72f);
     }
 
 private:
-    static const juce::Image& bellArtwork(int finish) {
-        using namespace juce;
-        static const auto bells=[] {
-            const auto source=ImageCache::getFromMemory(HitmakerArtwork::hitmakergeneratebell_png,
-                                                       HitmakerArtwork::hitmakergeneratebell_pngSize);
-            std::array<Image,3> result{source,{},{}};
-            if (!source.isValid()) return result;
-            static constexpr std::array<float,3> offsets{0.f,.092f,.29f};
-            for (int finishIndex=1;finishIndex<int(result.size());++finishIndex) {
-                auto target=source.createCopy();
-                Image::BitmapData pixels(target,Image::BitmapData::readWrite);
-                for (int y=0;y<target.getHeight();++y)
-                    for (int x=0;x<target.getWidth();++x) {
-                        const auto colour=pixels.getPixelColour(x,y);
-                        const auto hue=colour.getHue();
-                        if (colour.getSaturation()>.50f && (hue<.04f || hue>.91f))
-                            pixels.setPixelColour(x,y,colour.withRotatedHue(offsets[size_t(finishIndex)]));
-                    }
-                result[size_t(finishIndex)]=target;
-            }
-            return result;
-        }();
-        return bells[size_t(finish)];
-    }
-
     bool paintArtwork(juce::Graphics& g,juce::Rectangle<float> rim,bool hover,bool down) const {
         using namespace juce;
-        const auto hue=accent.getHue();
-        const auto& hardware=bellArtwork(hue>.16f && hue<.42f ? 2 : hue>=.055f && hue<=.16f ? 1 : 0);
+        static const auto hardware=ImageCache::getFromMemory(HitmakerArtwork::hitmakergeneratebell_png,
+                                                             HitmakerArtwork::hitmakergeneratebell_pngSize);
         if (!hardware.isValid()) return false;
         const float diameter=rim.getWidth();
         const auto offset=down ? diameter*.008f : 0.f;
@@ -132,9 +99,8 @@ private:
         return true;
     }
 
-    juce::Colour accent{0xffbb1825};
+    const juce::Colour accent{0xffbb1825};
     double pulseStart=-1;
-    bool compactLabel=false;
 
     void timerCallback() override {
         if (juce::Time::getMillisecondCounterHiRes()-pulseStart>=440) {

@@ -2348,7 +2348,6 @@ public:
             if (activeTab == 19) generate.setEnabled(chops.hasSample());
         };
         chops.trigger = [this](int pad) { studio.chopTrigger.store(pad); };
-        generate.setAccent(studio.workspace==17 ? Colour(0xffbb1825) : look.accent);
         addChildComponent(arrangementMode);
         arrangementMode.setClickingTogglesState(true);
         arrangementMode.setToggleState(true,dontSendNotification);
@@ -3392,7 +3391,6 @@ public:
     }
     void setRackView(bool enabled) {
         compactRack=enabled;
-        generate.setCompactLabel(enabled);
         rackView.setButtonText(enabled ? "Full Controls" : "Rack View");
         if (studio.workspace<0) masterStrip.gain.setSliderStyle(
             enabled ? Slider::LinearVertical : Slider::RotaryHorizontalVerticalDrag);
@@ -3890,18 +3888,11 @@ public:
         stop.getProperties().set("rackTransport",useTransportSymbols ? 2 : 0);
         loop.getProperties().set("rackTransport",useTransportSymbols ? 3 : 0);
         if (studio.workspace==17) {
-            generate.setCompactLabel(true);
             layoutFullSynth();
             return;
         }
         chops.setRackLayout(rackLayoutActive() && studio.workspace==19);
         drumGrid.setRackSteps(rackLayoutActive() && studio.workspace==8 && !isHiHatMaker());
-        if (hasRhythmRack() || hasMidiRack()) {
-            const auto compact=rackLayoutActive();
-            generate.setAccent(compact ? Colour(studio.workspace==6 ? 0xffb51719 :
-                               studio.workspace==19 ? 0xff427e17 : hasMidiRack() ? 0xffbb1825 : 0xffb2640e) : look.accent);
-            generate.setCompactLabel(compact);
-        }
         if (pedalView) pedalView->setBounds(getLocalBounds());
         chops.setBounds(scaled(studio.workspace==19 ? Rectangle<int>{12,503,1576,389} : Rectangle<int>{230,503,1358,389}));
         granularView.setBounds(scaled({230, 503, 1358, 445}));

@@ -32,7 +32,6 @@ public:
         };
         addAndMakeVisible(roll);
         roll.setButtonText("Generate Unique Effect");
-        roll.setAccent(juce::Colour(0xffbb1825));
         addAndMakeVisible(compare);
         roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff790c09));
         roll.setTooltip("Generate a new effect chain and vary every pedal’s controls.");
