@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.22)
+project(HitmakerHandheld LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(HITMAKER_CORE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../src")
+add_library(hitmaker_handheld SHARED NativeEngine.cpp "${HITMAKER_CORE}/Engine.cpp")
+target_include_directories(hitmaker_handheld PRIVATE "${HITMAKER_CORE}")
+target_compile_options(hitmaker_handheld PRIVATE -Wall -Wextra)
