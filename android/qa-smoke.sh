@@ -43,3 +43,15 @@ with wave.open(sys.argv[1], 'rb') as audio:
     assert max(map(abs, samples)) > 100, 'Preview contains no audible PCM'
 PY
 adb exec-out screencap -p > delivered/HITMAKER-Handheld-Preview.png
+adb shell input keyevent KEYCODE_BUTTON_L1
+await_text 'Drum Machine'
+adb shell input keyevent KEYCODE_BUTTON_L1
+await_text 'FX Generator'
+await_text 'Drive'
+await_text 'Echo'
+await_text 'Space'
+adb exec-out screencap -p > delivered/HITMAKER-Handheld-FX.png
+adb shell input keyevent KEYCODE_BUTTON_L1
+await_text 'Chop 1'
+await_text 'Chop 8'
+adb exec-out screencap -p > delivered/HITMAKER-Handheld-Sampler.png

@@ -239,18 +239,19 @@ public final class MainActivity extends Activity {
         desk.addView(sampleControls);
         fxControls=row();
         drive=dial("Drive",22); echo=dial("Echo",28); room=dial("Space",16);
-        for (SeekBar control:new SeekBar[]{drive,echo,room}) {
-            fxControls.addView(label(control.getContentDescription().toString(),13));
-            weighted(fxControls,control);
-        }
-        desk.addView(fxControls);
+        addPedal(drive,0xff70342e);
+        addPedal(echo,0xff21555a);
+        addPedal(room,0xff654578);
+        desk.addView(fxControls,new LinearLayout.LayoutParams(-1,0,1));
         timeline=new Timeline();
         timeline.setBackground(face(0xff171411,0xff62503f,7));
         desk.addView(timeline,new LinearLayout.LayoutParams(-1,0,1));
         pads=row();
         for (int i=0;i<PADS;++i) {
             final int slot=i;
-            slicePads[i]=button(String.valueOf(i+1),() -> playPad(slot));
+            slicePads[i]=button("Chop "+(i+1),() -> playPad(slot));
+            slicePads[i].setBackgroundTintList(new ColorStateList(
+                new int[][]{{android.R.attr.state_focused},{}},new int[]{0xff24696c,0xff214c55}));
             weighted(pads,slicePads[i]);
         }
         desk.addView(pads);
@@ -278,6 +279,30 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void addPedal(SeekBar control,int color) {
+        final LinearLayout pedal=new LinearLayout(this);
+        pedal.setOrientation(LinearLayout.VERTICAL);
+        pedal.setGravity(Gravity.CENTER);
+        pedal.setPadding(dp(10),dp(8),dp(10),dp(8));
+        pedal.setBackground(face(color,0xff9a8f8f,10));
+        final TextView name=label(control.getContentDescription().toString(),23);
+        name.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        pedal.addView(name);
+        final TextView amount=label(control.getProgress()+"%",18);
+        pedal.addView(amount);
+        pedal.addView(control,new LinearLayout.LayoutParams(-1,dp(48)));
+        control.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar,int value,boolean fromUser) {
+                amount.setText(value+"%");
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        final LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,-1,1);
+        size.setMargins(dp(4),dp(4),dp(4),dp(4));
+        fxControls.addView(pedal,size);
+    }
+
     private void showMode() {
         final int selected=Math.max(0,mode.getSelectedItemPosition());
         if (currentMode!=selected) {
@@ -292,6 +317,7 @@ public final class MainActivity extends Activity {
         sampleControls.setVisibility(hasNotes ? View.GONE : View.VISIBLE);
         pads.setVisibility(currentMode==SAMPLER ? View.VISIBLE : View.GONE);
         fxControls.setVisibility(currentMode==FX ? View.VISIBLE : View.GONE);
+        timeline.setVisibility(currentMode==FX ? View.GONE : View.VISIBLE);
         timeline.invalidate();
     }
 
@@ -590,7 +616,7 @@ public final class MainActivity extends Activity {
                 }
             }
             if (waves && sample!=null) {
-                pen.setColor(0xfff0ac68);
+                pen.setColor(0xff8fe0f8);
                 final int samples=Math.min(sample.frames(),Math.max(1,(int)width));
                 final float mid=top+height/2;
                 for (int i=0;i<samples;++i) {
@@ -618,7 +644,7 @@ public final class MainActivity extends Activity {
                 }
             } else {
                 pen.setColor(INK);
-                canvas.drawText(waves ? "Open a WAV or choose a factory sound" : "Press Generate",left+dp(8),top+dp(22),pen);
+                canvas.drawText(waves ? "Load a sound to chop into eight pads" : "Press Generate",left+dp(8),top+dp(22),pen);
             }
         }
     }
