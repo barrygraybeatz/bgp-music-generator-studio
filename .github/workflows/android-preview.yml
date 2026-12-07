@@ -18,9 +18,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
-      - uses: android-actions/setup-android@v3
       - name: Install Android build tools
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1' platform-tools
+        run: |
+          manager=$(command -v sdkmanager || find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' | sort | tail -1)
+          test -x "$manager"
+          echo "$(dirname "$manager")" >> "$GITHUB_PATH"
+          set +o pipefail
+          yes | "$manager" --licenses >/dev/null
+          "$manager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1' platform-tools
       - name: Bundle factory sounds, presets, and MIDI
         env:
           GH_TOKEN: ${{ github.token }}
