@@ -1,69 +1,67 @@
-[View all HITMAKER plugins at full size](Full-Plugin-Gallery.md)
+# HITMAKER full plugin editors
 
-# HITMAKER Plugin Gallery
+Screenshots from the running plugin editors in Full Controls. Click any screenshot for its original size.
 
-These screenshots come from the working Ringside editors on Linux. The Synthesizer has one full-size editor. The other screenshots show Rack View, with Full Controls available in those plugins. Click any screenshot to open it at its original 1,600-pixel width.
+## Studio
 
-![All nine HITMAKER plugins, Studio, and Hi Hat Maker](images/suite/suite-overview-9.jpg)
+[![Studio full editor](images/full-editors/studio.jpg)](images/full-editors/studio.jpg)
 
-### MIDI Generator
+## MIDI Generator
 
-![HITMAKER MIDI Generator plugin](images/suite/midi.jpg)
+[![MIDI Generator full editor](images/full-editors/midi-generator.jpg)](images/full-editors/midi-generator.jpg)
 
-The MIDI Generator displays the source audio beneath the notes. The screenshot shows chord and arpeggio suggestions from an analyzed sample.
+## Melody Generator
 
-### Melody Generator
+[![Melody Generator full editor](images/full-editors/melody-generator.jpg)](images/full-editors/melody-generator.jpg)
 
-Hybrid, Flex, and Type Beat are available inside Melody Generator.
+## Chords
 
-![HITMAKER Melody Generator with its Melody, Hybrid, Flex, and Type Beat tabs](images/suite/melody-mode-melody.jpg)
+[![Chords full editor](images/full-editors/chords.jpg)](images/full-editors/chords.jpg)
 
-[Hybrid mode](images/suite/melody-mode-hybrid.jpg) · [Flex mode](images/suite/melody-mode-flex.jpg) · [Type Beat mode](images/suite/melody-mode-type-beat.jpg)
+## Arp
 
-### Chords
+[![Arp full editor](images/full-editors/arp.jpg)](images/full-editors/arp.jpg)
 
-![HITMAKER Chords plugin](images/suite/chords-current.jpg)
+## Bassline 808
 
-### Arp
+[![Bassline 808 full editor](images/full-editors/bassline-808.jpg)](images/full-editors/bassline-808.jpg)
 
-![HITMAKER Arp plugin](images/suite/arp.jpg)
+## Drum Machine
 
-### Bassline 808
+[![Drum Machine full editor](images/full-editors/drum-machine.jpg)](images/full-editors/drum-machine.jpg)
 
-Switch between Bassline and 808 above the piano roll. Adjust Tune, Decay, Drive and Level with the four knobs.
+## Hi Hat Maker
 
-![HITMAKER Bassline 808 plugin](images/suite/bass.jpg)
+[![Hi Hat Maker full editor](images/full-editors/hi-hat-maker.jpg)](images/full-editors/hi-hat-maker.jpg)
 
-### Drum Generator / Drum Machine
+## Sampler
 
-Drum Machine puts its 16 pads beside a one-bar step grid. The pads light when triggered by a pattern, MIDI, or a click. Open **Hi Hat Maker** for a pitched piano roll with custom one-shots, triplet markers, and MIDI and WAV drag-and-drop.
+[![Sampler full editor](images/full-editors/sampler.jpg)](images/full-editors/sampler.jpg)
 
-![HITMAKER Drum Machine plugin](images/suite/drums.jpg)
+## Synthesizer
 
-![Hi Hat Maker with pitched piano roll and MIDI and WAV drag bars](images/suite/hi-hats.jpg)
+[![Synthesizer full editor](images/full-editors/synthesizer.jpg)](images/full-editors/synthesizer.jpg)
 
-[Open the Hi Hat Maker screenshot full size](images/suite/hi-hats.jpg)
+## FX Generator
 
-### Sampler
+[![FX Generator full editor](images/full-editors/fx-generator.jpg)](images/full-editors/fx-generator.jpg)
 
-Sampler shows the waveform above a row of playable slices. A fresh instance starts with eight pads.
+## Synthesizer Granular
 
-![HITMAKER Sampler plugin](images/suite/sampler.jpg)
+[![Synthesizer Granular full editor](images/full-editors/synthesizer-granular.jpg)](images/full-editors/synthesizer-granular.jpg)
 
-### Synthesizer
+## Hybrid
 
-One-Key Chords supports C major and C minor, Learn and Lock, Block, Strum, and Arp. The Synthesizer puts a wide source waveform in the center. Oscillators, Filter, Envelope and LFO each have their own page, with the cutoff control on the right. See the [Synthesizer guide](HITMAKER-Synth-Guide.md).
+[![Hybrid full editor](images/full-editors/hybrid.jpg)](images/full-editors/hybrid.jpg)
 
-![HITMAKER Synthesizer plugin](images/suite/synth-current.jpg)
+## Flex
 
-### Pedalboard
+[![Flex full editor](images/full-editors/flex.jpg)](images/full-editors/flex.jpg)
 
-FX Generator puts its red Generate bell and preset browser beside three wide pedals, each with three rotary controls and a footswitch. The left sidebar lists all 30 factory presets and includes Random Factory, Save Preset, and Load Preset.
+## Type Beat
 
-![HITMAKER Pedalboard plugin](images/suite/fx.jpg)
+[![Type Beat full editor](images/full-editors/type-beat.jpg)](images/full-editors/type-beat.jpg)
 
-### Studio app
+## Synthesizer Generate
 
-Studio is the all-in-one app. It puts the generators, instruments, mixer, and effects in the same window, with a ruby Generate bell on the left, a track arrangement, and working mixer faders and meters beneath it. Switch to Piano Roll for direct note editing.
-
-![HITMAKER Music Generator Suite Studio](images/suite/studio.jpg)
+[Listen to two successive voicings on the same phrase](audio/round-vs-edged.wav)

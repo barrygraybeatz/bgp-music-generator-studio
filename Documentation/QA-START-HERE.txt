@@ -302,17 +302,17 @@ Synthesizer places the source waveform in the center and keeps its cutoff
 control beside the Oscillators, Filter, Envelope, and LFO pages.
 FX Generator places Generate beside the preset browser. Rotate the three
 controls on an active pedal to adjust its main parameter, wet level and mix.
-The footswitch toggles the effect. The rack still lets you swap in other pedals.
+The footswitch toggles the effect. The pedal selector lets you swap in other pedals.
 
 COMPACT RACK VIEW
-Studio, Synthesizer and the FX Generator open in a short rack view.
+Studio opens in Rack View. Individual plugins open in their full editors.
 Select Full Controls for the full editor, then Rack View to return.
 The compact Studio view shows the arrangement and channel faders.
 The full Synthesizer opens with presets, waveform, chords, sound controls, keyboard and the Generate bell in one editor.
 FX opens a new instance with Drive, Echo and Space in the first three slots.
 Previously saved FX chains restore their saved order.
 
-RHYTHM, SAMPLING AND MIDI RACKS
+RHYTHM, SAMPLING AND MIDI EDITORS
 Bassline 808 puts the Bassline and 808 modes above the piano roll, with glide
 controls for 808 mode. Drum Machine puts its 16 pads beside a one-bar step
 grid. Use the bar selector to edit the other bars. Hi Hat Maker has a pitched
@@ -320,7 +320,6 @@ roll with sound selection, one-shot loading and MIDI and WAV drag controls.
 Sampler puts the playable slices below the waveform and starts with eight.
 The MIDI tools keep generation on the left and put grid and snap above the
 roll. In MIDI Generator, sample analysis remains available below the roll.
-In the other rack-style tools, click Full Controls for the expanded editor and Rack View to return.
 
 PAD ACTIVITY
 Drum Machine and Sampler pads flash amber on playback. They also flash on
