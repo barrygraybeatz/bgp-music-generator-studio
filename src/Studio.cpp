@@ -286,6 +286,46 @@ public:
         ++chopRevision;
     }
 
+    bgp::Sample renderGranularPreset() {
+        std::shared_ptr<const bgp::RecordedBank> bank;
+        {
+            const SpinLock::ScopedLockType guard(exchange);
+            bank=recordedRevision==appliedRecorded ? activeRecorded : pendingRecorded;
+        }
+        const auto patch=settings;
+        const auto recorded=[&](int preset) -> const bgp::RecordedInstrument* {
+            if (!bank || !isPositiveAndBelow(preset,int(bank->size())) || (*bank)[size_t(preset)].zones.empty())
+                return nullptr;
+            return &(*bank)[size_t(preset)];
+        };
+        const auto* source=!patch.synthPatch.enabled && !patch.promptPatch.active() && patch.synthVariation==0
+            ? recorded(patch.synthSound) : nullptr;
+        const auto* first=patch.promptPatch.active() ? recorded(patch.promptPatch.first) : nullptr;
+        const auto* second=patch.promptPatch.active() ? recorded(patch.promptPatch.second) : nullptr;
+        bgp::Sample sample;
+        constexpr int renderRate=44100;
+        sample.rate=renderRate;
+        sample.mono.resize(renderRate*2);
+        for (size_t i=0;i<sample.mono.size();++i) {
+            const double age=double(i)/renderRate;
+            const double release=std::max(0.0,age-1.5);
+            double value;
+            if (source) value=source->play(60,age,release,.85);
+            else if (first || second) {
+                const auto& prompt=patch.promptPatch;
+                const auto layer=[&](int program,const bgp::RecordedInstrument* instrument) {
+                    return instrument ? instrument->play(60,age*(1+0.0007*prompt.variation),release,.85)
+                                      : bgp::voice(bgp::synth,60,age,release,.85,patch.genre,program,
+                                                   prompt.variation,nullptr,renderRate);
+                };
+                value=layer(prompt.first,first);
+                if (prompt.second>=0) value+=(layer(prompt.second,second)-value)*prompt.blend*.01;
+            } else value=bgp::renderVoice(patch,bgp::synth,60,age,release,.85,renderRate);
+            sample.mono[i]=float(std::clamp(value,-1.0,1.0));
+        }
+        return sample;
+    }
+
     static constexpr int waveformBins=96;
     using Waveform=std::array<std::pair<float,float>,waveformBins>;
     std::array<bool,bgp::synthPresetNames.size()> recordedSources{};
@@ -309,8 +349,9 @@ public:
                     recordedWaveforms[i][n]={*low,*high};
                 }
             }
+            std::shared_ptr<const bgp::RecordedBank> ready(std::move(bank));
             const SpinLock::ScopedLockType guard(exchange);
-            pendingRecorded.swap(bank);
+            pendingRecorded.swap(ready);
             recordedRoot=libraryRoot;
             ++recordedRevision;
         }
@@ -719,7 +760,7 @@ public:
                             }
                         }
                     }
-                    if (externalKeys && kind == 144 && m.data[2]) {
+                    if (externalKeys && !granularKeys && kind == 144 && m.data[2]) {
                         if (chordMode) playChord(pitch,m.data[2]);
                         else if (riffBank) triggerRiff(pitch,m.data[2]);
                         else if (strumEnabled) {
@@ -1405,7 +1446,7 @@ private:
     double riffTick=0;
     SpinLock exchange;
     File recordedRoot;
-    std::unique_ptr<bgp::RecordedBank> pendingRecorded,activeRecorded;
+    std::shared_ptr<const bgp::RecordedBank> pendingRecorded,activeRecorded;
     uint64_t recordedRevision=0,appliedRecorded=0;
     std::unique_ptr<bgp::Kit> pendingKit, activeKit;
     std::shared_ptr<const bgp::Sample> pendingHatOneShot,activeHatOneShot;
@@ -2256,6 +2297,12 @@ public:
         addChildComponent(synthDesigner);
         addChildComponent(soundDescription);
         addChildComponent(synthDesignPage);
+        if (studio.workspace==17) {
+            addAndMakeVisible(synthGranularPage);
+            synthGranularPage.onClick=[this] { selectTab(granularTab); };
+            granularView.usePreset=[this] { setGranularPresetSource(); };
+            granularView.useFactoryPresets();
+        }
         addChildComponent(synthPromptPage);
         synthDesignPage.onClick=[this] { selectTab(17); };
         synthPromptPage.onClick=[this] { selectTab(soundPromptTab); };
@@ -2439,7 +2486,6 @@ public:
             for (auto* slider : {&pitchControls[0],&strumTime,&polyRandom}) {
                 slider->setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
                 slider->setTextBoxStyle(Slider::TextBoxBelow,false,64,16);
-                slider->getProperties().set("synthBrass",true);
             }
         chordMode.addItemList({"Basic","Advanced"},1);
         chordType.addItemList({"Short","Long","Sustained"},1);
@@ -2558,6 +2604,10 @@ public:
         if (!studio.isDemo() && factoryBankFile().existsAsFile()) readFactoryBank(factoryBankFile(),false);
         synthCategory.onChange=[this] { updatePresets(); };
         auditionPreset.onClick=[this] {
+            if (studio.workspace==17 && activeTab==granularTab) {
+                granularView.preview();
+                return;
+            }
             studio.audition.store(bgp::roleBit(bgp::synth));
             studio.previewSynth.store(true);
         };
@@ -3116,7 +3166,7 @@ public:
                 return;
             }
             if (activeTab == granularTab) {
-                granularView.generate();
+                granularView.generate(studio.workspace==17);
                 return;
             }
             if (activeTab != 19) {
@@ -3284,6 +3334,8 @@ public:
         return true;
     }
     bool isInterestedInFileDrag(const StringArray& files) override {
+        if (studio.workspace==17 && activeTab==granularTab)
+            return files.size()==1 && File::isAbsolutePath(files[0]) && File(files[0]).hasFileExtension("wav;aif;aiff");
         if (isHiHatMaker())
             return !studio.isDemo() && files.size()==1 && File::isAbsolutePath(files[0])
                 && File(files[0]).hasFileExtension("wav;aif;aiff;mid;midi");
@@ -3307,7 +3359,7 @@ public:
             else importHatOneShot(input);
             return;
         }
-        if (isSynthWorkspace() && File(files[0]).hasFileExtension("mid;midi")) {
+        if (activeTab!=granularTab && isSynthWorkspace() && File(files[0]).hasFileExtension("mid;midi")) {
             loadSynthRiff(File(files[0]));
             return;
         }
@@ -3457,8 +3509,8 @@ public:
     }
 
     void paintFullSynth(Graphics& g) {
-        using bgp::SynthDesigner;
-        SynthDesigner::metalPanel(g,{5,5,1589,990});
+        using bgp::StudioLook;
+        StudioLook::metalPanel(g,{5,5,1589,990});
         const Rectangle<float> rail(1572,12,16,974);
         g.setGradientFill(ColourGradient(Colour(0xffff8739),rail.getTopLeft(),Colour(0xff80321c),rail.getBottomRight(),false));
         g.fillRoundedRectangle(rail,4);
@@ -3466,7 +3518,7 @@ public:
             {15,14,276,469},{15,490,276,489},{301,14,1264,44},{309,70,541,159},
             {301,682,594,104},{902,682,662,104},{301,793,1263,183},{1140,241,424,215}
         }})
-            SynthDesigner::metalPanel(g,panel);
+            StudioLook::metalPanel(g,panel);
         g.setColour(Colour(0xffef732d));
         g.fillRect(37,37,8,23);
         g.fillRect(49,37,8,23);
@@ -3474,6 +3526,7 @@ public:
         caption(g,"HITMAKER",{80,23,190,44},33,Justification::centredLeft);
         caption(g,"SYNTHESIZER",{34,63,238,33},21,Justification::centredLeft);
         caption(g,"FACTORY PRESETS",{28,104,229,31},18,Justification::centredLeft);
+        if (activeTab==granularTab) return;
         caption(g,"ONE-KEY CHORDS",{318,685,360,27},17,Justification::centredLeft);
         caption(g,"RIFFS AND SONG STARTERS",{919,685,408,27},17,Justification::centredLeft);
         caption(g,"PERFORMANCE",{1154,245,336,29},17,Justification::centredLeft);
@@ -3491,8 +3544,15 @@ public:
         put(play,47,707,62,32); put(stop,121,707,62,32); put(loop,195,707,62,32);
         put(saveSynthPreset,30,751,245,41);
         put(synthDesignPage,30,806,118,33); put(synthPromptPage,155,806,120,33);
-        put(synthRollToggle,32,849,110,28); put(synthFxToggle,153,849,116,28);
-        put(status,31,888,242,77);
+        put(synthGranularPage,30,846,245,32);
+        put(synthRollToggle,32,884,110,28); put(synthFxToggle,153,884,116,28);
+        put(status,31,919,242,45);
+        if (activeTab==granularTab) {
+            put(granularView,305,64,1258,907);
+            granularView.toFront(false);
+            updatePresets();
+            return;
+        }
 
         put(load,315,20,109,31); put(undo,433,20,62,31); put(redo,501,20,63,31);
         put(linkGroup,576,20,88,31); put(sendLink,672,20,115,31); put(receiveLink,795,20,122,31);
@@ -4380,6 +4440,7 @@ private:
         showPromptPatch();
         status.setText(preset.name+" / "+preset.bank,dontSendNotification);
         presetWaveform.repaint();
+        if (studio.workspace==17 && activeTab==granularTab) setGranularPresetSource();
     }
     bool updatingBrowser=false;
     ListBox genreBrowser;
@@ -4435,17 +4496,7 @@ private:
         return box.toFloat().transformedBy(layoutTransform()).getSmallestIntegerContainer();
     }
     void panel(Graphics& g,Rectangle<float> box) const {
-        const auto shade=[&](uint32_t base,float mix) {
-            return look.surface(Colour(base),mix);
-        };
-        ColourGradient enamel(shade(0xff202126,.08f),0,box.getY(),shade(0xff080808,.06f),0,box.getBottom(),false);
-        enamel.addColour(0.14,shade(0xff141519,.06f));
-        enamel.addColour(0.50,shade(0xff0a0a0b,.04f));
-        g.setGradientFill(enamel);
-        g.fillRoundedRectangle(box,7);
-        bgp::StudioLook::strokeGold(g,box.reduced(0.8f),7,1.2f);
-        g.setColour(look.accent.withAlpha(.60f));
-        g.drawRoundedRectangle(box.reduced(3),5,0.6f);
+        bgp::StudioLook::metalPanel(g,box,look.accent);
     }
     static void caption(Graphics& g,const String& text,Rectangle<int> box,float height,
                         Justification align = Justification::centred) {
@@ -4603,6 +4654,7 @@ private:
         refreshBrowserSelection();
         showPromptPatch();
         showSynthSound();
+        if (studio.workspace==17 && activeTab==granularTab) setGranularPresetSource();
     }
     void showSynthSound() {
         presetWaveform.repaint();
@@ -4616,7 +4668,9 @@ private:
         return !isHiHatMaker() && studio.workspace!=17 && studio.workspace!=8 && studio.workspace!=19;
     }
 
-    bool isSynthWorkspace() const { return activeTab==17 || activeTab==soundPromptTab; }
+    bool isSynthWorkspace() const {
+        return activeTab==17 || activeTab==soundPromptTab || (studio.workspace==17 && activeTab==granularTab);
+    }
 
     static bool usesChordOptions(int tab) {
         return tab==0 || tab==1 || tab==3 || tab==4 || tab==5 || tab==7;
@@ -4628,7 +4682,7 @@ private:
         if (studio.workspace>=0 && tab!=studio.initialTab() &&
             !(studio.workspace==Studio::melodyWorkspace && (tab==3 || tab==4 || tab==5)) &&
             !(studio.workspace==8 && (tab==9 || tab==10 || tab==12)) &&
-            !(studio.workspace==17 && tab==soundPromptTab)) return;
+            !(studio.workspace==17 && (tab==soundPromptTab || tab==granularTab))) return;
         if (tab==18) {
             if (!pedalView) return;
             if (activeTab==granularTab) {
@@ -4727,7 +4781,7 @@ private:
         dragAudio.setVisible(canExportAudio);
         dragMidi.setVisible(canExportMidi);
         midi.setVisible(canExportMidi);
-        saveSynthPreset.setVisible(synthWorkspace);
+        saveSynthPreset.setVisible(synthWorkspace && tab!=granularTab);
         save.setVisible(!synthWorkspace);
         load.setButtonText(synthWorkspace ? "Load Preset" : "Load");
         if (tab == 13) {
@@ -4741,6 +4795,12 @@ private:
         studio.chopWorkspace.store(chopping);
         chops.setVisible(chopping);
         granularView.setVisible(tab==granularTab);
+        if (studio.workspace==17) {
+            synthDesignPage.setVisible(true);
+            synthPromptPage.setVisible(true);
+            synthGranularPage.setToggleState(tab==granularTab,dontSendNotification);
+            if (tab==granularTab && !granularView.hasSourceInLayer()) setGranularPresetSource();
+        }
         granularView.keyboardActive(tab==granularTab);
         studio.granularKeyboardEnabled.store(tab==granularTab);
         midi.setEnabled(tab!=granularTab);
@@ -6352,9 +6412,18 @@ private:
     bgp::SampleChopsView chops;
     bgp::GranularView granularView{studio.library};
     bgp::SynthDesigner synthDesigner;
-    TextButton synthDesignPage{"Designer"},synthPromptPage{"Sound Prompt"};
+    TextButton synthDesignPage{"Designer"},synthPromptPage{"Sound Prompt"},synthGranularPage{"Granular"};
     TextEditor soundDescription;
     Label promptResult;
+
+    void setGranularPresetSource() {
+        const auto name=selectedFactory>=builtInPresets
+            ? factoryPatches[size_t(selectedFactory-builtInPresets)].name
+            : studio.settings.promptPatch.active() ? String("Sound Prompt")
+            : studio.settings.synthPatch.enabled ? String("Current synth patch")
+            : String(bgp::synthPresetNames[size_t(studio.settings.synthSound)]);
+        granularView.loadPresetSource(studio.renderGranularPreset(),"Preset: "+name);
+    }
 
     void generateSynthSound() {
         checkpoint();

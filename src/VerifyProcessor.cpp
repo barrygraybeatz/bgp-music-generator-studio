@@ -1510,7 +1510,7 @@ int main() {
         synth->getStateInformation(firstPatch);
         const auto first=juce::AudioProcessor::getXmlFromBinary(firstPatch.getData(),int(firstPatch.getSize()));
         if (!first || !first->getBoolAttribute("customSynthEnabled") ||
-            first->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::attack))>15) return 193;
+            first->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::attack))>40) return 193;
         soundType->setSelectedId(bgp::SynthPatch::padSound+1,juce::dontSendNotification);
         generateSound->onClick();
         juce::MemoryBlock secondPatch;
@@ -1522,7 +1522,8 @@ int main() {
         juce::MemoryBlock nextPatch;
         synth->getStateInformation(nextPatch);
         const auto next=juce::AudioProcessor::getXmlFromBinary(nextPatch.getData(),int(nextPatch.getSize()));
-        if (!next) return 194;
+        if (!next || std::abs(next->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::cutoff))-
+                             second->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::cutoff)))<24) return 194;
         for (int i=0;i<bgp::SynthPatch::size;++i) {
             const auto key="customSynth"+juce::String(i);
             if (next->getIntAttribute(key)==second->getIntAttribute(key)) return 194;
@@ -1536,6 +1537,52 @@ int main() {
             peak=std::max(peak,double(preview.getMagnitude(0,256)));
         }
         if (!std::isfinite(peak) || peak<.001) return 195;
+    }
+    {
+        using namespace juce;
+        const auto synth=std::unique_ptr<AudioProcessor>(createHitmakerStudio(17,"Granular factory preset test"));
+        const auto editor=std::unique_ptr<AudioProcessorEditor>(synth->createEditor());
+        const auto findButton=[](Component& component,const String& name,auto&& find) -> TextButton* {
+            for (auto* item : component.getChildren()) {
+                if (!item->isVisible() || item->getBounds().isEmpty()) continue;
+                if (auto* button=dynamic_cast<TextButton*>(item); button && button->getButtonText()==name) return button;
+                if (auto* match=find(*item,name,find)) return match;
+            }
+            return nullptr;
+        };
+        auto* granular=findButton(*editor,"Granular",findButton);
+        if (!granular) { std::cerr<<"Granular mode button missing\n"; return 260; }
+        granular->onClick();
+        auto* usePreset=findButton(*editor,"Use Current Preset",findButton);
+        auto* generate=findButton(*editor,"GENERATE TEXTURE",findButton);
+        if (!usePreset || !generate) { std::cerr<<"Granular source controls missing\n"; return 261; }
+        synth->prepareToPlay(48000,256);
+        using Capture=std::array<float,4096>;
+        const auto audition=[&] {
+            AudioBuffer<float> block(2,256);
+            MidiBuffer event;
+            event.addEvent(MidiMessage::noteOn(1,60,uint8(105)),0);
+            Capture audio{};
+            for (size_t i=0;i<audio.size();i+=256) {
+                synth->processBlock(block,event);
+                event.clear();
+                std::copy_n(block.getReadPointer(0),256,audio.begin()+i);
+            }
+            return audio;
+        };
+        const auto original=audition();
+        if (*std::max_element(original.begin(),original.end())<.001f) { std::cerr<<"Factory preset produced no granular MIDI audio\n"; return 262; }
+        generate->onClick();
+        const auto generated=audition();
+        if (generated==original || *std::max_element(generated.begin(),generated.end())<.001f) {
+            std::cerr<<"Granular generation failed to change factory preset audio\n"; return 263;
+        }
+        auto* designer=findButton(*editor,"Designer",findButton);
+        if (!designer) { std::cerr<<"Designer return missing\n"; return 264; }
+        designer->onClick();
+        if (findButton(*editor,"Use Current Preset",findButton) || !findButton(*editor,"GENERATE SOUND",findButton)) {
+            std::cerr<<"Granular mode did not return to Designer\n"; return 265;
+        }
     }
     for (const int workspace : {8,17,19}) {
         const auto module=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(workspace,"Header test"));

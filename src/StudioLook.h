@@ -51,6 +51,40 @@ public:
     }
     juce::Colour accent{0xfff0321c};
     const juce::Colour ink{0xfff1eee9}, edge{0xff9b732c};
+    static void metalPanel(juce::Graphics& g,juce::Rectangle<float> box,juce::Colour accent=juce::Colours::transparentBlack) {
+        using namespace juce;
+        static const auto grain=[] {
+            Image tile(Image::ARGB,128,128,true);
+            Random random(4529);
+            for (int y=0;y<tile.getHeight();++y)
+                for (int x=0;x<tile.getWidth();++x)
+                    tile.setPixelAt(x,y,Colour::fromFloatRGBA(.75f,.69f,.59f,random.nextFloat()*.12f));
+            return tile;
+        }();
+        if (box.getWidth()<6 || box.getHeight()<6) return;
+        g.setColour(Colour(0xff080808));
+        g.fillRoundedRectangle(box.translated(0,2),5);
+        g.setGradientFill(ColourGradient(Colour(0xff393638).interpolatedWith(accent,.16f*accent.getFloatAlpha()),box.getTopLeft(),
+                                         Colour(0xff171719),box.getBottomRight(),false));
+        g.fillRoundedRectangle(box,5);
+        g.setTiledImageFill(grain,0,0,.8f);
+        g.fillRoundedRectangle(box.reduced(1),4);
+        g.setColour(Colour(0xff766352).interpolatedWith(accent,.49f*accent.getFloatAlpha()));
+        g.drawRoundedRectangle(box.reduced(.5f),5,1);
+        g.setColour(Colour(0xff0a0a0b));
+        g.drawRoundedRectangle(box.reduced(2),4,1.2f);
+        if (box.getWidth()<120 || box.getHeight()<72) return;
+        for (float x : {box.getX()+7,box.getRight()-7}) {
+            for (float y : {box.getY()+7,box.getBottom()-7}) {
+                const Rectangle<float> screw(x-2.5f,y-2.5f,5,5);
+                g.setGradientFill(ColourGradient(Colour(0xffb58f6c),screw.getTopLeft(),Colour(0xff35271e),screw.getBottomRight(),false));
+                g.fillEllipse(screw);
+                g.setColour(Colour(0xff201611));
+                g.drawLine(x-1.2f,y+1.2f,x+1.2f,y-1.2f,1);
+            }
+        }
+    }
+
     static juce::Path bevel(juce::Rectangle<float> face,float cut) {
         juce::Path path;
         path.startNewSubPath(face.getX()+cut,face.getY());
@@ -219,61 +253,42 @@ public:
         return juce::Font(juce::FontOptions(size).withStyle("Bold").withHorizontalScale(.84f));
     }
     void drawRotarySlider(juce::Graphics& g,int x,int y,int width,int height,float position,
-                          float start,float end,juce::Slider& slider) override {
+                          float start,float end,juce::Slider&) override {
         using namespace juce;
-        if (bool(slider.getProperties()["synthBrass"])) {
-            const float size=float(std::min(width,height));
-            if (size<10) return;
-            const auto centre=Rectangle<float>(float(x),float(y),float(width),float(height)).getCentre();
-            const auto face=Rectangle<float>(size*.69f,size*.69f).withCentre(centre);
-            const auto angle=start+position*(end-start);
-            g.setColour(Colour(0xffed8b39));
-            for (int i=0;i<=16;++i) {
-                const auto tick=start+(end-start)*float(i)/16.f;
-                g.drawLine(Line<float>(centre.getPointOnCircumference(size*.40f,tick),
-                                       centre.getPointOnCircumference(size*.46f,tick)),i%4==0 ? 1.5f : .9f);
-            }
-            g.setColour(Colour(0xd0000000));
-            g.fillEllipse(face.expanded(2).translated(0,3));
-            static const auto brass=[] {
-                Image image(Image::ARGB,160,160,true);
-                Random random(27);
-                for (int y=0;y<160;++y) for (int x=0;x<160;++x) {
-                    const float dx=(x-79.5f)/79.5f, dy=(y-79.5f)/79.5f;
-                    const float radius=std::sqrt(dx*dx+dy*dy);
-                    if (radius>=1) continue;
-                    const auto theta=std::atan2(dy,dx);
-                    const float sheen=.24f*std::cos(2*theta+.72f)*std::min(1.f,radius*12.f);
-                    const float brush=.035f*std::sin(radius*690.f)+.025f*(random.nextFloat()-.5f);
-                    const float light=std::clamp(.64f+sheen+brush+(radius>.89f ? .13f*std::cos(theta+.8f) : 0.f),0.f,1.f);
-                    image.setPixelAt(x,y,Colour::fromFloatRGBA(light,light*.78f,light*.56f,1));
-                }
-                return image;
-            }();
-            g.setOpacity(1.f);
-            g.drawImage(brass,face);
-            g.setColour(Colour(0xfff9ddb9));
-            g.drawLine(Line<float>(centre.getPointOnCircumference(size*.20f,angle),
-                                   centre.getPointOnCircumference(size*.32f,angle)),std::max(1.2f,size*.024f));
-            return;
+        const float size=float(std::min(width,height));
+        if (size<10) return;
+        const auto centre=Rectangle<float>(float(x),float(y),float(width),float(height)).getCentre();
+        const auto face=Rectangle<float>(size*.69f,size*.69f).withCentre(centre);
+        const auto angle=start+position*(end-start);
+        g.setColour(accent.interpolatedWith(Colour(0xffefc699),.24f));
+        for (int i=0;i<=16;++i) {
+            const auto tick=start+(end-start)*float(i)/16.f;
+            g.drawLine(Line<float>(centre.getPointOnCircumference(size*.40f,tick),
+                                   centre.getPointOnCircumference(size*.46f,tick)),i%4==0 ? 1.5f : .9f);
         }
-        const auto d = float(std::max(0,std::min(width,height)-6));
-        Rectangle<float> box(float(x) + (width-d)/2,float(y) + (height-d)/2,d,d);
-        g.setGradientFill(ColourGradient(Colour(0xffffe896),box.getTopLeft(),Colour(0xff875511),box.getBottomRight(),false));
-        g.fillEllipse(box);
-        const auto face = box.reduced(d*0.07f);
-        g.setGradientFill(ColourGradient(surface(Colour(0xff343434),.19f),face.getTopLeft(),surface(Colour(0xff090909),.08f),face.getBottomRight(),false));
-        g.fillEllipse(face);
-        const auto centre = face.getCentre();
-        const auto angle = start + position*(end-start);
-        const auto tip = centre.getPointOnCircumference(d*0.38f,angle);
-        const auto root = centre.getPointOnCircumference(d*0.15f,angle);
-        Path light;
-        light.addCentredArc(centre.x,centre.y,d*0.46f,d*0.46f,0,start,angle,true);
-        g.setColour(accent);
-        g.strokePath(light,PathStrokeType(std::max(1.2f,d*0.04f)));
-        g.setColour(accent.brighter(0.15f));
-        g.drawLine(Line<float>(root,tip),2);
+        g.setColour(Colour(0xd0000000));
+        g.fillEllipse(face.expanded(2).translated(0,3));
+        static const auto brass=[] {
+            Image image(Image::ARGB,160,160,true);
+            Random random(27);
+            for (int y=0;y<160;++y) for (int x=0;x<160;++x) {
+                const float dx=(x-79.5f)/79.5f, dy=(y-79.5f)/79.5f;
+                const float radius=std::sqrt(dx*dx+dy*dy);
+                if (radius>=1) continue;
+                const auto theta=std::atan2(dy,dx);
+                const float sheen=.24f*std::cos(2*theta+.72f)*std::min(1.f,radius*12.f);
+                const float brush=.035f*std::sin(radius*690.f)+.025f*(random.nextFloat()-.5f);
+                const float light=std::clamp(.64f+sheen+brush+(radius>.89f ? .13f*std::cos(theta+.8f) : 0.f),0.f,1.f);
+                image.setPixelAt(x,y,Colour::fromFloatRGBA(light,light*.78f,light*.56f,1));
+            }
+            return image;
+        }();
+        g.setOpacity(1.f);
+        g.drawImage(brass,face);
+        g.setColour(Colour(0xfff9ddb9));
+        g.drawLine(Line<float>(centre.getPointOnCircumference(size*.20f,angle),
+                               centre.getPointOnCircumference(size*.32f,angle)),std::max(1.2f,size*.024f));
+
     }
 };
 }

@@ -115,12 +115,7 @@ public:
         using namespace juce;
         g.fillAll(Colours::black);
         const auto drawPanel=[&](Rectangle<int> area) {
-            const auto bounds=area.toFloat();
-            ColourGradient enamel(Colour(0xff0d0d0e),bounds.getTopLeft(),
-                                  Colour(0xff030303),bounds.getBottomLeft(),false);
-            g.setGradientFill(enamel);
-            g.fillRoundedRectangle(bounds,8);
-            StudioLook::strokeGold(g,bounds.reduced(.7f),8,1.3f);
+            StudioLook::metalPanel(g,area.toFloat(),fxAccent());
         };
         if (!compact) {
             drawPanel({5,5,getWidth()-10,130});
