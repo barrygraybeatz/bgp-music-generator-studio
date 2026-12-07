@@ -339,8 +339,8 @@ separately. Studio is no longer included in the installer.
 Generate a MIDI pattern, then hold and drag DRAG MIDI onto your DAW track.
 You can also click the same control and save a standard .mid file.
 
-DRUM KIT FOLDERS
-Use Open Kit Folder or drop a kit folder into Drum Machine. WAV and AIFF
-files can be numbered by pad or named for the drum type. A numbered or
-named hit is assigned to its matching pad. For one file, select a pad
-and click Import WAV / AIFF, or drop the file onto the pad.
+DRUM SOUNDS AND PACKS
+Use Open Sounds / Pack to select a WAV or AIFF for the active pad,
+a folder of drum hits for a kit, or a folder containing several kits.
+A pack's kits appear in the kit menu. You can also drop a folder
+into Drum Machine or drop a single sound onto a pad.

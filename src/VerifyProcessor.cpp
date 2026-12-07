@@ -358,6 +358,26 @@ int main() {
         const auto xml=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
         if (!xml || xml->getStringAttribute("sample0")!=kick.getFullPathName()
             || xml->getStringAttribute("sample1")!=snare.getFullPathName()) return 15;
+        const auto pack=kit.getSiblingFile("User Pack");
+        const auto firstPackKick=pack.getChildFile("Kit A/Kick A.wav");
+        const auto secondPackKick=pack.getChildFile("Kit B/Kick B.wav");
+        for (const auto& file:{firstPackKick,secondPackKick})
+            if (!file.getParentDirectory().createDirectory().wasOk() || !kick.copyFileTo(file)) return 15;
+        target->filesDropped({pack.getFullPathName()},550,600);
+        juce::ComboBox* kitMenu=nullptr;
+        for (auto* child:drumEditor->getChildren())
+            if (child->getName()=="Factory drum kit") kitMenu=dynamic_cast<juce::ComboBox*>(child);
+        if (!kitMenu || kitMenu->getSelectedId()<=0 || kitMenu->getText()!="User Pack / Kit A") return 15;
+        kitMenu->setSelectedId(kitMenu->getSelectedId()+1,juce::sendNotificationSync);
+        drums->getStateInformation(bytes);
+        auto selected=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+        if (!selected || selected->getStringAttribute("sample0")!=secondPackKick.getFullPathName()) return 15;
+        const auto single=kit.getSiblingFile("Single Hit").getChildFile("Loose WAV.wav");
+        if (!single.getParentDirectory().createDirectory().wasOk() || !kick.copyFileTo(single)) return 15;
+        target->filesDropped({single.getParentDirectory().getFullPathName()},550,600);
+        drums->getStateInformation(bytes);
+        selected=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+        if (!selected || selected->getStringAttribute("sample0")!=single.getFullPathName()) return 15;
     }
     xml->setAttribute("libraryRoot", directory.getFullPathName());
     xml->setAttribute("kitFolder", kit.getFullPathName());

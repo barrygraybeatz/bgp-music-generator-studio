@@ -7,6 +7,7 @@ namespace bgp {
 struct LibraryKit {
     juce::String name;
     juce::File directory;
+    bool personal=false;
 };
 struct RecordedInstrument {
     struct Zone { int pitch; Sample sample; };
@@ -24,6 +25,8 @@ public:
     static juce::Result installContentArchive(const juce::File& archive,const juce::File& destination);
     static juce::Result installFactoryArchive(const juce::File& archive, const juce::File& destination);
     static std::vector<LibraryKit> scan(const juce::File& root);
+    static juce::Array<juce::File> kitAudioFiles(const juce::File& directory,bool includeSubfolders);
+    static bool isDrumTypeFolder(const juce::File& directory);
     static juce::File padFile(const juce::File& directory,int pad);
     std::unique_ptr<Kit> readKit(const juce::File& directory, juce::String& error);
     std::unique_ptr<Kit> readUserKit(const juce::File& directory, std::array<juce::File,16>& sources,

@@ -223,11 +223,43 @@ std::unique_ptr<Kit> Library::readKit(const File& directory, String& error) {
     return kit;
 }
 
+Array<File> Library::kitAudioFiles(const File& directory,bool includeSubfolders) {
+    Array<File> files;
+    const auto add=[&](const File& folder) {
+        for (const auto& file:folder.findChildFiles(File::findFiles,false))
+            if (file.hasFileExtension("wav;aif;aiff")) files.add(file);
+    };
+    add(directory);
+    if (includeSubfolders)
+        for (const auto& child:directory.findChildFiles(File::findDirectories,false))
+            if (!child.isSymbolicLink()) add(child);
+    return files;
+}
+
+static int padForName(const String& name) {
+    if (name.contains("kick")) return 0;
+    if (name.contains("snare")) return 1;
+    if (name.contains("clap")) return 2;
+    if (name.contains("hat")) return name.contains("open") ? 4 : 3;
+    if (name.contains("crash") || name.contains("ride")) return 5;
+    if (name.contains("tom")) return name.contains("high") ? 7 : 6;
+    if (name.contains("rim")) return 8;
+    if (name.contains("shaker")) return 9;
+    if (name.contains("conga")) return 10;
+    if (name.contains("bongo")) return 11;
+    if (name.contains("cowbell")) return 12;
+    if (name.contains("clave")) return 13;
+    if (name.contains("wood")) return 14;
+    if (name.contains("808")) return 15;
+    return -1;
+}
+
+bool Library::isDrumTypeFolder(const File& directory) {
+    return padForName(directory.getFileName().toLowerCase())>=0;
+}
+
 std::unique_ptr<Kit> Library::readUserKit(const File& directory,std::array<File,16>& sources,String& error) {
-    auto files=directory.findChildFiles(File::findFiles,false,"*.wav;*.aif;*.aiff");
-    for (const auto& child:directory.findChildFiles(File::findDirectories,false))
-        if (!child.isSymbolicLink())
-            files.addArray(child.findChildFiles(File::findFiles,false,"*.wav;*.aif;*.aiff"));
+    auto files=kitAudioFiles(directory,true);
     struct NaturalOrder {
         static int compareElements(const File& a,const File& b) {
             return a.getFullPathName().compareNatural(b.getFullPathName());
@@ -255,23 +287,6 @@ std::unique_ptr<Kit> Library::readUserKit(const File& directory,std::array<File,
             if (!place(file,slot)) return {};
         } else unnamed.add(file);
     }
-    const auto padForName=[](const String& name) {
-        if (name.contains("kick")) return 0;
-        if (name.contains("snare")) return 1;
-        if (name.contains("clap")) return 2;
-        if (name.contains("hat")) return name.contains("open") ? 4 : 3;
-        if (name.contains("crash") || name.contains("ride")) return 5;
-        if (name.contains("tom")) return name.contains("high") ? 7 : 6;
-        if (name.contains("rim")) return 8;
-        if (name.contains("shaker")) return 9;
-        if (name.contains("conga")) return 10;
-        if (name.contains("bongo")) return 11;
-        if (name.contains("cowbell")) return 12;
-        if (name.contains("clave")) return 13;
-        if (name.contains("wood")) return 14;
-        if (name.contains("808")) return 15;
-        return -1;
-    };
     for (const auto& file:unnamed) {
         int slot=padForName(file.getFileNameWithoutExtension().toLowerCase());
         const auto parent=file.getParentDirectory();
