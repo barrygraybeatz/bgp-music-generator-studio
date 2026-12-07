@@ -109,11 +109,6 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           bash packaging/macos.sh build BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg
-          pkgutil --payload-files BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg > mac-payload.txt
-          for folder in Sounds MIDIs Presets; do
-            grep -F "Library/Application Support/HITMAKER/Factory Content/$folder/" mac-payload.txt >/dev/null
-          done
-          if grep -Eq 'BGP_Music_Generator_Studio\.(app|vst3|component)' mac-payload.txt; then exit 1; fi
           zip -q BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg
           (
             cd build/HitmakerPedalboard_artefacts/Release/Standalone
@@ -186,7 +181,7 @@ jobs:
           cat > QA-RELEASE.md <<'EOF'
           Download **HITMAKER-Complete-Download.zip** and open **START-HERE.txt** for Windows and Mac installation, DAW scanning, standalone use, and choosing where to install the sounds.
 
-          The ZIP includes nine separate suite plugins and their standalone apps, Windows x64 VST3, macOS universal VST3 and Audio Unit, 211 factory, electronic, and live drum kits, 29 recorded and wavetable-backed synth presets, 2,434 Sampler WAVs, an instruction PDF, the Synthesizer instruction video and written guide, the 1,600-preset Factory Synthesis expansion, and checksums. Factory sounds, presets, and MIDI are installed with the plugins. Choose the content folder in Windows Setup, or open Synthesizer → Content Location to choose or copy the content on either platform.
+          The ZIP includes nine separate suite plugins and optional standalone apps, Windows x64 VST3, macOS universal VST3 and Audio Unit, 211 factory, electronic, and live drum kits, 29 recorded and wavetable-backed synth presets, 2,434 Sampler WAVs, an instruction PDF, the Synthesizer instruction video and written guide, the 1,600-preset Factory Synthesis expansion, and checksums. Factory sounds, presets, and MIDI are installed with the plugins. Choose the content folder in Windows Setup, or open Synthesizer → Content Location to choose or copy the content on either platform.
 
           Browse the [Factory Drum Kits](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Drum-Kits.md) and [Synth Preset Banks](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Synth-Presets.md). The factory sound ZIP includes both the drum kits and the new recorded synth bank. Install it from Library or extract it and select the Factory Sound Library folder.
 

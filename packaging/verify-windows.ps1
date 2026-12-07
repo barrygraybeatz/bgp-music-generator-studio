@@ -15,8 +15,17 @@ function Assert-SameFile([string] $source, [string] $installed) {
     if ($expected.Hash -ne $actual.Hash) { throw "Installed file differs: $installed" }
 }
 
+$pluginOnly = Start-Process -PassThru -Wait -FilePath $installer -ArgumentList @(
+    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installDir`"", '/MERGETASKS="!standalone"'
+)
+if ($pluginOnly.ExitCode -ne 0) { throw "Plug-in-only installer failed: $($pluginOnly.ExitCode)" }
+if (Test-Path -LiteralPath "$installDir/HITMAKER MIDI Generator.exe") { throw 'Standalone task was unexpectedly installed' }
+if (!(Test-Path -LiteralPath (Join-Path $env:CommonProgramFiles 'VST3/HITMAKER MIDI Generator.vst3'))) {
+    throw 'Plug-in was missing when standalone was unchecked'
+}
+
 $setup = Start-Process -PassThru -Wait -FilePath $installer -ArgumentList @(
-    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installDir`"", "/LOG=`"$installerLog`""
+    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installDir`"", "/LOG=`"$installerLog`"", '/TASKS="standalone"'
 )
 if ($setup.ExitCode -ne 0) { throw "Installer failed with exit code $($setup.ExitCode)" }
 

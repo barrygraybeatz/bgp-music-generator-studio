@@ -4994,7 +4994,9 @@ private:
 
     void generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false) {
         if (referenceRole<0 && generationMask()==0) return;
-        checkpoint();
+        const bool chooseFactoryDrums=studio.workspace==8 && referenceRole<0 && !studio.selectedKit
+            && studio.settings.drumSound==0;
+        checkpoint(chooseFactoryDrums);
         auto& s=studio.settings;
         const int previousKey=s.key, previousScale=s.scale, previousSound=s.sound;
         const int previousBars=s.bars, previousTempo=s.tempo;
@@ -5094,6 +5096,13 @@ private:
         for (auto& n : fullPattern) n.length=std::min(n.length,duration-n.step);
         const auto available=size_t(maxNotes)-fullPattern.size();
         fullPattern.insert(fullPattern.end(),generated.begin(),generated.begin()+std::min(available,generated.size()));
+        if (chooseFactoryDrums && (s.mask & bgp::roleBit(bgp::drums))) {
+            const int factoryKitId=defaultDrumKitForGenre(s.genre);
+            if (factoryKitId>0) {
+                factoryKit.setSelectedId(factoryKitId,dontSendNotification);
+                loadSelectedKit();
+            }
+        }
         studio.publish();
         if (referenceRole>=0 || hasOtherParts || activeTab==5 || activeTab==9) syncSettings();
         else if (key.getSelectedId()!=s.key+1 || scale.getSelectedId()!=s.scale+1) {
@@ -5104,7 +5113,9 @@ private:
         generate.hit();
         if (s.mask==bgp::roleBit(bgp::drums)) {
             if (drumLaneBank.getSelectedId()==3) changeDrumLaneBank(1);
-            status.setText("New drum pattern • "+drumSounds.getText(),dontSendNotification);
+            const auto kitName=factoryKit.getText();
+            status.setText("New drum pattern • "+(s.drumSound==0 && kitName.isNotEmpty() ? kitName : drumSounds.getText()),
+                           dontSendNotification);
         }
         drumGrid.repaint();
         roll.repaint();
@@ -5878,6 +5889,13 @@ private:
         generate.hit();
         startPlayback(bgp::roleBit(bgp::drums));
         status.setText(hatVoice.getText()+" | "+hatRhythm.getText(),dontSendNotification);
+    }
+    int defaultDrumKitForGenre(int genreIndex) const {
+        const auto prefix=String(genreIndex+1).paddedLeft('0',2)+" ";
+        const auto found=std::find_if(kits.begin(),kits.end(),[&](const auto& kit) {
+            return kit.name.startsWith(prefix);
+        });
+        return found==kits.end() ? 0 : int(found-kits.begin())+1;
     }
     void buildDrumKit() {
         const int index=kitGenre.getSelectedId()-1;

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+  <title>HITMAKER Plugin Suite</title>
+  <options customize="always" require-scripts="false"/>
+  <choices-outline>
+    <line choice="plugins"/>
+    <line choice="standalone"/>
+  </choices-outline>
+  <choice id="plugins" title="HITMAKER plug-ins and factory content"
+          description="Installs VST3 and Audio Unit plug-ins, factory sounds, presets, and MIDI."
+          start_selected="true" start_enabled="false">
+    <pkg-ref id="com.bgp.musicgeneratorstudio"/>
+  </choice>
+  <choice id="standalone" title="Standalone HITMAKER apps"
+          description="Optional apps for using the suite outside a DAW."
+          start_selected="true">
+    <pkg-ref id="com.bgp.hitmaker.standalone"/>
+  </choice>
+  <pkg-ref id="com.bgp.musicgeneratorstudio" version="1.0.0">HITMAKER-Plugins.pkg</pkg-ref>
+  <pkg-ref id="com.bgp.hitmaker.standalone" version="1.0.0">HITMAKER-Standalone.pkg</pkg-ref>
+</installer-gui-script>

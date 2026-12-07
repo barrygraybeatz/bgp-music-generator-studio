@@ -353,6 +353,8 @@ voicings for the selected sound type.
 
 FACTORY CONTENT AND MIDI EXPORT
 Factory Sounds, Presets, and MIDIs install with the individual plugins.
+Standalone apps are selected by default. Uncheck Standalone HITMAKER
+apps in the installer for a plug-in-only setup.
 Windows Setup asks for the content drive and folder. On macOS, the package
 installs factory content under /Library/Application Support/HITMAKER.
 In Synthesizer, open Content Location to select an existing content folder
