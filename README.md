@@ -1,5 +1,7 @@
 [View all HITMAKER plugins at full size](Documentation/Full-Plugin-Gallery.md)
 
+[Watch the live HITMAKER suite promo](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Live-Suite-Promo.mp4)
+
 # HITMAKER Music Generator Suite
 
 HITMAKER Studio is the all-in-one app for the generators, instruments, sampler, mixer, and effects. The suite also installs nine separate DAW plugins and their standalone editions. The Ringside redesign pairs black panels with brushed champagne metal and illuminated Generate bells. MIDI Generator places the reference waveform directly below the piano roll. [See the Studio app and all nine plugins](Documentation/Plugin-Gallery.md).
