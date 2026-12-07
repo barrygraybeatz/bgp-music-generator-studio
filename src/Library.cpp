@@ -222,4 +222,71 @@ std::unique_ptr<Kit> Library::readKit(const File& directory, String& error) {
     }
     return kit;
 }
+
+std::unique_ptr<Kit> Library::readUserKit(const File& directory,std::array<File,16>& sources,String& error) {
+    auto files=directory.findChildFiles(File::findFiles,false,"*.wav;*.aif;*.aiff");
+    for (const auto& child:directory.findChildFiles(File::findDirectories,false))
+        if (!child.isSymbolicLink())
+            files.addArray(child.findChildFiles(File::findFiles,false,"*.wav;*.aif;*.aiff"));
+    struct NaturalOrder {
+        static int compareElements(const File& a,const File& b) {
+            return a.getFullPathName().compareNatural(b.getFullPathName());
+        }
+    } order;
+    files.sort(order);
+    if (files.isEmpty()) {
+        error="No WAV or AIFF samples found inside the selected kit folder.";
+        return {};
+    }
+    auto kit=std::make_unique<Kit>();
+    Array<File> unnamed;
+    const auto place=[&](const File& file,int pad) {
+        if (!readSample(file,kit->pads[size_t(pad)],error)) return false;
+        sources[size_t(pad)]=file;
+        return true;
+    };
+    for (const auto& file:files) {
+        const auto name=file.getFileNameWithoutExtension().toLowerCase();
+        const auto prefix=name.substring(0,2);
+        const auto slot=file.getParentDirectory()==directory && name.length()>=2 && prefix.containsOnly("0123456789")
+            && (name.length()==2 || !CharacterFunctions::isDigit(name[2]))
+            ? prefix.getIntValue()-1 : -1;
+        if (isPositiveAndBelow(slot,int(sources.size())) && sources[size_t(slot)]==File{}) {
+            if (!place(file,slot)) return {};
+        } else unnamed.add(file);
+    }
+    const auto padForName=[](const String& name) {
+        if (name.contains("kick")) return 0;
+        if (name.contains("snare")) return 1;
+        if (name.contains("clap")) return 2;
+        if (name.contains("hat")) return name.contains("open") ? 4 : 3;
+        if (name.contains("crash") || name.contains("ride")) return 5;
+        if (name.contains("tom")) return name.contains("high") ? 7 : 6;
+        if (name.contains("rim")) return 8;
+        if (name.contains("shaker")) return 9;
+        if (name.contains("conga")) return 10;
+        if (name.contains("bongo")) return 11;
+        if (name.contains("cowbell")) return 12;
+        if (name.contains("clave")) return 13;
+        if (name.contains("wood")) return 14;
+        if (name.contains("808")) return 15;
+        return -1;
+    };
+    for (const auto& file:unnamed) {
+        int slot=padForName(file.getFileNameWithoutExtension().toLowerCase());
+        const auto parent=file.getParentDirectory();
+        if (slot<0 && parent!=directory) slot=padForName(parent.getFileName().toLowerCase());
+        if (isPositiveAndBelow(slot,int(sources.size())) && sources[size_t(slot)]==File{}
+            && !place(file,slot)) return {};
+    }
+    if (std::none_of(sources.begin(),sources.end(),[](const File& file) { return file.existsAsFile(); })) {
+        int pad=0;
+        for (const auto& file:files) {
+            if (!place(file,pad)) return {};
+            if (++pad==int(sources.size())) break;
+        }
+    }
+    return kit;
+}
+
 }

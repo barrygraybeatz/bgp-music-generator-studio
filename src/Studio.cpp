@@ -2695,7 +2695,8 @@ public:
             libraryStatus.setText(result ? "Selected kit verified. All 16 pads decoded." : error,dontSendNotification);
         };
         factoryKit.setName("Factory drum kit");
-        loadKit.onClick = [this] { loadSelectedKit(); };
+        loadKit.setTooltip("Choose a folder containing WAV or AIFF drum hits. To assign one file, use Import WAV / AIFF.");
+        loadKit.onClick = [this] { chooseKitFolder(); };
         factoryKit.onChange = [this] { loadSelectedKit(); };
         clearKit.onClick = [this] {
             studio.settings.drumSound=0;
@@ -3351,6 +3352,8 @@ public:
         if (isHiHatMaker())
             return !studio.isDemo() && files.size()==1 && File::isAbsolutePath(files[0])
                 && File(files[0]).hasFileExtension("wav;aif;aiff;mid;midi");
+        if (studio.workspace==8 && files.size()==1 && File::isAbsolutePath(files[0]) && File(files[0]).isDirectory())
+            return true;
         return !studio.isDemo() && (!pedalView || !pedalView->isVisible()) && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
             && (File(files[0]).hasFileExtension("wav;aif;aiff") ||
                ((usesReferenceSample(activeTab) || isSynthWorkspace()) && File(files[0]).hasFileExtension("mid;midi")));
@@ -3381,6 +3384,10 @@ public:
         }
         if (activeTab == 19) {
             chops.load(File(files[0]));
+            return;
+        }
+        if (studio.workspace==8 && File(files[0]).isDirectory()) {
+            loadUserKit(File(files[0]));
             return;
         }
         for (int pad=0; pad<16; ++pad)
@@ -5495,7 +5502,7 @@ private:
     std::array<bgp::DrumPad,16> pads;
     TextButton installLibrary{"Install Factory Sounds"}, installPrompt{"Install factory sounds?"},
                downloadLibrary{"Download Factory Kits"}, location{"Locate / Change"},
-               rescan{"Rescan"}, verify{"Verify Selected"}, loadKit{"Load Kit"}, clearKit{"Built-in Drums"},
+               rescan{"Rescan"}, verify{"Verify Selected"}, loadKit{"Open Kit Folder"}, clearKit{"Built-in Drums"},
                importSample{"Import WAV / AIFF"}, preview{"Preview Pad"};
     Label libraryTitle, libraryStatus;
     ComboBox factoryKit, samplePad, drumSounds, drumOutput,kitGenre,kitStyle;
@@ -6135,6 +6142,10 @@ private:
             [this](const FileChooser& fc) {
                 auto root = fc.getResult();
                 if (!root.isDirectory()) return;
+                if (studio.workspace==8 && !root.findChildFiles(File::findFiles,false,"*.wav;*.aif;*.aiff").isEmpty()) {
+                    loadUserKit(root);
+                    return;
+                }
                 if (root.getChildFile("Sounds").isDirectory() && root.getChildFile("MIDIs").isDirectory()
                         && root.getChildFile("Presets").isDirectory()) {
                     if (!activateContent(root)) return;
@@ -6156,6 +6167,39 @@ private:
                 scanLibrary();
                 if (!kits.empty() || root.getChildFile("Recorded Instruments").isDirectory()) saveLibraryLocation();
             });
+    }
+    void chooseKitFolder() {
+        chooser=std::make_unique<FileChooser>("Choose a drum kit folder",
+            studio.kitFolder.isDirectory() ? studio.kitFolder : studio.libraryRoot);
+        const Component::SafePointer<Editor> safe(this);
+        chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
+            [safe](const FileChooser& fc) {
+                if (safe && fc.getResult().isDirectory()) safe->loadUserKit(fc.getResult());
+            });
+    }
+    void loadUserKit(const File& directory) {
+        std::array<File,16> sources;
+        String error;
+        auto kit=studio.library.readUserKit(directory,sources,error);
+        if (!kit) {
+            libraryStatus.setText(error,dontSendNotification);
+            status.setText(error,dontSendNotification);
+            return;
+        }
+        const auto count=int(std::count_if(sources.begin(),sources.end(),[](const File& f) { return f.existsAsFile(); }));
+        checkpoint(true);
+        studio.kitFolder=File{};
+        studio.selectedKit=std::move(kit);
+        studio.customSamples=sources;
+        studio.settings.drumSound=0;
+        drumSounds.setSelectedId(1,dontSendNotification);
+        factoryKit.setSelectedId(0,dontSendNotification);
+        studio.publishKit();
+        studio.publish(false);
+        const auto message=directory.getFileName()+" • "+String(count)+" pads loaded";
+        libraryStatus.setText(message,dontSendNotification);
+        status.setText(message,dontSendNotification);
+        repaint();
     }
     void chooseSample() {
         const int pad = samplePad.getSelectedId() - 1;

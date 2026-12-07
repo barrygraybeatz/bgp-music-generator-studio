@@ -26,6 +26,8 @@ public:
     static std::vector<LibraryKit> scan(const juce::File& root);
     static juce::File padFile(const juce::File& directory,int pad);
     std::unique_ptr<Kit> readKit(const juce::File& directory, juce::String& error);
+    std::unique_ptr<Kit> readUserKit(const juce::File& directory, std::array<juce::File,16>& sources,
+                                     juce::String& error);
     std::unique_ptr<RecordedBank> readRecordedBank(const juce::File& root);
     bool readSample(const juce::File&, Sample&, juce::String& error);
 private:

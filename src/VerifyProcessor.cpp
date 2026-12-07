@@ -341,6 +341,24 @@ int main() {
     if (!invalid.deleteFile() || library.readKit(kit,error)) return 14;
     // Restore the 16th pad from a valid WAV before testing processor playback.
     if (!kit.getChildFile("15 Test.wav").copyFileTo(invalid)) return 15;
+    {
+        const auto userKit=kit.getSiblingFile("Unnumbered Drum Kit");
+        const auto kick=userKit.getChildFile("Premium Kick.wav");
+        const auto snare=userKit.getChildFile("Snares/Hit A.wav");
+        if (!snare.getParentDirectory().createDirectory().wasOk()
+            || !kit.getChildFile("01 Test.wav").copyFileTo(kick)
+            || !kit.getChildFile("15 Test.wav").copyFileTo(snare)) return 15;
+        std::unique_ptr<juce::AudioProcessor> drums(createHitmakerStudio(8,"HITMAKER Drum Machine"));
+        std::unique_ptr<juce::AudioProcessorEditor> drumEditor(drums->createEditor());
+        auto* target=dynamic_cast<juce::FileDragAndDropTarget*>(drumEditor.get());
+        if (!target || !target->isInterestedInFileDrag({userKit.getFullPathName()})) return 15;
+        target->filesDropped({userKit.getFullPathName()},550,600);
+        juce::MemoryBlock bytes;
+        drums->getStateInformation(bytes);
+        const auto xml=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+        if (!xml || xml->getStringAttribute("sample0")!=kick.getFullPathName()
+            || xml->getStringAttribute("sample1")!=snare.getFullPathName()) return 15;
+    }
     xml->setAttribute("libraryRoot", directory.getFullPathName());
     xml->setAttribute("kitFolder", kit.getFullPathName());
     juce::AudioProcessor::copyXmlToBinary(*xml, restored);

@@ -2,7 +2,7 @@ HITMAKER MUSIC GENERATOR SUITE
 
 INSTALL SHARED CONTENT
 Run the Windows or Mac installer, then open Synthesizer and select
-Install Content. Choose a writable folder on any connected drive.
+Content Location. Choose an existing folder or copy the library to another drive.
 HITMAKER creates Sounds, Presets, MIDIs and User inside HITMAKER Content. Sampler opens Sounds/Instrument
 Library for the included 2,434 additional instrument WAVs.
 Use Library > Locate to reconnect an existing content folder or move it
@@ -33,8 +33,7 @@ or import a MIDI riff for one-key playback.
 The suite installer adds separate DAW plugins for MIDI Generator,
 Melody Generator,
 Chords, Arp, Bassline 808, Drum Machine, Sampler, Synthesizer and
-Pedalboard (Effect Generator). Existing Studio projects can still open
-using the original Studio plugin ID.
+Pedalboard (Effect Generator).
 
 MIDI Generator, Melody, and Chords send MIDI
 and produce no audio. Set up
@@ -83,7 +82,7 @@ QA tester bundle
    Restart your DAW. In FL Studio, open Options > Manage plugins and click
    Find installed plugins. Add the specific HITMAKER plugin you want from the scanned list.
    Outside a DAW, open the installed standalone app or the included
-   BGP_Music_Generator_Studio.exe. Pick an audio output if prompted.
+   your chosen HITMAKER standalone app. Pick an audio output if prompted.
 
 3. macOS (Intel and Apple Silicon)
    Open BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg and follow Installer.
@@ -167,7 +166,7 @@ QA tester bundle
    Pick one of the 30 factory presets in the left sidebar. Use Random
    Factory to audition another preset, or Save Preset and Load Preset
    for your own effects chains.
-   Click PEDALBOARD in Studio to open the full effects view. Engage pedals
+   Open the HITMAKER Pedalboard plugin. Engage pedals
    individually. Effect Strength adjusts the wet signal level in dB.
    Wet / Dry blends the original and processed signals. The third slider
    changes the pedal’s own parameter, such as drive, rate or delay time.
@@ -184,7 +183,7 @@ QA tester bundle
    your monitoring setup is ready.
 
 7. GENRE KITS, BASSLINE AND 808
-   Select a genre in Drum Machine or Studio. When the factory library is
+   Select a genre in Drum Machine. When the factory library is
    installed and no custom kit is active, the first kit for that genre is
    selected. In Library, choose another kit and click Load Kit. Hip-Hop
    includes East Coast, West Coast and Down South kit variants. Trap
@@ -206,7 +205,7 @@ QA tester bundle
    slides in the destination instrument if you need editable glide there.
 
 8. GENERATE FROM AUDIO OR MIDI
-   1. Open a supported generator. Use Studio for all four output choices.
+   1. Open a supported generator and choose an available output.
    2. Drop one WAV, AIFF or standard MIDI file onto the bottom reference
       bar. Click that bar to browse for a file instead.
    3. Choose your target genre, confirm or adjust the sample BPM, then
@@ -295,23 +294,6 @@ uses the selected key and follows accents from the reference rhythm.
 Generate Chords first if you want a following Bassline to use their
 roots. Melody and Arpeggio share the melody lane. Drag MIDI to your DAW.
 
-RINGSIDE STUDIO, SYNTHESIZER AND FX
-Studio Home opens with a track arrangement and a compact mixer underneath.
-Choose Piano Roll for note editing, or Mixer for routing and effect inserts.
-Synthesizer places the source waveform in the center and keeps its cutoff
-control beside the Oscillators, Filter, Envelope, and LFO pages.
-FX Generator places Generate beside the preset browser. Rotate the three
-controls on an active pedal to adjust its main parameter, wet level and mix.
-The footswitch toggles the effect. The pedal selector lets you swap in other pedals.
-
-COMPACT RACK VIEW
-Studio opens in Rack View. Individual plugins open in their full editors.
-Select Full Controls for the full editor, then Rack View to return.
-The compact Studio view shows the arrangement and channel faders.
-The full Synthesizer opens with presets, waveform, chords, sound controls, keyboard and the Generate bell in one editor.
-FX opens a new instance with Drive, Echo and Space in the first three slots.
-Previously saved FX chains restore their saved order.
-
 RHYTHM, SAMPLING AND MIDI EDITORS
 Bassline 808 puts the Bassline and 808 modes above the piano roll, with glide
 controls for 808 mode. Drum Machine puts its 16 pads beside a one-bar step
@@ -345,12 +327,6 @@ source. You can also load a WAV or AIFF. Shape the grains with the layer
 controls or click Generate, then play the result from the keyboard.
 Designer Generate alternates brighter and mellower patch voicings.
 
-PLUGIN VIEWS
-Individual plugins open directly in their full editors. Studio offers
-Rack View for the combined workspace and Full Controls for detailed editing.
-Designer Generate alternates rounded and harmonically richer oscillator
-voicings for the selected sound type.
-
 FACTORY CONTENT AND MIDI EXPORT
 Factory Sounds, Presets, and MIDIs install with the individual plugins.
 Standalone apps are selected by default. Uncheck Standalone HITMAKER
@@ -362,3 +338,9 @@ or copy the factory content to a different drive. User files are kept
 separately. Studio is no longer included in the installer.
 Generate a MIDI pattern, then hold and drag DRAG MIDI onto your DAW track.
 You can also click the same control and save a standard .mid file.
+
+DRUM KIT FOLDERS
+Use Open Kit Folder or drop a kit folder into Drum Machine. WAV and AIFF
+files can be numbered by pad or named for the drum type. A numbered or
+named hit is assigned to its matching pad. For one file, select a pad
+and click Import WAV / AIFF, or drop the file onto the pad.

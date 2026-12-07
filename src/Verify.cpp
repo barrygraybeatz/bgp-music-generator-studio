@@ -394,6 +394,36 @@ int main(int argc, char** argv) {
     drill.bassSlideMode=2;
     if (renderVoice(drill,bass,slide->pitch,.06,0,.8,48000,slide->slideFrom)!=
         renderVoice(drill,bass,slide->pitch,.06,0,.8,48000)) return 38;
+    {
+        Settings hipHop;
+        hipHop.mask=roleBit(drums);
+        hipHop.bars=4;
+        hipHop.tempo=94;
+        hipHop.swing=60;
+        const auto first=generate(hipHop);
+        ++hipHop.seed;
+        const auto second=generate(hipHop);
+        const auto check=[](const Pattern& groove) {
+            int snares=0,swungHats=0;
+            for (const auto& hit:groove) {
+                const auto pos=hit.step%stepsPerBar;
+                if (hit.pitch==38) {
+                    if ((pos!=4 && pos!=12) || hit.tickOffset!=0) return false;
+                    ++snares;
+                }
+                if (hit.pitch==36 && hit.tickOffset!=0) return false;
+                if (hit.pitch==42 && hit.tickOffset>0) ++swungHats;
+            }
+            return snares==8 && swungHats>0;
+        };
+        const auto kickPositions=[](const Pattern& groove) {
+            std::vector<int> steps;
+            for (const auto& hit:groove)
+                if (hit.pitch==36) steps.push_back(hit.step);
+            return steps;
+        };
+        if (!check(first) || !check(second) || kickPositions(first)==kickPositions(second)) return 95;
+    }
     std::cout << "Verified 80 shared bass patches, percussion for all genres, and Drill glide\n";
     Sample pulse;
     pulse.mono.resize(44100*6);

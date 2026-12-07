@@ -37,7 +37,8 @@ struct DrumGroove {
     int backbeatPitch = 38;
 };
 constexpr DrumGroove drumGrooves[] {
-    {}, // Hip-Hop
+    {{0x0441, 0x1010, 0x5555, 0x0000, 0x0000, 0x0000},
+     {0x4181, 0x1010, 0x4555, 0x0000, 0x0000, 0x0000}, true}, // Hip-Hop
     {{0x1081, 0x0100, 0x5555, 0x0000, 0x0000, 0x0000}, {0x0401, 0x0100, 0x5555, 0x0000, 0x0000, 0x0000}, true}, // Trap
     {{0x0641, 0x1010, 0x5555, 0x0000, 0x0000, 0x0000}, {0x4489, 0x1010, 0xd555, 0x0800, 0x0000, 0x0000}, true}, // Boom Bap
     {{0x0841, 0x4100, 0x4949, 0x0000, 0x0000, 0x0000}, {0x2084, 0x2100, 0xe949, 0x0400, 0x0020, 0x0000}, true}, // Drill
@@ -363,7 +364,9 @@ Pattern generate(const Settings& s) {
     };
     auto note = [&](int role, int step, int length, int pitch, int velocity) {
         const int lastStep = (step / stepsPerBar + 1)*stepsPerBar-1;
-        const int drumSwing=role==drums && step%4==2 ? s.swing*ticksPerStep/200 : 0;
+        const bool swingThisHit=role==drums && step%4==2
+            && (s.genre!=0 || pitch==42 || pitch==44 || pitch==46);
+        const int drumSwing=swingThisHit ? s.swing*ticksPerStep/200 : 0;
         step=shiftedStep(role,step);
         if (!rhythmic(role)) {
             pitch = std::clamp(pitch + 12*(s.octave-4),0,127);
@@ -522,7 +525,7 @@ Pattern generate(const Settings& s) {
                 if (phrase.rim & bit) note(drums,start+step,1,37,58);
                 if (phrase.tom & bit) note(drums,start+step,1,45,72);
             }
-            if (complexity>=70 && s.density>=65 && bar%4==3 && s.genre!=1) {
+            if (complexity>=70 && s.density>=65 && bar%4==3 && s.genre!=0 && s.genre!=1) {
                 const unsigned ghost=13u+2u*(drumRandom()&1u);
                 if (!((phrase.backbeat | phrase.rim) & (1u<<ghost)))
                     note(drums,start+int(ghost),1,37,48);
