@@ -110,12 +110,13 @@ public:
         audition.store(scope);
         previewPad.store(-1);
         theoryPreview.store(-1);
+        previewRiffRoot.store(-1);
         granularPlaying.store(false);
         ++stopRevision;
     }
     std::array<std::atomic<int>,128> synthAuditionKeys{};
     std::atomic<bool> previewSynth{false};
-    std::atomic<int> synthRiffBank{0};
+    std::atomic<int> synthRiffBank{0}, previewRiffRoot{-1};
     std::atomic<int> chordScale{0}, chordPlay{0};
     std::atomic<bool> chordLearning{false};
     std::atomic<uint64_t> chordVoicing{0}, chordCapture{0};
@@ -578,14 +579,17 @@ public:
             riffEnds.fill(0);
             riffRoot=-1;
         };
-        const auto triggerRiff=[&](int pitch,int velocity) {
+        const auto triggerRiff=[&](int pitch,int velocity,bool preview=false) {
             releaseRiff();
+            transportRiff=preview;
             riffRoot=pitch;
             riffVelocity=velocity;
             riffTick=0;
             riffNote=0;
             riffTake=(riffTake+1)%riffsPerGenre;
         };
+        if (const int root=previewRiffRoot.exchange(-1); root>=0 && riffBank)
+            triggerRiff(root,108,true);
         auto previousPitch=lastPitch;
         const auto startKey=[&](int pitch,double velocity) {
             auto& voice=keys[pitch];
@@ -882,9 +886,11 @@ public:
                 if (riffTick>=loopTicks) {
                     const int root=riffRoot;
                     releaseRiff();
-                    riffRoot=root;
-                    riffTick-=loopTicks;
-                    riffNote=0;
+                    if (!transportRiff || loop.load()) {
+                        riffRoot=root;
+                        riffTick-=loopTicks;
+                        riffNote=0;
+                    }
                 }
             }
             for (int pitch = 0; pitch < 128; ++pitch) {
@@ -983,8 +989,12 @@ public:
                 if (chopAge * activeChops->source.rate >= double(activeChops->edges[pad+1] - activeChops->edges[pad]))
                     chopPad = -1;
             }
-            if (scope & bgp::roleBit(bgp::synth))
-                roles[bgp::synth]=synthRack.process(synthEffects.process(roles[bgp::synth]));
+            if (scope & bgp::roleBit(bgp::synth)) {
+                auto& synth=roles[bgp::synth];
+                synth=synthRack.process(synthEffects.process(synth));
+                if (workspace==17)
+                    for (auto& channel:synth) channel=std::tanh(channel*1.7);
+            }
             roles[bgp::drums]=drumEffects.process(roles[bgp::drums]);
             const auto master = smoothedMaster.getNextValue();
             const auto send=[&](int channel,bgp::MixerRack::Stereo signal,int outputBus) {
@@ -1399,6 +1409,10 @@ public:
         restorePhrase("songStarter",songStarter);
         int bank=jlimit(0,songStarterBank,xml->getIntAttribute("synthRiffBank",0));
         if (bank==customRiffBank && userRiff.notes.empty()) bank=0;
+        if (bank==songStarterBank && songStarter.notes.empty()) {
+            const auto& clip=bgp::songStarterClips.front();
+            songStarter={clip.notes,4,clip.bpm,clip.root};
+        }
         if (bank>0 && bank<customRiffBank) synthRiffs();
         if (bank>=customRiffBank) publishCustomRiff(bank);
         synthRiffBank.store(bank);
@@ -1437,6 +1451,7 @@ private:
     unsigned chordStop=0;
     std::array<int,128> lastSynthKey{};
     int lastRiffBank=0, riffRoot=-1, riffVelocity=0, riffTake=riffsPerGenre-1;
+    bool transportRiff=false;
     std::array<int,128> riffEnds{};
     std::array<bgp::Note,4096> pendingRiff{}, activeRiff{};
     size_t pendingRiffCount=0, activeRiffCount=0;
@@ -2556,6 +2571,10 @@ public:
         addChildComponent(editRiff);
         addChildComponent(importRiff);
         addChildComponent(riffTakeMenu);
+        addChildComponent(loadMelody);
+        addChildComponent(loadSongStarter);
+        loadMelody.onClick=[this] { loadFactoryMelody(); };
+        loadSongStarter.onClick=[this] { loadBuiltInStarter(nextStarter++%int(bgp::songStarterClips.size())); };
         riffTakeMenu.onChange=[this] {
             if (studio.synthRiffBank.load()!=Studio::songStarterBank) return;
             const int id=riffTakeMenu.getSelectedId();
@@ -2572,10 +2591,7 @@ public:
             }
             const int index=id-1;
             if (!isPositiveAndBelow(index,int(bgp::songStarterClips.size()))) return;
-            const auto& clip=bgp::songStarterClips[size_t(index)];
-            studio.songStarter={clip.notes,4,clip.bpm,clip.root};
-            openRiffRoll(Studio::songStarterBank);
-            status.setText("Song Starter "+String(index+1)+" | "+String(clip.bpm)+" BPM",dontSendNotification);
+            loadBuiltInStarter(index);
         };
         editRiff.onClick=[this] { editSelectedRiff(); };
         importRiff.onClick=[this] { chooseSynthRiff(); };
@@ -2591,6 +2607,11 @@ public:
             const int bank=std::max(0,synthRiffMode.getSelectedId()-1);
             if (bank==Studio::customRiffBank && studio.userRiff.notes.empty()) {
                 synthRiffMode.setSelectedId(studio.synthRiffBank.load()+1,dontSendNotification);
+                return;
+            }
+            if (bank==Studio::songStarterBank) {
+                if (studio.songStarter.notes.empty()) loadBuiltInStarter(0);
+                else openRiffRoll(bank);
                 return;
             }
             roll.showRiff(false);
@@ -3038,7 +3059,7 @@ public:
         masterStrip.meter=&studio.mixerPeaks[bgp::masterChannel];
         mixerMasterAttachment=std::make_unique<SliderParameterAttachment>(*studio.masterVolume,masterStrip.gain);
         master.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
-        master.setTextBoxStyle(Slider::NoTextBox,false,0,0);
+        master.setTextBoxStyle(studio.workspace==17 ? Slider::TextBoxBelow : Slider::NoTextBox,false,57,15);
         master.setTextValueSuffix(" dB");
         master.setName("Master Volume");
         master.setTooltip("Master Volume");
@@ -3209,7 +3230,13 @@ public:
         };
         play.onClick = [this] {
             if (activeTab==granularTab) granularView.preview();
-            else startPlayback(playbackScope());
+            else if (studio.workspace==17 && roll.editingRiff) {
+                const int bank=studio.synthRiffBank.load();
+                if (bank<Studio::customRiffBank || studio.userPhrase(bank).notes.empty()) return;
+                studio.audition.store(bgp::roleBit(bgp::synth));
+                studio.previewRiffRoot.store(studio.userPhrase(bank).root);
+                status.setText(bank==Studio::songStarterBank ? "Playing Song Starter" : "Playing melody",dontSendNotification);
+            } else startPlayback(playbackScope());
         };
         playAll.onClick = [this] { startPlayback(bgp::allRoles); };
         stop.onClick = [this] { stopPlayback(); };
@@ -3548,7 +3575,11 @@ public:
         caption(g,"HITMAKER",{80,23,190,44},33,Justification::centredLeft);
         caption(g,"SYNTHESIZER",{34,63,238,33},21,Justification::centredLeft);
         caption(g,"FACTORY PRESETS",{28,104,229,31},18,Justification::centredLeft);
-        if (activeTab==granularTab) return;
+        if (activeTab==granularTab) {
+            caption(g,"OUTPUT",{1382,19,64,23},13);
+            return;
+        }
+        caption(g,"OUTPUT",{1452,685,100,19},15);
         caption(g,"ONE-KEY CHORDS",{318,685,360,27},17,Justification::centredLeft);
         caption(g,"RIFFS AND SONG STARTERS",{919,685,408,27},17,Justification::centredLeft);
         caption(g,"PERFORMANCE",{1154,245,336,29},17,Justification::centredLeft);
@@ -3571,6 +3602,7 @@ public:
         put(status,31,919,242,45);
         if (activeTab==granularTab) {
             put(granularView,305,64,1258,907);
+            put(master,1451,12,92,45);
             granularView.toFront(false);
             updatePresets();
             return;
@@ -3579,7 +3611,7 @@ public:
         put(load,315,20,109,31); put(undo,433,20,62,31); put(redo,501,20,63,31);
         put(linkGroup,576,20,88,31); put(sendLink,672,20,115,31); put(receiveLink,795,20,122,31);
         put(controllerProfiles,925,20,136,31); put(midiActivity,1068,20,170,31);
-        put(hostSync,1244,20,91,31); put(tempo,1341,20,112,31); put(master,1474,16,73,39);
+        put(hostSync,1244,20,91,31); put(tempo,1341,20,112,31);
         put(presetWaveform,319,98,520,121);
         presetWaveform.toFront(false);
         put(synthDesigner,302,62,1262,613); put(synthRackView,309,465,1247,199);
@@ -3602,7 +3634,9 @@ public:
         put(chordScaleMenu,315,718,135,33); put(chordPlayMenu,459,718,130,33);
         put(learnChord,598,718,139,33); put(resetChord,747,718,135,33);
         put(synthRiffMode,918,718,176,33); put(riffTakeMenu,1101,718,101,33);
-        put(editRiff,1210,718,150,33); put(importRiff,1368,718,180,33);
+        put(editRiff,1210,718,108,33); put(importRiff,1326,718,108,33);
+        put(loadMelody,918,752,176,28); put(loadSongStarter,1101,752,182,28);
+        put(master,1453,704,96,75);
         put(synthKeyboard,313,804,1240,161);
         synthKeyboard.setKeyWidth(std::max(14.f,synthKeyboard.getWidth()/29.f));
         genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*.022f)));
@@ -4320,6 +4354,8 @@ private:
         return Studio::libraryLocationFile().getSiblingFile("beat-starter-library-path.txt");
     }
     TextButton editRiff{"Edit Riff"},importRiff{"Import MIDI"};
+    TextButton loadMelody{"Load Melody"},loadSongStarter{"Load Song Starter"};
+    int nextMelody=0,nextStarter=0;
     TextButton auditionPreset{"Preview Preset"},installSynthBank{"Install Bank"};
     struct FactoryPatch { String name, bank, tags; bgp::SynthPatch patch; };
     std::vector<FactoryPatch> factoryPatches;
@@ -4560,6 +4596,8 @@ private:
         editRiff.setVisible(visible && !enabled);
         importRiff.setVisible(visible && !enabled);
         riffTakeMenu.setVisible(visible && !enabled);
+        loadMelody.setVisible(studio.workspace==17 && !enabled);
+        loadSongStarter.setVisible(studio.workspace==17 && !enabled);
     }
 
     void updatePresets() {
@@ -5288,14 +5326,36 @@ private:
         roll.showRiff(true);
         setWorkspace(5);
     }
+    void loadFactoryMelody() {
+        const int bank=studio.synthRiffBank.load();
+        const int genre=bank>0 && bank<Studio::customRiffBank ? bank-1 : studio.settings.genre;
+        const int take=nextMelody++%Studio::riffsPerGenre;
+        studio.userRiff={Studio::synthRiffs()[size_t(genre)][size_t(take)],4,bgp::genreTempo(genre),60};
+        openRiffRoll(Studio::customRiffBank);
+        status.setText("Melody "+String(take+1)+" loaded",dontSendNotification);
+    }
+
+    void loadBuiltInStarter(int index) {
+        const auto& clip=bgp::songStarterClips[size_t(index)];
+        studio.songStarter={clip.notes,4,clip.bpm,clip.root};
+        openRiffRoll(Studio::songStarterBank);
+        riffTakeMenu.setSelectedId(index+1,dontSendNotification);
+        status.setText("Song Starter "+String(index+1)+" | "+String(clip.bpm)+" BPM",dontSendNotification);
+    }
+
     void editSelectedRiff() {
         const int bank=studio.synthRiffBank.load();
         if (!bank) {
-            status.setText("Choose a riff bank or Song Starter first",dontSendNotification);
+            loadFactoryMelody();
+            return;
+        }
+        if (bank==Studio::songStarterBank && studio.songStarter.notes.empty()) {
+            loadBuiltInStarter(0);
             return;
         }
         if (bank<Studio::customRiffBank) {
-            studio.userRiff={Studio::synthRiffs()[size_t(bank-1)][size_t(riffTakeMenu.getSelectedId()-1)],
+            const auto take=std::clamp(riffTakeMenu.getSelectedId()-1,0,Studio::riffsPerGenre-1);
+            studio.userRiff={Studio::synthRiffs()[size_t(bank-1)][size_t(take)],
                             4,bgp::genreTempo(bank-1),60};
         }
         openRiffRoll(std::max(bank,Studio::customRiffBank));

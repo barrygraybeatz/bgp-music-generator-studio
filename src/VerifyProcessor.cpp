@@ -70,6 +70,51 @@ int main() {
     }
 
     {
+        std::unique_ptr<juce::AudioProcessor> synth(createHitmakerStudio(17,"HITMAKER Synthesizer"));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*synth));
+        auto button=[&](const char* label) -> juce::TextButton* {
+            for (auto* child:editor->getChildren())
+                if (auto* control=dynamic_cast<juce::TextButton*>(child); control && control->getButtonText()==label)
+                    return control;
+            return nullptr;
+        };
+        auto* melody=button("Load Melody");
+        auto* starter=button("Load Song Starter");
+        auto* play=button("Play");
+        auto* stop=button("Stop");
+        if (!melody || !starter || !play || !stop) return 253;
+        synth->prepareToPlay(44100,256);
+        const auto audition=[&](juce::TextButton& load,const char* tag) {
+            load.onClick();
+            juce::MemoryBlock bytes;
+            synth->getStateInformation(bytes);
+            const auto state=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+            const auto phrase=state ? juce::parseXML(state->getStringAttribute(tag)) : nullptr;
+            if (!phrase || phrase->getNumChildElements()==0) {
+                std::cerr<<"Synth phrase missing: "<<tag<<'\n';
+                return false;
+            }
+            play->onClick();
+            juce::AudioBuffer<float> sound(2,256);
+            juce::MidiBuffer midi;
+            float peak=0;
+            for (int block=0;block<180;++block) {
+                synth->processBlock(sound,midi);
+                peak=std::max(peak,sound.getMagnitude(0,256));
+            }
+            stop->onClick();
+            if (peak<=.02f) std::cerr<<"Synth phrase playback peak "<<tag<<" = "<<peak<<'\n';
+            return peak>.02f;
+        };
+        if (!audition(*melody,"customRiff") || !audition(*starter,"songStarter")) return 254;
+        bool output=false;
+        for (auto* child:editor->getChildren())
+            if (child->getName()=="Master Volume" && dynamic_cast<juce::Slider*>(child)
+                && child->isVisible() && child->getHeight()>=70) output=true;
+        if (!output) return 255;
+    }
+
+    {
         std::unique_ptr<juce::AudioProcessor> studio(createHitmakerStudio(-1,"HITMAKER Music Generator Suite"));
         std::unique_ptr<juce::AudioProcessorEditor> editor(studio->createEditor());
         if (editor->getHeight()!=450) return 249;

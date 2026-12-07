@@ -344,3 +344,9 @@ Use Open Kit / Sample to select a folder containing one drum kit.
 Numbered files 01–16 load into their numbered pads. Recognized drum
 names load into matching pads. Select a single WAV or AIFF to load it
 onto the active pad. You can also drop the kit folder into Drum Machine.
+
+SYNTH MELODY AND SONG STARTER
+Click Load Melody or Load Song Starter to open a playable MIDI phrase
+in the Synthesizer's piano roll. Click again to load another phrase.
+Press Play to audition with the selected synth sound, or hold a MIDI
+key to transpose it. Adjust the labelled Output knob for level.
