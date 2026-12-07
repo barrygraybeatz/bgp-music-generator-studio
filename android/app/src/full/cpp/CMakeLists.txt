@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(HitmakerGCloud LANGUAGES C CXX)
+project(HitmakerGCloud VERSION 1.0.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../../../../.." ABSOLUTE)
