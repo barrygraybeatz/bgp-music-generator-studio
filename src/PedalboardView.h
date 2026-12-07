@@ -31,6 +31,7 @@ public:
             presets.selectRow(choice);
         };
         addAndMakeVisible(roll);
+        roll.setAccent(fxAccent());
         roll.setButtonText("Generate Unique Effect");
         addAndMakeVisible(compare);
         roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff790c09));

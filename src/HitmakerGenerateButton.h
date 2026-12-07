@@ -7,6 +7,13 @@ class HitmakerGenerateButton final : public juce::TextButton, private juce::Time
 public:
     HitmakerGenerateButton() : TextButton("GENERATE MIDI") {}
 
+    void setAccent(juce::Colour colour) {
+        if (accent==colour) return;
+        accent=colour;
+        tintedArtwork={};
+        repaint();
+    }
+
     void hit() {
         pulseStart=juce::Time::getMillisecondCounterHiRes();
         startTimerHz(30);
@@ -60,10 +67,30 @@ public:
     }
 
 private:
+    const juce::Image& bellArtwork() const {
+        using namespace juce;
+        static const auto original=ImageCache::getFromMemory(HitmakerArtwork::hitmakergeneratebell_png,
+                                                             HitmakerArtwork::hitmakergeneratebell_pngSize);
+        if (!original.isValid() || accent.getHue()<.035f || accent.getHue()>.98f) return original;
+        if (tintedArtwork.isValid()) return tintedArtwork;
+
+        // The glass is saturated red in the source. Keep the neutral reflections and brass intact.
+        tintedArtwork=original.createCopy();
+        Image::BitmapData pixels(tintedArtwork,Image::BitmapData::readWrite);
+        for (int y=0;y<pixels.height;++y)
+            for (int x=0;x<pixels.width;++x) {
+                const auto pixel=pixels.getPixelColour(x,y);
+                const auto hue=pixel.getHue();
+                if (pixel.getSaturation()>.50f && (hue<.04f || hue>.91f))
+                    pixels.setPixelColour(x,y,pixel.withRotatedHue(accent.getHue()).withMultipliedSaturation(
+                        juce::jlimit(.35f,1.f,accent.getSaturation()*1.65f)));
+            }
+        return tintedArtwork;
+    }
+
     bool paintArtwork(juce::Graphics& g,juce::Rectangle<float> rim,bool hover,bool down) const {
         using namespace juce;
-        static const auto hardware=ImageCache::getFromMemory(HitmakerArtwork::hitmakergeneratebell_png,
-                                                             HitmakerArtwork::hitmakergeneratebell_pngSize);
+        const auto& hardware=bellArtwork();
         if (!hardware.isValid()) return false;
         const float diameter=rim.getWidth();
         const auto offset=down ? diameter*.008f : 0.f;
@@ -99,7 +126,8 @@ private:
         return true;
     }
 
-    const juce::Colour accent{0xffbb1825};
+    mutable juce::Image tintedArtwork;
+    juce::Colour accent{0xffbb1825};
     double pulseStart=-1;
 
     void timerCallback() override {

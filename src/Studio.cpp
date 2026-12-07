@@ -3883,6 +3883,7 @@ public:
         }
     }
     void resized() override {
+        generate.setAccent(isHiHatMaker() ? Colour(0xff9cb8d5) : look.accent);
         const bool useTransportSymbols=rackLayoutActive() || studio.workspace==17;
         play.getProperties().set("rackTransport",useTransportSymbols ? 1 : 0);
         stop.getProperties().set("rackTransport",useTransportSymbols ? 2 : 0);
