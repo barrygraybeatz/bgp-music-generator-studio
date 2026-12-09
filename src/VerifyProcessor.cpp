@@ -252,6 +252,29 @@ int main() {
         if (!drop || !drop->isInterestedInFileDrag(midiDrop)) return 236;
         drop->filesDropped(midiDrop,1,1);
         if (!state().contains("hatMidiPitch=")) return 237;
+        const auto writeHatMidi=[](const juce::File& destination,int endTick) {
+            juce::MidiMessageSequence sequence;
+            auto on=juce::MidiMessage::noteOn(1,60,juce::uint8(100));
+            auto off=juce::MidiMessage::noteOff(1,60);
+            on.setTimeStamp(31*bgp::ticksPerBar);
+            off.setTimeStamp(endTick);
+            sequence.addEvent(on);
+            sequence.addEvent(off);
+            juce::MidiFile midi;
+            midi.setTicksPerQuarterNote(bgp::ticksPerQuarter);
+            midi.addTrack(sequence);
+            auto stream=destination.createOutputStream();
+            return stream && midi.writeTo(*stream);
+        };
+        juce::TemporaryFile boundary(".mid"), tooLong(".mid");
+        if (!writeHatMidi(boundary.getFile(),32*bgp::ticksPerBar)
+            || !writeHatMidi(tooLong.getFile(),32*bgp::ticksPerBar+1)) return 238;
+        drop->filesDropped({boundary.getFile().getFullPathName()},1,1);
+        const auto boundaryState=state();
+        if (!boundaryState.contains("bars=\"32\"") || !boundaryState.contains("pitch=\"42\"")
+            || !boundaryState.contains("step=\"496\"") || !boundaryState.contains("length=\"16\"")) return 239;
+        drop->filesDropped({tooLong.getFile().getFullPathName()},1,1);
+        if (state()!=boundaryState) return 240;
         juce::TemporaryFile wave(".wav");
         {
             std::unique_ptr<juce::OutputStream> stream=wave.getFile().createOutputStream();
@@ -1536,6 +1559,17 @@ int main() {
     if (!dedicatedState || dedicatedState->getIntAttribute("key")!=arpKey ||
         dedicatedState->getIntAttribute("scale")!=arpScale) return 220;
     if (const auto next=arpPhrase(*dedicatedState); next.empty() || next==initialArp) return 221;
+    if (!dedicatedArp->producesMidi() || !clickArp("Play")) return 222;
+    dedicatedArp->prepareToPlay(48000,256);
+    juce::AudioBuffer<float> arpAudio(2,256);
+    bool arpNote=false;
+    for (int block=0;block<400 && !arpNote;++block) {
+        juce::MidiBuffer output;
+        dedicatedArp->processBlock(arpAudio,output);
+        if (arpAudio.getMagnitude(0,256)!=0.0f) return 223;
+        for (const auto event:output) arpNote|=event.getMessage().isNoteOn();
+    }
+    if (!arpNote) return 224;
     plugin->setStateInformation(state.getData(),int(state.getSize()));
     auto testMixer=[&](bool routed,bool muted,bool distorted) {
         std::unique_ptr<juce::AudioProcessor> test(createPluginFilter());

@@ -380,7 +380,7 @@ public:
 
     const String getName() const override { return productName; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return (workspace>=1 && workspace<=5) || workspace==melodyWorkspace; }
+    bool producesMidi() const override { return (workspace>=1 && workspace<=5) || workspace==11 || workspace==melodyWorkspace; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 8.0; }
     int getNumPrograms() override { return 1; }
@@ -5884,22 +5884,23 @@ private:
         const auto voice=bgp::HatVoice(hatVoice.getSelectedId()-1);
         const int sourcePitch=bgp::hatVoicePitch(voice);
         constexpr int maxTicks=32*bgp::ticksPerBar;
-        auto toTick=[&](double value) {
-            return roundToInt(std::clamp(value*bgp::ticksPerQuarter/midiFile.getTimeFormat(),0.0,double(maxTicks)));
-        };
+        auto toTick=[&](double value) { return value*bgp::ticksPerQuarter/midiFile.getTimeFormat(); };
         bgp::Pattern imported;
         int lastTick=0;
         for (int track=0;track<midiFile.getNumTracks();++track)
             for (auto* event:*midiFile.getTrack(track)) {
                 const auto& message=event->message;
                 if (!message.isNoteOn()) continue;
-                const int start=toTick(message.getTimeStamp());
-                if (start>=maxTicks || imported.size()==maxNotes) {
+                const double startTime=toTick(message.getTimeStamp());
+                const double endTime=event->noteOffObject ? toTick(event->noteOffObject->message.getTimeStamp())
+                    : std::min(startTime+bgp::ticksPerStep,double(maxTicks));
+                if (!std::isfinite(startTime) || !std::isfinite(endTime) || startTime<0 || startTime>=maxTicks
+                    || endTime>maxTicks || endTime<startTime || imported.size()==maxNotes) {
                     status.setText("This MIDI pattern exceeds 32 bars or the note limit.",dontSendNotification);
                     return;
                 }
-                const int end=event->noteOffObject ? toTick(event->noteOffObject->message.getTimeStamp())
-                    : start+bgp::ticksPerStep;
+                const int start=std::min(maxTicks-1,roundToInt(startTime));
+                const int end=roundToInt(endTime);
                 const int noteNumber=message.getNoteNumber();
                 const int pitched=message.getChannel()==10 ? bgp::hatRootMidiPitch+studio.settings.hatKey
                     : bgp::hatRootMidiPitch+noteNumber%bgp::hatPianoRollNotes;
