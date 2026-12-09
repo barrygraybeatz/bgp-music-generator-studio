@@ -26,6 +26,8 @@ Changing workspaces stops the previous audition and turns off Host Sync. Start p
 
 Open **Light Beat** and select **Generate Full Beat** to make a starting arrangement. **Regen Full Beat** replaces the arrangement with a new generation across all tracks. Use the four **Edit** shortcuts above the arrangement to open the corresponding section of the same project. The section's Play control auditions only that part. **Regen MIDI** rearranges MIDI, **Regen Drums** and **Regen Percussion** replace their own parts, and **Generate Synth** replaces the synth notes. Each part has its own piano roll. When another part already exists, generation in a section keeps the arrangement's existing bar count and tempo. Return to Light Beat or use **Play All** to hear the revised arrangement.
 
+An arrangement can contain up to 2,048 notes. If a generated part would exceed that limit, it is not applied; shorten the arrangement or remove other parts before trying again.
+
 ## Before sharing with testers
 
 The automated processor suite checks these routes against expected audio samples. It also checks that a tab switch remains silent until Play, each effects bus is opt-in and leaves unrelated parts dry, and the regeneration actions modify only the intended data. Windows installer verification and pluginval run in desktop CI.
