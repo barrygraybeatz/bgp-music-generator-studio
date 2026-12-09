@@ -2405,6 +2405,8 @@ public:
         addChildComponent(synthDesignType);
         synthDesignGenre.setName("Sound generation genre");
         synthDesignType.setName("Sound type");
+        synthDesignGenre.setTooltip("Choose the genre colour for Re-Gen.");
+        synthDesignType.setTooltip("Choose the kind of sound for Re-Gen.");
         for (auto* name:bgp::genreNames)
             synthDesignGenre.addItem(name,synthDesignGenre.getNumItems()+1);
         for (auto* name:bgp::SynthPatch::soundTypeNames)
@@ -4877,8 +4879,8 @@ private:
         studio.granularKeyboardEnabled.store(tab==granularTab);
         midi.setEnabled(tab!=granularTab);
         if (tab==17 && studio.workspace==17) {
-            generate.setButtonText("GENERATE SOUND");
-            generate.setTooltip("Create an editable synth patch for the selected genre and sound type.");
+            generate.setButtonText("RE-GEN SOUND");
+            generate.setTooltip("Create a new editable patch for the selected genre and sound type. Undo restores the previous sound. Preview is suppressed during playback or host sync.");
         }
         if (tab==soundPromptTab) {
             generate.setButtonText("GENERATE SOUND");
@@ -5690,7 +5692,7 @@ private:
         factoryKit.setVisible(page==1 || page==2);
         loadKit.setVisible(page==1 || page==2);
         synthPatch.setVisible(page==5);
-        synthRegen.setVisible(page==5);
+        synthRegen.setVisible(page==5 && studio.workspace!=17);
         genreSynthPreset.setVisible(page==5 && studio.workspace!=17);
         synthDesignGenre.setVisible(page==5 && studio.workspace==17);
         synthDesignType.setVisible(page==5 && studio.workspace==17);
@@ -6675,7 +6677,9 @@ private:
         settings.synthVariation=0;
         selectedFactory=-1;
         synthDesigner.sync(settings.synthPatch);
+        synthPatch.setSelectedId(0,dontSendNotification);
         refreshBrowserSelection();
+        presetWaveform.repaint();
         studio.publish(false);
         if (!studio.playing.load() && !studio.hostSync.load()) {
             studio.audition.store(bgp::roleBit(bgp::synth));

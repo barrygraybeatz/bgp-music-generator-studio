@@ -1628,17 +1628,39 @@ int main() {
     }
     {
         const auto synth=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"Generated sound test"));
+        juce::MemoryBlock oldState;
+        synth->getStateInformation(oldState);
+        auto oldProject=juce::AudioProcessor::getXmlFromBinary(oldState.getData(),int(oldState.getSize()));
+        if (!oldProject) return 192;
+        oldProject->setAttribute("polyRandom",37);
+        oldProject->setAttribute("chordScale",1);
+        oldProject->setAttribute("synthFxWet0",42);
+        for (int i=bgp::SynthPatch::lfoShape1;i<bgp::SynthPatch::size;++i)
+            oldProject->removeAttribute("customSynth"+juce::String(i));
+        juce::AudioProcessor::copyXmlToBinary(*oldProject,oldState);
+        synth->setStateInformation(oldState.getData(),int(oldState.getSize()));
+        synth->getStateInformation(oldState);
+        const auto restoredOld=juce::AudioProcessor::getXmlFromBinary(oldState.getData(),int(oldState.getSize()));
+        if (!restoredOld || restoredOld->getIntAttribute("polyRandom")!=37) return 192;
+        for (int i=bgp::SynthPatch::lfoShape1;i<bgp::SynthPatch::size;++i)
+            if (restoredOld->getIntAttribute("customSynth"+juce::String(i),-1)!=bgp::SynthPatch::defaults[i]) return 192;
         const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*synth));
         juce::ComboBox* soundGenre=nullptr;
         juce::ComboBox* soundType=nullptr;
         juce::Button* generateSound=nullptr;
+        juce::Button* undoSound=nullptr;
+        juce::Button* redoSound=nullptr;
         for (auto* control:editor->getChildren()) {
             if (control->getName()=="Sound generation genre") soundGenre=dynamic_cast<juce::ComboBox*>(control);
             if (control->getName()=="Sound type") soundType=dynamic_cast<juce::ComboBox*>(control);
             if (auto* button=dynamic_cast<juce::Button*>(control);
-                button && button->getButtonText()=="GENERATE SOUND") generateSound=button;
+                button && button->getButtonText()=="RE-GEN SOUND") generateSound=button;
+            if (auto* button=dynamic_cast<juce::Button*>(control)) {
+                if (button->getButtonText()=="Undo") undoSound=button;
+                if (button->getButtonText()=="Redo") redoSound=button;
+            }
         }
-        if (!soundGenre || !soundType || !generateSound || !generateSound->isVisible()) return 192;
+        if (!soundGenre || !soundType || !generateSound || !generateSound->isVisible() || !undoSound || !redoSound) return 192;
         soundGenre->setSelectedId(4,juce::dontSendNotification);
         soundType->setSelectedId(bgp::SynthPatch::bassSound+1,juce::dontSendNotification);
         generateSound->onClick();
@@ -1646,6 +1668,8 @@ int main() {
         synth->getStateInformation(firstPatch);
         const auto first=juce::AudioProcessor::getXmlFromBinary(firstPatch.getData(),int(firstPatch.getSize()));
         if (!first || !first->getBoolAttribute("customSynthEnabled") ||
+            first->getIntAttribute("polyRandom")!=37 || first->getIntAttribute("chordScale")!=1 ||
+            first->getIntAttribute("synthFxWet0")!=42 ||
             first->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::attack))>40) return 193;
         soundType->setSelectedId(bgp::SynthPatch::padSound+1,juce::dontSendNotification);
         generateSound->onClick();
@@ -1660,10 +1684,15 @@ int main() {
         const auto next=juce::AudioProcessor::getXmlFromBinary(nextPatch.getData(),int(nextPatch.getSize()));
         if (!next || std::abs(next->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::cutoff))-
                              second->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::cutoff)))<24) return 194;
-        for (int i=0;i<bgp::SynthPatch::size;++i) {
-            const auto key="customSynth"+juce::String(i);
-            if (next->getIntAttribute(key)==second->getIntAttribute(key)) return 194;
-        }
+        const auto recalled=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"Patch recall test"));
+        recalled->setStateInformation(nextPatch.getData(),int(nextPatch.getSize()));
+        juce::MemoryBlock recalledState;
+        recalled->getStateInformation(recalledState);
+        const auto recalledXml=juce::AudioProcessor::getXmlFromBinary(recalledState.getData(),int(recalledState.getSize()));
+        if (!recalledXml || !recalledXml->getBoolAttribute("customSynthEnabled")) return 194;
+        for (int i=0;i<bgp::SynthPatch::size;++i)
+            if (recalledXml->getIntAttribute("customSynth"+juce::String(i))!=
+                next->getIntAttribute("customSynth"+juce::String(i))) return 194;
         synth->prepareToPlay(48000,256);
         juce::AudioBuffer<float> preview(2,256);
         juce::MidiBuffer events;
@@ -1673,6 +1702,21 @@ int main() {
             peak=std::max(peak,double(preview.getMagnitude(0,256)));
         }
         if (!std::isfinite(peak) || peak<.001) return 195;
+        undoSound->onClick();
+        juce::MemoryBlock undoneState;
+        synth->getStateInformation(undoneState);
+        const auto undone=juce::AudioProcessor::getXmlFromBinary(undoneState.getData(),int(undoneState.getSize()));
+        if (!undone) return 195;
+        for (int i=0;i<bgp::SynthPatch::size;++i)
+            if (undone->getIntAttribute("customSynth"+juce::String(i))!=
+                second->getIntAttribute("customSynth"+juce::String(i))) return 195;
+        redoSound->onClick();
+        synth->getStateInformation(undoneState);
+        const auto redone=juce::AudioProcessor::getXmlFromBinary(undoneState.getData(),int(undoneState.getSize()));
+        if (!redone) return 195;
+        for (int i=0;i<bgp::SynthPatch::size;++i)
+            if (redone->getIntAttribute("customSynth"+juce::String(i))!=
+                next->getIntAttribute("customSynth"+juce::String(i))) return 195;
     }
     {
         using namespace juce;
