@@ -101,6 +101,7 @@ inline std::array<double,2> padOutputBalance(const Settings& s,int index) {
     return {level*(1.0-std::max(0.0,pan)),level*(1.0+std::min(0.0,pan))};
 }
 using Pattern = std::vector<Note>;
+Pattern varyMidi(const Settings&,const Pattern&);
 void fitBassToChords(Pattern& bass,const Pattern& chords);
 void addBassSlides(const Settings&,Pattern&);
 enum class ArpDirection { up, down, bounce, insideOut, random };

@@ -157,7 +157,7 @@ Open the separate Melody Generator plugin and click **Generate Melody**. The edi
 
 ### Generate and link
 
-In the current source, **Generate** picks a different key for new melodic material when **Lock Key** is off. Turn on **Lock Key** to keep your selected key. **Variation** and **Regen MIDI** keep the current key. Repeating a sound prompt produces a new timbre variation for the requested instruments.
+In the current source, **Generate** picks a different key and scale for new melodic material when the respective **Lock Key** and **Lock Scale** controls are off. Turn on the locks to keep your selections. **Variation** keeps the current key and scale and reworks existing selected MIDI parts, retaining their timing and, for in-scale chords, their pitch classes. The Arp and hi-hat makers use their own variation workflows. **Regen MIDI** keeps the current key and scale. Repeating a sound prompt produces a new timbre variation for the requested instruments.
 
 To share BPM, key, scale and chords, choose the same **Link** letter in both plugins. Click **Send context** on the source and **Receive context** on the destination. For live MIDI in FL Studio, use the same MIDI output port on the generator and MIDI input port on the Synthesizer.
 

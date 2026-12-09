@@ -856,6 +856,18 @@ int main() {
         notes.sort(false);
         return notes;
     };
+    auto timing=[](const juce::XmlElement& pattern,unsigned mask) {
+        juce::StringArray notes;
+        for (auto* note : pattern.getChildIterator()) {
+            const int role=note->getIntAttribute("role",-1);
+            if (role>=0 && (mask & bgp::roleBit(role)))
+                notes.add(juce::String(role)+":"+juce::String(note->getIntAttribute("step"))+":"
+                    +juce::String(note->getIntAttribute("length"))+":"+juce::String(note->getIntAttribute("tickOffset"))
+                    +":"+juce::String(note->getIntAttribute("gateTicks")));
+        }
+        notes.sort(false);
+        return notes;
+    };
     if (!routeClick("LIGHT BEAT") || routeClick("REGEN MIDI") || !routeClick("GENERATE FULL BEAT"))
         return 81;
     auto full=arrangement();
@@ -1044,6 +1056,7 @@ int main() {
         auto second=arrangement();
         if (section(*first,generatorMasks[i])==section(*second,generatorMasks[i])
             || section(*first,bgp::allRoles & ~generatorMasks[i])!=section(*second,bgp::allRoles & ~generatorMasks[i])
+            || timing(*first,generatorMasks[i])!=timing(*second,generatorMasks[i])
             || first->getIntAttribute("key")!=second->getIntAttribute("key")
             || first->getIntAttribute("scale")!=second->getIntAttribute("scale")) return 89;
     }
