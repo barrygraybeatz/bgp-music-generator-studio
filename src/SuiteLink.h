@@ -8,6 +8,18 @@ namespace bgp {
 struct SuiteLink {
     Settings settings;
     Pattern chords;
+    int version=1;
+
+    // Copies shared context into a module while honouring its key and scale locks.
+    // Returns whether the shared chords still belong to the resulting key and scale.
+    bool applyContext(Settings& target) const {
+        if (!target.keyLocked) target.key=settings.key;
+        if (!target.scaleLocked) target.scale=settings.scale;
+        target.tempo=settings.tempo;
+        target.genre=settings.genre;
+        target.bars=settings.bars;
+        return target.key==settings.key && target.scale==settings.scale;
+    }
 
     static juce::File location(const juce::String& group) {
         return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
@@ -16,6 +28,7 @@ struct SuiteLink {
     static bool send(const juce::File& file,const Settings& context,const Pattern& notes) {
         if (!file.getParentDirectory().createDirectory()) return false;
         juce::XmlElement message("HitmakerSuiteLink");
+        message.setAttribute("version",2);
         message.setAttribute("key",context.key);
         message.setAttribute("scale",context.scale);
         message.setAttribute("tempo",context.tempo);
@@ -39,6 +52,7 @@ struct SuiteLink {
         const auto message=juce::parseXML(file);
         if (!message || !message->hasTagName("HitmakerSuiteLink")) return {};
         SuiteLink link;
+        link.version=message->getIntAttribute("version",1);
         auto& s=link.settings;
         s.key=message->getIntAttribute("key",-1);
         s.scale=message->getIntAttribute("scale",-1);
