@@ -5210,13 +5210,14 @@ private:
         auto stream=file.createInputStream();
         MidiFile midi;
         if (!stream || !midi.readFrom(*stream) || midi.getTimeFormat()<=0) return {};
-        constexpr int maxTicks=16*bgp::ticksPerBar;
+        constexpr int maxTicks=32*bgp::ticksPerBar;
         bgp::HouseGroove groove{file.getFileNameWithoutExtension().toStdString(),1,{}};
         for (int track=0;track<midi.getNumTracks();++track) {
             for (const auto* event : *midi.getTrack(track)) {
                 const auto& note=event->message;
                 const double time=note.getTimeStamp()*bgp::ticksPerQuarter/midi.getTimeFormat();
-                if (!note.isNoteOn() || !std::isfinite(time) || time<0 || time>=maxTicks) continue;
+                if (!note.isNoteOn()) continue;
+                if (!std::isfinite(time) || time<0 || time>=maxTicks) return {};
                 const int tick=roundToInt(time);
                 if (tick>=maxTicks || groove.hits.size()>=4096) return {};
                 groove.hits.push_back({tick,note.getNoteNumber(),note.getVelocity()});
@@ -5275,14 +5276,16 @@ private:
                     safe->status.setText("Could not create the House MIDI bank",dontSendNotification);
                     return;
                 }
-                int count=0;
+                int count=0,rejected=0;
                 for (const auto& file:browser.getResults()) {
-                    if (!readHouseMidi(file)) continue;
+                    if (!readHouseMidi(file)) { ++rejected; continue; }
                     const auto target=directory.getChildFile(file.getFileName());
                     if (file==target || file.copyFileTo(target)) ++count;
                 }
                 safe->refreshHouseMidiBank();
-                safe->status.setText("Imported "+String(count)+" House MIDI grooves",dontSendNotification);
+                auto message="Imported "+String(count)+" House MIDI grooves";
+                if (rejected) message+=" | "+String(rejected)+" invalid or over 32 bars / 4096 hits";
+                safe->status.setText(message,dontSendNotification);
             });
     }
     void chooseReferenceSample() {
