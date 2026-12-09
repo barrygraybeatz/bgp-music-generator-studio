@@ -1760,7 +1760,7 @@ int main() {
         auto* designer=findButton(*editor,"Designer",findButton);
         if (!designer) { std::cerr<<"Designer return missing\n"; return 264; }
         designer->onClick();
-        if (findButton(*editor,"Use Current Preset",findButton) || !findButton(*editor,"GENERATE SOUND",findButton)) {
+        if (findButton(*editor,"Use Current Preset",findButton) || !findButton(*editor,"RE-GEN SOUND",findButton)) {
             std::cerr<<"Granular mode did not return to Designer\n"; return 265;
         }
     }
