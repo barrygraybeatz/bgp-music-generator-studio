@@ -485,8 +485,9 @@ Pattern generate(const Settings& s) {
             if (pending.step>=0 && shiftedStep(melody,pending.step)==position) continue;
             emitMelody(position);
             int offset=contour[event++%4];
-            if (!accent || (step%4!=0 && s.randomness>0 && int(choice%100)<s.randomness))
+            if (step%4!=0 && (!accent || (s.randomness>0 && int(choice%100)<s.randomness)))
                 offset+=int((choice>>8)%3);
+            if (step%4==0 && offset==6 && complexity<66) offset=4;
             const int gate=1+int((choice>>16)%unsigned(accent ? 5 : 2));
             pending={start+step,gate,60+degree(root+offset),accent ? 83+int(choice%12) : 66+int(choice%12),melody};
         }

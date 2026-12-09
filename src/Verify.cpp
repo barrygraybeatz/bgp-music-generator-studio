@@ -83,6 +83,22 @@ int main(int argc, char** argv) {
     }
     std::cout << "16 musically distinct phrases per MIDI part across all 40 genres verified\n";
     {
+        for (int complexity : {0,100}) for (int scale=0;scale<int(scales.size());++scale) {
+            Settings s;
+            s.scale=scale; s.complexity=complexity; s.density=100; s.randomness=100;
+            s.mask=roleBit(chords)|roleBit(melody);
+            const auto notes=generate(s);
+            for (const auto& n : notes) {
+                if (n.role!=melody || n.step%4!=0) continue;
+                bool active=false,matching=false;
+                for (const auto& chord : notes) {
+                    if (chord.role!=chords || chord.startTick()>n.startTick() || chord.endTick()<=n.startTick()) continue;
+                    active=true;
+                    matching|=chord.pitch%12==n.pitch%12;
+                }
+                if (active && !matching) return 106;
+            }
+        }
         for (int key=0;key<12;++key) for (int scale=0;scale<int(scales.size());++scale) {
             Settings s;
             s.key=key; s.scale=scale; s.octave=6; s.mask=midiRoles;
