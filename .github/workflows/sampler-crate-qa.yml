@@ -1,0 +1,59 @@
+name: Publish verified Sampler Crate QA
+on:
+  push:
+    branches: [sampler-crate-qa-delivery]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for the Windows validation job
+        timeout-minutes: 25
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          run=48665594023
+          expected=2fda5b1297dd61fea75a6673333a37b6683ae755
+          test "$(gh run view "$run" --json headSha --jq .headSha)" = "$expected"
+          while true; do
+            state=$(gh run view "$run" --json jobs --jq '.jobs[]|select(.name=="desktop (windows-2022)")|.status')
+            if [ "$state" = completed ]; then break; fi
+            sleep 30
+          done
+          test "$(gh run view "$run" --json jobs --jq '.jobs[]|select(.name=="desktop (windows-2022)")|.conclusion')" = success
+      - uses: actions/download-artifact@v4
+        with:
+          name: BGP-Windows-development
+          run-id: 48665594023
+          github-token: ${{ github.token }}
+      - name: Verify and deliver the Windows QA installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          expected=2fda5b1297dd61fea75a6673333a37b6683ae755
+          run=48665594023
+          test "$(gh run view "$run" --json headSha --jq .headSha)" = "$expected"
+          win=BGP_Music_Generator_Studio_Windows_Development.zip
+          sha256sum -c BGP_Windows_SHA256SUMS.txt
+          unzip -tq "$win"
+          python - "$win" <<'PY'
+          import sys,zipfile
+          for path,installer in zip(sys.argv[1:],('Windows_Setup.exe',)):
+              with zipfile.ZipFile(path) as z:
+                  names=z.namelist()
+                  assert any(n.endswith(installer) for n in names),path
+                  assert any('HITMAKER Sampler.vst3' in n for n in names),path
+          PY
+          sha256sum "$win" > HITMAKER-Sampler-Crate.sha256
+          cat > notes.md <<'NOTES'
+          HITMAKER Sampler Crate is a desktop QA build. Install the package for your operating system and rescan VST3 in your DAW.
+
+          Choose Crate Folder, search by name, and use Next Sample or Surprise Me to find a source. A playable file opens as seven chops. Next 10 sec advances through longer records. Select a pad and use New Chop for Pad to replace its source region. Open Stem Folder accepts aligned vocals, drums, bass and music WAV/AIFF files for mute and solo. Match BPM changes speed and pitch together and schedules pads to the beat when host timing is available. Export or drag the pad sequence as WAV or MIDI.
+
+          The crate uses the local factory library and your own files. Stems must be provided as separate files. This is an unsigned test installer.
+          NOTES
+          gh release create hitmaker-sampler-crate-2fda5b1 "$win#Windows installer bundle" HITMAKER-Sampler-Crate.sha256 --target "$expected" --prerelease --title 'HITMAKER Sampler Crate QA' --notes-file notes.md
