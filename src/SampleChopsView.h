@@ -3,6 +3,7 @@
 #include "Library.h"
 #include "DrumPad.h"
 #include "SampleChops.h"
+#include "SampleAnalysis.h"
 
 namespace bgp {
 class SampleChopsView : public juce::Component {
@@ -16,7 +17,7 @@ public:
     }
     explicit SampleChopsView(Library& files) : library(files) {
         using namespace juce;
-        for (auto* control : std::initializer_list<Component*>{&browse, &method, &count, &bpm, &chop, &reverse, &status, &output, &padBank, &undo})
+        for (auto* control : std::initializer_list<Component*>{&browse, &method, &count, &bpm, &chop, &reverse, &status, &output, &padBank, &undo, &randomize, &pitch, &level, &lofi, &tape, &detected})
             addAndMakeVisible(*control);
         method.addItemList({"Even slices", "Transient slices", "Quarter-note grid", "Eighth-note grid",
                             "Sixteenth-note grid", "Eighth-note triplets"}, 1);
@@ -38,6 +39,27 @@ public:
         padBank.addItemList({"Pads 1–16", "Pads 17–32"}, 1);
         padBank.setSelectedId(1);
         padBank.onChange = [this] { selected = -1; if (selectedPadChanged) selectedPadChanged(); refresh(); };
+        const auto slider=[this](juce::Slider& s,double lo,double hi,double step,const juce::String& name,const juce::String& suffix) {
+            s.setRange(lo,hi,step);
+            s.setName(name);
+            s.setTextValueSuffix(suffix);
+            s.setTextBoxStyle(Slider::TextBoxRight,false,52,20);
+        };
+        slider(pitch,-ChopBank::maxPitch,ChopBank::maxPitch,1,"Pad pitch"," st");
+        slider(level,ChopBank::minLevel,ChopBank::maxLevel,1,"Pad level"," dB");
+        slider(lofi,0,1,.01,"Lo-Fi","");
+        slider(tape,0,1,.01,"Tape","");
+        pitch.onValueChange=[this] { if (!updating && selected>=0) { remember(); bank.pitch[size_t(selected)]=(signed char)pitch.getValue(); publish(bank); } };
+        level.onValueChange=[this] { if (!updating && selected>=0) { remember(); bank.levelDb[size_t(selected)]=(signed char)level.getValue(); publish(bank); } };
+        lofi.onValueChange=[this] { if (!updating && bank.count) { bank.lofi=float(lofi.getValue()); publish(bank); } };
+        tape.onValueChange=[this] { if (!updating && bank.count) { bank.tape=float(tape.getValue()); publish(bank); } };
+        randomize.onClick=[this] {
+            if (bank.count==0) return;
+            remember();
+            bank.randomize(++seed);
+            publish(bank);
+            refresh();
+        };
         undo.onClick = [this] {
             if (!canUndo) return;
             bank = previous;
@@ -92,7 +114,11 @@ public:
         }
         bank = {};
         previous = {};
+        const auto found=analyseSample(sample);
         bank.source = std::make_shared<const Sample>(std::move(sample));
+        if (found.tempo>=40 && found.tempo<=240) bpm.setValue(found.tempo,juce::dontSendNotification);
+        detectedText=found.tempo>0 || found.key>=0 ? "Detected: "+(found.tempo>0 ? juce::String(found.tempo)+" BPM" : juce::String("no tempo"))
+                         +(found.key>=0 ? "  key "+keyName(found.key)+" "+juce::String(scaleNames[size_t(std::clamp(found.scale,0,27))]) : juce::String()) : "Detected: none";
         canUndo = false;
         sourceFile=file;
         filename = file.getFileName();
@@ -128,6 +154,14 @@ public:
         bpm.setBounds(row.removeFromLeft(unit * 2).reduced(3));
         chop.setBounds(row.removeFromLeft(unit * 2).reduced(3));
         reverse.setBounds(row.reduced(3));
+        auto shaping=area.removeFromTop(26);
+        const int cell=shaping.getWidth()/6;
+        randomize.setBounds(shaping.removeFromLeft(cell).reduced(2,0));
+        pitch.setBounds(shaping.removeFromLeft(cell).reduced(2,0));
+        level.setBounds(shaping.removeFromLeft(cell).reduced(2,0));
+        lofi.setBounds(shaping.removeFromLeft(cell).reduced(2,0));
+        tape.setBounds(shaping.removeFromLeft(cell).reduced(2,0));
+        detected.setBounds(shaping.reduced(2,0));
         auto info=area.removeFromTop(26);
         output.setBounds(info.removeFromRight(info.getWidth()/4).reduced(3,0));
         undo.setBounds(info.removeFromRight(55).reduced(2,0));
@@ -202,6 +236,12 @@ public:
         }
     }
     void mouseDrag(const juce::MouseEvent& e) override {
+        if (dragging < 0 && selected>=0 && selected<bank.count && waveform.contains(e.getMouseDownPosition())
+            && e.getDistanceFromDragStart()>8) {
+            const auto file=juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("HITMAKER-chop-"+juce::String(selected+1)+".wav");
+            if (writeChop(bank,selected,file)) juce::DragAndDropContainer::performExternalDragDropOfFiles({file.getFullPathName()},false);
+            return;
+        }
         if (dragging < 1 || waveform.getWidth() <= 0) return;
         const auto i = size_t(dragging);
         const auto upper = dragging == bank.count ? bank.source->mono.size() : bank.edges[i+1] - 1;
@@ -213,6 +253,24 @@ public:
         dragging = -1;
         publish(bank);
         refresh();
+    }
+
+    double tempo() const { return bpm.getValue(); }
+    static bool writeChop(const ChopBank& chops,int pad,const juce::File& file) {
+        if (!chops.source || pad<0 || pad>=chops.count) return false;
+        const int channels=chops.source->right.empty() ? 1 : 2;
+        const int frames=int(std::ceil(chops.seconds(pad)*chops.source->rate));
+        if (frames<=0) return false;
+        juce::AudioBuffer<float> result(channels,frames);
+        for (int i=0;i<frames;++i)
+            for (int c=0;c<channels;++c) result.setSample(c,i,chops.at(pad,double(i)/chops.source->rate,c));
+        file.deleteFile();
+        std::unique_ptr<juce::OutputStream> output=file.createOutputStream();
+        if (!output) return false;
+        juce::WavAudioFormat format;
+        auto writer=format.createWriterFor(output,juce::AudioFormatWriterOptions{}
+            .withSampleRate(chops.source->rate).withNumChannels(channels).withBitsPerSample(24));
+        return writer && writer->writeFromAudioSampleBuffer(result,0,frames);
     }
 
 private:
@@ -229,7 +287,16 @@ private:
     juce::TextButton undo{"Undo"};
     juce::Slider bpm;
     juce::ToggleButton reverse{"Reverse Pad"};
-    juce::Label status;
+    juce::Label status, detected;
+    juce::TextButton randomize{"Randomize"};
+    juce::Slider pitch, level, lofi, tape;
+    juce::String detectedText;
+    uint32_t seed=0;
+    bool updating=false;
+    static juce::String keyName(int key) {
+        static const char* names[]{"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
+        return names[((key%12)+12)%12];
+    }
     int selected = -1, dragging = -1;
     bool rackLayout=false, canUndo=false;
 
@@ -252,6 +319,16 @@ private:
         chop.setEnabled(bank.count != 0);
         undo.setEnabled(canUndo);
         reverse.setEnabled(selected >= 0);
+        updating=true;
+        randomize.setEnabled(bank.count!=0);
+        pitch.setEnabled(selected>=0);
+        level.setEnabled(selected>=0);
+        pitch.setValue(selected>=0 ? bank.pitch[size_t(selected)] : 0,dontSendNotification);
+        level.setValue(selected>=0 ? bank.levelDb[size_t(selected)] : 0,dontSendNotification);
+        lofi.setValue(bank.lofi,dontSendNotification);
+        tape.setValue(bank.tape,dontSendNotification);
+        detected.setText(detectedText,dontSendNotification);
+        updating=false;
         reverse.setToggleState(selected >= 0 && bank.reverse[size_t(selected)], dontSendNotification);
         for (int i = 0; i < 16; ++i) {
             auto& pad = pads[size_t(i)];

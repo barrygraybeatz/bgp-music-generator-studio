@@ -2,6 +2,7 @@
 #include "Sampler.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 
 namespace bgp {
@@ -11,12 +12,52 @@ struct ChopBank {
     std::shared_ptr<const Sample> source;
     std::array<size_t, 33> edges{};
     std::array<bool, 32> reverse{};
+    std::array<signed char, 32> pitch{};   // semitones, -12..12
+    std::array<signed char, 32> levelDb{}; // -24..6
+    float lofi = 0, tape = 0;              // 0..1, applied to every pad
     int count = 0;
+
+    static constexpr int maxPitch = 12, minLevel = -24, maxLevel = 6;
+    static float ratio(int semitones) noexcept { return std::exp2(float(std::clamp(semitones, -maxPitch, maxPitch)) / 12.0f); }
+
+    // Playback length of a pad in seconds, after pitch shifting.
+    double seconds(int pad) const noexcept {
+        if (!source || pad < 0 || pad >= count || edges[size_t(pad) + 1] <= edges[size_t(pad)]) return 0;
+        return double(edges[size_t(pad) + 1] - edges[size_t(pad)]) / source->rate / ratio(pitch[size_t(pad)]);
+    }
+
+    // Reverses, repitches and re-levels slices from a seed; the same seed always gives the same result.
+    void randomize(uint32_t seed) {
+        static constexpr std::array<signed char, 12> shifts{-12, -7, -5, -3, 0, 0, 0, 0, 3, 5, 7, 12};
+        uint32_t state = seed * 2654435761u + 0x9e3779b9u;
+        const auto next = [&] { state ^= state << 13; state ^= state >> 17; state ^= state << 5; return state; };
+        for (int i = 0; i < count; ++i) {
+            const auto index = size_t(i);
+            reverse[index] = next() % 4 == 0;
+            pitch[index] = shifts[next() % shifts.size()];
+            levelDb[index] = static_cast<signed char>(-int(next() % 4));
+        }
+    }
+
+    // Tape saturation then bit reduction. Returns the input unchanged when both are off.
+    float shape(float x) const noexcept {
+        if (tape > 0) {
+            const float drive = 1.0f + tape * 3.0f;
+            x = std::tanh(x * drive) / std::tanh(drive);
+        }
+        if (lofi > 0) {
+            const float steps = std::exp2(15.0f - lofi * 11.0f);
+            x = std::round(x * steps) / steps;
+        }
+        return x;
+    }
 
     void slice(ChopMode mode, int requested, double bpm) {
         const auto frames = source ? source->mono.size() : 0;
         count = int(std::min<size_t>(frames, std::clamp(requested, 1, 32)));
         reverse.fill(false);
+        pitch.fill(0);
+        levelDb.fill(0);
         edges.fill(0);
         if (count == 0) return;
         const double divisions = mode == ChopMode::eighths ? 2 : mode == ChopMode::sixteenths ? 4
@@ -54,7 +95,7 @@ struct ChopBank {
         const auto index = size_t(pad);
         if (edges[index] >= edges[index + 1] || edges[index + 1] > source->mono.size()) return 0;
         const auto length = edges[index + 1] - edges[index];
-        const auto offset = age * source->rate;
+        const auto offset = age * source->rate * ratio(pitch[index]);
         if (offset >= double(length)) return 0;
         const auto position = reverse[index] ? double(edges[index + 1] - 1) - offset
                                              : double(edges[index]) + offset;
@@ -65,7 +106,8 @@ struct ChopBank {
         const auto second = std::min(first + 1, edges[index + 1] - 1);
         const auto& samples = channel == 1 && source->right.size() == source->mono.size() ? source->right : source->mono;
         const auto value = samples[first] + (samples[second] - samples[first]) * float(frame - double(first));
-        return value * float(fade);
+        const auto level = levelDb[index] == 0 ? 1.0f : std::pow(10.0f, float(levelDb[index]) / 20.0f);
+        return shape(value * float(fade) * level);
     }
 };
 }
