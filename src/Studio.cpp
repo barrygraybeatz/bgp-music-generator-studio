@@ -988,7 +988,7 @@ public:
                 bus[1]+=activeChops->at(chopPad, chopAge, 1) * chopVelocity * 0.8f;
                 chopAge += 1 / rate;
                 const auto pad = size_t(chopPad);
-                if (chopAge * activeChops->source->rate >= double(activeChops->edges[pad+1] - activeChops->edges[pad]))
+                if (chopAge >= activeChops->seconds(chopPad))
                     chopPad = -1;
             }
             if (scope & bgp::roleBit(bgp::synth)) {
@@ -1045,6 +1045,7 @@ public:
         File root, folder, sampleSource, hatSource;
         std::array<size_t,33> sliceEdges{};
         unsigned sliceReverse=0;
+        bgp::ChopBank shaping;
         int sliceCount=0;
         std::array<File, 16> samples;
         {
@@ -1060,6 +1061,7 @@ public:
                 if (chops) {
                     sliceEdges=chops->edges;
                     sliceCount=chops->count;
+                    shaping=*chops;
                     for (int i=0;i<sliceCount;++i) if (chops->reverse[i]) sliceReverse|=1u<<i;
                 }
             }
@@ -1214,6 +1216,12 @@ public:
             xml.setAttribute("chopStereo",true);
             xml.setAttribute("sliceCount",sliceCount);
             xml.setAttribute("sliceReverse",int(sliceReverse));
+            xml.setAttribute("chopLofi",double(shaping.lofi));
+            xml.setAttribute("chopTape",double(shaping.tape));
+            for (int pad=0;pad<sliceCount;++pad) {
+                xml.setAttribute("slicePitch"+String(pad),int(shaping.pitch[size_t(pad)]));
+                xml.setAttribute("sliceLevel"+String(pad),int(shaping.levelDb[size_t(pad)]));
+            }
             for (int edge=0;edge<=sliceCount;++edge)
                 xml.setAttribute("sliceEdge"+String(edge),int(sliceEdges[edge]));
         }
@@ -1377,6 +1385,12 @@ public:
                 bank.source=std::make_shared<const bgp::Sample>(std::move(sample));
                 bank.count=count;
                 const auto reversed=unsigned(xml->getIntAttribute("sliceReverse"));
+                bank.lofi=float(jlimit(0.0,1.0,xml->getDoubleAttribute("chopLofi")));
+                bank.tape=float(jlimit(0.0,1.0,xml->getDoubleAttribute("chopTape")));
+                for (int pad=0;pad<count;++pad) {
+                    bank.pitch[size_t(pad)]=(signed char)jlimit(-bgp::ChopBank::maxPitch,bgp::ChopBank::maxPitch,xml->getIntAttribute("slicePitch"+String(pad)));
+                    bank.levelDb[size_t(pad)]=(signed char)jlimit(bgp::ChopBank::minLevel,bgp::ChopBank::maxLevel,xml->getIntAttribute("sliceLevel"+String(pad)));
+                }
                 for (int edge=0;edge<=count;++edge) {
                     const int position=xml->getIntAttribute("sliceEdge"+String(edge),-1);
                     if (position<0 || size_t(position)>bank.source->mono.size() ||
@@ -4900,7 +4914,7 @@ private:
             variation.setVisible(false);
         }
         const bool canExportAudio=!isHiHatMaker() && !synthWorkspace && !studio.producesMidi() && !studio.isDemo();
-        const bool canExportMidi=!synthWorkspace && tab!=19 && tab!=granularTab && !studio.isDemo();
+        const bool canExportMidi=!synthWorkspace && tab!=granularTab && !studio.isDemo();
         wave.setVisible(canExportAudio);
         dragAudio.setVisible(canExportAudio);
         dragMidi.setVisible(canExportMidi);
@@ -6595,16 +6609,40 @@ private:
     }
     bool writeExport(const File& file,bool audio) {
         if (studio.isDemo()) return false;
-        if (activeTab==19 && !audio) return false;
+        if (activeTab==19 && !audio) {
+            const auto bank=studio.currentChops().second;
+            if (bank.count<=0 || !bank.source) return false;
+            const double ticksPerSecond=960.0*chops.tempo()/60.0;
+            MidiMessageSequence sequence;
+            double cursor=0;
+            for (int pad=0;pad<bank.count;++pad) {
+                const double length=bank.seconds(pad);
+                const int start=roundToInt(cursor*ticksPerSecond);
+                sequence.addEvent(MidiMessage::noteOn(1,36+pad,uint8(100)),start);
+                sequence.addEvent(MidiMessage::noteOff(1,36+pad),std::max(start+1,roundToInt((cursor+length)*ticksPerSecond)));
+                cursor+=length;
+            }
+            sequence.updateMatchedPairs();
+            MidiFile midi;
+            midi.setTicksPerQuarterNote(960);
+            midi.addTrack(sequence);
+            file.deleteFile();
+            FileOutputStream output(file);
+            return output.openedOk() && midi.writeTo(output);
+        }
         if (activeTab==19 && audio) {
             const auto [source,bank]=studio.currentChops();
             if (bank.count<=0 || !bank.source || file == source) return false;
-            const int frames=int(bank.edges[bank.count]-bank.edges[0]);
+            std::array<int,32> lengths{};
+            int frames=0;
+            for (int pad=0;pad<bank.count;++pad)
+                frames+=lengths[size_t(pad)]=int(std::ceil(bank.seconds(pad)*bank.source->rate));
+            if (frames<=0) return false;
             const int channels=bank.source->right.empty() ? 1 : 2;
             AudioBuffer<float> result(channels,frames);
             int cursor=0;
             for (int pad=0;pad<bank.count;++pad)
-                for (size_t sample=0;sample<bank.edges[pad+1]-bank.edges[pad];++sample)
+                for (int sample=0;sample<lengths[size_t(pad)];++sample)
                 {
                     for (int channel=0;channel<channels;++channel)
                         result.setSample(channel,cursor,bank.at(pad,double(sample)/bank.source->rate,channel)*studio.masterGain());
