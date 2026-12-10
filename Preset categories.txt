@@ -1,0 +1,566 @@
+808s (25)
+  Clean Floor 808
+  Big Cone 808
+  Punch Plate 808
+  Quick Cut 808
+  Long Haul 808
+  Burnt Coil 808
+  Rounded Street 808
+  Razor Clip 808
+  Solid Knock 808
+  Soft Entry 808
+  Dusk Low Drop / 808s
+  Frost Heavy Decay / 808s
+  Signal Soft Thud / 808s
+  Halo Heavy Decay / 808s
+  Frost Bass Drum / 808s
+  Obsidian Soft Thud / 808s
+  Copper Kick Tail / 808s
+  Obsidian Heavy Decay / 808s
+  Dusk Short Hit / 808s
+  Velvet Bass Drum / 808s
+  Amber Bass Drum / 808s
+  Frost Kick Tail / 808s
+  Velvet Clipped Sub / 808s
+  Midnight Heavy Decay / 808s
+  Signal Bass Drum / 808s
+
+Arpeggios & Sequences (25)
+  Velvet Pulse Motion
+  Signal Clock Tone
+  Obsidian Switched Arc
+  Halo Spiral Gate
+  Frost Clock Tone
+  Dusk Cycle Line
+  Frost Spiral Gate
+  Copper Cycle Line
+  Amber Clock Tone
+  Halo Rhythm Relay
+  Obsidian Spiral Gate
+  Velvet Switched Arc
+  Amber Pulse Motion
+  Midnight Clock Tone
+  Obsidian Clock Tone
+  Signal Spiral Gate
+  Midnight Motion Glass
+  Obsidian Motion Glass
+  Frost Motion Glass
+  Dusk Repeating Edge
+  Copper Spiral Gate
+  Halo Cycle Line
+  Copper Rhythm Relay
+  Chrome Cycle Line
+  Dusk Spiral Gate
+
+Bass (25)
+  Palmwire Bass
+  Carbon Pick
+  Low Oak Upright
+  Slack String
+  Drawbar Low End
+  Rubber Lane
+  Broken Coil Bass
+  Deep Rail Reese
+  Sine Piston
+  Copper Saw Bite
+  Obsidian Round
+  Signal Acid
+  Frost Rubber
+  Amber Sub
+  Dusk Knock
+  Velvet Rubber
+  Copper Reese
+  Halo Rubber
+  Frost Sub
+  Midnight Knock
+  Halo Round
+  Obsidian Drive
+  Dusk Acid
+  Signal Knock
+  Velvet Round
+
+Bells (25)
+  Bronze Air
+  Dusty Carillon
+  Melted Glass
+  Cold Tower
+  Ash Bell
+  Flare Chime
+  Copper Strike
+  Chapel Bloom
+  Tin Lantern
+  Obsidian Ding
+  Obsidian Chime
+  Signal Mallet
+  Frost Mallet
+  Halo Chime
+  Velvet Pilaster
+  Amber Mallet
+  Dusk Bloom
+  Frost Tines
+  Copper Crystal
+  Midnight Shards
+  Amber Chime
+  Obsidian Bloom
+  Dusk Pilaster
+  Signal Tines
+  Velvet Chime
+
+Brass (25)
+  Soft Close Trumpet
+  Back Wall Trumpet
+  Cut Horn Stabs
+  Dark Valve
+  Wide Horn Section
+  Slow Low Brass
+  Rounded Flugel
+  Bright Polybrass
+  Soft Analog Horn
+  Brass Pulse Stack
+  Chrome Brass Stab
+  Obsidian Bow Model
+  Signal Brass Stab
+  Frost Bowed Swell
+  Halo Bow Model
+  Amber Bow Model
+  Frost Brass Stab
+  Velvet Upper Bow
+  Dusk Upper Bow
+  Copper Horn Model
+  Copper Bowed Swell
+  Chrome Horn Model
+  Copper Brass Stab
+  Velvet Brass Stab
+  Dusk Brass Stab
+
+Choir (25)
+  Velvet Open Ah
+  Frost Hollow Chorus
+  Signal Breath Choir
+  Midnight Hollow Chorus
+  Dusk Low Unison
+  Halo Chamber Oo
+  Obsidian Air Ooh
+  Amber Open Ah
+  Frost Chamber Oo
+  Signal Low Oh
+  Copper Air Ooh
+  Obsidian Open Ah
+  Amber High Vowel
+  Amber Hollow Chorus
+  Obsidian Breath Choir
+  Velvet Hollow Chorus
+  Velvet Breath Choir
+  Copper Low Oh
+  Dusk Low Oh
+  Halo Hollow Chorus
+  Velvet High Vowel
+  Amber Low Oh
+  Dusk Hollow Chorus
+  Chrome Air Ooh
+  Halo Breath Choir
+
+Chords (25)
+  Velvet Warm Stack
+  Signal Modal Comp
+  Obsidian Hollow Stab
+  Frost Hollow Stab
+  Dusk Modal Comp
+  Halo Brass Chord
+  Halo Hollow Stab
+  Amber Glass Harmony
+  Copper Glass Harmony
+  Obsidian Warm Stack
+  Frost Analog Voicing
+  Velvet Modal Comp
+  Velvet Hollow Stab
+  Copper Soft Voicing
+  Obsidian Analog Voicing
+  Amber Soft Voicing
+  Dusk Warm Stack
+  Signal Soft Voicing
+  Obsidian Glass Harmony
+  Chrome Soft Voicing
+  Velvet Gospel Stack
+  Halo Modal Comp
+  Midnight Gospel Stack
+  Copper Hollow Stab
+  Chrome Glass Harmony
+
+Guitars (25)
+  Nylon Close
+  Nylon Chamber
+  Nylon Eighth Echo
+  Acoustic Bright Pick
+  Acoustic Radio Pick
+  Acoustic Wide Pick
+  Electric Dead Notes
+  Electric Muted Slapback
+  Electric Muted Crunch
+  Jazz Bridge Clean
+  Jazz Amp Room
+  Jazz Rotary Comp
+  Electric Bridge Twang
+  Country Slapback
+  Electric Bridge Tremolo
+  Nylon Doubled Attack
+  Acoustic Tape Echo
+  Jazz Hollowbody Dark
+  Hollowbody Spring Room
+  Electric Short Palm
+  Electric Compressed Palm
+  Electric Chorus Clean
+  Electric Chorus Hall
+  Electric Drive Cabinet
+  Electric Fuzz Cabinet
+
+Keys (25)
+  Dawn Felt
+  Room Nine Grand
+  Reed Desk
+  Satin Tines
+  Worn Bus Piano
+  Backroom Clav
+  Analog Pearl Keys
+  FM Pocket Keys
+  Wavy Keys
+  Sync Glass Keys
+  Obsidian Felt Model
+  Signal Morph Keys
+  Frost Morph Keys
+  Amber Glass Keys
+  Halo Soft EP
+  Obsidian FM EP
+  Velvet Reed Keys
+  Copper Tine Keys
+  Dusk Reed Keys
+  Amber FM EP
+  Obsidian Reed Keys
+  Midnight Glass Keys
+  Halo FM EP
+  Chrome Drawbar Model
+  Signal Drawbar Model
+
+Leads (25)
+  Velvet Relay
+  Signal Arc
+  Dusk Ribbon
+  Frost Edge
+  Halo Hook
+  Obsidian Beacon
+  Amber Arc
+  Midnight Arc
+  Obsidian Blade
+  Frost Ribbon
+  Dusk Relay
+  Signal Relay
+  Copper Relay
+  Velvet Ribbon
+  Amber Hook
+  Obsidian Ribbon
+  Copper Ribbon
+  Halo Arc
+  Midnight Hook
+  Amber Edge
+  Halo Edge
+  Midnight Edge
+  Chrome Arc
+  Chrome Hook
+  Dusk Arc
+
+Mallets (25)
+  Rook Marimba Tone
+  Vibra Room
+  Wood Block Synth
+  Octave Ghost
+  Iron Hammer
+  Rubber Bar
+  Wired Vibra
+  Dusty Ceramic
+  Hard Glass Bar
+  Soft Bell Mallet
+  Metallic Hit / Mallets
+  Hollow Rosewood Bar
+  Frost Clink / Mallets
+  Halo Mallet / Mallets
+  Dusk Mallet / Mallets
+  Obsidian Pin / Mallets
+  Signal Marimba / Mallets
+  Obsidian Marimba / Mallets
+  Copper Clink / Mallets
+  Velvet Mallet / Mallets
+  Amber Clink / Mallets
+  Amber Marimba / Mallets
+  Amber Pin / Mallets
+  Velvet Clink / Mallets
+  Halo Clink / Mallets
+
+Orchestras (25)
+  Solo Cello / Orchestras
+  Chamber Violins / Orchestras
+  Viola Section / Orchestras
+  Low Ensemble / Orchestras
+  Tremolo Strings / Orchestras
+  Silk Ensemble / Orchestras
+  Bright Violins / Orchestras
+  Warm Quartet / Orchestras
+  Swelling Strings / Orchestras
+  Big Horns / Orchestras
+  Soft Ensemble / Orchestras
+  Stab Brass / Orchestras
+  Recorded Tuba / Orchestras
+  Velvet Chamber Bow / Orchestras
+  Chrome Chamber Bow / Orchestras
+  Midnight Chamber Bow / Orchestras
+  Amber Chamber Bow / Orchestras
+  Frost Chamber Bow / Orchestras
+  Copper Chamber Bow / Orchestras
+  Dusk Chamber Bow / Orchestras
+  Halo Chamber Bow / Orchestras
+  Signal Chamber Bow / Orchestras
+  Chrome Soft Cello / Orchestras
+  Midnight Soft Cello / Orchestras
+  Amber Soft Cello / Orchestras
+
+Organs (25)
+  Full Unitra
+  Trem Unitra
+  Retro Circuit Organ
+  Soft Drawbar Stack
+  Surge Organ
+  Reed Pipe Organ
+  Bright Rotary Organ
+  Thin Combo Organ
+  Chapel Pipe Synth
+  Vintage Organ / Organs
+  Full Electronic Organ / Organs
+  Tremolo Electronic Organ / Organs
+  Bass Electronic Organ / Organs
+  Signal Reed Keys / Organs
+  Dusk Tine Keys / Organs
+  Obsidian Soft EP / Organs
+  Frost Soft EP / Organs
+  Copper Drawbar Model / Organs
+  Amber Soft EP / Organs
+  Obsidian Drawbar Model / Organs
+  Velvet Tine Keys / Organs
+  Halo Tine Keys / Organs
+  Midnight Reed Keys / Organs
+  Velvet Soft EP / Organs
+  Amber Tine Keys / Organs
+
+Pianos (25)
+  Velvet Hammer Felt / Pianos
+  Signal Bright Upright / Pianos
+  Frost Bright Upright / Pianos
+  Halo Close Upright / Pianos
+  Obsidian Open Lid / Pianos
+  Dusk Hard Hammer / Pianos
+  Amber Bright Upright / Pianos
+  Velvet Hard Hammer / Pianos
+  Copper Soft Mallets / Pianos
+  Amber Close Upright / Pianos
+  Frost Close Upright / Pianos
+  Obsidian Close Upright / Pianos
+  Midnight Close Upright / Pianos
+  Obsidian Bright Upright / Pianos
+  Amber Low Grand / Pianos
+  Midnight Hard Hammer / Pianos
+  Signal Close Upright / Pianos
+  Halo Bright Upright / Pianos
+  Velvet Tack Hammer / Pianos
+  Dusk Low Grand / Pianos
+  Copper Close Upright / Pianos
+  Obsidian Low Grand / Pianos
+  Signal Low Grand / Pianos
+  Velvet Bright Upright / Pianos
+  Midnight Hammer Felt / Pianos
+
+SFX & Risers (25)
+  Velvet Pressure
+  Signal Escape
+  Frost Escape
+  Amber Drop
+  Halo Surge
+  Dusk Beam
+  Obsidian Drop
+  Velvet Escape
+  Copper Alarm
+  Signal Pressure
+  Chrome Alarm
+  Amber Beam
+  Midnight Escape
+  Obsidian Beam
+  Dusk Drop
+  Frost Pressure
+  Midnight Flash
+  Halo Escape
+  Amber Pressure
+  Chrome Escape
+  Dusk Pressure
+  Obsidian Pressure
+  Copper Scatter
+  Velvet Alarm
+  Copper Beam
+
+Strings (25)
+  Close Bow
+  High Chamber
+  Amber Violas
+  Distant Low Section
+  Flickering Bows
+  Dark Bow Ensemble
+  Slow Ensemble
+  Bright String Machine
+  Dark Pizzicato Synth
+  Glass String Pad
+  Signal High Violin
+  Copper Muted Bow
+  Obsidian Chamber Bow
+  Frost Pizzicato Model
+  Velvet Muted Bow
+  Copper Section Rise
+  Frost Soft Cello
+  Amber Section Rise
+  Halo Soft Cello
+  Obsidian Spiccato Model
+  Velvet Soft Cello
+  Copper Pizzicato Model
+  Dusk High Violin
+  Dusk Spiccato Model
+  Chrome Section Rise
+
+Synth Plucks (25)
+  Velvet Nylon Model
+  Signal Harp Model
+  Frost Short Strum
+  Halo Plucked Wire
+  Obsidian Muted Pick
+  Amber Short Strum
+  Copper Harp Model
+  Dusk Bright Pick
+  Obsidian Hybrid Pick
+  Signal Bright Pick
+  Amber Plucked Wire
+  Copper Bright Pick
+  Chrome Nylon Model
+  Amber Steel Model
+  Signal Soft Fret
+  Dusk Soft Fret
+  Chrome Harp Model
+  Obsidian Bright Pick
+  Copper Hybrid Pick
+  Velvet Short Strum
+  Obsidian Harp Model
+  Halo Harp Model
+  Obsidian Plucked Wire
+  Amber Muted Pick
+  Halo Short Strum
+
+Synths (25)
+  Sodium Edge
+  Full Voltage
+  Warm Circuit
+  Night Bloom
+  Motion Screen
+  Hot Sync
+  Cool Circuit
+  Narrow Stereo Lead
+  Glacier FM
+  Neon Swell
+  Obsidian Orbit / Synths
+  Velvet Glass / Synths
+  Velvet Veil / Synths
+  Signal Orbit / Synths
+  Obsidian Glass / Synths
+  Amber Wash / Synths
+  Frost Cloud / Synths
+  Copper Halo / Synths
+  Dusk Orbit / Synths
+  Signal Blanket / Synths
+  Chrome Orbit / Synths
+  Obsidian Wash / Synths
+  Halo Grove / Synths
+  Obsidian Blanket / Synths
+  Amber Blanket / Synths
+
+Textures & Atmospheres (25)
+  Velvet Turbine
+  Signal Diffuse
+  Frost Drawn Sky
+  Obsidian Drawn Sky
+  Dusk Diffuse
+  Amber Drawn Sky
+  Halo Undertow
+  Copper Diffuse
+  Obsidian Mirage
+  Signal Hiss
+  Dusk Hiss
+  Velvet Drawn Sky
+  Copper Turbine
+  Frost Diffuse
+  Amber Diffuse
+  Amber Turbine
+  Midnight Drawn Sky
+  Velvet Diffuse
+  Chrome Airbed
+  Halo Diffuse
+  Obsidian Glacier
+  Midnight Glacier
+  Halo Drawn Sky
+  Obsidian Airbed
+  Copper Ash
+
+Woodwind Ensembles (25)
+  Concert Flute / Woodwind Ensembles
+  Breathy Flute / Woodwind Ensembles
+  Piccolo / Woodwind Ensembles
+  Folk Flute / Woodwind Ensembles
+  Low Flute / Woodwind Ensembles
+  Overblown Flute / Woodwind Ensembles
+  Soft Clarinet / Woodwind Ensembles
+  Warm Oboe / Woodwind Ensembles
+  Reed Sax / Woodwind Ensembles
+  Air Recorder / Woodwind Ensembles
+  Chrome Flute Model / Woodwind Ensembles
+  Amber Flute Model / Woodwind Ensembles
+  Frost Flute Model / Woodwind Ensembles
+  Copper Flute Model / Woodwind Ensembles
+  Dusk Flute Model / Woodwind Ensembles
+  Obsidian Flute Model / Woodwind Ensembles
+  Velvet Reed Model / Woodwind Ensembles
+  Chrome Reed Model / Woodwind Ensembles
+  Midnight Reed Model / Woodwind Ensembles
+  Amber Reed Model / Woodwind Ensembles
+  Frost Reed Model / Woodwind Ensembles
+  Copper Reed Model / Woodwind Ensembles
+  Dusk Reed Model / Woodwind Ensembles
+  Halo Reed Model / Woodwind Ensembles
+  Obsidian Reed Model / Woodwind Ensembles
+
+Woodwinds (25)
+  Velvet Flute Model / Woodwinds
+  Signal Vowel Lead / Woodwinds
+  Frost Vowel Stack / Woodwinds
+  Halo Round Pipe / Woodwinds
+  Obsidian Soft Reed / Woodwinds
+  Amber Air Voice / Woodwinds
+  Obsidian Choir Model / Woodwinds
+  Dusk Round Pipe / Woodwinds
+  Midnight Air Voice / Woodwinds
+  Velvet Soft Reed / Woodwinds
+  Signal Flute Model / Woodwinds
+  Copper Soft Reed / Woodwinds
+  Halo Vowel Lead / Woodwinds
+  Chrome Pipe Model / Woodwinds
+  Dusk Vowel Lead / Woodwinds
+  Amber Soft Reed / Woodwinds
+  Velvet Breath Morph / Woodwinds
+  Obsidian Round Pipe / Woodwinds
+  Halo Flute Model / Woodwinds
+  Frost Round Pipe / Woodwinds
+  Copper Pipe Model / Woodwinds
+  Obsidian Pipe Model / Woodwinds
+  Halo Vowel Stack / Woodwinds
+  Velvet Air Voice / Woodwinds
+  Midnight Flute Model / Woodwinds
