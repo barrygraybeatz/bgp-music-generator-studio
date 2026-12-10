@@ -370,3 +370,7 @@ a pad and use New Chop for Pad to grab a different region from the loaded window
 Match BPM uses the provided source tempo, retimes playback by changing speed
 and pitch, and snaps live pad triggers to the next beat while the host plays.
 Use the WAV or MIDI drag/export controls to send the pad sequence to the DAW.
+Open Stem Folder accepts aligned WAV or AIFF files with matching sample rates
+and lengths named vocals, drums, bass and music (or other/instrumental for
+the music stem). Toggle individual parts or use Solo. The mix feeds the
+current pad bank, and the project remembers the folder and mix.

@@ -1139,6 +1139,7 @@ public:
         std::array<size_t,16> sliceStarts{},sliceEnds{};
         int sliceSourceBpm=0;
         double sliceSourceOffset=0;
+        unsigned sliceStemMask=15;
         int sliceCount=0;
         std::array<File, 16> samples;
         {
@@ -1157,6 +1158,7 @@ public:
                     sliceEnds=chops->takeEnd;
                     sliceSourceBpm=chops->sourceBpm;
                     sliceSourceOffset=chops->sourceOffset;
+                    sliceStemMask=chops->stemMask;
                     sliceCount=chops->count;
                     for (int i=0;i<sliceCount;++i) if (chops->reverse[i]) sliceReverse|=1u<<i;
                 }
@@ -1311,6 +1313,7 @@ public:
                 xml.setAttribute("sliceEdge"+String(edge),int(sliceEdges[edge]));
             xml.setAttribute("sliceSourceBpm",sliceSourceBpm);
             xml.setAttribute("sliceSourceOffset",sliceSourceOffset);
+            xml.setAttribute("sliceStemMask",int(sliceStemMask));
             for (int pad=0;pad<sliceCount;++pad) {
                 if (!sliceEnds[size_t(pad)]) continue;
                 xml.setAttribute("sliceStart"+String(pad),int(sliceStarts[size_t(pad)]));
@@ -1464,7 +1467,11 @@ public:
             String error;
             const int count=jlimit(0,16,xml->getIntAttribute("sliceCount"));
             const auto offset=xml->getDoubleAttribute("sliceSourceOffset",0);
-            if (count && source.existsAsFile() && library.readSampleWindow(source,bank.source,error,offset)) {
+            bank.stemMask=unsigned(jlimit(0,15,xml->getIntAttribute("sliceStemMask",15)));
+            const bool decoded=count>0 && (source.isDirectory()
+                ? library.readStemWindow(source,bank.source,error,offset,bank.stemMask,bank.stemsAvailable)
+                : library.readSampleWindow(source,bank.source,error,offset));
+            if (decoded) {
                 bank.sourceOffset=std::max(0.,offset);
                 bank.count=count;
                 const auto reversed=unsigned(xml->getIntAttribute("sliceReverse"));

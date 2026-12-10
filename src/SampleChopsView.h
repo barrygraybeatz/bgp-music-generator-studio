@@ -18,7 +18,7 @@ public:
         using namespace juce;
         for (auto* control : std::initializer_list<Component*>{&browse, &method, &count, &bpm, &chop, &reverse, &status, &output})
             addAndMakeVisible(*control);
-        for (auto* item : std::initializer_list<Component*>{&crateFolder,&crateSearch,&crateResults,&crateNext,&crateShuffle,&nextWindow,&reChop,&matchTempo,&sourceTempo})
+        for (auto* item : std::initializer_list<Component*>{&crateFolder,&crateSearch,&crateResults,&crateNext,&crateShuffle,&nextWindow,&stemFolder,&stemSolo,&reChop,&matchTempo,&sourceTempo})
             addAndMakeVisible(*item);
         crateSearch.setTextToShowWhenEmpty("Find in crate",Colours::grey);
         crateSearch.onTextChange=[this] { filterCrate(); };
@@ -37,8 +37,28 @@ public:
         crateNext.onClick=[this] { stepCrate(false); };
         crateShuffle.onClick=[this] { stepCrate(true); };
         nextWindow.onClick=[this] {
-            if (sourceFile.existsAsFile() && load(sourceFile,bank.sourceOffset+10) && trigger) trigger(0);
+            if (sourceFile.exists() && load(sourceFile,bank.sourceOffset+10) && trigger) trigger(0);
         };
+        stemFolder.onClick=[this] {
+            chooser=std::make_unique<FileChooser>("Choose a folder of aligned stems",crateRoot);
+            chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
+                [safe=Component::SafePointer<SampleChopsView>(this)](const FileChooser& dialog) {
+                    if (safe && dialog.getResult().isDirectory()) safe->load(dialog.getResult());
+                });
+        };
+        stemSolo.addItemList({"No solo","Vocals only","Drums only","Bass only","Music only"},1);
+        stemSolo.setSelectedId(1,dontSendNotification);
+        stemSolo.onChange=[this] { mixStems(); };
+        for (size_t i=0;i<stemToggles.size();++i) {
+            auto& toggle=stemToggles[i];
+            toggle.setButtonText(std::array{"Vox","Drums","Bass","Music"}[i]);
+            toggle.setToggleState(true,dontSendNotification);
+            toggle.onClick=[this] {
+                stemSolo.setSelectedId(1,dontSendNotification);
+                mixStems();
+            };
+            addAndMakeVisible(toggle);
+        }
         reChop.onClick=[this] {
             if (!bank.reroll(selected,Random::getSystemRandom().nextDouble())) return;
             if (publish) publish(bank);
@@ -90,6 +110,7 @@ public:
             };
             addAndMakeVisible(pad);
         }
+        syncStems();
         refresh();
     }
 
@@ -102,18 +123,27 @@ public:
         if (bank.sourceBpm>0) sourceTempo.setValue(bank.sourceBpm,juce::dontSendNotification);
         sourceFile=file;
         filename=file.getFileName();
+        syncStems();
         selected=-1;
         refresh();
         resized();
     }
     bool load(const juce::File& file,double offset=0.) {
         juce::String error;
-        if (!library.readSampleWindow(file,bank.source,error,offset)) {
+        const bool sameStems=file==sourceFile && file.isDirectory();
+        const auto mask=sameStems ? bank.stemMask : 15u;
+        unsigned available=0;
+        const bool decoded=file.isDirectory() ? library.readStemWindow(file,bank.source,error,offset,mask,available)
+                                              : library.readSampleWindow(file,bank.source,error,offset);
+        if (!decoded) {
             status.setText(error + " (WAV/AIFF)", juce::dontSendNotification);
             return false;
         }
         sourceFile=file;
         bank.sourceOffset=offset;
+        bank.stemMask=mask;
+        bank.stemsAvailable=available;
+        syncStems();
         filename = file.getFileName();
         autoChop();
         return true;
@@ -148,6 +178,10 @@ public:
         crateNext.setBounds(crate.removeFromLeft(slot*2).reduced(2));
         crateShuffle.setBounds(crate.removeFromLeft(slot*2).reduced(2));
         nextWindow.setBounds(crate.reduced(2));
+        auto stems=area.removeFromTop(29);
+        stemFolder.setBounds(stems.removeFromLeft(stems.getWidth()/5).reduced(2,0));
+        for (auto& control:stemToggles) control.setBounds(stems.removeFromLeft(stems.getWidth()/6).reduced(2,0));
+        stemSolo.setBounds(stems.removeFromLeft(stems.getWidth()/2).reduced(2,0));
         auto row = area.removeFromTop(38);
         const int unit = row.getWidth() / 10;
         browse.setBounds(row.removeFromLeft(unit * 2).reduced(3));
@@ -250,12 +284,47 @@ private:
     juce::File sourceFile,crateRoot;
     juce::Array<juce::File> crateFiles,crateMatches;
     juce::TextButton crateFolder{"Crate Folder"},crateNext{"Next Sample"},crateShuffle{"Surprise Me"},nextWindow{"Next 10 sec"},reChop{"New Chop for Pad"};
+    juce::TextButton stemFolder{"Open Stem Folder"};
+    std::array<juce::ToggleButton,4> stemToggles;
+    juce::ComboBox stemSolo;
     juce::TextEditor crateSearch;
     juce::ComboBox crateResults;
     juce::ToggleButton matchTempo{"Match BPM"};
     juce::Slider sourceTempo;
     int crateSelected=-1;
 
+    void syncStems() {
+        stemSolo.setEnabled(bank.stemsAvailable!=0);
+        stemSolo.setSelectedId(1,juce::dontSendNotification);
+        for (size_t i=0;i<stemToggles.size();++i) {
+            stemToggles[i].setEnabled((bank.stemsAvailable & (1u<<i))!=0);
+            stemToggles[i].setToggleState((bank.stemMask & (1u<<i))!=0,juce::dontSendNotification);
+            stemSolo.setItemEnabled(int(i)+2,(bank.stemsAvailable & (1u<<i))!=0);
+        }
+    }
+
+    void mixStems() {
+        if (!bank.stemsAvailable) return;
+        unsigned mask=0;
+        const auto solo=stemSolo.getSelectedId()-2;
+        if (solo>=0) mask=1u<<unsigned(solo);
+        else for (size_t i=0;i<stemToggles.size();++i)
+            if (stemToggles[i].getToggleState()) mask|=1u<<i;
+        juce::String error;
+        Sample mixed;
+        unsigned available=0;
+        if (!library.readStemWindow(sourceFile,mixed,error,bank.sourceOffset,mask,available)
+            || mixed.mono.size()!=bank.source.mono.size() || mixed.rate!=bank.source.rate) {
+            status.setText(error.isNotEmpty() ? error : "The source stems have changed.",juce::dontSendNotification);
+            return;
+        }
+        bank.source=std::move(mixed);
+        bank.stemsAvailable=available;
+        bank.stemMask=mask;
+        if (publish) publish(bank);
+        refresh();
+        if (selected>=0 && trigger) trigger(selected);
+    }
     void indexCrate(const juce::File& root) {
         crateRoot=root;
         crateFiles.clear();

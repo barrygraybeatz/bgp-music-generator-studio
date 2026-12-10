@@ -14,6 +14,7 @@ struct ChopBank {
     std::array<size_t,16> takeStart{}, takeEnd{};
     int sourceBpm=0;
     double sourceOffset=0;
+    unsigned stemMask=15, stemsAvailable=0;
 
     size_t start(int pad) const { return takeEnd[size_t(pad)] ? takeStart[size_t(pad)] : edges[size_t(pad)]; }
     size_t end(int pad) const { return takeEnd[size_t(pad)] ? takeEnd[size_t(pad)] : edges[size_t(pad+1)]; }

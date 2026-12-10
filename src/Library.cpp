@@ -1,3 +1,4 @@
+#include <numeric>
 #include "Library.h"
 #include <cmath>
 
@@ -209,6 +210,49 @@ bool Library::readSampleWindow(const File& file,Sample& sample,String& error,dou
         decoded.mono[size_t(i)] = (left[i] + right[i]) * 0.5f;
     }
     sample = std::move(decoded);
+    return true;
+}
+
+bool Library::readStemWindow(const File& folder,Sample& sample,String& error,double offset,
+                             unsigned mask,unsigned& available) {
+    constexpr std::array<const char*,4> names{"vocals","drums","bass","music"};
+    const auto files=folder.findChildFiles(File::findFiles,false,"*.wav;*.aif;*.aiff");
+    Sample combined;
+    unsigned found=0;
+    for (const auto& file:files) {
+        const auto name=file.getFileNameWithoutExtension().trim();
+        auto stem=std::find_if(names.begin(),names.end(),[&](const auto* entry) { return name.equalsIgnoreCase(entry); });
+        if (stem==names.end() && (name.equalsIgnoreCase("other") || name.equalsIgnoreCase("instrumental")))
+            stem=names.begin()+3;
+        if (stem==names.end()) continue;
+        const auto bit=1u<<unsigned(stem-names.begin());
+        if (found & bit) {
+            error="Keep only one file per stem in the folder.";
+            return false;
+        }
+        Sample decoded;
+        if (!readSampleWindow(file,decoded,error,offset)) return false;
+        if (found && (decoded.rate!=combined.rate || decoded.mono.size()!=combined.mono.size())) {
+            error="Use aligned stems with the same sample rate and duration.";
+            return false;
+        }
+        if (!found) {
+            combined.rate=decoded.rate;
+            combined.mono.assign(decoded.mono.size(),0.f);
+        }
+        found|=bit;
+        if (mask & bit)
+            for (size_t frame=0;frame<combined.mono.size();++frame) combined.mono[frame]+=decoded.mono[frame];
+    }
+    if (!found) {
+        error="Name your aligned stems vocals, drums, bass and music.";
+        return false;
+    }
+    const auto peak=std::accumulate(combined.mono.begin(),combined.mono.end(),1.f,
+        [](float value,float frame) { return std::max(value,std::abs(frame)); });
+    if (peak>1.f) for (auto& frame:combined.mono) frame/=peak;
+    sample=std::move(combined);
+    available=found;
     return true;
 }
 
