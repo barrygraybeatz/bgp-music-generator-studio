@@ -1593,8 +1593,17 @@ int main() {
         group.deleteFile();
         if (!context || context->settings.key!=5 || context->settings.tempo!=124 || context->chords.size()!=2) return 220;
         bgp::Pattern bass{{0,4,36,96,bgp::bass}};
-        bgp::fitBassToChords(bass,context->chords);
-        if (bass.front().pitch!=41) return 221;
+        context->fitPattern(bass);
+        if (bass.front().pitch!=41 || !context->matches(*context)) return 221;
+        auto different=*context;
+        ++different.chords[0].pitch;
+        if (context->matches(different)) return 222;
+        bgp::Settings follower;
+        context->applyContext(follower);
+        if (follower.key!=5 || follower.tempo!=124) return 223;
+        bgp::Pattern melody{{0,4,54,96,bgp::melody},{1,3,54,96,bgp::melody}};
+        context->fitPattern(melody);
+        if (melody[0].pitch!=53 || melody[1].pitch!=54) return 224;
     }
     if (const auto folder=juce::SystemStats::getEnvironmentVariable("BGP_TINT_PREVIEWS",{}); folder.isNotEmpty()) {
         struct Preview { int workspace; const char* product; const char* file; const char* tab=nullptr; };

@@ -3,6 +3,7 @@
 #include "Engine.h"
 #include <juce_core/juce_core.h>
 #include <optional>
+#include <tuple>
 
 namespace bgp {
 struct SuiteLink {
@@ -13,6 +14,45 @@ struct SuiteLink {
         return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
             .getChildFile("HITMAKER").getChildFile("Suite Link").getChildFile(group+".xml");
     }
+    static juce::File liveLocation(int group) {
+        return location("Live "+juce::String::charToString(juce::juce_wchar('A'+group-11)));
+    }
+
+    bool matches(const SuiteLink& other) const {
+        const auto context=[](const Settings& s) { return std::tie(s.key,s.scale,s.tempo,s.genre,s.bars); };
+        const auto note=[](const Note& n) {
+            return std::tie(n.step,n.length,n.pitch,n.velocity,n.tickOffset,n.gateTicks);
+        };
+        return context(settings)==context(other.settings) && chords.size()==other.chords.size()
+            && std::equal(chords.begin(),chords.end(),other.chords.begin(),
+                [&](const Note& first,const Note& second) { return note(first)==note(second); });
+    }
+
+    void applyContext(Settings& target) const {
+        target.key=settings.key;
+        target.scale=settings.scale;
+        target.tempo=settings.tempo;
+        target.genre=settings.genre;
+        target.bars=settings.bars;
+    }
+
+    void fitPattern(Pattern& notes) const {
+        fitBassToChords(notes,chords);
+        for (auto& note:notes) {
+            if (note.role!=melody && note.role!=counter) continue;
+            if (note.step%(stepsPerBar/4)!=0) continue;
+            int correction=12;
+            for (const auto& chord:chords) {
+                if (chord.startTick()>note.startTick() || chord.endTick()<=note.startTick()) continue;
+                int delta=(chord.pitch-note.pitch+132)%12;
+                if (delta>6) delta-=12;
+                if (std::abs(delta)<std::abs(correction) && note.pitch+delta>=0 && note.pitch+delta<=127)
+                    correction=delta;
+            }
+            if (correction!=12) note.pitch+=correction;
+        }
+    }
+
     static bool send(const juce::File& file,const Settings& context,const Pattern& notes) {
         if (!file.getParentDirectory().createDirectory()) return false;
         juce::XmlElement message("HitmakerSuiteLink");

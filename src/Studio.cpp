@@ -30,7 +30,7 @@ namespace {
 using namespace juce;
 constexpr int maxNotes = 2048;
 
-class Studio final : public AudioProcessor {
+class Studio final : public AudioProcessor, private Timer {
 public:
     // Workspace 2 is the shipped MIDI Generator, which opens on tab 11.
     static constexpr int melodyWorkspace=102, demoWorkspace=103;
@@ -72,7 +72,18 @@ public:
             }
         }
         publish();
+        if (canLiveLink()) startTimer(400);
     }
+
+    ~Studio() override { stopTimer(); }
+
+    bool canLiveLink() const {
+        return workspace==1 || workspace==2 || workspace==6 || workspace==8
+            || workspace==11 || workspace==melodyWorkspace;
+    }
+
+    const std::optional<bgp::SuiteLink>& currentLiveHarmony() const { return followedHarmony; }
+    unsigned liveUpdate=0;
 
     static File libraryLocationFile() {
         return File::getSpecialLocation(File::userApplicationDataDirectory)
@@ -378,6 +389,66 @@ public:
         if (restart) ++patternRevision;
     }
 
+private:
+    std::optional<bgp::SuiteLink> sentHarmony, followedHarmony;
+    int previousLiveGroup=0;
+    int liveHeartbeat=0;
+
+    void timerCallback() override {
+        const auto group=linkGroup.load();
+        if (group!=previousLiveGroup) {
+            sentHarmony.reset();
+            followedHarmony.reset();
+            previousLiveGroup=group;
+        }
+        if (group<11 || group>18) return;
+        const auto file=bgp::SuiteLink::liveLocation(group);
+        if (workspace==1) {
+            bgp::SuiteLink next{settings,{}};
+            for (const auto& note:pattern)
+                if (note.role==bgp::chords && bgp::valid(settings,note)) next.chords.push_back(note);
+            if (!sentHarmony || !sentHarmony->matches(next)) {
+                if (bgp::SuiteLink::send(file,settings,next.chords)) sentHarmony=std::move(next);
+            } else if (++liveHeartbeat>=3) {
+                liveHeartbeat=0;
+                if (!file.setLastModificationTime(Time::getCurrentTime())) sentHarmony.reset();
+            }
+            return;
+        }
+        if (Time::getCurrentTime().toMilliseconds()-file.getLastModificationTime().toMilliseconds()>4000) {
+            followedHarmony.reset();
+            return;
+        }
+        auto incoming=bgp::SuiteLink::receive(file);
+        if (!incoming || (followedHarmony && followedHarmony->matches(*incoming))) return;
+        followedHarmony=std::move(incoming);
+        followedHarmony->applyContext(settings);
+
+        if (workspace==8) {
+            pattern.erase(std::remove_if(pattern.begin(),pattern.end(),
+                [this](const auto& note) { return !bgp::valid(settings,note); }),pattern.end());
+        } else {
+            auto follower=settings;
+            follower.mask &= ~bgp::roleBit(bgp::chords);
+            if (workspace==11)
+                pattern=bgp::makeArpeggio(follower,followedHarmony->chords,bgp::ArpDirection::up,
+                    bgp::ticksPerStep,0,false,bgp::ArpRhythm::straight);
+            else {
+                pattern=bgp::generate(follower);
+                followedHarmony->fitPattern(pattern);
+                if (workspace==6) bgp::addBassSlides(follower,pattern);
+            }
+            if (workspace==2 || workspace==6 || workspace==11) {
+                const auto remaining=std::max(0,maxNotes-int(pattern.size()));
+                const auto count=std::min(followedHarmony->chords.size(),size_t(remaining));
+                pattern.insert(pattern.end(),followedHarmony->chords.begin(),followedHarmony->chords.begin()+count);
+            }
+        }
+        publish();
+        ++liveUpdate;
+    }
+
+public:
     const String getName() const override { return productName; }
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return (workspace>=1 && workspace<=5) || workspace==melodyWorkspace; }
@@ -1382,7 +1453,8 @@ public:
         if (std::isfinite(gainDb))
             masterVolume->setValueNotifyingHost(masterVolume->convertTo0to1(float(std::clamp(gainDb,-60.0,6.0))));
         if (pedalboard) pedalboard->restore(*xml);
-        linkGroup=jlimit(1,8,xml->getIntAttribute("suiteLinkGroup",1));
+        const auto savedGroup=xml->getIntAttribute("suiteLinkGroup",1);
+        linkGroup=savedGroup>=11 && savedGroup<=18 && canLiveLink() ? savedGroup : jlimit(1,8,savedGroup);
         const auto restorePhrase=[&](const char* attribute,UserPhrase& phrase) {
         phrase={};
         const auto savedRiff=xml->getStringAttribute(attribute);
@@ -3273,8 +3345,15 @@ public:
             addAndMakeVisible(sendLink);
             addAndMakeVisible(receiveLink);
             linkGroup.addItemList({"Link A","Link B","Link C","Link D","Link E","Link F","Link G","Link H"},1);
+            if (studio.canLiveLink())
+                for (int i=0;i<8;++i) linkGroup.addItem("Live "+String::charToString(juce_wchar('A'+i)),11+i);
             linkGroup.setSelectedId(studio.linkGroup,dontSendNotification);
-            linkGroup.onChange=[this] { studio.linkGroup=linkGroup.getSelectedId(); };
+            linkGroup.onChange=[this] {
+                studio.linkGroup=linkGroup.getSelectedId();
+                if (studio.linkGroup>=11)
+                    status.setText(studio.workspace==1 ? "Live Link leader • changes are sent automatically"
+                        : "Waiting for Chords in "+linkGroup.getText(),dontSendNotification);
+            };
             sendLink.onClick=[this] {
                 const auto ok=bgp::SuiteLink::send(bgp::SuiteLink::location(linkGroup.getText()),studio.settings,studio.pattern);
                 status.setText(ok ? "Musical context sent to "+linkGroup.getText() : "Could not send suite link",dontSendNotification);
@@ -5004,8 +5083,10 @@ private:
 
     void generateMidiArp(bool newKey=true) {
         auto chords=studio.pattern;
-        const bool fresh=arpSource.getSelectedId()==2 ||
-            std::none_of(chords.begin(),chords.end(),[](const auto& note) { return note.role==bgp::chords; });
+        const auto& linked=studio.currentLiveHarmony();
+        if (linked) chords=linked->chords;
+        const bool fresh=!linked && (arpSource.getSelectedId()==2 ||
+            std::none_of(chords.begin(),chords.end(),[](const auto& note) { return note.role==bgp::chords; }));
         auto settings=studio.settings;
         if (fresh) {
             settings.key=key.getSelectedId()-1;
@@ -5084,7 +5165,9 @@ private:
             std::none_of(studio.pattern.begin(),studio.pattern.end(),[](const auto& note) {
                 return note.role==bgp::chords;
             });
-        if (newKey && referenceRole<0 && ((s.mask & keyChangingRoles) || unaccompaniedBass))
+        const auto& linked=studio.currentLiveHarmony();
+        if (linked) linked->applyContext(s);
+        if (!linked && newKey && referenceRole<0 && ((s.mask & keyChangingRoles) || unaccompaniedBass))
             randomizeTonality(s);
         if (studio.workspace==17 && activeTab==17 && newKey) varySynthSound();
         auto generated=bgp::generate(s);
@@ -5133,6 +5216,14 @@ private:
             }
         }
         if (referenceRole>=0) applyReferenceGroove(generated,s.bars,s.tempo);
+        if (linked) {
+            if (s.mask & bgp::roleBit(bgp::chords)) {
+                generated.erase(std::remove_if(generated.begin(),generated.end(),
+                    [](const auto& note) { return note.role==bgp::chords; }),generated.end());
+                generated.insert(generated.end(),linked->chords.begin(),linked->chords.end());
+            }
+            linked->fitPattern(generated);
+        }
         if (studio.workspace==6) {
             bgp::fitBassToChords(generated,studio.pattern);
             bgp::addBassSlides(s,generated);
@@ -6816,7 +6907,14 @@ private:
         tempo.setValue(bpm,dontSendNotification);
         if (chops.isVisible()) chops.setTempo(bpm,follows);
     }
+    unsigned shownLiveUpdate=0;
     void timerCallback() override {
+        if (shownLiveUpdate!=studio.liveUpdate) {
+            shownLiveUpdate=studio.liveUpdate;
+            syncSettings();
+            roll.repaint();
+            status.setText("Following Chords • "+linkGroup.getText(),dontSendNotification);
+        }
         const auto drumHits=studio.drumPadHits.exchange(0,std::memory_order_relaxed);
         const auto chopHits=studio.chopPadHits.exchange(0,std::memory_order_relaxed);
         for (size_t pad=0;pad<pads.size();++pad)

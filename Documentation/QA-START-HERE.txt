@@ -350,3 +350,13 @@ Click Load Melody or Load Song Starter to open a playable MIDI phrase
 in the Synthesizer's piano roll. Click again to load another phrase.
 Press Play to audition with the selected synth sound, or hold a MIDI
 key to transpose it. Adjust the labelled Output knob for level.
+
+
+LIVE LINK WITH CHORDS
+Choose the same Live A–H group in Chords and in MIDI Generator, Melody
+Generator, Arp, Bassline 808 or Drum Machine. Use a different group for a
+different open project. Use one Chords leader per group. Editing or
+generating a progression updates the connected generators automatically.
+Drum Machine follows tempo, genre and length without replacing its kit.
+Switch to a regular Link A–H group to stop following and retain the last
+part. Route or export the generated MIDI separately in your DAW.
