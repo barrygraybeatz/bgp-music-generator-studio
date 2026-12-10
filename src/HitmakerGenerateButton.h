@@ -63,7 +63,8 @@ public:
         const auto label=enamel.withSizeKeepingCentre(enamel.getWidth()*.85f,enamel.getHeight()*.56f);
         g.setColour(Colour(0xffffefd4));
         g.setFont(FontOptions(jlimit(10.f,23.f,diameter*.19f)).withStyle("Bold"));
-        g.drawFittedText("GENERATE",label.getSmallestIntegerContainer(),Justification::centred,1,.72f);
+        g.drawFittedText(getButtonText()=="RE-GEN SOUND" ? "RE-GEN" : "GENERATE",
+                         label.getSmallestIntegerContainer(),Justification::centred,1,.72f);
     }
 
 private:
@@ -111,13 +112,13 @@ private:
             g.setGradientFill(glow);
             g.fillEllipse(glass);
         }
-        const String title("GENERATE");
+        const String title(getButtonText()=="RE-GEN SOUND" ? "RE-GEN" : "GENERATE");
         const float radius=diameter*.32f;
         const float size=jlimit(10.f,31.f,diameter*.155f);
         g.setFont(FontOptions(size).withStyle("Bold").withHorizontalScale(.70f));
         g.setColour(Colour(0xffffe6b5));
         for (int i=0;i<title.length();++i) {
-            const float theta=(float(i)-3.5f)*.222f;
+            const float theta=(float(i)-float(title.length()-1)*.5f)*.222f;
             const auto where=centre.translated(std::sin(theta)*radius,diameter*.17f-std::cos(theta)*radius);
             Graphics::ScopedSaveState transform(g);
             g.addTransform(AffineTransform::rotation(theta,where.x,where.y));

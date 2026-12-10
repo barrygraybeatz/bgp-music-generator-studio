@@ -1,6 +1,7 @@
 #include <tuple>
 #include "SongStarterBank.h"
 #include "SynthChord.h"
+#include "ContemporarySynthBank.h"
 #include <string_view>
 #include <random>
 #include "HouseMidiBank.h"
@@ -380,7 +381,7 @@ public:
 
     const String getName() const override { return productName; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return (workspace>=1 && workspace<=5) || workspace==melodyWorkspace; }
+    bool producesMidi() const override { return (workspace>=1 && workspace<=5) || workspace==11 || workspace==melodyWorkspace; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 8.0; }
     int getNumPrograms() override { return 1; }
@@ -2405,6 +2406,8 @@ public:
         addChildComponent(synthDesignType);
         synthDesignGenre.setName("Sound generation genre");
         synthDesignType.setName("Sound type");
+        synthDesignGenre.setTooltip("Choose the genre colour for Re-Gen.");
+        synthDesignType.setTooltip("Choose the kind of sound for Re-Gen.");
         for (auto* name:bgp::genreNames)
             synthDesignGenre.addItem(name,synthDesignGenre.getNumItems()+1);
         for (auto* name:bgp::SynthPatch::soundTypeNames)
@@ -2625,7 +2628,11 @@ public:
         installSynthBank.onClick=[this] { chooseFactoryBank(); };
         synthCategory.setName("Synth preset category");
         updateSynthCategoryMenu();
-        if (!studio.isDemo() && factoryBankFile().existsAsFile()) readFactoryBank(factoryBankFile(),false);
+        if (!studio.isDemo()) {
+            addContemporarySynthBank();
+            if (factoryBankFile().existsAsFile()) readFactoryBank(factoryBankFile(),false);
+            updateSynthCategoryMenu();
+        }
         synthCategory.onChange=[this] { updatePresets(); };
         auditionPreset.onClick=[this] {
             if (studio.workspace==17 && activeTab==granularTab) {
@@ -4384,6 +4391,12 @@ private:
             : factoryPatches[size_t(index-builtInPresets)].name;
     }
 
+    void addContemporarySynthBank() {
+        for (const auto& preset : bgp::contemporarySynthBank)
+            factoryPatches.push_back({preset.name,bgp::contemporarySynthBankName,preset.tags,preset.patch()});
+        factoryBanks.addIfNotAlreadyThere(bgp::contemporarySynthBankName);
+    }
+
     void chooseFactoryBank() {
         if (bgp::contentRoot()!=File{} && installSynthBank.getButtonText()=="Content Location") {
             PopupMenu menu;
@@ -4463,11 +4476,12 @@ private:
         }
         factoryPatches=std::move(patches);
         factoryBanks=std::move(banks);
+        addContemporarySynthBank();
         selectedFactory=-1;
         updateSynthCategoryMenu();
         if (install) {
             updatePresets();
-            status.setText("Installed "+String(int(factoryPatches.size()))+" factory synth presets",dontSendNotification);
+            status.setText("Installed "+String(int(factoryPatches.size()-bgp::contemporarySynthBank.size()))+" factory synth presets",dontSendNotification);
         }
     }
 
@@ -4879,8 +4893,8 @@ private:
         studio.granularKeyboardEnabled.store(tab==granularTab);
         midi.setEnabled(tab!=granularTab);
         if (tab==17 && studio.workspace==17) {
-            generate.setButtonText("GENERATE SOUND");
-            generate.setTooltip("Create an editable synth patch for the selected genre and sound type.");
+            generate.setButtonText("RE-GEN SOUND");
+            generate.setTooltip("Create a new editable patch for the selected genre and sound type. Undo restores the previous sound. Preview is suppressed during playback or host sync.");
         }
         if (tab==soundPromptTab) {
             generate.setButtonText("GENERATE SOUND");
@@ -5041,12 +5055,11 @@ private:
         roll.repaint();
     }
 
-    void generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false) {
-        if (referenceRole<0 && generationMask()==0) return;
+    bool generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false) {
+        if (referenceRole<0 && generationMask()==0) return false;
         const bool chooseFactoryDrums=studio.workspace==8 && referenceRole<0 && !studio.selectedKit
             && studio.settings.drumSound==0;
-        checkpoint(chooseFactoryDrums);
-        auto& s=studio.settings;
+        auto s=studio.settings;
         const int previousKey=s.key, previousScale=s.scale, previousSound=s.sound;
         const int previousBars=s.bars, previousTempo=s.tempo;
         s.key=key.getSelectedId()-1; s.scale=scale.getSelectedId()-1;
@@ -5086,7 +5099,6 @@ private:
             });
         if (newKey && referenceRole<0 && ((s.mask & keyChangingRoles) || unaccompaniedBass))
             randomizeTonality(s);
-        if (studio.workspace==17 && activeTab==17 && newKey) varySynthSound();
         const auto coordinate=[&](bgp::Pattern& notes) {
             if (referenceRole>=0) return;
             const auto hasChords=[](const bgp::Pattern& harmony) {
@@ -5150,12 +5162,24 @@ private:
         }
         const int duration=s.bars*bgp::stepsPerBar;
         auto& fullPattern=studio.pattern;
+        const auto retained=std::count_if(fullPattern.begin(),fullPattern.end(),[&](const auto& n) {
+            return !(s.mask & bgp::roleBit(n.role)) && n.step<duration;
+        });
+        if (size_t(retained)+generated.size()>maxNotes) {
+            const String message="Pattern exceeds the 2048 note limit. Shorten it or remove other parts.";
+            status.setText(message,dontSendNotification);
+            if (rackLayoutActive())
+                AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"Pattern too large",message);
+            return false;
+        }
+        checkpoint(chooseFactoryDrums);
+        studio.settings=s;
+        if (studio.workspace==17 && activeTab==17 && newKey) varySynthSound();
         fullPattern.erase(std::remove_if(fullPattern.begin(),fullPattern.end(),[&](auto n) {
             return (s.mask & bgp::roleBit(n.role)) || n.step>=duration;
         }),fullPattern.end());
         for (auto& n : fullPattern) n.length=std::min(n.length,duration-n.step);
-        const auto available=size_t(maxNotes)-fullPattern.size();
-        fullPattern.insert(fullPattern.end(),generated.begin(),generated.begin()+std::min(available,generated.size()));
+        fullPattern.insert(fullPattern.end(),generated.begin(),generated.end());
         if (chooseFactoryDrums && (s.mask & bgp::roleBit(bgp::drums))) {
             const int factoryKitId=defaultDrumKitForGenre(s.genre);
             if (factoryKitId>0) {
@@ -5180,6 +5204,7 @@ private:
         drumGrid.repaint();
         roll.repaint();
         repaint();
+        return true;
     }
     ComboBox houseMidi;
     TextButton importHouseMidi{"Import MIDI…"};
@@ -5210,13 +5235,14 @@ private:
         auto stream=file.createInputStream();
         MidiFile midi;
         if (!stream || !midi.readFrom(*stream) || midi.getTimeFormat()<=0) return {};
-        constexpr int maxTicks=16*bgp::ticksPerBar;
+        constexpr int maxTicks=32*bgp::ticksPerBar;
         bgp::HouseGroove groove{file.getFileNameWithoutExtension().toStdString(),1,{}};
         for (int track=0;track<midi.getNumTracks();++track) {
             for (const auto* event : *midi.getTrack(track)) {
                 const auto& note=event->message;
                 const double time=note.getTimeStamp()*bgp::ticksPerQuarter/midi.getTimeFormat();
-                if (!note.isNoteOn() || !std::isfinite(time) || time<0 || time>=maxTicks) continue;
+                if (!note.isNoteOn()) continue;
+                if (!std::isfinite(time) || time<0 || time>=maxTicks) return {};
                 const int tick=roundToInt(time);
                 if (tick>=maxTicks || groove.hits.size()>=4096) return {};
                 groove.hits.push_back({tick,note.getNoteNumber(),note.getVelocity()});
@@ -5275,14 +5301,16 @@ private:
                     safe->status.setText("Could not create the House MIDI bank",dontSendNotification);
                     return;
                 }
-                int count=0;
+                int count=0,rejected=0;
                 for (const auto& file:browser.getResults()) {
-                    if (!readHouseMidi(file)) continue;
+                    if (!readHouseMidi(file)) { ++rejected; continue; }
                     const auto target=directory.getChildFile(file.getFileName());
                     if (file==target || file.copyFileTo(target)) ++count;
                 }
                 safe->refreshHouseMidiBank();
-                safe->status.setText("Imported "+String(count)+" House MIDI grooves",dontSendNotification);
+                auto message="Imported "+String(count)+" House MIDI grooves";
+                if (rejected) message+=" | "+String(rejected)+" invalid or over 32 bars / 4096 hits";
+                safe->status.setText(message,dontSendNotification);
             });
     }
     void chooseReferenceSample() {
@@ -5569,7 +5597,7 @@ private:
             status.setText("Choose an output supported by this plugin or use Studio for all sample outputs.",dontSendNotification);
             return;
         }
-        generatePattern(1,target,false,index==5);
+        if (!generatePattern(1,target,false,index==5)) return;
         status.setText(sampleTarget.getText()+" suggestion | "+key.getText()+" "+scale.getText()
                            +" | "+String(int(sampleTempo.getValue()))+" BPM",dontSendNotification);
     }
@@ -5701,7 +5729,7 @@ private:
         factoryKit.setVisible(page==1 || page==2);
         loadKit.setVisible(page==1 || page==2);
         synthPatch.setVisible(page==5);
-        synthRegen.setVisible(page==5);
+        synthRegen.setVisible(page==5 && studio.workspace!=17);
         genreSynthPreset.setVisible(page==5 && studio.workspace!=17);
         synthDesignGenre.setVisible(page==5 && studio.workspace==17);
         synthDesignType.setVisible(page==5 && studio.workspace==17);
@@ -5895,22 +5923,23 @@ private:
         const auto voice=bgp::HatVoice(hatVoice.getSelectedId()-1);
         const int sourcePitch=bgp::hatVoicePitch(voice);
         constexpr int maxTicks=32*bgp::ticksPerBar;
-        auto toTick=[&](double value) {
-            return roundToInt(std::clamp(value*bgp::ticksPerQuarter/midiFile.getTimeFormat(),0.0,double(maxTicks)));
-        };
+        auto toTick=[&](double value) { return value*bgp::ticksPerQuarter/midiFile.getTimeFormat(); };
         bgp::Pattern imported;
         int lastTick=0;
         for (int track=0;track<midiFile.getNumTracks();++track)
             for (auto* event:*midiFile.getTrack(track)) {
                 const auto& message=event->message;
                 if (!message.isNoteOn()) continue;
-                const int start=toTick(message.getTimeStamp());
-                if (start>=maxTicks || imported.size()==maxNotes) {
+                const double startTime=toTick(message.getTimeStamp());
+                const double endTime=event->noteOffObject ? toTick(event->noteOffObject->message.getTimeStamp())
+                    : std::min(startTime+bgp::ticksPerStep,double(maxTicks));
+                if (!std::isfinite(startTime) || !std::isfinite(endTime) || startTime<0 || startTime>=maxTicks
+                    || endTime>maxTicks || endTime<startTime || imported.size()==maxNotes) {
                     status.setText("This MIDI pattern exceeds 32 bars or the note limit.",dontSendNotification);
                     return;
                 }
-                const int end=event->noteOffObject ? toTick(event->noteOffObject->message.getTimeStamp())
-                    : start+bgp::ticksPerStep;
+                const int start=std::min(maxTicks-1,roundToInt(startTime));
+                const int end=roundToInt(endTime);
                 const int noteNumber=message.getNoteNumber();
                 const int pitched=message.getChannel()==10 ? bgp::hatRootMidiPitch+studio.settings.hatKey
                     : bgp::hatRootMidiPitch+noteNumber%bgp::hatPianoRollNotes;
@@ -6686,7 +6715,9 @@ private:
         settings.synthVariation=0;
         selectedFactory=-1;
         synthDesigner.sync(settings.synthPatch);
+        synthPatch.setSelectedId(0,dontSendNotification);
         refreshBrowserSelection();
+        presetWaveform.repaint();
         studio.publish(false);
         if (!studio.playing.load() && !studio.hostSync.load()) {
             studio.audition.store(bgp::roleBit(bgp::synth));
