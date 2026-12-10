@@ -40,7 +40,7 @@ if(BGP_DESKTOP)
   target_link_libraries(HitmakerRuntime INTERFACE "$<LINK_ONLY:BGPStudio>")
   function(hitmaker_module target code workspace title)
     set(midi_output FALSE)
-    if(workspace EQUAL 1 OR workspace EQUAL 2 OR workspace EQUAL 102 OR (workspace GREATER_EQUAL 3 AND workspace LESS_EQUAL 5))
+    if(workspace EQUAL 1 OR workspace EQUAL 2 OR workspace EQUAL 11 OR workspace EQUAL 102 OR (workspace GREATER_EQUAL 3 AND workspace LESS_EQUAL 5))
       set(midi_output TRUE)
     endif()
     juce_add_plugin(${target} COMPANY_NAME "B-G-P" PLUGIN_MANUFACTURER_CODE BgpS
