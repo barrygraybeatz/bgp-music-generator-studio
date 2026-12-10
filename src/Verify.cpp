@@ -1,8 +1,11 @@
 #include "Engine.h"
 #include "ControllerPads.h"
 #include "SampleAnalysis.h"
+#include "SampleChops.h"
 #include "ContemporarySynthBank.h"
+#include "BalancedSynthBank.h"
 #include <cmath>
+#include <cctype>
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -101,6 +104,36 @@ int verifyCoordination(const char* folder) {
 int main(int argc, char** argv) {
     using namespace bgp;
     {
+        {
+        ChopBank bank;
+        bank.slice(ChopMode::even,32,120);
+        if (bank.count || bank.at(0,0)!=0) return 260;
+        auto source=std::make_shared<Sample>();
+        source->rate=8000;
+        source->mono.assign(3200,0.5f);
+        source->right.assign(3200,-0.25f);
+        bank.source=source;
+        bank.slice(ChopMode::even,32,120);
+        if (bank.count!=32 || bank.edges[31]!=3100 || bank.edges[32]!=3200
+            || bank.at(-1,0)!=0 || bank.at(32,0)!=0 || bank.at(31,-1)!=0
+            || bank.at(31,100.0/8000)!=0 || bank.at(31,0.005,0)<=0 || bank.at(31,0.005,1)>=0) return 261;
+        auto original=bank;
+        bank.reverse[31]=true;
+        bank.edges[31]--;
+        if (original.reverse[31] || original.edges[31]!=3100 || original.source!=bank.source
+            || source->mono[3100]!=0.5f) return 262;
+        source=std::make_shared<Sample>();
+        source->rate=8000;
+        source->mono.assign(7,0.5f);
+        bank.source=source;
+        for (auto mode : {ChopMode::even, ChopMode::transients, ChopMode::beats,
+                          ChopMode::eighths, ChopMode::sixteenths, ChopMode::triplets}) {
+            bank.slice(mode,32,120);
+            for (int i=0;i<bank.count;++i)
+                if (bank.edges[size_t(i)]>=bank.edges[size_t(i+1)] || bank.edges[size_t(i+1)]>7) return 263;
+        }
+        }
+        {
         std::set<std::string> names;
         std::set<std::array<int,SynthPatch::size>> settings;
         std::vector<std::vector<double>> signatures;
@@ -152,6 +185,74 @@ int main(int argc, char** argv) {
             signatures.push_back(std::move(signature));
         }
         std::cout << names.size() << " contemporary patches validated across registers and velocities\n";
+        }
+    }
+    {
+        const auto lower=[](std::string value) {
+            std::transform(value.begin(),value.end(),value.begin(),
+                           [](unsigned char c) { return char(std::tolower(c)); });
+            return value;
+        };
+        std::set<std::string> names;
+        for (const auto* name:synthPresetNames) names.insert(lower(name));
+        for (const auto& existing:contemporarySynthBank) names.insert(lower(existing.name));
+        std::set<std::array<int,SynthPatch::size>> settings;
+        for (const auto& existing:contemporarySynthBank) settings.insert(existing.values);
+        std::array<int,balancedSynthCategories.size()> counts{};
+        std::vector<std::vector<double>> signatures;
+        for (const auto& preset:balancedSynthBank) {
+            const auto category=std::find_if(balancedSynthCategories.begin(),balancedSynthCategories.end(),
+                [&](const char* name) { return std::string(name)==preset.bank; });
+            if (category==balancedSynthCategories.end() || !*preset.name || std::string(preset.name).size()>80 ||
+                !*preset.bank || std::string(preset.bank).size()>60 || !*preset.tags ||
+                preset.lowNote<0 || preset.highNote>127 || preset.lowNote>=preset.highNote ||
+                !names.insert(lower(preset.name)).second || !settings.insert(preset.values).second) return 266;
+            ++counts[size_t(category-balancedSynthCategories.begin())];
+            const auto patch=preset.patch();
+            if (!patch.enabled || patch.values!=preset.values) return 267;
+            for (size_t i=0;i<patch.values.size();++i)
+                if (patch.values[i]<SynthPatch::minimum[i] || patch.values[i]>SynthPatch::maximum[i]) return 267;
+            for (const int note:{preset.lowNote,(preset.lowNote+preset.highNote)/2,preset.highNote}) {
+                const double hz=440.0*std::exp2((note-69)/12.0);
+                double soft=0, loud=0;
+                for (int i=1;i<=12000;++i) {
+                    const double age=i/48000.0;
+                    const auto a=patch.render(hz,age,0,.4,48000);
+                    const auto b=patch.render(hz,age,0,.9,48000);
+                    if (!std::isfinite(a) || !std::isfinite(b) || std::abs(b)>1) return 268;
+                    soft+=a*a;
+                    loud+=b*b;
+                }
+                if (soft<.001 || loud<=soft*1.1 ||
+                    patch.render(hz,1+patch.tail(),patch.tail(),.9,48000)!=0) {
+                    std::cerr << "Balanced preset playback failed: " << preset.name << " note " << note << '\n';
+                    return 269;
+                }
+            }
+            std::vector<double> signature;
+            double energy=0;
+            for (int i=1;i<=4096;++i) {
+                const auto sample=patch.render(261.625565,i/48000.0,0,.8,48000);
+                signature.push_back(sample);
+                energy+=sample*sample;
+            }
+            const auto norm=std::sqrt(energy);
+            if (norm==0) return 269;
+            for (auto& sample:signature) sample/=norm;
+            for (size_t previous=0;previous<signatures.size();++previous) {
+                double distance=0;
+                for (size_t i=0;i<signature.size();++i)
+                    distance+=(signature[i]-signatures[previous][i])*(signature[i]-signatures[previous][i]);
+                if (distance<.01) {
+                    std::cerr << "Balanced presets too similar: " << preset.name << " and "
+                              << balancedSynthBank[previous].name << '\n';
+                    return 270;
+                }
+            }
+            signatures.push_back(std::move(signature));
+        }
+        for (const auto count:counts) if (count!=4) return 266;
+        std::cout << balancedSynthBank.size() << " balanced patches validated across registers and velocities\n";
     }
     for (int profile=0;profile<int(controllerProfiles.size());++profile) {
         if (!controllerProfiles[size_t(profile)].chromaticPads) continue;
@@ -224,6 +325,71 @@ int main(int argc, char** argv) {
         }
     }
     std::cout << "16 musically distinct phrases per MIDI part across all 40 genres verified\n";
+    {
+        for (int complexity : {0,100}) for (int scale=0;scale<int(scales.size());++scale) {
+            Settings s;
+            s.scale=scale; s.complexity=complexity; s.density=100; s.randomness=100;
+            s.mask=roleBit(chords)|roleBit(melody);
+            const auto notes=generate(s);
+            for (const auto& n : notes) {
+                if (n.role!=melody || n.step%4!=0) continue;
+                bool active=false,matching=false;
+                for (const auto& chord : notes) {
+                    if (chord.role!=chords || chord.startTick()>n.startTick() || chord.endTick()<=n.startTick()) continue;
+                    active=true;
+                    matching|=chord.pitch%12==n.pitch%12;
+                }
+                if (active && !matching) return 106;
+            }
+        }
+        for (int key=0;key<12;++key) for (int scale=0;scale<int(scales.size());++scale) {
+            Settings s;
+            s.key=key; s.scale=scale; s.octave=6; s.mask=midiRoles;
+            s.randomness=100; s.keyLocked=true; s.scaleLocked=true;
+            const auto source=generate(s);
+            for (const auto& n : source)
+                if (!valid(s,n) || std::find(scales[scale].begin(),scales[scale].end(),(n.pitch-key+120)%12)==scales[scale].end()) return 96;
+            ++s.seed;
+            const auto varied=varyMidi(s,source);
+            const auto repeated=varyMidi(s,source);
+            if (varied.size()!=source.size() || repeated.size()!=varied.size()) return 97;
+            bool changed=false;
+            for (size_t i=0;i<varied.size();++i) {
+                const auto& n=varied[i];
+                if (!valid(s,n) || std::find(scales[scale].begin(),scales[scale].end(),(n.pitch-key+120)%12)==scales[scale].end()
+                    || n.startTick()!=source[i].startTick() || n.durationTicks()!=source[i].durationTicks()
+                    || n.pitch!=repeated[i].pitch || n.role!=source[i].role) return 98;
+                if (n.role==chords && n.pitch%12!=source[i].pitch%12) return 99;
+                changed|=n.pitch!=source[i].pitch;
+            }
+            if (!changed) return 100;
+            s.mask=roleBit(melody);
+            const auto melodyVariation=varyMidi(s,source);
+            if (melodyVariation.empty() || std::any_of(melodyVariation.begin(),melodyVariation.end(),
+                [](const auto& n){ return n.role!=melody; })) return 101;
+        }
+        Settings s;
+        s.mask=roleBit(melody);
+        const Pattern edge{{0,1,127,80,melody},{4,2,0,90,melody},{0,1,36,100,drums}};
+        const auto varied=varyMidi(s,edge);
+        if (varied.size()!=2 || varied[0].pitch==127 || varied[1].pitch!=0) return 102;
+        if (!exportMidi((argc>1 ? std::filesystem::path(argv[1]) : std::filesystem::path("."))/"variation.mid",s,varied)) return 103;
+        s.mask=midiRoles;
+        s.seed=2;
+        const Pattern idea{{0,16,60,90,chords},{0,16,64,90,chords},{0,16,67,90,chords},
+                           {0,2,60,90,melody},{4,2,62,90,melody},{0,4,36,90,bass},
+                           {0,1,36,100,drums}};
+        const auto answer=varyMidi(s,idea);
+        if (answer.size()!=6 || answer[3].pitch==idea[3].pitch
+            || (answer[3].pitch%12!=0 && answer[3].pitch%12!=4 && answer[3].pitch%12!=7)
+            || answer[4].pitch!=idea[4].pitch || answer[5].pitch%12!=idea[5].pitch%12
+            || answer[5].pitch==idea[5].pitch) return 104;
+        s.mask=roleBit(chords);
+        const Pattern extreme{{0,1,127,90,chords}};
+        const auto inverted=varyMidi(s,extreme);
+        if (inverted.size()!=1 || inverted[0].pitch!=115) return 105;
+    }
+    std::cout << "Scale-safe source-based MIDI variations and export verified\n";
     {
         Settings arp;
         arp.mask=roleBit(chords);
@@ -334,6 +500,39 @@ int main(int argc, char** argv) {
                 }
         }
         if (contours.size()!=24 || !triplet || !stutter || !rest) return 243;
+    }
+    {
+        Settings hats;
+        hats.bars=8;
+        hats.hatKey=5;
+        hats.hatScale=1;
+        for (int rhythm=0;rhythm<=int(HatRhythm::spaces);++rhythm) {
+            std::set<std::vector<int>> variations;
+            for (hats.seed=1;hats.seed<=16;++hats.seed) {
+                auto phrase=generateHatPhrase(hats,HatVoice::closed,HatRhythm(rhythm),true);
+                pitchHatPhrase(phrase,hats);
+                std::array<int,8> perBar{};
+                std::vector<int> onsets;
+                int end=-1;
+                for (const auto& note:phrase) {
+                    if (!valid(hats,note) || note.startTick()<end ||
+                        std::find(scales[hats.hatScale].begin(),scales[hats.hatScale].end(),
+                                  note.hatMidiPitch-hatRootMidiPitch-hats.hatKey)==scales[hats.hatScale].end()) return 256;
+                    ++perBar[size_t(note.startTick()/ticksPerBar)];
+                    onsets.push_back(note.startTick());
+                    end=note.endTick();
+                }
+                if (phrase.size()<(rhythm==int(HatRhythm::spaces) ? 8u : 16u) || phrase.size()>256 ||
+                    std::any_of(perBar.begin(),perBar.end(),[rhythm](int count) {
+                        return (rhythm!=int(HatRhythm::spaces) && count<1) || count>32;
+                    }) ||
+                    !variations.insert(onsets).second) {
+                    std::cerr << "Invalid eight-bar hat density or repeated timing: rhythm " << rhythm
+                              << ", seed " << hats.seed << '\n';
+                    return 257;
+                }
+            }
+        }
     }
     {
         Settings hats;

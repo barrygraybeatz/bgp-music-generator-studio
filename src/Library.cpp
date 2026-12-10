@@ -204,6 +204,45 @@ bool Library::readSample(const File& file, Sample& sample, String& error) {
     return true;
 }
 
+bool Library::readChopSample(const File& file, Sample& sample, String& error) {
+    std::unique_ptr<AudioFormatReader> reader(formats.createReaderFor(file));
+    if (!reader) {
+        error = "Unsupported or unreadable audio: " + file.getFileName();
+        return false;
+    }
+    constexpr int64 maxFrames = 8 * 1024 * 1024;
+    if (!std::isfinite(reader->sampleRate) || reader->sampleRate < 8000 || reader->sampleRate > 192000
+        || reader->lengthInSamples <= 0 || reader->lengthInSamples > maxFrames
+        || reader->lengthInSamples > 60 * reader->sampleRate
+        || reader->numChannels < 1 || reader->numChannels > 2) {
+        error = "Audio must be mono or stereo, 8–192 kHz, at most 60 seconds and 8,388,608 frames";
+        return false;
+    }
+    const int frames = int(reader->lengthInSamples);
+    AudioBuffer<float> audio(int(reader->numChannels), frames);
+    if (!reader->read(&audio, 0, frames, 0, true, reader->numChannels == 2)) {
+        error = "Could not decode " + file.getFileName();
+        return false;
+    }
+    Sample decoded;
+    decoded.rate = reader->sampleRate;
+    decoded.mono.resize(size_t(frames));
+    if (reader->numChannels == 2) decoded.right.resize(size_t(frames));
+    for (int i = 0; i < frames; ++i) {
+        const auto left = audio.getSample(0, i);
+        const auto right = audio.getSample(int(reader->numChannels) - 1, i);
+        if (!std::isfinite(left) || !std::isfinite(right)) {
+            error = "Invalid samples in " + file.getFileName();
+            return false;
+        }
+        decoded.mono[size_t(i)] = left;
+        if (!decoded.right.empty()) decoded.right[size_t(i)] = right;
+    }
+    sample = std::move(decoded);
+    error.clear();
+    return true;
+}
+
 File Library::padFile(const File& directory,int pad) {
     const auto matches=directory.findChildFiles(File::findFiles,false,
         String(pad+1).paddedLeft('0',2)+" *.wav");

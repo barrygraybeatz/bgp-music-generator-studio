@@ -7,6 +7,7 @@
 #include "SampleChops.h"
 #include "Granular.h"
 #include "ContemporarySynthBank.h"
+#include "BalancedSynthBank.h"
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -370,6 +371,7 @@ int main() {
         click(2);
         if (state()!=before) return 249;
         bgp::Settings settings;
+        settings.bars=8;
         settings.seed=2026;
         settings.hatKey=7;
         settings.hatScale=1;
@@ -434,6 +436,91 @@ int main() {
         if (!drop->isInterestedInFileDrag(waveDrop)) return 239;
         drop->filesDropped(waveDrop,1,1);
         if (!state().contains(wave.getFile().getFullPathName())) return 240;
+    }
+    {
+        std::unique_ptr<juce::AudioProcessor> drum(createHitmakerStudio(8,"HITMAKER Drum Machine"));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*drum));
+        auto button=[&](const char* name) -> juce::Button* {
+            for (auto* child:editor->getChildren())
+                if (auto* b=dynamic_cast<juce::Button*>(child); b && b->getButtonText()==name) return b;
+            return nullptr;
+        };
+        auto combo=[&](const char* name) -> juce::ComboBox* {
+            for (auto* child:editor->getChildren())
+                if (child->getName()==name) return dynamic_cast<juce::ComboBox*>(child);
+            return nullptr;
+        };
+        auto state=[&] {
+            juce::MemoryBlock bytes;
+            drum->getStateInformation(bytes);
+            return juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+        };
+        auto* open=button("Hi Hat Maker");
+        if (!open) return 210;
+        open->onClick();
+        auto* preset=combo("Hi-hat preset");
+        auto* rhythm=combo("Hi-hat Rhythm");
+        auto* generate=button("GENERATE HI HATS");
+        if (!preset || !rhythm || !generate) return 211;
+        preset->setSelectedId(2,juce::sendNotificationSync);
+        juce::Slider* tune=nullptr;
+        for (auto* child:editor->getChildren())
+            if (child->getName()=="Tune") tune=dynamic_cast<juce::Slider*>(child);
+        if (!tune) return 211;
+        tune->setValue(7,juce::sendNotificationSync);
+        drum->prepareToPlay(48000,512);
+        generate->onClick();
+        const auto first=state();
+        if (!first || first->getIntAttribute("bars")!=8 || first->getIntAttribute("hatPreset")!=2 ||
+            first->getIntAttribute("hatRhythm")!=int(bgp::HatRhythm::offbeats) ||
+            first->getIntAttribute("hatSound0Tune")!=7) return 212;
+        juce::AudioBuffer<float> audio(2,512);
+        juce::MidiBuffer midi;
+        float peak=0;
+        for (int block=0;block<80;++block) {
+            drum->processBlock(audio,midi);
+            peak=std::max(peak,audio.getMagnitude(0,512));
+        }
+        if (peak<0.0001f) return 212;
+        juce::String firstTiming;
+        for (auto* note:first->getChildIterator())
+            if (note->getIntAttribute("hatMidiPitch",-1)>=0)
+                firstTiming << note->getIntAttribute("step") << ":" << note->getIntAttribute("tickOffset") << ";";
+        generate->onClick();
+        auto second=state();
+        juce::String secondTiming;
+        for (auto* note:second->getChildIterator())
+            if (note->getIntAttribute("hatMidiPitch",-1)>=0)
+                secondTiming << note->getIntAttribute("step") << ":" << note->getIntAttribute("tickOffset") << ";";
+        if (firstTiming.isEmpty() || firstTiming==secondTiming) return 213;
+        second->setAttribute("bars",12);
+        auto* later=second->createNewChildElement("Note");
+        later->setAttribute("step",160);
+        later->setAttribute("length",1);
+        later->setAttribute("pitch",42);
+        later->setAttribute("velocity",100);
+        later->setAttribute("role",bgp::drums);
+        later->setAttribute("hatMidiPitch",48);
+        juce::MemoryBlock saved;
+        juce::AudioProcessor::copyXmlToBinary(*second,saved);
+        editor.reset();
+        drum->setStateInformation(saved.getData(),int(saved.getSize()));
+        editor.reset(detailedEditor(*drum));
+        open=button("Hi Hat Maker");
+        if (!open) return 214;
+        open->onClick();
+        preset=combo("Hi-hat preset");
+        rhythm=combo("Hi-hat Rhythm");
+        generate=button("GENERATE HI HATS");
+        if (!preset || !rhythm || !generate || preset->getSelectedId()!=2 ||
+            rhythm->getSelectedId()!=int(bgp::HatRhythm::offbeats)+1) return 215;
+        generate->onClick();
+        const auto restored=state();
+        bool keptLater=false;
+        for (auto* note:restored->getChildIterator())
+            keptLater|=note->getIntAttribute("step")==160 && note->getIntAttribute("hatMidiPitch",-1)==48;
+        if (!keptLater || restored->getIntAttribute("bars")!=12 || restored->getIntAttribute("hatPreset")!=2 ||
+            restored->getIntAttribute("hatSound0Tune")!=7) return 216;
     }
     std::unique_ptr<juce::AudioProcessor> plugin(createPluginFilter());
     plugin->prepareToPlay(48000, 256);
@@ -550,6 +637,83 @@ int main() {
     if (found.size() != 1 || found[0].directory != kit) return 12;
     bgp::Library library;
     juce::String error;
+    {
+        const auto stereo=directory.getChildFile("Chop stereo.wav");
+        {
+            std::unique_ptr<juce::OutputStream> stream=stereo.createOutputStream();
+            juce::WavAudioFormat format;
+            auto writer=format.createWriterFor(stream,juce::AudioFormatWriterOptions{}
+                .withSampleRate(8000).withNumChannels(2).withBitsPerSample(16));
+            juce::AudioBuffer<float> data(2,32000);
+            for (int i=0;i<data.getNumSamples();++i) {
+                data.setSample(0,i,0.5f);
+                data.setSample(1,i,-0.25f);
+            }
+            if (!writer || !writer->writeFromAudioSampleBuffer(data,0,data.getNumSamples())) return 236;
+        }
+        bgp::Sample sample;
+        if (!library.readChopSample(stereo,sample,error) || sample.mono.size()!=32000
+            || sample.right.size()!=32000 || sample.mono[100]<0.49f || sample.right[100]>-0.24f) return 237;
+        if (library.readChopSample(directory.getChildFile("missing.wav"),sample,error)
+            || sample.mono.size()!=32000 || error.isEmpty()) return 238;
+        const auto longFile=directory.getChildFile("Long chop.wav");
+        {
+            std::unique_ptr<juce::OutputStream> stream=longFile.createOutputStream();
+            juce::WavAudioFormat format;
+            auto writer=format.createWriterFor(stream,juce::AudioFormatWriterOptions{}
+                .withSampleRate(8000).withNumChannels(1).withBitsPerSample(16));
+            juce::AudioBuffer<float> data(1,11*8000);
+            data.clear();
+            if (!writer || !writer->writeFromAudioSampleBuffer(data,0,data.getNumSamples())) return 243;
+        }
+        bgp::Sample longSample;
+        if (!library.readChopSample(longFile,longSample,error) || longSample.mono.size()!=11*8000
+            || library.readSample(longFile,longSample,error)) return 244;
+        const auto tooLong=directory.getChildFile("Too long.wav");
+        {
+            std::unique_ptr<juce::OutputStream> stream=tooLong.createOutputStream();
+            juce::WavAudioFormat format;
+            auto writer=format.createWriterFor(stream,juce::AudioFormatWriterOptions{}
+                .withSampleRate(8000).withNumChannels(1).withBitsPerSample(16));
+            juce::AudioBuffer<float> data(1,61*8000);
+            data.clear();
+            if (!writer || !writer->writeFromAudioSampleBuffer(data,0,data.getNumSamples())) return 245;
+        }
+        if (library.readChopSample(tooLong,longSample,error) || longSample.mono.size()!=11*8000
+            || error.isEmpty()) return 246;
+        auto sampler=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(19,"Sampler state test"));
+        sampler->prepareToPlay(8000,256);
+        juce::MemoryBlock bytes;
+        sampler->getStateInformation(bytes);
+        auto project=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+        project->setAttribute("chopSource",stereo.getFullPathName());
+        project->setAttribute("chopStereo",true);
+        project->setAttribute("sliceCount",32);
+        project->setAttribute("sliceReverse",int(0x80000000u));
+        for (int i=0;i<=32;++i) project->setAttribute("sliceEdge"+juce::String(i),i*1000);
+        juce::AudioProcessor::copyXmlToBinary(*project,bytes);
+        sampler->setStateInformation(bytes.getData(),int(bytes.getSize()));
+        sampler->getStateInformation(bytes);
+        const auto saved=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+        if (!saved || saved->getIntAttribute("sliceCount")!=32
+            || unsigned(saved->getIntAttribute("sliceReverse"))!=0x80000000u
+            || saved->getIntAttribute("sliceEdge32")!=32000) return 239;
+        juce::AudioBuffer<float> rendered(2,256);
+        juce::MidiBuffer notes;
+        notes.addEvent(juce::MidiMessage::noteOn(1,67,juce::uint8(127)),0);
+        sampler->processBlock(rendered,notes);
+        if (rendered.getSample(0,100)*rendered.getSample(1,100)>=0) return 240;
+        notes.clear();
+        notes.addEvent(juce::MidiMessage::noteOn(1,68,juce::uint8(127)),0);
+        for (int i=0;i<5;++i) { sampler->processBlock(rendered,notes); notes.clear(); }
+        if (rendered.getMagnitude(0,256)!=0) return 241;
+        project->removeAttribute("chopStereo");
+        juce::AudioProcessor::copyXmlToBinary(*project,bytes);
+        sampler->setStateInformation(bytes.getData(),int(bytes.getSize()));
+        notes.addEvent(juce::MidiMessage::noteOn(1,36,juce::uint8(127)),0);
+        sampler->processBlock(rendered,notes);
+        if (std::abs(rendered.getSample(0,100)-rendered.getSample(1,100))>0.0001f) return 242;
+    }
     auto decoded = library.readKit(kit,error);
     if (!decoded || std::abs(decoded->pads[0].at(0) - 0.11f) > 0.001f) return 13;
     auto invalid = kit.getChildFile("16 Test.wav");
@@ -711,9 +875,11 @@ int main() {
     if (!library.readSample(rendered,renderedSound,error)
         || std::abs(renderedSound.at(0) - 0.0275 / std::sqrt(2.0)) > 0.001) return 24;
     bgp::ChopBank chops;
-    chops.source.rate = 48000;
-    chops.source.mono.resize(48000);
-    std::fill_n(chops.source.mono.begin() + 12048, 480, 0.5f);
+    auto chopSource=std::make_shared<bgp::Sample>();
+    chopSource->rate = 48000;
+    chopSource->mono.resize(48000);
+    std::fill_n(chopSource->mono.begin() + 12048, 480, 0.5f);
+    chops.source=chopSource;
     chops.slice(bgp::ChopMode::even, 4, 120);
     if (chops.edges[1] != 12000 || chops.edges[4] != 48000) return 151;
     chops.slice(bgp::ChopMode::transients, 4, 120);
@@ -1023,6 +1189,18 @@ int main() {
         notes.sort(false);
         return notes;
     };
+    auto timing=[](const juce::XmlElement& pattern,unsigned mask) {
+        juce::StringArray notes;
+        for (auto* note : pattern.getChildIterator()) {
+            const int role=note->getIntAttribute("role",-1);
+            if (role>=0 && (mask & bgp::roleBit(role)))
+                notes.add(juce::String(role)+":"+juce::String(note->getIntAttribute("step"))+":"
+                    +juce::String(note->getIntAttribute("length"))+":"+juce::String(note->getIntAttribute("tickOffset"))
+                    +":"+juce::String(note->getIntAttribute("gateTicks")));
+        }
+        notes.sort(false);
+        return notes;
+    };
     if (!routeClick("LIGHT BEAT") || routeClick("REGEN MIDI") || !routeClick("GENERATE FULL BEAT"))
         return 81;
     auto full=arrangement();
@@ -1211,6 +1389,7 @@ int main() {
         auto second=arrangement();
         if (section(*first,generatorMasks[i])==section(*second,generatorMasks[i])
             || section(*first,bgp::allRoles & ~generatorMasks[i])!=section(*second,bgp::allRoles & ~generatorMasks[i])
+            || timing(*first,generatorMasks[i])!=timing(*second,generatorMasks[i])
             || first->getIntAttribute("key")!=second->getIntAttribute("key")
             || first->getIntAttribute("scale")!=second->getIntAttribute("scale")) return 89;
     }
@@ -1251,11 +1430,11 @@ int main() {
                     returned=!layer->isVisible();
                 }
     if (!returned) return 105;
-    bgp::Settings timing;
-    timing.tempo=120;
+    bgp::Settings midiSettings;
+    midiSettings.tempo=120;
     const bgp::Pattern hits{{1,1,44,110,bgp::drums,40},{2,1,44,110,bgp::drums,80,58},{3,1,44,110,bgp::drums,40,58}};
     const auto midiFile=directory.getChildFile("triplet-timing.mid");
-    if (!bgp::exportMidi(std::filesystem::u8path(midiFile.getFullPathName().toStdString()),timing,hits)) return 126;
+    if (!bgp::exportMidi(std::filesystem::u8path(midiFile.getFullPathName().toStdString()),midiSettings,hits)) return 126;
     juce::MidiFile contents;
     juce::FileInputStream midiInput(midiFile);
     if (!contents.readFrom(midiInput) || contents.getTimeFormat()!=480) return 127;
@@ -1419,7 +1598,7 @@ int main() {
     const auto factoryBank=juce::SystemStats::getEnvironmentVariable("BGP_VERIFY_SYNTH_BANK",{});
     const int expectedFactoryPresets=factoryBank=="1" ? 1100 : factoryBank.getIntValue();
     const bool verifyFactoryBank=expectedFactoryPresets>0;
-    if (!presets || presets->getListBoxModel()->getNumRows()!=int(bgp::synthPresetNames.size()+bgp::contemporarySynthBank.size())+expectedFactoryPresets) return 167;
+    if (!presets || presets->getListBoxModel()->getNumRows()!=int(bgp::synthPresetNames.size()+bgp::contemporarySynthBank.size()+bgp::balancedSynthBank.size())+expectedFactoryPresets) return 167;
     presets->selectRow(7);
     plugin->getStateInformation(state);
     patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
@@ -1472,6 +1651,33 @@ int main() {
         for (int c=0;c<bgp::SynthPatch::size;++c)
             if (reloaded->getIntAttribute("customSynth"+juce::String(c),-999)!=bgp::contemporarySynthBank[i].values[size_t(c)]) return 254;
     }
+    const auto restoredSynth=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"HITMAKER Synthesizer"));
+    for (const auto* category:bgp::balancedSynthCategories) {
+        int categoryId=0;
+        for (juce::PopupMenu::MenuItemIterator item(*bankFilter->getRootMenu(),true); item.next();)
+            if (item.getItem().text==category) categoryId=item.getItem().itemID;
+        if (!categoryId) return 254;
+        bankFilter->setSelectedId(categoryId,juce::sendNotificationSync);
+        if (presets->getListBoxModel()->getNumRows()!=4) return 254;
+        int row=0;
+        for (const auto& preset:bgp::balancedSynthBank) {
+            if (juce::String(preset.bank)!=category) continue;
+            presets->selectRow(row++);
+            plugin->getStateInformation(state);
+            const auto saved=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+            if (!saved || !saved->getBoolAttribute("customSynthEnabled")) return 254;
+            for (int c=0;c<bgp::SynthPatch::size;++c)
+                if (saved->getIntAttribute("customSynth"+juce::String(c),-999)!=preset.values[size_t(c)]) return 254;
+            restoredSynth->setStateInformation(state.getData(),int(state.getSize()));
+            juce::MemoryBlock restored;
+            restoredSynth->getStateInformation(restored);
+            const auto reloaded=juce::AudioProcessor::getXmlFromBinary(restored.getData(),int(restored.getSize()));
+            if (!reloaded || !reloaded->getBoolAttribute("customSynthEnabled")) return 254;
+            for (int c=0;c<bgp::SynthPatch::size;++c)
+                if (reloaded->getIntAttribute("customSynth"+juce::String(c),-999)!=preset.values[size_t(c)]) return 254;
+        }
+    }
+    bankFilter->setSelectedId(1,juce::sendNotificationSync);
     if (!click("HOME") || !browserByName("Genre browser") ||
         browserByName("Genre browser")->getModel()->getNumRows()!=int(bgp::genreNames.size())) return 169;
     bgp::GranularTexture texture;

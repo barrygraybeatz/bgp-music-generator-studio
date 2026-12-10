@@ -148,6 +148,7 @@ bool valid(const Settings& s) {
         && s.tone >= 0 && s.tone <= 100
         && hatVoicePitch(s.hatVoice)>=0
         && s.hatKey>=0 && s.hatKey<12 && s.hatScale>=0 && s.hatScale<int(scales.size())
+        && s.hatPreset>=0 && s.hatPreset<=4 && s.hatRhythm>=0 && s.hatRhythm<=int(HatRhythm::spaces)
         && s.drumSound>=0 && s.drumSound<4 && s.bassVoicing>=automaticGenreBass && s.bassVoicing<bassChoiceCount
         && s.strumDirection>=0 && s.strumDirection<=2 && s.strumMs>=4 && s.strumMs<=45
         && s.bassSlideMode>=0 && s.bassSlideMode<=2 && s.bassSlideMs>=40 && s.bassSlideMs<=240
@@ -369,7 +370,9 @@ Pattern generate(const Settings& s) {
         const int drumSwing=swingThisHit ? s.swing*ticksPerStep/200 : 0;
         step=shiftedStep(role,step);
         if (!rhythmic(role)) {
-            pitch = std::clamp(pitch + 12*(s.octave-4),0,127);
+            pitch += 12*(s.octave-4);
+            while (pitch<0) pitch+=12;
+            while (pitch>127) pitch-=12;
             length = std::max(1,length*s.length/100);
         } else if (step % 4 == 0) {
             velocity += s.groove/8;
@@ -483,8 +486,9 @@ Pattern generate(const Settings& s) {
             if (pending.step>=0 && shiftedStep(melody,pending.step)==position) continue;
             emitMelody(position);
             int offset=contour[event++%4];
-            if (!accent || (s.randomness>0 && int(choice%100)<s.randomness))
+            if (step%4!=0 && (!accent || (s.randomness>0 && int(choice%100)<s.randomness)))
                 offset+=int((choice>>8)%3);
+            if (step%4==0 && offset==6 && complexity<66) offset=4;
             const int gate=1+int((choice>>16)%unsigned(accent ? 5 : 2));
             pending={start+step,gate,60+degree(root+offset),accent ? 83+int(choice%12) : 66+int(choice%12),melody};
         }
@@ -1168,6 +1172,86 @@ int nearestChordTone(int pitch,const std::vector<int>& pitches) {
 }
 }
 
+Pattern varyMidi(const Settings& s,const Pattern& source) {
+    Pattern result;
+    if (!valid(s)) return result;
+    const auto inScale=[&](int pitch) {
+        const auto& intervals=scales[size_t(s.scale)];
+        return std::find(intervals.begin(),intervals.end(),(pitch-s.key+120)%12)!=intervals.end();
+    };
+    for (auto n : source) {
+        if (n.role<chords || n.role>bass || !(s.mask & roleBit(n.role)) || !valid(s,n)) continue;
+        if (!inScale(n.pitch)) {
+            for (int distance=1;distance<12;++distance) {
+                if (n.pitch-distance>=0 && inScale(n.pitch-distance)) { n.pitch-=distance; break; }
+                if (n.pitch+distance<=127 && inScale(n.pitch+distance)) { n.pitch+=distance; break; }
+            }
+            n.slideFrom=-1;
+        }
+        result.push_back(n);
+    }
+    // Rotate one voice at each chord onset, keeping its pitch classes and timing.
+    const auto original=result;
+    for (size_t i=0;i<result.size();++i) {
+        auto& n=result[i];
+        if (n.role!=chords) continue;
+        bool extreme=true;
+        int lowest=n.pitch,highest=n.pitch;
+        for (const auto& other : original)
+            if (other.role==chords && other.step==n.step) {
+                lowest=std::min(lowest,other.pitch);
+                highest=std::max(highest,other.pitch);
+            }
+        bool upward=((s.seed+n.step/stepsPerBar)%2)==0;
+        if (upward && lowest>115) upward=false;
+        if (!upward && highest<12) upward=true;
+        for (size_t j=0;j<result.size();++j) {
+            const auto& other=original[j];
+            if (j==i || other.role!=chords || other.step!=n.step) continue;
+            if (upward ? other.pitch<n.pitch : other.pitch>n.pitch) extreme=false;
+            if (other.pitch==n.pitch && j<i) extreme=false;
+        }
+        if (extreme && (upward ? n.pitch<=115 : n.pitch>=12)) n.pitch+=upward ? 12 : -12;
+    }
+    std::array<int,4> events{};
+    for (auto& n : result) {
+        if (n.role==chords) continue;
+        const int event=events[size_t(n.role)]++;
+        if (event%2!=0) continue;
+        const int direction=((s.seed/2+unsigned(event/2))%2)==0 ? 1 : -1;
+        if (n.role==bass) {
+            const int shift=direction*12;
+            n.pitch+=n.pitch+shift>=0 && n.pitch+shift<=127 ? shift : -shift;
+            n.slideFrom=-1;
+            continue;
+        }
+        std::array<bool,12> chordTones{};
+        for (const auto& chord : source)
+            if (chord.role==chords && chord.pitch>=0 && chord.pitch<=127
+                && chord.startTick()<=n.startTick() && n.startTick()<chord.endTick())
+                chordTones[size_t(chord.pitch%12)]=true;
+        int replacement=-1;
+        for (int distance=1;distance<=12;++distance) {
+            const int candidate=n.pitch+direction*distance;
+            if (candidate<0 || candidate>127 || !inScale(candidate)) continue;
+            if (chordTones[size_t(candidate%12)]) { replacement=candidate; break; }
+        }
+        if (replacement<0) {
+            for (int distance=1;distance<=12;++distance) {
+                const int candidate=n.pitch+direction*distance;
+                if (candidate>=0 && candidate<=127 && inScale(candidate)) { replacement=candidate; break; }
+            }
+        }
+        if (replacement<0) {
+            for (int distance=1;distance<=12;++distance) {
+                const int candidate=n.pitch-direction*distance;
+                if (candidate>=0 && candidate<=127 && inScale(candidate)) { replacement=candidate; break; }
+            }
+        }
+        if (replacement>=0) { n.pitch=replacement; n.slideFrom=-1; }
+    }
+    return result;
+}
 void fitBassToChords(Pattern& bassNotes,const Pattern& harmony) {
     for (auto& bassNote : bassNotes) {
         if (bassNote.role!=bass) continue;

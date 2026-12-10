@@ -20,6 +20,7 @@ constexpr int ticksPerBar = ticksPerStep * stepsPerBar;
 constexpr int ticksPerTriplet = ticksPerQuarter / 3;
 constexpr int hatRootMidiPitch = 48, hatPianoRollNotes = 24;
 enum class HatVoice { closed, open, pedal, alternating, shaker, cowbell, tambourine, rim };
+enum class HatRhythm { eighths, sixteenths, offbeats, syncopated, rolls, triplets, trapMix, stutters, spaces };
 inline constexpr std::array<int,8> hatVoicePitches{42,46,44,-1,82,56,54,37};
 inline int hatVoicePitch(HatVoice voice) {
     const int index=int(voice);
@@ -71,11 +72,13 @@ struct Settings {
     int drumSound=0, bassVoicing=-1;
     std::array<HatSound,hatVoicePitches.size()> hatSounds{};
     int hatKey=0, hatScale=0;
+    int hatPreset=0, hatRhythm=int(HatRhythm::trapMix);
     HatVoice hatVoice=HatVoice::closed;
     bool bass808=false;
     int bassSlideMode=0,bassSlideMs=125;
     int bassTune=0,bassDecay=100,bassDrive=0,bassLevel=100;
-    std::array<int,16> drumOutput{}, chopOutput{};
+    std::array<int,16> drumOutput{};
+    std::array<int,32> chopOutput{};
     std::array<int,16> padGain{100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100};
     std::array<int,16> padPan{};
     unsigned padMute=0,padSolo=0;
@@ -101,6 +104,7 @@ inline std::array<double,2> padOutputBalance(const Settings& s,int index) {
     return {level*(1.0-std::max(0.0,pan)),level*(1.0+std::min(0.0,pan))};
 }
 using Pattern = std::vector<Note>;
+Pattern varyMidi(const Settings&,const Pattern&);
 void fitBassToChords(Pattern& bass,const Pattern& chords);
 void fitMelodyToChords(const Settings&,Pattern& notes,const Pattern& chords,unsigned roles=roleBit(melody)|roleBit(counter));
 void coordinateWithChords(const Settings&,Pattern& notes,const Pattern& chords,unsigned roles=midiRoles);
@@ -179,7 +183,6 @@ int genreSynthPreset(int genre);
 int bassPresetFor(const Settings&);
 bool valid(const Settings&);
 bool valid(const Settings&, const Note&);
-enum class HatRhythm { eighths, sixteenths, offbeats, syncopated, rolls, triplets, trapMix, stutters, spaces };
 bool matchesHatVoice(int pitch,HatVoice);
 inline int hatLane(int pitch) { return pitch==42 ? 0 : pitch==46 ? 1 : pitch==44 ? 2 : -1; }
 inline int hatLane(const Note& note) {

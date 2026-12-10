@@ -2,6 +2,7 @@
 #include "SongStarterBank.h"
 #include "SynthChord.h"
 #include "ContemporarySynthBank.h"
+#include "BalancedSynthBank.h"
 #include <string_view>
 #include <random>
 #include "HouseMidiBank.h"
@@ -259,6 +260,7 @@ public:
     }
 
     std::atomic<bool> chopWorkspace{false};
+    std::atomic<unsigned> chopRestoreRevision{0};
     File chopFile;
     std::atomic<int> chopTrigger{-1};
     std::atomic<unsigned> drumPadHits{0},chopPadHits{0};
@@ -980,14 +982,13 @@ public:
             }
             if (chopPad >= 0) {
                 if (chopAge==0) chopHits|=1u<<chopPad;
-                const auto signal = activeChops->at(chopPad, chopAge) * chopVelocity * 0.8f;
                 const auto destination=activeSettings.chopOutput[size_t(chopPad)];
                 auto& bus=destination ? padChops[destination] : value;
-                bus[0]+=signal;
-                bus[1]+=signal;
+                bus[0]+=activeChops->at(chopPad, chopAge, 0) * chopVelocity * 0.8f;
+                bus[1]+=activeChops->at(chopPad, chopAge, 1) * chopVelocity * 0.8f;
                 chopAge += 1 / rate;
                 const auto pad = size_t(chopPad);
-                if (chopAge * activeChops->source.rate >= double(activeChops->edges[pad+1] - activeChops->edges[pad]))
+                if (chopAge * activeChops->source->rate >= double(activeChops->edges[pad+1] - activeChops->edges[pad]))
                     chopPad = -1;
             }
             if (scope & bgp::roleBit(bgp::synth)) {
@@ -1042,7 +1043,7 @@ public:
         bgp::Pattern notes;
         notes.reserve(maxNotes);
         File root, folder, sampleSource, hatSource;
-        std::array<size_t,17> sliceEdges{};
+        std::array<size_t,33> sliceEdges{};
         unsigned sliceReverse=0;
         int sliceCount=0;
         std::array<File, 16> samples;
@@ -1094,6 +1095,8 @@ public:
             xml.setAttribute("padMixerGain"+String(pad),saved.padGain[pad]);
             xml.setAttribute("padMixerPan"+String(pad),saved.padPan[pad]);
         }
+        for (int pad=16;pad<32;++pad)
+            xml.setAttribute("chopOut"+String(pad),saved.chopOutput[pad]);
         for (int lane=0;lane<int(saved.hatSounds.size());++lane) {
             const auto prefix="hatSound"+String(lane);
             const auto& shape=saved.hatSounds[size_t(lane)];
@@ -1108,6 +1111,8 @@ public:
         xml.setAttribute("hatVoice",int(saved.hatVoice));
         xml.setAttribute("hatKey",saved.hatKey);
         xml.setAttribute("hatScale",saved.hatScale);
+        xml.setAttribute("hatPreset",saved.hatPreset);
+        xml.setAttribute("hatRhythm",saved.hatRhythm);
         xml.setAttribute("drumTriplets",saved.drumTriplets);
         xml.setAttribute("masterVolumeDb",double(masterVolume->get()));
         xml.setAttribute("libraryRoot", root.getFullPathName());
@@ -1206,6 +1211,7 @@ public:
         savePhrase("songStarter",songStarter);
         if (workspace==19 && sliceCount>0) {
             xml.setAttribute("chopSource",sampleSource.getFullPathName());
+            xml.setAttribute("chopStereo",true);
             xml.setAttribute("sliceCount",sliceCount);
             xml.setAttribute("sliceReverse",int(sliceReverse));
             for (int edge=0;edge<=sliceCount;++edge)
@@ -1283,6 +1289,8 @@ public:
             restored.padGain[pad]=jlimit(0,150,xml->getIntAttribute("padMixerGain"+String(pad),100));
             restored.padPan[pad]=jlimit(-100,100,xml->getIntAttribute("padMixerPan"+String(pad),0));
         }
+        for (int pad=16;pad<32;++pad)
+            restored.chopOutput[pad]=jlimit(0,padOutputs,xml->getIntAttribute("chopOut"+String(pad)));
         for (int lane=0;lane<int(restored.hatSounds.size());++lane) {
             const auto prefix="hatSound"+String(lane);
             auto& shape=restored.hatSounds[size_t(lane)];
@@ -1294,6 +1302,8 @@ public:
         restored.hatVoice=bgp::HatVoice(xml->getIntAttribute("hatVoice",0));
         restored.hatKey=xml->getIntAttribute("hatKey",0);
         restored.hatScale=xml->getIntAttribute("hatScale",0);
+        restored.hatPreset=jlimit(0,4,xml->getIntAttribute("hatPreset",0));
+        restored.hatRhythm=jlimit(0,int(bgp::HatRhythm::spaces),xml->getIntAttribute("hatRhythm",int(bgp::HatRhythm::trapMix)));
         restored.drumDrive=xml->getIntAttribute("drumDrive",35);
         restored.drumTone=xml->getIntAttribute("drumTone",75);
         restored.length = xml->getIntAttribute("length",100);
@@ -1356,19 +1366,27 @@ public:
             const auto source=restoreFile("chopSource");
             bgp::ChopBank bank;
             String error;
-            const int count=jlimit(0,16,xml->getIntAttribute("sliceCount"));
-            if (count && source.existsAsFile() && library.readSample(source,bank.source,error)) {
+            const int count=jlimit(0,32,xml->getIntAttribute("sliceCount"));
+            bgp::Sample sample;
+            if (count && source.existsAsFile() && library.readChopSample(source,sample,error)) {
+                if (!xml->getBoolAttribute("chopStereo") && !sample.right.empty()) {
+                    for (size_t i=0;i<sample.mono.size();++i)
+                        sample.mono[i]=(sample.mono[i]+sample.right[i])*0.5f;
+                    sample.right.clear();
+                }
+                bank.source=std::make_shared<const bgp::Sample>(std::move(sample));
                 bank.count=count;
                 const auto reversed=unsigned(xml->getIntAttribute("sliceReverse"));
                 for (int edge=0;edge<=count;++edge) {
                     const int position=xml->getIntAttribute("sliceEdge"+String(edge),-1);
-                    if (position<0 || size_t(position)>bank.source.mono.size() ||
+                    if (position<0 || size_t(position)>bank.source->mono.size() ||
                         (edge>0 && size_t(position)<=bank.edges[edge-1])) { bank={}; break; }
                     bank.edges[edge]=size_t(position);
                     if (edge<count) bank.reverse[edge]=(reversed&(1u<<edge))!=0;
                 }
             }
             publishChops(bank,source);
+            chopRestoreRevision.fetch_add(1,std::memory_order_release);
         }
         String error;
         selectedKit = kitFolder.isDirectory() ? library.readKit(kitFolder, error) : nullptr;
@@ -2630,6 +2648,7 @@ public:
         updateSynthCategoryMenu();
         if (!studio.isDemo()) {
             addContemporarySynthBank();
+            addBalancedSynthBank();
             if (factoryBankFile().existsAsFile()) readFactoryBank(factoryBankFile(),false);
             updateSynthCategoryMenu();
         }
@@ -2838,7 +2857,6 @@ public:
             if (hatVoice.getSelectedId()==0) return;
             studio.settings.hatVoice=bgp::HatVoice(hatVoice.getSelectedId()-1);
             studio.publish(false);
-            hatPreset.setSelectedId(0,dontSendNotification);
             syncHatSound();
             updateHatAudition();
             drumGrid.setHatVoice(studio.settings.hatVoice);
@@ -2858,10 +2876,13 @@ public:
             };
             const auto& preset=presets[hatPreset.getSelectedId()-1];
             checkpoint();
-            hatRhythm.setSelectedId(int(preset.rhythm)+1,sendNotificationSync);
+            studio.settings.hatPreset=hatPreset.getSelectedId();
+            studio.settings.hatRhythm=int(preset.rhythm);
+            hatRhythm.setSelectedId(studio.settings.hatRhythm+1,dontSendNotification);
             studio.settings.hatSounds[size_t(hatVoice.getSelectedId()-1)]=preset.sound;
             syncHatSound();
             studio.publish(false);
+            updateDrumGridTiming();
         };
         for (size_t i=0;i<hatSoundControls.size();++i) {
             auto& slider=hatSoundControls[i];
@@ -2875,7 +2896,6 @@ public:
             slider.onDragStart=[this] { checkpoint(); };
             slider.onValueChange=[this,i,&slider] {
                 studio.settings.hatSounds[size_t(hatVoice.getSelectedId()-1)].*hatSoundFields[i]=int(slider.getValue());
-                hatPreset.setSelectedId(0,dontSendNotification);
                 studio.publish(false);
             };
         }
@@ -2883,6 +2903,12 @@ public:
         hatRhythm.addItemList({"Straight 8ths","Sixteenths","Offbeats","Syncopated","Rolls and Fills",
                                "Eighth-note Triplets","Trap Mix","Stutters","Spaces"},1);
         hatRhythm.onChange=[this] {
+            if (hatRhythm.getSelectedId()==0) return;
+            checkpoint();
+            studio.settings.hatRhythm=hatRhythm.getSelectedId()-1;
+            studio.settings.hatPreset=0;
+            hatPreset.setSelectedId(0,dontSendNotification);
+            studio.publish(false);
             updateDrumGridTiming();
         };
         addChildComponent(tripletHats);
@@ -2893,7 +2919,8 @@ public:
             studio.publish(false);
             updateDrumGridTiming();
         };
-        hatRhythm.setSelectedId(int(bgp::HatRhythm::trapMix)+1);
+        hatRhythm.setSelectedId(studio.settings.hatRhythm+1,dontSendNotification);
+        hatPreset.setSelectedId(studio.settings.hatPreset,dontSendNotification);
         drumGrid.onGenerate=[this](int pitch,const char* name) {
             auto rhythm=bgp::HatRhythm::syncopated;
             if (studio.settings.drumTriplets) rhythm=bgp::HatRhythm::triplets;
@@ -3235,7 +3262,7 @@ public:
         variation.onClick = [this] {
             if (isHiHatMaker()) { generateHatLanes(true); return; }
             if (studio.workspace==11) generateMidiArp(false);
-            else generatePattern(2 + uint32_t(parameters[8].getValue()),-1,false);
+            else generatePattern(2 + uint32_t(parameters[8].getValue()),-1,false,false,true);
         };
         play.onClick = [this] {
             if (activeTab==granularTab) granularView.preview();
@@ -3310,6 +3337,7 @@ public:
         if (studio.workspace==19) {
             auto [file,bank]=studio.currentChops();
             chops.restoreBank(bank,file);
+            shownChopRestoreRevision=studio.chopRestoreRevision.load(std::memory_order_acquire);
         }
         if (studio.workspace==6) {
             addAndMakeVisible(bassVoice);
@@ -4397,6 +4425,13 @@ private:
         factoryBanks.addIfNotAlreadyThere(bgp::contemporarySynthBankName);
     }
 
+    void addBalancedSynthBank() {
+        for (const auto& preset : bgp::balancedSynthBank) {
+            factoryPatches.push_back({preset.name,preset.bank,preset.tags,preset.patch()});
+            factoryBanks.addIfNotAlreadyThere(preset.bank);
+        }
+    }
+
     void chooseFactoryBank() {
         if (bgp::contentRoot()!=File{} && installSynthBank.getButtonText()=="Content Location") {
             PopupMenu menu;
@@ -4477,11 +4512,12 @@ private:
         factoryPatches=std::move(patches);
         factoryBanks=std::move(banks);
         addContemporarySynthBank();
+        addBalancedSynthBank();
         selectedFactory=-1;
         updateSynthCategoryMenu();
         if (install) {
             updatePresets();
-            status.setText("Installed "+String(int(factoryPatches.size()-bgp::contemporarySynthBank.size()))+" factory synth presets",dontSendNotification);
+            status.setText("Installed "+String(int(factoryPatches.size()-bgp::contemporarySynthBank.size()-bgp::balancedSynthBank.size()))+" factory synth presets",dontSendNotification);
         }
     }
 
@@ -5055,7 +5091,7 @@ private:
         roll.repaint();
     }
 
-    bool generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false) {
+    bool generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false,bool varyExisting=false) {
         if (referenceRole<0 && generationMask()==0) return false;
         const bool chooseFactoryDrums=studio.workspace==8 && referenceRole<0 && !studio.selectedKit
             && studio.settings.drumSound==0;
@@ -5134,6 +5170,15 @@ private:
                     note.gateTicks=2;
             }
         }
+        if (varyExisting && (s.mask & bgp::midiRoles)) {
+            auto varied=bgp::varyMidi(s,studio.pattern);
+            unsigned existingRoles=0;
+            for (const auto& n : varied) existingRoles|=bgp::roleBit(n.role);
+            generated.erase(std::remove_if(generated.begin(),generated.end(),[&](const auto& n) {
+                return (existingRoles & bgp::roleBit(n.role))!=0;
+            }),generated.end());
+            generated.insert(generated.begin(),varied.begin(),varied.end());
+        }
         if (referenceRole<0 && isHouseGenre() && (s.mask & bgp::roleBit(bgp::drums))) {
             const int id=houseMidi.getSelectedId();
             if (id>=2 && !houseGrooves.empty()) {
@@ -5157,7 +5202,10 @@ private:
         }
         if (referenceRole>=0) applyReferenceGroove(generated,s.bars,s.tempo);
         if (studio.workspace==6) {
-            bgp::fitBassToChords(generated,studio.pattern);
+            const bool hasBass=std::any_of(studio.pattern.begin(),studio.pattern.end(),[](const auto& note) {
+                return note.role==bgp::bass;
+            });
+            if (!varyExisting || !hasBass) bgp::fitBassToChords(generated,studio.pattern);
             bgp::addBassSlides(s,generated);
         }
         const int duration=s.bars*bgp::stepsPerBar;
@@ -5620,13 +5668,13 @@ private:
     }
     void setPadOutput(bool chopping) {
         const int pad=chopping ? chops.selectedPad() : samplePad.getSelectedId()-1;
-        if (pad<0 || pad>=16) return;
+        if (pad<0 || pad>=(chopping ? 32 : 16)) return;
         const int selected=(chopping ? chops.output : drumOutput).getSelectedId();
         if (selected==0) return;
-        auto& routes=chopping ? studio.settings.chopOutput : studio.settings.drumOutput;
-        if (routes[pad]==selected-1) return;
+        auto& route=chopping ? studio.settings.chopOutput[size_t(pad)] : studio.settings.drumOutput[size_t(pad)];
+        if (route==selected-1) return;
         checkpoint();
-        routes[pad]=selected-1;
+        route=selected-1;
         studio.publish(false);
     }
     Slider drumBar;
@@ -5974,15 +6022,16 @@ private:
         const auto voice=bgp::HatVoice(hatVoice.getSelectedId()-1);
         const auto rhythm=bgp::HatRhythm(hatRhythm.getSelectedId()-1);
         auto settings=studio.settings;
+        settings.bars=8;
         settings.seed++;
         settings.swing=int(parameters[2].getValue());
         settings.velocity=int(parameters[5].getValue());
-        auto hats=bgp::generateHatPhrase(settings,voice,rhythm,variation);
+        auto hats=bgp::generateHatPhrase(settings,voice,rhythm,true);
         bgp::pitchHatPhrase(hats,settings);
         drumGrid.setHatVoice(voice);
         auto& pattern=studio.pattern;
         const auto isTarget=[&](const auto& note) {
-            return bgp::matchesHatVoice(note,voice);
+            return bgp::matchesHatVoice(note,voice) && note.startTick()<8*bgp::ticksPerBar;
         };
         const auto kept=std::count_if(pattern.begin(),pattern.end(),[&](const auto& note) { return !isTarget(note); });
         if (size_t(kept)+hats.size()>maxNotes) {
@@ -5993,13 +6042,17 @@ private:
         studio.settings.seed=settings.seed;
         studio.settings.swing=settings.swing;
         studio.settings.hatVoice=voice;
+        studio.settings.hatRhythm=int(rhythm);
+        studio.settings.bars=std::max(studio.settings.bars,8);
         pattern.erase(std::remove_if(pattern.begin(),pattern.end(),isTarget),pattern.end());
         pattern.insert(pattern.end(),hats.begin(),hats.end());
         studio.publish();
+        bars.setValue(studio.settings.bars,dontSendNotification);
+        drumBar.setRange(1,studio.settings.bars,1);
         changeDrumLaneBank(3);
         generate.hit();
         startPlayback(bgp::roleBit(bgp::drums));
-        status.setText(hatVoice.getText()+" | "+hatRhythm.getText(),dontSendNotification);
+        status.setText(hatVoice.getText()+" | "+hatRhythm.getText()+(variation ? " variation" : " | 8 bars"),dontSendNotification);
     }
     int defaultDrumKitForGenre(int genreIndex) const {
         const auto prefix=String(genreIndex+1).paddedLeft('0',2)+" ";
@@ -6473,7 +6526,8 @@ private:
         effectTone.setValue(settings.tone,dontSendNotification);
         drumSounds.setSelectedId(settings.drumSound+1,dontSendNotification);
         tripletHats.setToggleState(settings.drumTriplets,dontSendNotification);
-        hatPreset.setSelectedId(0,dontSendNotification);
+        hatPreset.setSelectedId(settings.hatPreset,dontSendNotification);
+        hatRhythm.setSelectedId(settings.hatRhythm+1,dontSendNotification);
         syncHatSound();
         updateDrumGridTiming();
         drumBar.setRange(1,settings.bars,1);
@@ -6541,21 +6595,27 @@ private:
     }
     bool writeExport(const File& file,bool audio) {
         if (studio.isDemo()) return false;
+        if (activeTab==19 && !audio) return false;
         if (activeTab==19 && audio) {
             const auto [source,bank]=studio.currentChops();
-            if (bank.count<=0) return false;
+            if (bank.count<=0 || !bank.source || file == source) return false;
             const int frames=int(bank.edges[bank.count]-bank.edges[0]);
-            AudioBuffer<float> result(1,frames);
+            const int channels=bank.source->right.empty() ? 1 : 2;
+            AudioBuffer<float> result(channels,frames);
             int cursor=0;
             for (int pad=0;pad<bank.count;++pad)
                 for (size_t sample=0;sample<bank.edges[pad+1]-bank.edges[pad];++sample)
-                    result.setSample(0,cursor++,bank.at(pad,double(sample)/bank.source.rate)*studio.masterGain());
+                {
+                    for (int channel=0;channel<channels;++channel)
+                        result.setSample(channel,cursor,bank.at(pad,double(sample)/bank.source->rate,channel)*studio.masterGain());
+                    ++cursor;
+                }
             file.deleteFile();
             std::unique_ptr<OutputStream> output=file.createOutputStream();
             if (!output) return false;
             WavAudioFormat format;
             auto writer=format.createWriterFor(output,AudioFormatWriterOptions{}
-                .withSampleRate(bank.source.rate).withNumChannels(1).withBitsPerSample(24));
+                .withSampleRate(bank.source->rate).withNumChannels(channels).withBitsPerSample(24));
             return writer && writer->writeFromAudioSampleBuffer(result,0,frames);
         }
         const auto pattern=exportedPattern();
@@ -6580,8 +6640,9 @@ private:
             return;
         }
         const auto expiry=Time::getCurrentTime()-RelativeTime::days(7);
+        const auto chopSource=studio.currentChops().first;
         for (const auto& old:folder.findChildFiles(File::findFiles,false,"HITMAKER-*.mid;HITMAKER-*.wav"))
-            if (old.getLastModificationTime()<expiry) old.deleteFile();
+            if (old!=chopSource && old.getLastModificationTime()<expiry) old.deleteFile();
         const auto file=folder.getNonexistentChildFile(audio ? "HITMAKER-Audio" : "HITMAKER-MIDI",
                                                        audio ? ".wav" : ".mid",false);
         if (!writeExport(file,audio)) {
@@ -6844,6 +6905,7 @@ private:
     }
     Label midiActivity;
     unsigned shownMidiRevision=0;
+    unsigned shownChopRestoreRevision=0;
     bool showingDawTempo=false;
     void updateTempoDisplay() {
         const auto dawBpm=studio.hostTempo.load();
@@ -6859,6 +6921,14 @@ private:
         if (chops.isVisible()) chops.setTempo(bpm,follows);
     }
     void timerCallback() override {
+        const auto restored=studio.chopRestoreRevision.load(std::memory_order_acquire);
+        if (studio.workspace==19 && restored!=shownChopRestoreRevision) {
+            shownChopRestoreRevision=restored;
+            auto [file,bank]=studio.currentChops();
+            chops.restoreBank(bank,file);
+            syncPadOutput();
+            generate.setEnabled(chops.hasSample());
+        }
         const auto drumHits=studio.drumPadHits.exchange(0,std::memory_order_relaxed);
         const auto chopHits=studio.chopPadHits.exchange(0,std::memory_order_relaxed);
         for (size_t pad=0;pad<pads.size();++pad)
