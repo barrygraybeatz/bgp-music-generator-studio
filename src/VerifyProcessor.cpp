@@ -295,11 +295,25 @@ int main() {
         auto* generate=button("GENERATE HI HATS");
         if (!preset || !rhythm || !generate) return 211;
         preset->setSelectedId(2,juce::sendNotificationSync);
+        juce::Slider* tune=nullptr;
+        for (auto* child:editor->getChildren())
+            if (child->getName()=="Tune") tune=dynamic_cast<juce::Slider*>(child);
+        if (!tune) return 211;
+        tune->setValue(7,juce::sendNotificationSync);
+        drum->prepareToPlay(48000,512);
         generate->onClick();
         const auto first=state();
         if (!first || first->getIntAttribute("bars")!=8 || first->getIntAttribute("hatPreset")!=2 ||
             first->getIntAttribute("hatRhythm")!=int(bgp::HatRhythm::offbeats) ||
-            first->getIntAttribute("hatSound0Tune")!=2) return 212;
+            first->getIntAttribute("hatSound0Tune")!=7) return 212;
+        juce::AudioBuffer<float> audio(2,512);
+        juce::MidiBuffer midi;
+        float peak=0;
+        for (int block=0;block<80;++block) {
+            drum->processBlock(audio,midi);
+            peak=std::max(peak,audio.getMagnitude(0,512));
+        }
+        if (peak<0.0001f) return 212;
         juce::String firstTiming;
         for (auto* note:first->getChildIterator())
             if (note->getIntAttribute("hatMidiPitch",-1)>=0)
@@ -338,7 +352,7 @@ int main() {
         for (auto* note:restored->getChildIterator())
             keptLater|=note->getIntAttribute("step")==160 && note->getIntAttribute("hatMidiPitch",-1)==48;
         if (!keptLater || restored->getIntAttribute("bars")!=12 || restored->getIntAttribute("hatPreset")!=2 ||
-            restored->getIntAttribute("hatSound0Tune")!=2) return 216;
+            restored->getIntAttribute("hatSound0Tune")!=7) return 216;
     }
     std::unique_ptr<juce::AudioProcessor> plugin(createPluginFilter());
     plugin->prepareToPlay(48000, 256);
