@@ -1110,6 +1110,8 @@ public:
         xml.setAttribute("hatVoice",int(saved.hatVoice));
         xml.setAttribute("hatKey",saved.hatKey);
         xml.setAttribute("hatScale",saved.hatScale);
+        xml.setAttribute("hatPreset",saved.hatPreset);
+        xml.setAttribute("hatRhythm",saved.hatRhythm);
         xml.setAttribute("drumTriplets",saved.drumTriplets);
         xml.setAttribute("masterVolumeDb",double(masterVolume->get()));
         xml.setAttribute("libraryRoot", root.getFullPathName());
@@ -1299,6 +1301,8 @@ public:
         restored.hatVoice=bgp::HatVoice(xml->getIntAttribute("hatVoice",0));
         restored.hatKey=xml->getIntAttribute("hatKey",0);
         restored.hatScale=xml->getIntAttribute("hatScale",0);
+        restored.hatPreset=jlimit(0,4,xml->getIntAttribute("hatPreset",0));
+        restored.hatRhythm=jlimit(0,int(bgp::HatRhythm::spaces),xml->getIntAttribute("hatRhythm",int(bgp::HatRhythm::trapMix)));
         restored.drumDrive=xml->getIntAttribute("drumDrive",35);
         restored.drumTone=xml->getIntAttribute("drumTone",75);
         restored.length = xml->getIntAttribute("length",100);
@@ -2851,7 +2855,6 @@ public:
             if (hatVoice.getSelectedId()==0) return;
             studio.settings.hatVoice=bgp::HatVoice(hatVoice.getSelectedId()-1);
             studio.publish(false);
-            hatPreset.setSelectedId(0,dontSendNotification);
             syncHatSound();
             updateHatAudition();
             drumGrid.setHatVoice(studio.settings.hatVoice);
@@ -2871,10 +2874,13 @@ public:
             };
             const auto& preset=presets[hatPreset.getSelectedId()-1];
             checkpoint();
-            hatRhythm.setSelectedId(int(preset.rhythm)+1,sendNotificationSync);
+            studio.settings.hatPreset=hatPreset.getSelectedId();
+            studio.settings.hatRhythm=int(preset.rhythm);
+            hatRhythm.setSelectedId(studio.settings.hatRhythm+1,dontSendNotification);
             studio.settings.hatSounds[size_t(hatVoice.getSelectedId()-1)]=preset.sound;
             syncHatSound();
             studio.publish(false);
+            updateDrumGridTiming();
         };
         for (size_t i=0;i<hatSoundControls.size();++i) {
             auto& slider=hatSoundControls[i];
@@ -2888,7 +2894,6 @@ public:
             slider.onDragStart=[this] { checkpoint(); };
             slider.onValueChange=[this,i,&slider] {
                 studio.settings.hatSounds[size_t(hatVoice.getSelectedId()-1)].*hatSoundFields[i]=int(slider.getValue());
-                hatPreset.setSelectedId(0,dontSendNotification);
                 studio.publish(false);
             };
         }
@@ -2896,6 +2901,12 @@ public:
         hatRhythm.addItemList({"Straight 8ths","Sixteenths","Offbeats","Syncopated","Rolls and Fills",
                                "Eighth-note Triplets","Trap Mix","Stutters","Spaces"},1);
         hatRhythm.onChange=[this] {
+            if (hatRhythm.getSelectedId()==0) return;
+            checkpoint();
+            studio.settings.hatRhythm=hatRhythm.getSelectedId()-1;
+            studio.settings.hatPreset=0;
+            hatPreset.setSelectedId(0,dontSendNotification);
+            studio.publish(false);
             updateDrumGridTiming();
         };
         addChildComponent(tripletHats);
@@ -2906,7 +2917,8 @@ public:
             studio.publish(false);
             updateDrumGridTiming();
         };
-        hatRhythm.setSelectedId(int(bgp::HatRhythm::trapMix)+1);
+        hatRhythm.setSelectedId(studio.settings.hatRhythm+1,dontSendNotification);
+        hatPreset.setSelectedId(studio.settings.hatPreset,dontSendNotification);
         drumGrid.onGenerate=[this](int pitch,const char* name) {
             auto rhythm=bgp::HatRhythm::syncopated;
             if (studio.settings.drumTriplets) rhythm=bgp::HatRhythm::triplets;
@@ -5989,15 +6001,16 @@ private:
         const auto voice=bgp::HatVoice(hatVoice.getSelectedId()-1);
         const auto rhythm=bgp::HatRhythm(hatRhythm.getSelectedId()-1);
         auto settings=studio.settings;
+        settings.bars=8;
         settings.seed++;
         settings.swing=int(parameters[2].getValue());
         settings.velocity=int(parameters[5].getValue());
-        auto hats=bgp::generateHatPhrase(settings,voice,rhythm,variation);
+        auto hats=bgp::generateHatPhrase(settings,voice,rhythm,true);
         bgp::pitchHatPhrase(hats,settings);
         drumGrid.setHatVoice(voice);
         auto& pattern=studio.pattern;
         const auto isTarget=[&](const auto& note) {
-            return bgp::matchesHatVoice(note,voice);
+            return bgp::matchesHatVoice(note,voice) && note.startTick()<8*bgp::ticksPerBar;
         };
         const auto kept=std::count_if(pattern.begin(),pattern.end(),[&](const auto& note) { return !isTarget(note); });
         if (size_t(kept)+hats.size()>maxNotes) {
@@ -6008,13 +6021,17 @@ private:
         studio.settings.seed=settings.seed;
         studio.settings.swing=settings.swing;
         studio.settings.hatVoice=voice;
+        studio.settings.hatRhythm=int(rhythm);
+        studio.settings.bars=std::max(studio.settings.bars,8);
         pattern.erase(std::remove_if(pattern.begin(),pattern.end(),isTarget),pattern.end());
         pattern.insert(pattern.end(),hats.begin(),hats.end());
         studio.publish();
+        bars.setValue(studio.settings.bars,dontSendNotification);
+        drumBar.setRange(1,studio.settings.bars,1);
         changeDrumLaneBank(3);
         generate.hit();
         startPlayback(bgp::roleBit(bgp::drums));
-        status.setText(hatVoice.getText()+" | "+hatRhythm.getText(),dontSendNotification);
+        status.setText(hatVoice.getText()+" | "+hatRhythm.getText()+(variation ? " variation" : " | 8 bars"),dontSendNotification);
     }
     int defaultDrumKitForGenre(int genreIndex) const {
         const auto prefix=String(genreIndex+1).paddedLeft('0',2)+" ";
@@ -6488,7 +6505,8 @@ private:
         effectTone.setValue(settings.tone,dontSendNotification);
         drumSounds.setSelectedId(settings.drumSound+1,dontSendNotification);
         tripletHats.setToggleState(settings.drumTriplets,dontSendNotification);
-        hatPreset.setSelectedId(0,dontSendNotification);
+        hatPreset.setSelectedId(settings.hatPreset,dontSendNotification);
+        hatRhythm.setSelectedId(settings.hatRhythm+1,dontSendNotification);
         syncHatSound();
         updateDrumGridTiming();
         drumBar.setRange(1,settings.bars,1);

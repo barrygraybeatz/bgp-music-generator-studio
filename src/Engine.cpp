@@ -148,6 +148,7 @@ bool valid(const Settings& s) {
         && s.tone >= 0 && s.tone <= 100
         && hatVoicePitch(s.hatVoice)>=0
         && s.hatKey>=0 && s.hatKey<12 && s.hatScale>=0 && s.hatScale<int(scales.size())
+        && s.hatPreset>=0 && s.hatPreset<=4 && s.hatRhythm>=0 && s.hatRhythm<=int(HatRhythm::spaces)
         && s.drumSound>=0 && s.drumSound<4 && s.bassVoicing>=automaticGenreBass && s.bassVoicing<bassChoiceCount
         && s.strumDirection>=0 && s.strumDirection<=2 && s.strumMs>=4 && s.strumMs<=45
         && s.bassSlideMode>=0 && s.bassSlideMode<=2 && s.bassSlideMs>=40 && s.bassSlideMs<=240

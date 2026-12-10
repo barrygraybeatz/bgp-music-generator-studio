@@ -370,6 +370,7 @@ int main() {
         click(2);
         if (state()!=before) return 249;
         bgp::Settings settings;
+        settings.bars=8;
         settings.seed=2026;
         settings.hatKey=7;
         settings.hatScale=1;
@@ -434,6 +435,91 @@ int main() {
         if (!drop->isInterestedInFileDrag(waveDrop)) return 239;
         drop->filesDropped(waveDrop,1,1);
         if (!state().contains(wave.getFile().getFullPathName())) return 240;
+    }
+    {
+        std::unique_ptr<juce::AudioProcessor> drum(createHitmakerStudio(8,"HITMAKER Drum Machine"));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*drum));
+        auto button=[&](const char* name) -> juce::Button* {
+            for (auto* child:editor->getChildren())
+                if (auto* b=dynamic_cast<juce::Button*>(child); b && b->getButtonText()==name) return b;
+            return nullptr;
+        };
+        auto combo=[&](const char* name) -> juce::ComboBox* {
+            for (auto* child:editor->getChildren())
+                if (child->getName()==name) return dynamic_cast<juce::ComboBox*>(child);
+            return nullptr;
+        };
+        auto state=[&] {
+            juce::MemoryBlock bytes;
+            drum->getStateInformation(bytes);
+            return juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+        };
+        auto* open=button("Hi Hat Maker");
+        if (!open) return 210;
+        open->onClick();
+        auto* preset=combo("Hi-hat preset");
+        auto* rhythm=combo("Hi-hat Rhythm");
+        auto* generate=button("GENERATE HI HATS");
+        if (!preset || !rhythm || !generate) return 211;
+        preset->setSelectedId(2,juce::sendNotificationSync);
+        juce::Slider* tune=nullptr;
+        for (auto* child:editor->getChildren())
+            if (child->getName()=="Tune") tune=dynamic_cast<juce::Slider*>(child);
+        if (!tune) return 211;
+        tune->setValue(7,juce::sendNotificationSync);
+        drum->prepareToPlay(48000,512);
+        generate->onClick();
+        const auto first=state();
+        if (!first || first->getIntAttribute("bars")!=8 || first->getIntAttribute("hatPreset")!=2 ||
+            first->getIntAttribute("hatRhythm")!=int(bgp::HatRhythm::offbeats) ||
+            first->getIntAttribute("hatSound0Tune")!=7) return 212;
+        juce::AudioBuffer<float> audio(2,512);
+        juce::MidiBuffer midi;
+        float peak=0;
+        for (int block=0;block<80;++block) {
+            drum->processBlock(audio,midi);
+            peak=std::max(peak,audio.getMagnitude(0,512));
+        }
+        if (peak<0.0001f) return 212;
+        juce::String firstTiming;
+        for (auto* note:first->getChildIterator())
+            if (note->getIntAttribute("hatMidiPitch",-1)>=0)
+                firstTiming << note->getIntAttribute("step") << ":" << note->getIntAttribute("tickOffset") << ";";
+        generate->onClick();
+        auto second=state();
+        juce::String secondTiming;
+        for (auto* note:second->getChildIterator())
+            if (note->getIntAttribute("hatMidiPitch",-1)>=0)
+                secondTiming << note->getIntAttribute("step") << ":" << note->getIntAttribute("tickOffset") << ";";
+        if (firstTiming.isEmpty() || firstTiming==secondTiming) return 213;
+        second->setAttribute("bars",12);
+        auto* later=second->createNewChildElement("Note");
+        later->setAttribute("step",160);
+        later->setAttribute("length",1);
+        later->setAttribute("pitch",42);
+        later->setAttribute("velocity",100);
+        later->setAttribute("role",bgp::drums);
+        later->setAttribute("hatMidiPitch",48);
+        juce::MemoryBlock saved;
+        juce::AudioProcessor::copyXmlToBinary(*second,saved);
+        editor.reset();
+        drum->setStateInformation(saved.getData(),int(saved.getSize()));
+        editor.reset(detailedEditor(*drum));
+        open=button("Hi Hat Maker");
+        if (!open) return 214;
+        open->onClick();
+        preset=combo("Hi-hat preset");
+        rhythm=combo("Hi-hat Rhythm");
+        generate=button("GENERATE HI HATS");
+        if (!preset || !rhythm || !generate || preset->getSelectedId()!=2 ||
+            rhythm->getSelectedId()!=int(bgp::HatRhythm::offbeats)+1) return 215;
+        generate->onClick();
+        const auto restored=state();
+        bool keptLater=false;
+        for (auto* note:restored->getChildIterator())
+            keptLater|=note->getIntAttribute("step")==160 && note->getIntAttribute("hatMidiPitch",-1)==48;
+        if (!keptLater || restored->getIntAttribute("bars")!=12 || restored->getIntAttribute("hatPreset")!=2 ||
+            restored->getIntAttribute("hatSound0Tune")!=7) return 216;
     }
     std::unique_ptr<juce::AudioProcessor> plugin(createPluginFilter());
     plugin->prepareToPlay(48000, 256);
