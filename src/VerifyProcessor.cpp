@@ -1173,7 +1173,9 @@ int main() {
     for (auto* note:xml->getChildIterator()) {
         const auto role=note->getIntAttribute("role");
         const auto step=(bgp::midiRoles & bgp::roleBit(role)) ? 16 : 0;
-        if (note->getIntAttribute("step")!=step || note->getIntAttribute("pitch")!=pitches[role]) return 61;
+        // Regenerated melody, bass and arp notes are coordinated with the chords, so only chords keep their pitch.
+        const bool coordinated=(bgp::midiRoles & bgp::roleBit(role)) && role!=bgp::chords;
+        if (note->getIntAttribute("step")!=step || (!coordinated && note->getIntAttribute("pitch")!=pitches[role])) return 61;
     }
     std::cout << "Independent MIDI, drums, percussion and synth playback, Play All, synth-only effects, and separate regeneration passed\n";
     auto arrangement=[&] {
