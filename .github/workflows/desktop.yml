@@ -83,7 +83,13 @@ jobs:
           curl --fail --location --retry 3 --output pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
           unzip -q pluginval.zip -d pluginval
           status=0
-          for plugin in build/Hitmaker*_artefacts/Release/VST3/*.vst3 build/Hitmaker*_artefacts/Release/AU/*.component; do
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          for plugin in build/Hitmaker*_artefacts/Release/AU/*.component; do
+            ditto "$plugin" "$HOME/Library/Audio/Plug-Ins/Components/${plugin##*/}"
+          done
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 5
+          for plugin in build/Hitmaker*_artefacts/Release/VST3/*.vst3 "$HOME"/Library/Audio/Plug-Ins/Components/HITMAKER*.component; do
             echo "::group::$plugin"
             ./pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --validate-in-process --timeout-ms 120000 "$plugin" || status=1
             echo "::endgroup::"
