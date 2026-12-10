@@ -1,0 +1,26 @@
+HITMAKER FORGE | Synthesizer Tutorial
+
+00:00  Meet HITMAKER FORGE
+00:18  Tour the factory library
+00:47  Hear the categories
+01:06  Low end and bowed strings
+01:25  Browse by musical role
+01:49  Generate a new sound
+02:17  Compare the generated patch
+02:37  Build from three oscillators
+03:08  Shape brightness and volume
+03:35  Animate with three LFOs
+04:01  Dial in performance
+04:34  Set level and timing
+04:56  Shape the sound with effects
+05:24  Describe a sound
+05:50  Turn a source into grains
+06:23  Play one-key chords
+06:51  Load a factory melody
+07:15  Load Song Starter MIDI
+07:44  Transpose a starter by key
+08:04  Drag in your own MIDI
+08:35  Edit the phrase in Piano Roll
+08:58  Save and reopen a preset
+09:21  Install future factory updates
+09:48  Make it your own
