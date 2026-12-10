@@ -360,3 +360,13 @@ generating a progression updates the connected generators automatically.
 Drum Machine follows tempo, genre and length without replacing its kit.
 Switch to a regular Link A–H group to stop following and retain the last
 part. Route or export the generated MIDI separately in your DAW.
+
+SAMPLER CRATE
+Click Crate Folder to select a local folder of WAV or AIFF records and loops.
+Search by file or folder name. Next Sample and Surprise Me can start with the
+installed instrument library. A playable crate item opens as seven chops and
+auditions its first pad. Next 10 sec advances through a longer record. Select
+a pad and use New Chop for Pad to grab a different region from the loaded window.
+Match BPM uses the provided source tempo, retimes playback by changing speed
+and pitch, and snaps live pad triggers to the next beat while the host plays.
+Use the WAV or MIDI drag/export controls to send the pad sequence to the DAW.

@@ -18,10 +18,47 @@ public:
         using namespace juce;
         for (auto* control : std::initializer_list<Component*>{&browse, &method, &count, &bpm, &chop, &reverse, &status, &output})
             addAndMakeVisible(*control);
+        for (auto* item : std::initializer_list<Component*>{&crateFolder,&crateSearch,&crateResults,&crateNext,&crateShuffle,&nextWindow,&reChop,&matchTempo,&sourceTempo})
+            addAndMakeVisible(*item);
+        crateSearch.setTextToShowWhenEmpty("Find in crate",Colours::grey);
+        crateSearch.onTextChange=[this] { filterCrate(); };
+        crateResults.setTextWhenNothingSelected("Choose a sample");
+        crateResults.onChange=[this] {
+            const auto item=crateResults.getSelectedId()-1;
+            if (isPositiveAndBelow(item,crateMatches.size())) auditionCrate(item);
+        };
+        crateFolder.onClick=[this] {
+            chooser=std::make_unique<FileChooser>("Choose a local sample crate",crateRoot);
+            chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
+                [safe=Component::SafePointer<SampleChopsView>(this)](const FileChooser& dialog) {
+                    if (safe && dialog.getResult().isDirectory()) safe->indexCrate(dialog.getResult());
+                });
+        };
+        crateNext.onClick=[this] { stepCrate(false); };
+        crateShuffle.onClick=[this] { stepCrate(true); };
+        nextWindow.onClick=[this] {
+            if (sourceFile.existsAsFile() && load(sourceFile,bank.sourceOffset+10) && trigger) trigger(0);
+        };
+        reChop.onClick=[this] {
+            if (!bank.reroll(selected,Random::getSystemRandom().nextDouble())) return;
+            if (publish) publish(bank);
+            refresh();
+            if (trigger) trigger(selected);
+        };
+        sourceTempo.setRange(40,240,1);
+        sourceTempo.setValue(120);
+        sourceTempo.setTextValueSuffix(" source BPM");
+        sourceTempo.setTextBoxStyle(Slider::TextBoxLeft,false,110,24);
+        const auto timing=[this] {
+            bank.sourceBpm=matchTempo.getToggleState() ? int(sourceTempo.getValue()) : 0;
+            if (publish && hasSample()) publish(bank);
+        };
+        matchTempo.onClick=timing;
+        sourceTempo.onValueChange=timing;
         method.addItemList({"Even slices", "Transient slices", "Quarter-note grid", "Eighth-note grid",
                             "Sixteenth-note grid", "Eighth-note triplets"}, 1);
         method.setSelectedId(1);
-        for (const int n : {4, 8, 12, 16}) count.addItem(String(n) + " pads", n);
+        for (const int n : {4, 7, 8, 12, 16}) count.addItem(String(n) + " pads", n);
         count.setSelectedId(16);
         count.setName("Chop pad count");
         count.onChange=[this] { resized(); };
@@ -61,21 +98,25 @@ public:
     const juce::File& loadedFile() const { return sourceFile; }
     void restoreBank(const ChopBank& saved,const juce::File& file) {
         bank=saved;
+        matchTempo.setToggleState(bank.sourceBpm>0,juce::dontSendNotification);
+        if (bank.sourceBpm>0) sourceTempo.setValue(bank.sourceBpm,juce::dontSendNotification);
         sourceFile=file;
         filename=file.getFileName();
         selected=-1;
         refresh();
         resized();
     }
-    void load(const juce::File& file) {
+    bool load(const juce::File& file,double offset=0.) {
         juce::String error;
-        if (!library.readSample(file, bank.source, error)) {
-            status.setText(error + " (WAV/AIFF, up to 10 seconds)", juce::dontSendNotification);
-            return;
+        if (!library.readSampleWindow(file,bank.source,error,offset)) {
+            status.setText(error + " (WAV/AIFF)", juce::dontSendNotification);
+            return false;
         }
         sourceFile=file;
+        bank.sourceOffset=offset;
         filename = file.getFileName();
         autoChop();
+        return true;
     }
     bool hasSample() const { return !bank.source.mono.empty(); }
     bool generateChops() {
@@ -99,6 +140,14 @@ public:
 
     void resized() override {
         auto area = getLocalBounds().reduced(16, 9);
+        auto crate=area.removeFromTop(38);
+        const int slot=crate.getWidth()/13;
+        crateFolder.setBounds(crate.removeFromLeft(slot*2).reduced(2));
+        crateSearch.setBounds(crate.removeFromLeft(slot*2).reduced(2));
+        crateResults.setBounds(crate.removeFromLeft(slot*3).reduced(2));
+        crateNext.setBounds(crate.removeFromLeft(slot*2).reduced(2));
+        crateShuffle.setBounds(crate.removeFromLeft(slot*2).reduced(2));
+        nextWindow.setBounds(crate.reduced(2));
         auto row = area.removeFromTop(38);
         const int unit = row.getWidth() / 10;
         browse.setBounds(row.removeFromLeft(unit * 2).reduced(3));
@@ -109,6 +158,10 @@ public:
         reverse.setBounds(row.reduced(3));
         auto info=area.removeFromTop(26);
         output.setBounds(info.removeFromRight(info.getWidth()/4).reduced(3,0));
+        const auto part=info.getWidth()/7;
+        reChop.setBounds(info.removeFromRight(part*2).reduced(2,0));
+        matchTempo.setBounds(info.removeFromRight(part).reduced(2,0));
+        sourceTempo.setBounds(info.removeFromRight(part*2).reduced(2,0));
         status.setBounds(info);
         if (rackLayout) {
             const int columns=std::max(8,bank.count);
@@ -145,9 +198,9 @@ public:
         const auto xAt = [&](size_t frame) { return float(waveform.getX()) + float(frame) / float(data.size()) * float(waveform.getWidth()); };
         const float y = float(waveform.getCentreY());
         if (selected >= 0) {
-            const auto i = size_t(selected);
+            const auto i = selected;
             g.setColour(Colour(0xff47100e));
-            g.fillRect(xAt(bank.edges[i]), float(waveform.getY()), xAt(bank.edges[i+1])-xAt(bank.edges[i]), float(waveform.getHeight()));
+            g.fillRect(xAt(bank.start(i)), float(waveform.getY()), xAt(bank.end(i))-xAt(bank.start(i)), float(waveform.getHeight()));
         }
         for (int x = 0; x < waveform.getWidth(); ++x) {
             const auto begin = size_t(x) * data.size() / size_t(waveform.getWidth());
@@ -181,6 +234,8 @@ public:
         if (dragging < 1) return;
         const auto i = size_t(dragging);
         const auto upper = dragging == bank.count ? bank.source.mono.size() : bank.edges[i+1] - 1;
+        if (i>0) bank.takeEnd[i-1]=0;
+        if (i<size_t(bank.count)) bank.takeEnd[i]=0;
         bank.edges[i] = std::clamp(frameAt(e.x), bank.edges[i-1] + 1, upper);
         repaint();
     }
@@ -192,7 +247,61 @@ public:
 
 private:
     Library& library;
-    juce::File sourceFile;
+    juce::File sourceFile,crateRoot;
+    juce::Array<juce::File> crateFiles,crateMatches;
+    juce::TextButton crateFolder{"Crate Folder"},crateNext{"Next Sample"},crateShuffle{"Surprise Me"},nextWindow{"Next 10 sec"},reChop{"New Chop for Pad"};
+    juce::TextEditor crateSearch;
+    juce::ComboBox crateResults;
+    juce::ToggleButton matchTempo{"Match BPM"};
+    juce::Slider sourceTempo;
+    int crateSelected=-1;
+
+    void indexCrate(const juce::File& root) {
+        crateRoot=root;
+        crateFiles.clear();
+        for (const auto& entry:juce::RangedDirectoryIterator(root,true,"*.wav;*.aif;*.aiff"))
+            if (entry.getFile().existsAsFile() && crateFiles.size()<20000) crateFiles.add(entry.getFile());
+            else if (crateFiles.size()>=20000) break;
+        crateFiles.sort();
+        filterCrate();
+    }
+    void filterCrate() {
+        crateMatches.clear();
+        const auto query=crateSearch.getText().trim();
+        for (const auto& file:crateFiles)
+            if (file.getRelativePathFrom(crateRoot).containsIgnoreCase(query)) crateMatches.add(file);
+        crateSelected=-1;
+        crateResults.clear(juce::dontSendNotification);
+        for (int i=0;i<juce::jmin(250,crateMatches.size());++i)
+            crateResults.addItem(crateMatches[i].getRelativePathFrom(crateRoot),i+1);
+        crateResults.setTextWhenNothingSelected(juce::String(crateMatches.size())+" matches");
+    }
+    void stepCrate(bool random) {
+        if (!crateRoot.isDirectory()) indexCrate(installedInstrumentFolder());
+        const int size=crateMatches.size();
+        if (!size) {
+            status.setText("Choose a crate folder with WAV or AIFF files.",juce::dontSendNotification);
+            return;
+        }
+        const auto first=crateSelected+1;
+        const auto offset=random ? juce::Random::getSystemRandom().nextInt(juce::jmax(1,size-1)) : 0;
+        for (int attempt=0;attempt<juce::jmin(12,size);++attempt)
+            if (auditionCrate((first+offset+attempt)%size)) return;
+        status.setText("No playable files found in this selection.",juce::dontSendNotification);
+    }
+    bool auditionCrate(int index) {
+        const auto presetCount=count.getSelectedId();
+        count.setSelectedId(7,juce::dontSendNotification);
+        if (!load(crateMatches[index])) {
+            count.setSelectedId(presetCount,juce::dontSendNotification);
+            return false;
+        }
+        crateSelected=index;
+        if (index<250) crateResults.setSelectedId(index+1,juce::dontSendNotification);
+        else crateResults.setText(crateMatches[index].getFileName(),juce::dontSendNotification);
+        if (bank.count>0 && trigger) trigger(0);
+        return true;
+    }
     ChopBank bank;
     juce::String filename;
     juce::Rectangle<int> waveform;
@@ -221,6 +330,8 @@ private:
         using namespace juce;
         chop.setEnabled(bank.count != 0);
         reverse.setEnabled(selected >= 0);
+        reChop.setEnabled(selected>=0);
+        nextWindow.setEnabled(bank.count>0);
         reverse.setToggleState(selected >= 0 && bank.reverse[size_t(selected)], dontSendNotification);
         for (int i = 0; i < 16; ++i) {
             auto& pad = pads[size_t(i)];
@@ -230,8 +341,8 @@ private:
             pad.repaint();
             pad.setEnabled(i < bank.count);
         }
-        status.setText(bank.count ? filename + "   |   Drag red markers to trim   |   MIDI notes 36–51"
-                                 : "Drop a WAV or AIFF here, or use Browse Sample. Maximum 10 seconds.",
+        status.setText(bank.count ? filename+"  •  "+String(bank.sourceOffset,0)+"s"
+                                 : "Drop a WAV / AIFF or choose a crate folder.",
                        dontSendNotification);
         repaint();
     }

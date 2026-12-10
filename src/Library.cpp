@@ -173,18 +173,26 @@ std::unique_ptr<RecordedBank> Library::readRecordedBank(const File& root) {
     return bank;
 }
 
-bool Library::readSample(const File& file, Sample& sample, String& error) {
+bool Library::readSample(const File& file,Sample& sample,String& error) {
+    return readSampleWindow(file,sample,error,-1.);
+}
+
+bool Library::readSampleWindow(const File& file,Sample& sample,String& error,double startSeconds) {
     std::unique_ptr<AudioFormatReader> reader(formats.createReaderFor(file));
     if (!reader || !std::isfinite(reader->sampleRate) || reader->sampleRate < 8000
         || reader->sampleRate > 192000 || reader->lengthInSamples <= 0
-        || reader->lengthInSamples > 10 * reader->sampleRate
+        || !std::isfinite(startSeconds)
+        || (startSeconds<0 && reader->lengthInSamples > 10 * reader->sampleRate)
         || reader->numChannels < 1 || reader->numChannels > 2) {
         error = "Unsupported or unreadable sample: " + file.getFileName();
         return false;
     }
-    const int frames = int(reader->lengthInSamples);
+    const auto start=juce::int64(std::clamp(startSeconds,0.,1.e7)*reader->sampleRate);
+    const auto remaining=reader->lengthInSamples-start;
+    if (remaining<=0) { error="No more audio in "+file.getFileName(); return false; }
+    const int frames=int(std::min(remaining,juce::int64(10*reader->sampleRate)));
     AudioBuffer<float> audio(int(reader->numChannels), frames);
-    if (!reader->read(&audio, 0, frames, 0, true, reader->numChannels == 2)) {
+    if (!reader->read(&audio, 0, frames, start, true, reader->numChannels == 2)) {
         error = "Could not decode " + file.getFileName();
         return false;
     }
