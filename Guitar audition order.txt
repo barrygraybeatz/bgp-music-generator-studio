@@ -1,0 +1,10 @@
+00s  Nylon Close  |  Retained FreePats classical nylon
+04s  Steel String Acoustic  |  Seagull steel-string acoustic, Gary Campion / FreePats
+08s  Humbucker Palm Mute  |  Recorded palm mutes, Geoffrey Waggott
+12s  Jazz Bridge Clean  |  Retained FreePats jazz amplifier recording
+16s  Electric Bridge Twang  |  Retained FreePats clean bridge source
+20s  Close Acoustic  |  Public-domain Guitar Acoustic SoundFont
+24s  Humbucker Direct  |  Geoffrey Waggott bridge humbucker DI
+28s  Bright Direct Electric  |  FreePats FSBS bridge pickup DI
+32s  Electric Crunch Amp  |  FreePats FSBS Distorted #1 recording
+36s  Electric Heavy Amp  |  FreePats FSBS Distorted #2 recording
