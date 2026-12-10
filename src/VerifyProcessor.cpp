@@ -1173,7 +1173,9 @@ int main() {
     for (auto* note:xml->getChildIterator()) {
         const auto role=note->getIntAttribute("role");
         const auto step=(bgp::midiRoles & bgp::roleBit(role)) ? 16 : 0;
-        if (note->getIntAttribute("step")!=step || note->getIntAttribute("pitch")!=pitches[role]) return 61;
+        // Regenerated melody, bass and arp notes are coordinated with the chords, so only chords keep their pitch.
+        const bool coordinated=(bgp::midiRoles & bgp::roleBit(role)) && role!=bgp::chords;
+        if (note->getIntAttribute("step")!=step || (!coordinated && note->getIntAttribute("pitch")!=pitches[role])) return 61;
     }
     std::cout << "Independent MIDI, drums, percussion and synth playback, Play All, synth-only effects, and separate regeneration passed\n";
     auto arrangement=[&] {
@@ -2001,6 +2003,21 @@ int main() {
         bgp::Pattern bass{{0,4,36,96,bgp::bass}};
         bgp::fitBassToChords(bass,context->chords);
         if (bass.front().pitch!=41) return 221;
+        if (context->version!=2) return 143;
+        bgp::Settings locked;
+        locked.keyLocked=true;
+        locked.key=9;
+        locked.tempo=90;
+        if (context->applyContext(locked) || locked.key!=9 || locked.tempo!=124) return 144;
+        bgp::Settings open;
+        if (!context->applyContext(open) || open.key!=5 || open.scale!=harmony.scale) return 145;
+        const auto legacy=juce::File::getSpecialLocation(juce::File::tempDirectory)
+            .getNonexistentChildFile("hitmaker-suite-legacy",".xml");
+        legacy.replaceWithText("<HitmakerSuiteLink key=\"7\" scale=\"1\" tempo=\"100\" genre=\"2\" bars=\"8\">"
+                               "<Chord step=\"0\" length=\"8\" pitch=\"55\" velocity=\"90\" offset=\"0\" gate=\"0\"/></HitmakerSuiteLink>");
+        const auto old=bgp::SuiteLink::receive(legacy);
+        legacy.deleteFile();
+        if (!old || old->version!=1 || old->settings.key!=7 || old->chords.size()!=1) return 146;
     }
     if (const auto folder=juce::SystemStats::getEnvironmentVariable("BGP_TINT_PREVIEWS",{}); folder.isNotEmpty()) {
         struct Preview { int workspace; const char* product; const char* file; const char* tab=nullptr; };

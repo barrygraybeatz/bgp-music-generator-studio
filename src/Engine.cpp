@@ -1129,6 +1129,49 @@ void addBassSlides(const Settings& s,Pattern& notes) {
         ++accent;
     }
 }
+namespace {
+std::vector<int> chordTonesAt(const Pattern& harmony,int tick,int* chordTick=nullptr) {
+    int latest=-1,earliest=-1;
+    for (const auto& chord : harmony) {
+        if (chord.role!=chords) continue;
+        if (earliest<0 || chord.step<earliest) earliest=chord.step;
+        if (chord.step*ticksPerStep<=tick) latest=std::max(latest,chord.step);
+    }
+    std::vector<int> pitches;
+    // Notes that start before the first chord attack belong to that first chord.
+    if (latest<0) latest=earliest;
+    if (latest<0) return pitches;
+    for (const auto& chord : harmony)
+        if (chord.role==chords && chord.step==latest) pitches.push_back(chord.pitch);
+    if (chordTick) *chordTick=std::min(latest*ticksPerStep,tick);
+    return pitches;
+}
+int chordRootClass(const std::vector<int>& pitches) {
+    int best=pitches.front(),bestScore=-1;
+    for (int candidate : pitches) {
+        int score=0;
+        for (int other : pitches) {
+            const int interval=((other-candidate)%12+12)%12;
+            score+=(interval==3 || interval==4 || interval==7 || interval==10 || interval==11) ? 1 : 0;
+        }
+        if (score>bestScore || (score==bestScore && candidate<best)) { best=candidate; bestScore=score; }
+    }
+    return ((best%12)+12)%12;
+}
+int nearestWithClass(int pitch,int pitchClass) {
+    const int up=((pitchClass-pitch)%12+12)%12;
+    return std::clamp(pitch+(up>6 ? up-12 : up),0,127);
+}
+int nearestChordTone(int pitch,const std::vector<int>& pitches) {
+    int best=pitch,distance=128;
+    for (int tone : pitches) {
+        const int candidate=nearestWithClass(pitch,((tone%12)+12)%12);
+        if (std::abs(candidate-pitch)<distance) { best=candidate; distance=std::abs(candidate-pitch); }
+    }
+    return best;
+}
+}
+
 Pattern varyMidi(const Settings& s,const Pattern& source) {
     Pattern result;
     if (!valid(s)) return result;
@@ -1212,16 +1255,38 @@ Pattern varyMidi(const Settings& s,const Pattern& source) {
 void fitBassToChords(Pattern& bassNotes,const Pattern& harmony) {
     for (auto& bassNote : bassNotes) {
         if (bassNote.role!=bass) continue;
-        const Note* root=nullptr;
-        for (const auto& chord : harmony) {
-            if (chord.role!=chords || chord.step*ticksPerStep>bassNote.startTick()) continue;
-            if (!root || chord.step>root->step ||
-                (chord.step==root->step && chord.pitch<root->pitch)) root=&chord;
-        }
-        if (!root) continue;
-        const int difference=(root->pitch-bassNote.pitch+132)%12;
-        bassNote.pitch=std::clamp(bassNote.pitch+(difference>6 ? difference-12 : difference),0,127);
+        int chordStart=0;
+        const auto tones=chordTonesAt(harmony,bassNote.startTick(),&chordStart);
+        if (tones.empty()) continue;
+        const int root=chordRootClass(tones);
+        // The first beat of each chord anchors on its root; later notes may move to chord tones.
+        if (bassNote.startTick()-chordStart<ticksPerQuarter) bassNote.pitch=nearestWithClass(bassNote.pitch,root);
+        else bassNote.pitch=nearestChordTone(bassNote.pitch,tones);
     }
+}
+void fitMelodyToChords(const Settings& settings,Pattern& notes,const Pattern& harmony,unsigned roles) {
+    if (!valid(settings)) return;
+    const auto& intervals=scales[size_t(settings.scale)];
+    for (auto& note : notes) {
+        if (!(roles & roleBit(note.role)) || (note.role!=melody && note.role!=counter)) continue;
+        const int degree=((note.pitch-settings.key)%12+12)%12;
+        if (std::find(intervals.begin(),intervals.end(),degree)==intervals.end()) {
+            int best=note.pitch,distance=128;
+            for (int interval : intervals) {
+                const int candidate=nearestWithClass(note.pitch,(settings.key+interval)%12);
+                if (std::abs(candidate-note.pitch)<distance) { best=candidate; distance=std::abs(candidate-note.pitch); }
+            }
+            note.pitch=best;
+        }
+        // Downbeats and sustained notes land on the sounding chord; passing notes stay in the scale.
+        const bool strong=note.step%4==0 || note.durationTicks()>=3*ticksPerStep;
+        const auto tones=strong ? chordTonesAt(harmony,note.startTick()) : std::vector<int>{};
+        if (!tones.empty()) note.pitch=nearestChordTone(note.pitch,tones);
+    }
+}
+void coordinateWithChords(const Settings& settings,Pattern& notes,const Pattern& harmony,unsigned roles) {
+    fitMelodyToChords(settings,notes,harmony,roles);
+    if (roles & roleBit(bass)) fitBassToChords(notes,harmony);
 }
 Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDirection direction,int spacingTicks,int startTone,bool varyPhrase,ArpRhythm rhythm) {
     if (!valid(settings) || spacingTicks<1) return {};

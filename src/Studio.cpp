@@ -3252,6 +3252,8 @@ public:
                 })) return;
             checkpoint();
             bgp::rearrangeMidi(studio.pattern,studio.settings.bars,generationMask());
+            const auto harmony=studio.pattern;
+            bgp::coordinateWithChords(studio.settings,studio.pattern,harmony,generationMask() & bgp::midiRoles);
             studio.publish();
             generate.hit();
             roll.repaint();
@@ -5012,13 +5014,10 @@ private:
         }
         checkpoint();
         auto& s=studio.settings;
-        s.key=message->settings.key;
-        s.scale=message->settings.scale;
-        s.tempo=message->settings.tempo;
-        s.genre=message->settings.genre;
-        s.bars=message->settings.bars;
+        const bool compatible=message->applyContext(s);
         auto& notes=studio.pattern;
-        const bool useHarmony=studio.workspace==6 || studio.workspace==11;
+        const bool useHarmony=compatible && (studio.workspace==2 || studio.workspace==3 || studio.workspace==6
+            || studio.workspace==11 || studio.workspace==Studio::melodyWorkspace);
         notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& note) {
             return !bgp::valid(s,note) || (useHarmony && note.role==bgp::chords);
         }),notes.end());
@@ -5029,7 +5028,8 @@ private:
         studio.publish();
         syncSettings();
         roll.repaint();
-        status.setText("Context received from "+linkGroup.getText(),dontSendNotification);
+        status.setText(compatible ? "Context received from "+linkGroup.getText()
+                                  : "Tempo received; chords skipped because the key or scale is locked",dontSendNotification);
     }
     static void randomizeTonality(bgp::Settings& settings) {
         std::mt19937 random(settings.seed);
@@ -5135,8 +5135,18 @@ private:
             });
         if (newKey && referenceRole<0 && ((s.mask & keyChangingRoles) || unaccompaniedBass))
             randomizeTonality(s);
+        const auto coordinate=[&](bgp::Pattern& notes) {
+            if (referenceRole>=0) return;
+            const auto hasChords=[](const bgp::Pattern& harmony) {
+                return std::any_of(harmony.begin(),harmony.end(),[](const auto& n) { return n.role==bgp::chords; });
+            };
+            const auto& harmony=(s.mask & bgp::roleBit(bgp::chords)) ? notes : studio.pattern;
+            if (hasChords(harmony)) bgp::coordinateWithChords(s,notes,harmony,s.mask & bgp::midiRoles);
+        };
         auto generated=bgp::generate(s);
-        if (studio.workspace==2 && referenceRole<0 && !generated.empty()) {
+        coordinate(generated);
+        const bool midiOnly=s.mask!=0 && (s.mask & ~bgp::midiRoles)==0;
+        if ((studio.workspace==2 || midiOnly) && referenceRole<0 && !generated.empty()) {
             const auto notesInScope=[&](const bgp::Pattern& pattern) {
                 std::vector<std::tuple<int,int,int,int>> notes;
                 for (const auto& n:pattern)
@@ -5149,6 +5159,7 @@ private:
             for (int retry=0;retry<6 && notesInScope(generated)==previous;++retry) {
                 ++s.seed;
                 generated=bgp::generate(s);
+                coordinate(generated);
             }
             if (notesInScope(generated)==previous) {
                 auto& note=generated.front();

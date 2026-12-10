@@ -13,6 +13,94 @@
 #include <set>
 #include <tuple>
 
+namespace {
+int verifyCoordination(const char* folder) {
+    using namespace bgp;
+        // Coordinated generation: melody, counter-melody and bass follow the chords in the key and scale.
+        const auto chordClasses=[](const Pattern& notes,int step) {
+            int latest=-1,earliest=1<<20;
+            for (const auto& n:notes) if (n.role==chords) {
+                earliest=std::min(earliest,n.step);
+                if (n.step<=step) latest=std::max(latest,n.step);
+            }
+            if (latest<0) latest=earliest;
+            std::set<int> classes;
+            for (const auto& n:notes) if (n.role==chords && n.step==latest) classes.insert(n.pitch%12);
+            return classes;
+        };
+        int variedGenres=0;
+        for (int genre=0;genre<int(genreNames.size());++genre) {
+            Settings together;
+            together.genre=genre;
+            together.key=(genre*5)%12;
+            together.scale=genre%int(scales.size());
+            together.seed=uint32_t(7+genre);
+            together.mask=roleBit(chords)|roleBit(melody)|roleBit(counter)|roleBit(bass);
+            auto notes=generate(together);
+            coordinateWithChords(together,notes,notes,together.mask);
+            for (const auto& n:notes) {
+                if (!valid(together,n)) return 50;
+                if (n.role==chords) continue;
+                const auto classes=chordClasses(notes,n.step);
+                if (classes.empty()) return 51;
+                const bool downbeat=n.step%4==0 || n.durationTicks()>=3*ticksPerStep;
+                if (n.role==bass && n.startTick()%(ticksPerBar)==0 && !classes.count(n.pitch%12)) return 52;
+                if (n.role==melody || n.role==counter) {
+                    const auto pitchClass=(n.pitch+12-together.key)%12;
+                    if (std::find(scales[size_t(together.scale)].begin(),scales[size_t(together.scale)].end(),pitchClass)
+                        ==scales[size_t(together.scale)].end()) return 53;
+                    if (downbeat && !classes.count(n.pitch%12)) return 54;
+                }
+            }
+            const auto before=notes;
+            coordinateWithChords(together,notes,notes,together.mask);
+            if (notes.size()!=before.size() || !std::equal(notes.begin(),notes.end(),before.begin(),
+                    [](const Note& a,const Note& b) { return a.pitch==b.pitch && a.step==b.step; })) return 55;
+            auto variation=together;
+            ++variation.seed;
+            auto other=generate(variation);
+            coordinateWithChords(variation,other,other,variation.mask);
+            const auto signature=[](const Pattern& pattern) {
+                std::vector<std::tuple<int,int,int,int>> out;
+                for (const auto& n:pattern) if (n.role==melody) out.emplace_back(n.step,n.length,n.pitch,n.role);
+                return out;
+            };
+            if (signature(other)!=signature(notes)) ++variedGenres;
+        }
+        if (variedGenres<int(genreNames.size())*9/10) return 56;
+        // Generating one part leaves the other parts and the chord progression untouched.
+        Settings chordSettings;
+        chordSettings.key=2;
+        chordSettings.scale=1;
+        chordSettings.mask=roleBit(chords);
+        const auto progression=generate(chordSettings);
+        Settings melodySettings=chordSettings;
+        melodySettings.seed=9;
+        melodySettings.mask=roleBit(melody);
+        auto lead=generate(melodySettings);
+        auto combined=lead;
+        combined.insert(combined.end(),progression.begin(),progression.end());
+        const auto chordCopy=progression;
+        coordinateWithChords(melodySettings,combined,progression,melodySettings.mask);
+        if (!std::equal(progression.begin(),progression.end(),chordCopy.begin(),
+                [](const Note& a,const Note& b) { return a.pitch==b.pitch && a.step==b.step; })) return 57;
+        for (size_t i=lead.size();i<combined.size();++i)
+            if (combined[i].pitch!=progression[i-lead.size()].pitch) return 58;
+        // Bass with an inverted chord still follows the chord root, and moves within chord tones.
+        Pattern inverted{{0,16,57,90,chords},{0,16,60,90,chords},{0,16,65,90,chords}};
+        Pattern line{{0,4,36,100,bass},{6,2,38,90,bass}};
+        fitBassToChords(line,inverted);
+        if (line[0].pitch%12!=5 || (line[1].pitch%12!=0 && line[1].pitch%12!=5 && line[1].pitch%12!=9)) return 59;
+        // Coordinated parts export to MIDI.
+        auto exported=generate(Settings{});
+        coordinateWithChords(Settings{},exported,exported);
+        const auto path=(*folder ? std::filesystem::path(folder) : std::filesystem::current_path())/"coordinated.mid";
+        if (!exportMidi(path,Settings{},exported) || std::filesystem::file_size(path)<100) return 60;
+        std::cout << "Chord-aware melody, counter-melody and bass coordination verified\n";
+        return 0;
+}
+}
+
 int main(int argc, char** argv) {
     using namespace bgp;
     {
@@ -741,6 +829,7 @@ int main(int argc, char** argv) {
     };
     if (!checkPhrase(0,false) || !checkPhrase(6,true) || analyseSample(tone).key>=0) return 8;
     std::cout << "Reference tempo, rhythm, pitch and major/minor key tests passed\n";
+    if (const int failure=verifyCoordination(argc>1 ? argv[1] : "")) return failure;
     Settings s;
     auto pattern = generate(s);
     auto target = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::current_path();

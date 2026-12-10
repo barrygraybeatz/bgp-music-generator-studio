@@ -106,6 +106,8 @@ inline std::array<double,2> padOutputBalance(const Settings& s,int index) {
 using Pattern = std::vector<Note>;
 Pattern varyMidi(const Settings&,const Pattern&);
 void fitBassToChords(Pattern& bass,const Pattern& chords);
+void fitMelodyToChords(const Settings&,Pattern& notes,const Pattern& chords,unsigned roles=roleBit(melody)|roleBit(counter));
+void coordinateWithChords(const Settings&,Pattern& notes,const Pattern& chords,unsigned roles=midiRoles);
 void addBassSlides(const Settings&,Pattern&);
 enum class ArpDirection { up, down, bounce, insideOut, random };
 enum class ArpRhythm { straight, syncopated, stutter };
