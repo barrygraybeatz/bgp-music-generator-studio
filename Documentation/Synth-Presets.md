@@ -4,6 +4,41 @@ In Synthesizer, open the category menu to browse the grouped factory banks or se
 
 HITMAKER Synthesizer includes 225 built-in presets and supports the 1,600-patch Factory Synthesis expansion through **Install Bank**.
 
+## Contemporary / Essentials
+
+The full Synthesizer also includes **20 new, original synthesis patches** under **Expansion Banks → Contemporary / Essentials**. They are built into the plugin and do not require the content installer. The existing 225 presets and the 1,600-patch expansion are unchanged; installing or reconnecting the latter keeps this edition available. Projects save the selected patch's control values, not its position in this bank.
+
+These are starting points, not restricted keyboard zones. The ranges below are recommended MIDI note numbers (middle C = 60); play chords on the comp sounds and single notes on bass and lead sounds. Velocity changes level on every patch and also changes the tone of FM and phase-distortion oscillators. Start around velocity 80–110 and lower the track level or soften velocity to make room in the mix.
+
+| Preset | Suggested role and timbre | MIDI notes |
+| --- | --- | --- |
+| Earth Pulse | Round, low Afro-house bass foundation | 36–55 |
+| Palm Signal | Short FM mallet for syncopated upper patterns | 55–79 |
+| Terracotta Chord | Hollow additive chord stab, leaving room for percussion | 48–72 |
+| Nightwood Tine | Muted FM keys for Amapiano-style comping | 48–76 |
+| Low Step | Short sine-led sub; layer with separate percussion | 33–52 |
+| Copper Mote | Metallic FM/phase-distortion counter melody | 60–84 |
+| Glass Meridian | Moving wavetable pluck for melodic-house sequences | 55–79 |
+| Orbit Fold | Pulsing phase-distortion bass for rolling techno lines | 36–57 |
+| Distant Arc | Slow wavetable/supersaw pad behind a lead | 48–72 |
+| Prism Relay | Bright saw/phase-distortion hook | 60–84 |
+| Asphalt Bite | Square/FM mid-bass for darker phonk grooves | 36–57 |
+| Alloy Knock | Short metallic accent; a synthesized bell, not a cowbell sample | 60–84 |
+| Heatline | Pulse/FM lead for Latin-urban hooks | 57–81 |
+| Sand Circuit | Dry phase-distortion pluck for offbeat parts | 55–79 |
+| Velour Keys | Soft FM keys for R&B/pop chords | 48–76 |
+| Soft Halo | Slow, rounded pad for understated harmony | 48–76 |
+| Rose Wire | Restrained pluck for intimate melodies | 55–79 |
+| Signal Bloom | Moving hybrid lead with a slower onset | 55–81 |
+| Broken Lantern | Tremolo texture for sparse left-field layers | 48–72 |
+| Hollow Current | Additive organ-like chord comp | 48–76 |
+
+All sounds use the existing oscillators, amplitude envelope and LFOs; no samples or third-party presets are included. The engine is not a sampled log drum, acoustic mallet or vocal instrument. It has no preset-specific key zones, filter envelope or velocity-routing matrix. Its synthesized signal is mono before the optional FX Rack; effects are not saved as part of these bank entries. Add delay, reverb or saturation in the rack as desired, especially on leads and pads, and keep low bass dry.
+
+### Selection rationale
+
+[Splice Core Trends 2026](https://splice.com/trends) reports 778% year-on-year Afro-house download growth in 2025, alongside 265% growth for phonk and continued pluggnb growth. Splice's [Sounds of 2025 summary](https://splice.com/blog/splice-unveils-genre-trends/) also describes growing Brazilian phonk downloads in São Paulo. These are sample-platform **download** signals, not song sales or evidence of synth-preset sales. They informed the balance of bass, short mallet/pluck, chord and hybrid sounds; the genre applications above are creative starting points, not claims that these patches reproduce particular recordings.
+
 [Download Instrument Sounds](https://hitmaker-instrument-sounds.singlekey7.chatgpt.site) · [Browse sounds by type](https://hitmaker-sound-previews.singlekey7.chatgpt.site/sound-list.html) · [Download the full sound list](https://hitmaker-sound-previews.singlekey7.chatgpt.site/sound-list.csv)
 
 

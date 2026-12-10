@@ -1,6 +1,7 @@
 #include "Engine.h"
 #include "ControllerPads.h"
 #include "SampleAnalysis.h"
+#include "ContemporarySynthBank.h"
 #include <cmath>
 #include <algorithm>
 #include <fstream>
@@ -11,6 +12,59 @@
 
 int main(int argc, char** argv) {
     using namespace bgp;
+    {
+        std::set<std::string> names;
+        std::set<std::array<int,SynthPatch::size>> settings;
+        std::vector<std::vector<double>> signatures;
+        for (const auto& preset:contemporarySynthBank) {
+            const auto patch=preset.patch();
+            if (!*preset.name || !*preset.tags || preset.lowNote<0 || preset.highNote>127 ||
+                preset.lowNote>=preset.highNote || !patch.enabled || patch.values!=preset.values ||
+                !names.insert(preset.name).second || !settings.insert(preset.values).second) return 236;
+            for (size_t i=0;i<patch.values.size();++i)
+                if (patch.values[i]<SynthPatch::minimum[i] || patch.values[i]>SynthPatch::maximum[i]) return 237;
+            for (const int note:{preset.lowNote,(preset.lowNote+preset.highNote)/2,preset.highNote}) {
+                const double hz=440.0*std::exp2((note-69)/12.0);
+                double soft=0, loud=0;
+                for (int i=1;i<=12000;++i) {
+                    const double age=i/48000.0;
+                    const auto a=patch.render(hz,age,0,.4,48000);
+                    const auto b=patch.render(hz,age,0,.9,48000);
+                    if (!std::isfinite(a) || !std::isfinite(b) || std::abs(b)>1 ||
+                        b!=preset.patch().render(hz,age,0,.9,48000)) return 238;
+                    soft+=a*a;
+                    loud+=b*b;
+                }
+                if (soft<.001 || loud<=soft*1.1 ||
+                    patch.render(hz,1+patch.tail(),patch.tail(),.9,48000)!=0) {
+                    std::cerr << "Contemporary preset playback failed: " << preset.name << " note " << note << '\n';
+                    return 239;
+                }
+            }
+            std::vector<double> signature;
+            double energy=0;
+            for (int i=1;i<=4096;++i) {
+                const auto sample=patch.render(261.625565,i/48000.0,0,.8,48000);
+                signature.push_back(sample);
+                energy+=sample*sample;
+            }
+            const auto norm=std::sqrt(energy);
+            for (auto& sample:signature) sample/=norm;
+            for (size_t previous=0;previous<signatures.size();++previous) {
+                const auto& other=signatures[previous];
+                double distance=0;
+                for (size_t i=0;i<signature.size();++i)
+                    distance+=(signature[i]-other[i])*(signature[i]-other[i]);
+                if (distance<.01) {
+                    std::cerr << "Contemporary presets too similar: " << preset.name << " and "
+                              << contemporarySynthBank[previous].name << '\n';
+                    return 240;
+                }
+            }
+            signatures.push_back(std::move(signature));
+        }
+        std::cout << names.size() << " contemporary patches validated across registers and velocities\n";
+    }
     for (int profile=0;profile<int(controllerProfiles.size());++profile) {
         if (!controllerProfiles[size_t(profile)].chromaticPads) continue;
         for (const int base:{24,36,52,112}) {
