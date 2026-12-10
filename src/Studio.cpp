@@ -2,6 +2,7 @@
 #include "SongStarterBank.h"
 #include "SynthChord.h"
 #include "ContemporarySynthBank.h"
+#include "BalancedSynthBank.h"
 #include <string_view>
 #include <random>
 #include "HouseMidiBank.h"
@@ -2647,6 +2648,7 @@ public:
         updateSynthCategoryMenu();
         if (!studio.isDemo()) {
             addContemporarySynthBank();
+            addBalancedSynthBank();
             if (factoryBankFile().existsAsFile()) readFactoryBank(factoryBankFile(),false);
             updateSynthCategoryMenu();
         }
@@ -4421,6 +4423,13 @@ private:
         factoryBanks.addIfNotAlreadyThere(bgp::contemporarySynthBankName);
     }
 
+    void addBalancedSynthBank() {
+        for (const auto& preset : bgp::balancedSynthBank) {
+            factoryPatches.push_back({preset.name,preset.bank,preset.tags,preset.patch()});
+            factoryBanks.addIfNotAlreadyThere(preset.bank);
+        }
+    }
+
     void chooseFactoryBank() {
         if (bgp::contentRoot()!=File{} && installSynthBank.getButtonText()=="Content Location") {
             PopupMenu menu;
@@ -4501,11 +4510,12 @@ private:
         factoryPatches=std::move(patches);
         factoryBanks=std::move(banks);
         addContemporarySynthBank();
+        addBalancedSynthBank();
         selectedFactory=-1;
         updateSynthCategoryMenu();
         if (install) {
             updatePresets();
-            status.setText("Installed "+String(int(factoryPatches.size()-bgp::contemporarySynthBank.size()))+" factory synth presets",dontSendNotification);
+            status.setText("Installed "+String(int(factoryPatches.size()-bgp::contemporarySynthBank.size()-bgp::balancedSynthBank.size()))+" factory synth presets",dontSendNotification);
         }
     }
 

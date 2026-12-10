@@ -7,6 +7,7 @@
 #include "SampleChops.h"
 #include "Granular.h"
 #include "ContemporarySynthBank.h"
+#include "BalancedSynthBank.h"
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -1597,7 +1598,7 @@ int main() {
     const auto factoryBank=juce::SystemStats::getEnvironmentVariable("BGP_VERIFY_SYNTH_BANK",{});
     const int expectedFactoryPresets=factoryBank=="1" ? 1100 : factoryBank.getIntValue();
     const bool verifyFactoryBank=expectedFactoryPresets>0;
-    if (!presets || presets->getListBoxModel()->getNumRows()!=int(bgp::synthPresetNames.size()+bgp::contemporarySynthBank.size())+expectedFactoryPresets) return 167;
+    if (!presets || presets->getListBoxModel()->getNumRows()!=int(bgp::synthPresetNames.size()+bgp::contemporarySynthBank.size()+bgp::balancedSynthBank.size())+expectedFactoryPresets) return 167;
     presets->selectRow(7);
     plugin->getStateInformation(state);
     patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
@@ -1650,6 +1651,33 @@ int main() {
         for (int c=0;c<bgp::SynthPatch::size;++c)
             if (reloaded->getIntAttribute("customSynth"+juce::String(c),-999)!=bgp::contemporarySynthBank[i].values[size_t(c)]) return 254;
     }
+    const auto restoredSynth=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"HITMAKER Synthesizer"));
+    for (const auto* category:bgp::balancedSynthCategories) {
+        int categoryId=0;
+        for (juce::PopupMenu::MenuItemIterator item(*bankFilter->getRootMenu(),true); item.next();)
+            if (item.getItem().text==category) categoryId=item.getItem().itemID;
+        if (!categoryId) return 254;
+        bankFilter->setSelectedId(categoryId,juce::sendNotificationSync);
+        if (presets->getListBoxModel()->getNumRows()!=4) return 254;
+        int row=0;
+        for (const auto& preset:bgp::balancedSynthBank) {
+            if (juce::String(preset.bank)!=category) continue;
+            presets->selectRow(row++);
+            plugin->getStateInformation(state);
+            const auto saved=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+            if (!saved || !saved->getBoolAttribute("customSynthEnabled")) return 254;
+            for (int c=0;c<bgp::SynthPatch::size;++c)
+                if (saved->getIntAttribute("customSynth"+juce::String(c),-999)!=preset.values[size_t(c)]) return 254;
+            restoredSynth->setStateInformation(state.getData(),int(state.getSize()));
+            juce::MemoryBlock restored;
+            restoredSynth->getStateInformation(restored);
+            const auto reloaded=juce::AudioProcessor::getXmlFromBinary(restored.getData(),int(restored.getSize()));
+            if (!reloaded || !reloaded->getBoolAttribute("customSynthEnabled")) return 254;
+            for (int c=0;c<bgp::SynthPatch::size;++c)
+                if (reloaded->getIntAttribute("customSynth"+juce::String(c),-999)!=preset.values[size_t(c)]) return 254;
+        }
+    }
+    bankFilter->setSelectedId(1,juce::sendNotificationSync);
     if (!click("HOME") || !browserByName("Genre browser") ||
         browserByName("Genre browser")->getModel()->getNumRows()!=int(bgp::genreNames.size())) return 169;
     bgp::GranularTexture texture;
