@@ -23,10 +23,12 @@ int main(int argc, char** argv) {
         for (const auto* name:synthPresetNames) names.insert(lower(name));
         std::set<std::array<int,SynthPatch::size>> settings;
         std::array<int,balancedSynthCategories.size()> counts{};
+        std::vector<std::vector<double>> signatures;
         for (const auto& preset:balancedSynthBank) {
             const auto category=std::find_if(balancedSynthCategories.begin(),balancedSynthCategories.end(),
                 [&](const char* name) { return std::string(name)==preset.bank; });
-            if (category==balancedSynthCategories.end() || !*preset.name || !*preset.tags ||
+            if (category==balancedSynthCategories.end() || !*preset.name || std::string(preset.name).size()>80 ||
+                !*preset.bank || std::string(preset.bank).size()>60 || !*preset.tags ||
                 preset.lowNote<0 || preset.highNote>127 || preset.lowNote>=preset.highNote ||
                 !names.insert(lower(preset.name)).second || !settings.insert(preset.values).second) return 236;
             ++counts[size_t(category-balancedSynthCategories.begin())];
@@ -51,6 +53,27 @@ int main(int argc, char** argv) {
                     return 239;
                 }
             }
+            std::vector<double> signature;
+            double energy=0;
+            for (int i=1;i<=4096;++i) {
+                const auto sample=patch.render(261.625565,i/48000.0,0,.8,48000);
+                signature.push_back(sample);
+                energy+=sample*sample;
+            }
+            const auto norm=std::sqrt(energy);
+            if (norm==0) return 239;
+            for (auto& sample:signature) sample/=norm;
+            for (size_t previous=0;previous<signatures.size();++previous) {
+                double distance=0;
+                for (size_t i=0;i<signature.size();++i)
+                    distance+=(signature[i]-signatures[previous][i])*(signature[i]-signatures[previous][i]);
+                if (distance<.01) {
+                    std::cerr << "Balanced presets too similar: " << preset.name << " and "
+                              << balancedSynthBank[previous].name << '\n';
+                    return 240;
+                }
+            }
+            signatures.push_back(std::move(signature));
         }
         for (const auto count:counts) if (count!=4) return 236;
         std::cout << balancedSynthBank.size() << " balanced patches validated across registers and velocities\n";
