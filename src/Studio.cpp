@@ -1,6 +1,7 @@
 #include <tuple>
 #include "SongStarterBank.h"
 #include "SynthChord.h"
+#include "BalancedSynthBank.h"
 #include <string_view>
 #include <random>
 #include "HouseMidiBank.h"
@@ -2625,7 +2626,11 @@ public:
         installSynthBank.onClick=[this] { chooseFactoryBank(); };
         synthCategory.setName("Synth preset category");
         updateSynthCategoryMenu();
-        if (!studio.isDemo() && factoryBankFile().existsAsFile()) readFactoryBank(factoryBankFile(),false);
+        if (!studio.isDemo()) {
+            addBalancedSynthBank();
+            if (factoryBankFile().existsAsFile()) readFactoryBank(factoryBankFile(),false);
+            updateSynthCategoryMenu();
+        }
         synthCategory.onChange=[this] { updatePresets(); };
         auditionPreset.onClick=[this] {
             if (studio.workspace==17 && activeTab==granularTab) {
@@ -4382,6 +4387,13 @@ private:
             : factoryPatches[size_t(index-builtInPresets)].name;
     }
 
+    void addBalancedSynthBank() {
+        for (const auto& preset : bgp::balancedSynthBank) {
+            factoryPatches.push_back({preset.name,preset.bank,preset.tags,preset.patch()});
+            factoryBanks.addIfNotAlreadyThere(preset.bank);
+        }
+    }
+
     void chooseFactoryBank() {
         if (bgp::contentRoot()!=File{} && installSynthBank.getButtonText()=="Content Location") {
             PopupMenu menu;
@@ -4461,11 +4473,12 @@ private:
         }
         factoryPatches=std::move(patches);
         factoryBanks=std::move(banks);
+        addBalancedSynthBank();
         selectedFactory=-1;
         updateSynthCategoryMenu();
         if (install) {
             updatePresets();
-            status.setText("Installed "+String(int(factoryPatches.size()))+" factory synth presets",dontSendNotification);
+            status.setText("Installed "+String(int(factoryPatches.size()-bgp::balancedSynthBank.size()))+" factory synth presets",dontSendNotification);
         }
     }
 

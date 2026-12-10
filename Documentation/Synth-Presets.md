@@ -4,6 +4,22 @@ In Synthesizer, open the category menu to browse the grouped factory banks or se
 
 HITMAKER Synthesizer includes 225 built-in presets and supports the 1,600-patch Factory Synthesis expansion through **Install Bank**.
 
+## Balanced collection
+
+The full Synthesizer includes 28 original synthesized presets under **Expansion Banks → Balanced /**, with four in each category. They require no content installation and remain available alongside the installed factory bank. Existing presets and their indices are unchanged; projects save the selected patch's control values.
+
+| Category | Presets (role) |
+| --- | --- |
+| Urban Trap & Drill | Slate Sub (bass), Carbon Bell (bell), Shadow Pluck (pluck), Iron Line (lead) |
+| Melodic Rap & R&B | Quiet Tines (keys), Lilac Air (vocal-like pad), Silk Thread (pluck), Moonlit Comp (chord) |
+| Afrobeats & Amapiano | Sun Clay (mallet), Root Step (bass), Palm Chord (chord), Copper Dew (bell) |
+| Pop | Daylight Keys (keys), Bright Avenue (lead), Petal Pulse (pluck), Open Horizon (pad) |
+| K-pop | Neon Confetti (pluck), Pixel Chorus (chord), Mirror Hook (lead), Prism Bounce (bass) |
+| House | Floor Relay (bass), Amber Stab (chord), Glass Orbit (pluck), Night Current (pad) |
+| Dubstep | Fracture Bass (bass), Voltage Growl (mid-bass), Shard Signal (lead), Rift Wash (texture) |
+
+These are genre-oriented starting points, not claims about sales or reproductions of recordings. All use the existing oscillators, envelopes and LFOs; no samples or third-party presets are included. Bass patches are synthesized rather than sampled 808s or log drums; the engine does not provide preset-specific pitch-drop envelopes or glide. Dubstep motion uses LFOs rather than a dedicated wavetable modulation matrix. Sounds are mono before the optional FX Rack, whose settings are not included in the presets. Play basses in the low register and plucks, leads and chords higher; add effects to taste.
+
 [Download Instrument Sounds](https://hitmaker-instrument-sounds.singlekey7.chatgpt.site) · [Browse sounds by type](https://hitmaker-sound-previews.singlekey7.chatgpt.site/sound-list.html) · [Download the full sound list](https://hitmaker-sound-previews.singlekey7.chatgpt.site/sound-list.csv)
 
 
