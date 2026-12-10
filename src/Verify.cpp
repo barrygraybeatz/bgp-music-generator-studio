@@ -195,6 +195,39 @@ int main(int argc, char** argv) {
     }
     {
         Settings hats;
+        hats.bars=8;
+        hats.hatKey=5;
+        hats.hatScale=1;
+        for (int rhythm=0;rhythm<=int(HatRhythm::spaces);++rhythm) {
+            std::set<std::vector<int>> variations;
+            for (hats.seed=1;hats.seed<=16;++hats.seed) {
+                auto phrase=generateHatPhrase(hats,HatVoice::closed,HatRhythm(rhythm),true);
+                pitchHatPhrase(phrase,hats);
+                std::array<int,8> perBar{};
+                std::vector<int> onsets;
+                int end=-1;
+                for (const auto& note:phrase) {
+                    if (!valid(hats,note) || note.startTick()<end ||
+                        std::find(scales[hats.hatScale].begin(),scales[hats.hatScale].end(),
+                                  note.hatMidiPitch-hatRootMidiPitch-hats.hatKey)==scales[hats.hatScale].end()) return 256;
+                    ++perBar[size_t(note.startTick()/ticksPerBar)];
+                    onsets.push_back(note.startTick());
+                    end=note.endTick();
+                }
+                if (phrase.size()<(rhythm==int(HatRhythm::spaces) ? 8u : 16u) || phrase.size()>256 ||
+                    std::any_of(perBar.begin(),perBar.end(),[rhythm](int count) {
+                        return (rhythm!=int(HatRhythm::spaces) && count<1) || count>32;
+                    }) ||
+                    !variations.insert(onsets).second) {
+                    std::cerr << "Invalid eight-bar hat density or repeated timing: rhythm " << rhythm
+                              << ", seed " << hats.seed << '\n';
+                    return 257;
+                }
+            }
+        }
+    }
+    {
+        Settings hats;
         for (int key=0;key<12;++key)
             for (int scale=0;scale<int(scales.size());++scale) {
                 hats.hatKey=key;
