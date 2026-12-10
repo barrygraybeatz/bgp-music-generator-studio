@@ -26,12 +26,12 @@ jobs:
           done
           wait
           cat part-00 part-01 part-02 part-03 part-04 part-05 part-06 > HITMAKER-Instrument-Sounds.zip
-          curl --fail --location --retry 3 --output HITMAKER-Factory-Presets.zip https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/c3d9c07d04c62e6443696c54a0bbe0cb762e4ce0/HITMAKER-Factory-Presets.zip
+          curl --fail --location --retry 3 --output HITMAKER-Factory-Presets.zip https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/6f0f74b6b7a22132c9474d439ccfc95e77bd4c1b/HITMAKER-Factory-Presets.zip
           sha256sum -c <<'EOF'
           218589ce796af1076760564995a7c732cb9270f6c03fc07ce1bfab43411380e4  BGP_Factory_Sound_Library_v1.0.zip
           0973c7ac7577f8b6e93619464f698b6eceb2d0572ab8307acdc1cf3a4db5539a  HITMAKER-Beat-Starters.zip
           fbbe5071419909f0de1c195be963de51735ced4e0dc9b73bd855625f98f16536  HITMAKER-Instrument-Sounds.zip
-          f1e4d70eb0d4ea7c6dbaed1e096fe93cf9029fec8e2d98b11f4df59790d26bf9  HITMAKER-Factory-Presets.zip
+          30da18c1df59114e5bb52066e9976f39359f37b8d4ded1b0a1b86b48879a270a  HITMAKER-Factory-Presets.zip
           EOF
           mkdir content
           python tools/package_content.py BGP_Factory_Sound_Library_v1.0.zip HITMAKER-Instrument-Sounds.zip HITMAKER-Beat-Starters.zip assets/synth/HITMAKER-Uploaded-MIDI.zip assets/synth/HITMAKER-Factory-Synthesis.json 'content/HITMAKER Content.zip' --curated-bank HITMAKER-Factory-Presets.zip
@@ -175,8 +175,8 @@ jobs:
           cp ../Documentation/QA-START-HERE.txt START-HERE.txt
           cp ../Documentation/HITMAKER-Instruction-Sheet.pdf .
           cp ../media/HITMAKER-Genre-Workflow-Guide.mp4 ../media/HITMAKER-Synthesizer-Guide.mp4 ../Documentation/HITMAKER-Synth-Guide.md .
-          curl --fail --location --retry 3 --output HITMAKER-Factory-Presets.zip https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/c3d9c07d04c62e6443696c54a0bbe0cb762e4ce0/HITMAKER-Factory-Presets.zip
-          printf '%s  %s\n' f1e4d70eb0d4ea7c6dbaed1e096fe93cf9029fec8e2d98b11f4df59790d26bf9 HITMAKER-Factory-Presets.zip | sha256sum -c -
+          curl --fail --location --retry 3 --output HITMAKER-Factory-Presets.zip https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/6f0f74b6b7a22132c9474d439ccfc95e77bd4c1b/HITMAKER-Factory-Presets.zip
+          printf '%s  %s\n' 30da18c1df59114e5bb52066e9976f39359f37b8d4ded1b0a1b86b48879a270a HITMAKER-Factory-Presets.zip | sha256sum -c -
           unzip -tq HITMAKER-Factory-Presets.zip
           unzip -p HITMAKER-Factory-Presets.zip 'Presets/Factory Synthesis.json' > HITMAKER-Factory-Synthesis.json
           sha256sum ./*.zip HITMAKER-Genre-Workflow-Guide.mp4 HITMAKER-Synthesizer-Guide.mp4 HITMAKER-Synth-Guide.md HITMAKER-Factory-Synthesis.json > SHA256SUMS.txt
