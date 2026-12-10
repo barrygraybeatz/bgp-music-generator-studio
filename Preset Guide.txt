@@ -1,0 +1,125 @@
+HITMAKER SOUND BANK 100
+100 editable Windows Synthesizer presets arranged in 10 categories.
+Extract the ZIP, then use Load Preset in HITMAKER Synthesizer. Some presets use your installed factory Sounds library. The recordings are already in the factory library.
+Several natural-instrument names describe synthesized tones. The recorded sources come from your existing factory library.
+The previews are loudness-matched for comparison and each new patch starts at 6.25-second intervals.
+
+BELLS
+0:00.00    Bronze Air
+0:06.25    Dusty Carillon
+0:12.50    Melted Glass
+0:18.75    Cold Tower
+0:25.00    Ash Bell
+0:31.25    Flare Chime
+0:37.50    Copper Strike
+0:43.75    Chapel Bloom
+0:50.00    Tin Lantern
+0:56.25    Obsidian Ding
+
+BASS
+0:00.00    Palmwire Bass
+0:06.25    Carbon Pick
+0:12.50    Low Oak Upright
+0:18.75    Slack String
+0:25.00    Drawbar Low End
+0:31.25    Rubber Lane
+0:37.50    Broken Coil Bass
+0:43.75    Deep Rail Reese
+0:50.00    Sine Piston
+0:56.25    Copper Saw Bite
+
+KEYS
+0:00.00    Dawn Felt
+0:06.25    Room Nine Grand
+0:12.50    Reed Desk
+0:18.75    Satin Tines
+0:25.00    Worn Bus Piano
+0:31.25    Backroom Clav
+0:37.50    Analog Pearl Keys
+0:43.75    FM Pocket Keys
+0:50.00    Wavy Keys
+0:56.25    Sync Glass Keys
+
+SYNTHS
+0:00.00    Sodium Edge
+0:06.25    Full Voltage
+0:12.50    Warm Circuit
+0:18.75    Night Bloom
+0:25.00    Motion Screen
+0:31.25    Hot Sync
+0:37.50    Cool Circuit
+0:43.75    Narrow Stereo Lead
+0:50.00    Glacier FM
+0:56.25    Neon Swell
+
+STRINGS
+0:00.00    Close Bow
+0:06.25    High Chamber
+0:12.50    Amber Violas
+0:18.75    Distant Low Section
+0:25.00    Flickering Bows
+0:31.25    Dark Bow Ensemble
+0:37.50    Slow Ensemble
+0:43.75    Bright String Machine
+0:50.00    Dark Pizzicato Synth
+0:56.25    Glass String Pad
+
+MALLETS
+0:00.00    Rook Marimba Tone
+0:06.25    Vibra Room
+0:12.50    Wood Block Synth
+0:18.75    Octave Ghost
+0:25.00    Iron Hammer
+0:31.25    Rubber Bar
+0:37.50    Wired Vibra
+0:43.75    Dusty Ceramic
+0:50.00    Hard Glass Bar
+0:56.25    Soft Bell Mallet
+
+808S
+0:00.00    Clean Floor 808
+0:06.25    Big Cone 808
+0:12.50    Punch Plate 808
+0:18.75    Quick Cut 808
+0:25.00    Long Haul 808
+0:31.25    Burnt Coil 808
+0:37.50    Rounded Street 808
+0:43.75    Razor Clip 808
+0:50.00    Solid Knock 808
+0:56.25    Soft Entry 808
+
+BRASS
+0:00.00    Soft Close Trumpet
+0:06.25    Back Wall Trumpet
+0:12.50    Cut Horn Stabs
+0:18.75    Dark Valve
+0:25.00    Wide Horn Section
+0:31.25    Slow Low Brass
+0:37.50    Rounded Flugel
+0:43.75    Bright Polybrass
+0:50.00    Soft Analog Horn
+0:56.25    Brass Pulse Stack
+
+GUITARS
+0:00.00    Nylon Close
+0:06.25    Bright Steel Pick
+0:12.50    Muted Amp
+0:18.75    Jazz Cabinet
+0:25.00    Bridge Twang
+0:31.25    Bright Open Strum
+0:37.50    Round Hollowbody
+0:43.75    Palm Staccato
+0:50.00    Wide Chorus Guitar
+0:56.25    Cabinet Overdrive
+
+ORGANS
+0:00.00    Full Unitra
+0:06.25    Trem Unitra
+0:12.50    Low Unitra
+0:18.75    Retro Circuit Organ
+0:25.00    Soft Drawbar Stack
+0:31.25    Surge Organ
+0:37.50    Reed Pipe Organ
+0:43.75    Bright Rotary Organ
+0:50.00    Thin Combo Organ
+0:56.25    Chapel Pipe Synth
