@@ -259,6 +259,7 @@ public:
     }
 
     std::atomic<bool> chopWorkspace{false};
+    std::atomic<unsigned> chopRestoreRevision{0};
     File chopFile;
     std::atomic<int> chopTrigger{-1};
     std::atomic<unsigned> drumPadHits{0},chopPadHits{0};
@@ -980,14 +981,13 @@ public:
             }
             if (chopPad >= 0) {
                 if (chopAge==0) chopHits|=1u<<chopPad;
-                const auto signal = activeChops->at(chopPad, chopAge) * chopVelocity * 0.8f;
                 const auto destination=activeSettings.chopOutput[size_t(chopPad)];
                 auto& bus=destination ? padChops[destination] : value;
-                bus[0]+=signal;
-                bus[1]+=signal;
+                bus[0]+=activeChops->at(chopPad, chopAge, 0) * chopVelocity * 0.8f;
+                bus[1]+=activeChops->at(chopPad, chopAge, 1) * chopVelocity * 0.8f;
                 chopAge += 1 / rate;
                 const auto pad = size_t(chopPad);
-                if (chopAge * activeChops->source.rate >= double(activeChops->edges[pad+1] - activeChops->edges[pad]))
+                if (chopAge * activeChops->source->rate >= double(activeChops->edges[pad+1] - activeChops->edges[pad]))
                     chopPad = -1;
             }
             if (scope & bgp::roleBit(bgp::synth)) {
@@ -1042,7 +1042,7 @@ public:
         bgp::Pattern notes;
         notes.reserve(maxNotes);
         File root, folder, sampleSource, hatSource;
-        std::array<size_t,17> sliceEdges{};
+        std::array<size_t,33> sliceEdges{};
         unsigned sliceReverse=0;
         int sliceCount=0;
         std::array<File, 16> samples;
@@ -1094,6 +1094,8 @@ public:
             xml.setAttribute("padMixerGain"+String(pad),saved.padGain[pad]);
             xml.setAttribute("padMixerPan"+String(pad),saved.padPan[pad]);
         }
+        for (int pad=16;pad<32;++pad)
+            xml.setAttribute("chopOut"+String(pad),saved.chopOutput[pad]);
         for (int lane=0;lane<int(saved.hatSounds.size());++lane) {
             const auto prefix="hatSound"+String(lane);
             const auto& shape=saved.hatSounds[size_t(lane)];
@@ -1206,6 +1208,7 @@ public:
         savePhrase("songStarter",songStarter);
         if (workspace==19 && sliceCount>0) {
             xml.setAttribute("chopSource",sampleSource.getFullPathName());
+            xml.setAttribute("chopStereo",true);
             xml.setAttribute("sliceCount",sliceCount);
             xml.setAttribute("sliceReverse",int(sliceReverse));
             for (int edge=0;edge<=sliceCount;++edge)
@@ -1283,6 +1286,8 @@ public:
             restored.padGain[pad]=jlimit(0,150,xml->getIntAttribute("padMixerGain"+String(pad),100));
             restored.padPan[pad]=jlimit(-100,100,xml->getIntAttribute("padMixerPan"+String(pad),0));
         }
+        for (int pad=16;pad<32;++pad)
+            restored.chopOutput[pad]=jlimit(0,padOutputs,xml->getIntAttribute("chopOut"+String(pad)));
         for (int lane=0;lane<int(restored.hatSounds.size());++lane) {
             const auto prefix="hatSound"+String(lane);
             auto& shape=restored.hatSounds[size_t(lane)];
@@ -1356,19 +1361,27 @@ public:
             const auto source=restoreFile("chopSource");
             bgp::ChopBank bank;
             String error;
-            const int count=jlimit(0,16,xml->getIntAttribute("sliceCount"));
-            if (count && source.existsAsFile() && library.readSample(source,bank.source,error)) {
+            const int count=jlimit(0,32,xml->getIntAttribute("sliceCount"));
+            bgp::Sample sample;
+            if (count && source.existsAsFile() && library.readChopSample(source,sample,error)) {
+                if (!xml->getBoolAttribute("chopStereo") && !sample.right.empty()) {
+                    for (size_t i=0;i<sample.mono.size();++i)
+                        sample.mono[i]=(sample.mono[i]+sample.right[i])*0.5f;
+                    sample.right.clear();
+                }
+                bank.source=std::make_shared<const bgp::Sample>(std::move(sample));
                 bank.count=count;
                 const auto reversed=unsigned(xml->getIntAttribute("sliceReverse"));
                 for (int edge=0;edge<=count;++edge) {
                     const int position=xml->getIntAttribute("sliceEdge"+String(edge),-1);
-                    if (position<0 || size_t(position)>bank.source.mono.size() ||
+                    if (position<0 || size_t(position)>bank.source->mono.size() ||
                         (edge>0 && size_t(position)<=bank.edges[edge-1])) { bank={}; break; }
                     bank.edges[edge]=size_t(position);
                     if (edge<count) bank.reverse[edge]=(reversed&(1u<<edge))!=0;
                 }
             }
             publishChops(bank,source);
+            chopRestoreRevision.fetch_add(1,std::memory_order_release);
         }
         String error;
         selectedKit = kitFolder.isDirectory() ? library.readKit(kitFolder, error) : nullptr;
@@ -3308,6 +3321,7 @@ public:
         if (studio.workspace==19) {
             auto [file,bank]=studio.currentChops();
             chops.restoreBank(bank,file);
+            shownChopRestoreRevision=studio.chopRestoreRevision.load(std::memory_order_acquire);
         }
         if (studio.workspace==6) {
             addAndMakeVisible(bassVoice);
@@ -5621,13 +5635,13 @@ private:
     }
     void setPadOutput(bool chopping) {
         const int pad=chopping ? chops.selectedPad() : samplePad.getSelectedId()-1;
-        if (pad<0 || pad>=16) return;
+        if (pad<0 || pad>=(chopping ? 32 : 16)) return;
         const int selected=(chopping ? chops.output : drumOutput).getSelectedId();
         if (selected==0) return;
-        auto& routes=chopping ? studio.settings.chopOutput : studio.settings.drumOutput;
-        if (routes[pad]==selected-1) return;
+        auto& route=chopping ? studio.settings.chopOutput[size_t(pad)] : studio.settings.drumOutput[size_t(pad)];
+        if (route==selected-1) return;
         checkpoint();
-        routes[pad]=selected-1;
+        route=selected-1;
         studio.publish(false);
     }
     Slider drumBar;
@@ -6542,21 +6556,27 @@ private:
     }
     bool writeExport(const File& file,bool audio) {
         if (studio.isDemo()) return false;
+        if (activeTab==19 && !audio) return false;
         if (activeTab==19 && audio) {
             const auto [source,bank]=studio.currentChops();
-            if (bank.count<=0) return false;
+            if (bank.count<=0 || !bank.source || file == source) return false;
             const int frames=int(bank.edges[bank.count]-bank.edges[0]);
-            AudioBuffer<float> result(1,frames);
+            const int channels=bank.source->right.empty() ? 1 : 2;
+            AudioBuffer<float> result(channels,frames);
             int cursor=0;
             for (int pad=0;pad<bank.count;++pad)
                 for (size_t sample=0;sample<bank.edges[pad+1]-bank.edges[pad];++sample)
-                    result.setSample(0,cursor++,bank.at(pad,double(sample)/bank.source.rate)*studio.masterGain());
+                {
+                    for (int channel=0;channel<channels;++channel)
+                        result.setSample(channel,cursor,bank.at(pad,double(sample)/bank.source->rate,channel)*studio.masterGain());
+                    ++cursor;
+                }
             file.deleteFile();
             std::unique_ptr<OutputStream> output=file.createOutputStream();
             if (!output) return false;
             WavAudioFormat format;
             auto writer=format.createWriterFor(output,AudioFormatWriterOptions{}
-                .withSampleRate(bank.source.rate).withNumChannels(1).withBitsPerSample(24));
+                .withSampleRate(bank.source->rate).withNumChannels(channels).withBitsPerSample(24));
             return writer && writer->writeFromAudioSampleBuffer(result,0,frames);
         }
         const auto pattern=exportedPattern();
@@ -6581,8 +6601,9 @@ private:
             return;
         }
         const auto expiry=Time::getCurrentTime()-RelativeTime::days(7);
+        const auto chopSource=studio.currentChops().first;
         for (const auto& old:folder.findChildFiles(File::findFiles,false,"HITMAKER-*.mid;HITMAKER-*.wav"))
-            if (old.getLastModificationTime()<expiry) old.deleteFile();
+            if (old!=chopSource && old.getLastModificationTime()<expiry) old.deleteFile();
         const auto file=folder.getNonexistentChildFile(audio ? "HITMAKER-Audio" : "HITMAKER-MIDI",
                                                        audio ? ".wav" : ".mid",false);
         if (!writeExport(file,audio)) {
@@ -6845,6 +6866,7 @@ private:
     }
     Label midiActivity;
     unsigned shownMidiRevision=0;
+    unsigned shownChopRestoreRevision=0;
     bool showingDawTempo=false;
     void updateTempoDisplay() {
         const auto dawBpm=studio.hostTempo.load();
@@ -6860,6 +6882,14 @@ private:
         if (chops.isVisible()) chops.setTempo(bpm,follows);
     }
     void timerCallback() override {
+        const auto restored=studio.chopRestoreRevision.load(std::memory_order_acquire);
+        if (studio.workspace==19 && restored!=shownChopRestoreRevision) {
+            shownChopRestoreRevision=restored;
+            auto [file,bank]=studio.currentChops();
+            chops.restoreBank(bank,file);
+            syncPadOutput();
+            generate.setEnabled(chops.hasSample());
+        }
         const auto drumHits=studio.drumPadHits.exchange(0,std::memory_order_relaxed);
         const auto chopHits=studio.chopPadHits.exchange(0,std::memory_order_relaxed);
         for (size_t pad=0;pad<pads.size();++pad)

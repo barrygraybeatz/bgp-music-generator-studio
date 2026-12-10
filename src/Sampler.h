@@ -7,6 +7,7 @@ namespace bgp {
 struct Sample {
     std::vector<float> mono;
     double rate = 44100;
+    std::vector<float> right;
     float at(double seconds) const noexcept {
         const double position = seconds * rate;
         if (position < 0 || position >= double(mono.size())) return 0;

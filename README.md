@@ -37,6 +37,14 @@ The Pedalboard uses slim, near-black 3D enclosures with tinted liquid-chrome fac
 
 Drop a WAV, AIFF, or MIDI file into MIDI Generator. Review the estimated Major or Minor key and BPM, and adjust the key, scale, or Sample BPM as needed. Choose **Melody**, **Bassline**, **Chords**, or **Arpeggio** under **Sample Output**, then click **Generate from sample**. The suggestions follow accents in the source rhythm. Create chords before bass to keep the bass on the suggested chord roots. Use **Drag MIDI** to move the suggestion into your DAW. [See the MIDI Generator with an analyzed sample](Documentation/images/suite/midi-sample-suggestions.jpg).
 
+## Sampler chopping
+
+Drop or browse a mono or stereo WAV/AIFF, choose an even, transient or tempo-grid chop, and drag waveform markers to adjust boundaries. Select 4, 8, 12, 16 or 32 slices; the bank selector switches between pads 1–16 and 17–32. MIDI notes 36–67 trigger the corresponding one-shot pads regardless of the visible bank. Reverse and output routing apply per pad; Undo restores the previous chop, boundary or reverse edit. Host BPM sets the grid when available; it does not time-stretch playback. Audio export writes the consecutive edited slices as WAV, preserving stereo.
+
+Import accepts 8–192 kHz, at most 60 seconds and 8,388,608 frames, whichever is shorter. Decoding and waveform display run on the interface thread; large imports can briefly pause the UI and may temporarily require roughly 200 MB or more of memory, depending on the previous source and host. Projects refer to the original absolute file path, so keep that file in place; audio is not embedded. Old projects retain their original mono downmix. MP3, FLAC and OGG import are not provided by this workflow.
+
+There is **no built-in AI stem separation**. To flip a stem, use an independently licensed local separation tool, export the desired stem as WAV/AIFF and import it as a normal sample; aligned stems can be chopped separately but are not managed as a synchronized set. No source audio is uploaded. Shipping local AI would require a commercially licensed model **and weights**, an appropriate runtime, platform-specific packaging, and tested resource requirements; for example, the [Demucs maintainer states its pretrained weights are for scientific use](https://github.com/facebookresearch/demucs/issues/327). Pitch-preserving stretch, key/BPM detection, chromatic/hold playback, pitch/envelope controls, variation, and sampler MIDI export are not implemented. DAW and platform validation is still required.
+
 ## Standalone MIDI controllers
 
 Enable your device under **Options → Audio/MIDI Settings → Active MIDI Inputs**. Then choose a preset in **Controller Profiles** for Komplete Kontrol, Maschine, MPC, MPD/MPK, Launchpad/Launchkey, or Push. For chromatic pad profiles, **Learn first pad** maps a custom pad bank. **MIDI IN** shows the incoming note or CC and channel.

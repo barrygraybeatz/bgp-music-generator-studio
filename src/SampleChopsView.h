@@ -11,17 +11,17 @@ public:
     std::function<void()> selectedPadChanged;
     int selectedPad() const { return selected; }
     void flashPads(unsigned hits) {
-        for (int i=0;i<bank.count;++i)
-            if (hits & (1u<<i)) pads[size_t(i)].flash();
+        for (int i=0;i<16;++i)
+            if (hits & (1u<<(i + bankOffset()))) pads[size_t(i)].flash();
     }
     explicit SampleChopsView(Library& files) : library(files) {
         using namespace juce;
-        for (auto* control : std::initializer_list<Component*>{&browse, &method, &count, &bpm, &chop, &reverse, &status, &output})
+        for (auto* control : std::initializer_list<Component*>{&browse, &method, &count, &bpm, &chop, &reverse, &status, &output, &padBank, &undo})
             addAndMakeVisible(*control);
         method.addItemList({"Even slices", "Transient slices", "Quarter-note grid", "Eighth-note grid",
                             "Sixteenth-note grid", "Eighth-note triplets"}, 1);
         method.setSelectedId(1);
-        for (const int n : {4, 8, 12, 16}) count.addItem(String(n) + " pads", n);
+        for (const int n : {4, 8, 12, 16, 32}) count.addItem(String(n) + " pads", n);
         count.setSelectedId(16);
         count.setName("Chop pad count");
         count.onChange=[this] { resized(); };
@@ -35,8 +35,21 @@ public:
                 [this](const FileChooser& browser) { if (browser.getResult().existsAsFile()) load(browser.getResult()); });
         };
         chop.onClick = [this] { autoChop(); };
+        padBank.addItemList({"Pads 1–16", "Pads 17–32"}, 1);
+        padBank.setSelectedId(1);
+        padBank.onChange = [this] { selected = -1; if (selectedPadChanged) selectedPadChanged(); refresh(); };
+        undo.onClick = [this] {
+            if (!canUndo) return;
+            bank = previous;
+            canUndo = false;
+            selected = -1;
+            if (selectedPadChanged) selectedPadChanged();
+            publish(bank);
+            refresh();
+        };
         reverse.onClick = [this] {
             if (selected < 0) return;
+            remember();
             bank.reverse[size_t(selected)] = reverse.getToggleState();
             publish(bank);
             refresh();
@@ -45,10 +58,10 @@ public:
             auto& pad = pads[size_t(i)];
             pad.number = i + 1;
             pad.onClick = [this, i] {
-                selected = i;
+                selected = i + bankOffset();
                 if (selectedPadChanged) selectedPadChanged();
                 refresh();
-                trigger(i);
+                trigger(selected);
                 pads[size_t(i)].flash();
             };
             addAndMakeVisible(pad);
@@ -61,23 +74,31 @@ public:
     const juce::File& loadedFile() const { return sourceFile; }
     void restoreBank(const ChopBank& saved,const juce::File& file) {
         bank=saved;
+        previous={};
+        canUndo=false;
         sourceFile=file;
         filename=file.getFileName();
         selected=-1;
+        if (count.indexOfItemId(bank.count)>=0) count.setSelectedId(bank.count,juce::dontSendNotification);
         refresh();
         resized();
     }
     void load(const juce::File& file) {
         juce::String error;
-        if (!library.readSample(file, bank.source, error)) {
-            status.setText(error + " (WAV/AIFF, up to 10 seconds)", juce::dontSendNotification);
+        Sample sample;
+        if (!library.readChopSample(file, sample, error)) {
+            status.setText(error, juce::dontSendNotification);
             return;
         }
+        bank = {};
+        previous = {};
+        bank.source = std::make_shared<const Sample>(std::move(sample));
+        canUndo = false;
         sourceFile=file;
         filename = file.getFileName();
         autoChop();
     }
-    bool hasSample() const { return !bank.source.mono.empty(); }
+    bool hasSample() const { return bank.source && !bank.source->mono.empty(); }
     bool generateChops() {
         if (!hasSample()) return false;
         autoChop();
@@ -109,9 +130,11 @@ public:
         reverse.setBounds(row.reduced(3));
         auto info=area.removeFromTop(26);
         output.setBounds(info.removeFromRight(info.getWidth()/4).reduced(3,0));
+        undo.setBounds(info.removeFromRight(55).reduced(2,0));
+        padBank.setBounds(info.removeFromRight(125).reduced(2,0));
         status.setBounds(info);
         if (rackLayout) {
-            const int columns=std::max(8,bank.count);
+            const int columns=16;
             auto padRow=area.removeFromBottom(53);
             waveform=area.reduced(3,5);
             for (int i=0;i<16;++i) {
@@ -141,7 +164,7 @@ public:
         g.setColour(Colour(0xff080808));
         g.fillRect(waveform);
         if (bank.count == 0) return;
-        const auto& data = bank.source.mono;
+        const auto& data = bank.source->mono;
         const auto xAt = [&](size_t frame) { return float(waveform.getX()) + float(frame) / float(data.size()) * float(waveform.getWidth()); };
         const float y = float(waveform.getCentreY());
         if (selected >= 0) {
@@ -166,21 +189,22 @@ public:
     }
 
     void mouseDown(const juce::MouseEvent& e) override {
-        if (!waveform.contains(e.getPosition()) || bank.count == 0) return;
+        if (!waveform.contains(e.getPosition()) || waveform.getWidth() <= 0 || bank.count == 0) return;
         const auto where = frameAt(e.x);
-        const auto tolerance = std::max<size_t>(1, bank.source.mono.size() * 8 / size_t(waveform.getWidth()));
+        const auto tolerance = std::max<size_t>(1, bank.source->mono.size() * 8 / size_t(waveform.getWidth()));
         for (int i = 1; i <= bank.count; ++i) {
             const auto edge = bank.edges[size_t(i)];
             if (std::max(edge, where) - std::min(edge, where) <= tolerance) {
+                remember();
                 dragging = i;
                 return;
             }
         }
     }
     void mouseDrag(const juce::MouseEvent& e) override {
-        if (dragging < 1) return;
+        if (dragging < 1 || waveform.getWidth() <= 0) return;
         const auto i = size_t(dragging);
-        const auto upper = dragging == bank.count ? bank.source.mono.size() : bank.edges[i+1] - 1;
+        const auto upper = dragging == bank.count ? bank.source->mono.size() : bank.edges[i+1] - 1;
         bank.edges[i] = std::clamp(frameAt(e.x), bank.edges[i-1] + 1, upper);
         repaint();
     }
@@ -188,28 +212,34 @@ public:
         if (dragging < 1) return;
         dragging = -1;
         publish(bank);
+        refresh();
     }
 
 private:
     Library& library;
     juce::File sourceFile;
-    ChopBank bank;
+    ChopBank bank, previous;
     juce::String filename;
     juce::Rectangle<int> waveform;
     std::unique_ptr<juce::FileChooser> chooser;
     std::array<DrumPad, 16> pads;
     juce::TextButton browse{"Drop / Browse Sample"}, chop{"Auto Chop"};
     juce::ComboBox method, count;
+    juce::ComboBox padBank;
+    juce::TextButton undo{"Undo"};
     juce::Slider bpm;
     juce::ToggleButton reverse{"Reverse Pad"};
     juce::Label status;
     int selected = -1, dragging = -1;
-    bool rackLayout=false;
+    bool rackLayout=false, canUndo=false;
 
+    int bankOffset() const { return padBank.getSelectedId() == 2 ? 16 : 0; }
+    void remember() { previous = bank; canUndo = bank.count > 0; }
     size_t frameAt(int x) const {
-        return size_t(std::clamp(x-waveform.getX(),0,waveform.getWidth())) * bank.source.mono.size() / size_t(waveform.getWidth());
+        return size_t(std::clamp(x-waveform.getX(),0,waveform.getWidth())) * bank.source->mono.size() / size_t(waveform.getWidth());
     }
     void autoChop() {
+        remember();
         bank.slice(ChopMode(method.getSelectedId()-1), count.getSelectedId(), bpm.getValue());
         selected = -1;
         if (selectedPadChanged) selectedPadChanged();
@@ -220,18 +250,22 @@ private:
     void refresh() {
         using namespace juce;
         chop.setEnabled(bank.count != 0);
+        undo.setEnabled(canUndo);
         reverse.setEnabled(selected >= 0);
         reverse.setToggleState(selected >= 0 && bank.reverse[size_t(selected)], dontSendNotification);
         for (int i = 0; i < 16; ++i) {
             auto& pad = pads[size_t(i)];
-            pad.voice = i >= bank.count ? "Empty" : bank.reverse[size_t(i)] ? "Reverse" : "Slice";
-            pad.setButtonText("Pad " + String(i + 1) + " " + pad.voice);
-            pad.selected = i == selected;
+            const int index = i + bankOffset();
+            pad.number = index + 1;
+            pad.voice = index >= bank.count ? "Empty" : bank.reverse[size_t(index)] ? "Reverse" : "Slice";
+            pad.setButtonText("Pad " + String(index + 1) + " " + pad.voice);
+            pad.selected = index == selected;
             pad.repaint();
-            pad.setEnabled(i < bank.count);
+            pad.setEnabled(index < bank.count);
         }
-        status.setText(bank.count ? filename + "   |   Drag red markers to trim   |   MIDI notes 36–51"
-                                 : "Drop a WAV or AIFF here, or use Browse Sample. Maximum 10 seconds.",
+        status.setText(bank.count ? filename + "   |   Drag markers to trim   |   MIDI notes 36–67"
+                                 : sourceFile != File{} ? "Could not restore source or slice data: " + filename
+                                 : "Drop a WAV or AIFF (including external stems), or browse. Maximum 60 seconds / 8M frames.",
                        dontSendNotification);
         repaint();
     }
