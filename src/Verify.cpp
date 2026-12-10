@@ -132,6 +132,37 @@ int main(int argc, char** argv) {
             for (int i=0;i<bank.count;++i)
                 if (bank.edges[size_t(i)]>=bank.edges[size_t(i+1)] || bank.edges[size_t(i+1)]>7) return 263;
         }
+        {
+            ChopBank shaped;
+            auto data=std::make_shared<Sample>();
+            data->rate=8000;
+            data->mono.assign(8000,0.5f);
+            shaped.source=data;
+            shaped.slice(ChopMode::even,8,120);
+            const auto plain=shaped.at(2,0.05);
+            shaped.pitch[2]=12;
+            if (std::abs(shaped.seconds(2)*2-0.125)>1e-6 || shaped.at(2,0.07)!=0 || shaped.at(2,0.05)<=0) return 271;
+            shaped.pitch[2]=0;
+            shaped.levelDb[2]=-6;
+            if (std::abs(shaped.at(2,0.05)/plain-0.501f)>0.01f) return 272;
+            shaped.levelDb[2]=0;
+            shaped.lofi=1;
+            const auto crushed=shaped.at(2,0.05);
+            shaped.lofi=0;
+            shaped.tape=1;
+            if (crushed==plain && shaped.at(2,0.05)==plain) return 273;
+            auto first=shaped, second=shaped;
+            first.randomize(7);
+            second.randomize(7);
+            bool varied=false;
+            for (int i=0;i<8;++i) {
+                const auto k=size_t(i);
+                if (first.pitch[k]!=second.pitch[k] || first.reverse[k]!=second.reverse[k] || first.levelDb[k]!=second.levelDb[k]) return 274;
+                if (std::abs(first.pitch[k])>12 || first.levelDb[k]>0 || first.levelDb[k]<-24) return 274;
+                varied|=first.pitch[k]!=0 || first.reverse[k];
+            }
+            if (!varied) return 274;
+        }
         }
         {
         std::set<std::string> names;
