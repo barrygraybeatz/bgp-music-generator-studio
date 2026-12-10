@@ -5041,12 +5041,11 @@ private:
         roll.repaint();
     }
 
-    void generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false) {
-        if (referenceRole<0 && generationMask()==0) return;
+    bool generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false) {
+        if (referenceRole<0 && generationMask()==0) return false;
         const bool chooseFactoryDrums=studio.workspace==8 && referenceRole<0 && !studio.selectedKit
             && studio.settings.drumSound==0;
-        checkpoint(chooseFactoryDrums);
-        auto& s=studio.settings;
+        auto s=studio.settings;
         const int previousKey=s.key, previousScale=s.scale, previousSound=s.sound;
         const int previousBars=s.bars, previousTempo=s.tempo;
         s.key=key.getSelectedId()-1; s.scale=scale.getSelectedId()-1;
@@ -5086,7 +5085,6 @@ private:
             });
         if (newKey && referenceRole<0 && ((s.mask & keyChangingRoles) || unaccompaniedBass))
             randomizeTonality(s);
-        if (studio.workspace==17 && activeTab==17 && newKey) varySynthSound();
         auto generated=bgp::generate(s);
         if (studio.workspace==2 && referenceRole<0 && !generated.empty()) {
             const auto notesInScope=[&](const bgp::Pattern& pattern) {
@@ -5139,12 +5137,24 @@ private:
         }
         const int duration=s.bars*bgp::stepsPerBar;
         auto& fullPattern=studio.pattern;
+        const auto retained=std::count_if(fullPattern.begin(),fullPattern.end(),[&](const auto& n) {
+            return !(s.mask & bgp::roleBit(n.role)) && n.step<duration;
+        });
+        if (size_t(retained)+generated.size()>maxNotes) {
+            const String message="Pattern exceeds the 2048 note limit. Shorten it or remove other parts.";
+            status.setText(message,dontSendNotification);
+            if (rackLayoutActive())
+                AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"Pattern too large",message);
+            return false;
+        }
+        checkpoint(chooseFactoryDrums);
+        studio.settings=s;
+        if (studio.workspace==17 && activeTab==17 && newKey) varySynthSound();
         fullPattern.erase(std::remove_if(fullPattern.begin(),fullPattern.end(),[&](auto n) {
             return (s.mask & bgp::roleBit(n.role)) || n.step>=duration;
         }),fullPattern.end());
         for (auto& n : fullPattern) n.length=std::min(n.length,duration-n.step);
-        const auto available=size_t(maxNotes)-fullPattern.size();
-        fullPattern.insert(fullPattern.end(),generated.begin(),generated.begin()+std::min(available,generated.size()));
+        fullPattern.insert(fullPattern.end(),generated.begin(),generated.end());
         if (chooseFactoryDrums && (s.mask & bgp::roleBit(bgp::drums))) {
             const int factoryKitId=defaultDrumKitForGenre(s.genre);
             if (factoryKitId>0) {
@@ -5169,6 +5179,7 @@ private:
         drumGrid.repaint();
         roll.repaint();
         repaint();
+        return true;
     }
     ComboBox houseMidi;
     TextButton importHouseMidi{"Import MIDI…"};
@@ -5199,13 +5210,14 @@ private:
         auto stream=file.createInputStream();
         MidiFile midi;
         if (!stream || !midi.readFrom(*stream) || midi.getTimeFormat()<=0) return {};
-        constexpr int maxTicks=16*bgp::ticksPerBar;
+        constexpr int maxTicks=32*bgp::ticksPerBar;
         bgp::HouseGroove groove{file.getFileNameWithoutExtension().toStdString(),1,{}};
         for (int track=0;track<midi.getNumTracks();++track) {
             for (const auto* event : *midi.getTrack(track)) {
                 const auto& note=event->message;
                 const double time=note.getTimeStamp()*bgp::ticksPerQuarter/midi.getTimeFormat();
-                if (!note.isNoteOn() || !std::isfinite(time) || time<0 || time>=maxTicks) continue;
+                if (!note.isNoteOn()) continue;
+                if (!std::isfinite(time) || time<0 || time>=maxTicks) return {};
                 const int tick=roundToInt(time);
                 if (tick>=maxTicks || groove.hits.size()>=4096) return {};
                 groove.hits.push_back({tick,note.getNoteNumber(),note.getVelocity()});
@@ -5264,14 +5276,16 @@ private:
                     safe->status.setText("Could not create the House MIDI bank",dontSendNotification);
                     return;
                 }
-                int count=0;
+                int count=0,rejected=0;
                 for (const auto& file:browser.getResults()) {
-                    if (!readHouseMidi(file)) continue;
+                    if (!readHouseMidi(file)) { ++rejected; continue; }
                     const auto target=directory.getChildFile(file.getFileName());
                     if (file==target || file.copyFileTo(target)) ++count;
                 }
                 safe->refreshHouseMidiBank();
-                safe->status.setText("Imported "+String(count)+" House MIDI grooves",dontSendNotification);
+                auto message="Imported "+String(count)+" House MIDI grooves";
+                if (rejected) message+=" | "+String(rejected)+" invalid or over 32 bars / 4096 hits";
+                safe->status.setText(message,dontSendNotification);
             });
     }
     void chooseReferenceSample() {
@@ -5558,7 +5572,7 @@ private:
             status.setText("Choose an output supported by this plugin or use Studio for all sample outputs.",dontSendNotification);
             return;
         }
-        generatePattern(1,target,false,index==5);
+        if (!generatePattern(1,target,false,index==5)) return;
         status.setText(sampleTarget.getText()+" suggestion | "+key.getText()+" "+scale.getText()
                            +" | "+String(int(sampleTempo.getValue()))+" BPM",dontSendNotification);
     }

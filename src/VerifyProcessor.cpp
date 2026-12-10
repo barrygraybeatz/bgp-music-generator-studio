@@ -2,6 +2,7 @@
 #include "MixerStrip.h"
 #include "Library.h"
 #include "Engine.h"
+#include "HouseMidiBank.h"
 #include "SoundPrompt.h"
 #include "SampleChops.h"
 #include "Granular.h"
@@ -188,6 +189,148 @@ int main() {
         roll->mouseDown(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),triplet,
             juce::ModifierKeys::leftButtonModifier,0,0,0,0,0,roll,roll,now,triplet,now,1,false));
         if (!state().contains("tickOffset=\"40\"") || !state().contains("gateTicks=\"160\"")) return 229;
+    }
+    {
+        const auto directory=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+            .getChildFile("HITMAKER MIDI Generator Studio").getChildFile("House MIDI");
+        if (directory.createDirectory().failed()) return 219;
+        juce::TemporaryFile midi(directory.getNonexistentChildFile("house-capacity-regression",".mid"));
+        const bgp::HouseGroove groove{midi.getFile().getFileNameWithoutExtension().toStdString(),2,
+            {{0,36,100},{120,44,80},{bgp::ticksPerBar,38,90}}};
+        const bgp::Pattern source{{0,1,36,100,bgp::drums},{1,1,44,80,bgp::drums},
+                                  {bgp::stepsPerBar,1,38,90,bgp::drums}};
+        bgp::Settings settings;
+        if (!bgp::exportMidi(std::filesystem::u8path(midi.getFile().getFullPathName().toStdString()),settings,source))
+            return 218;
+        bgp::Pattern expected;
+        bgp::applyHouseMidi(expected,groove,4);
+        for (int extra : {0,1}) {
+            std::unique_ptr<juce::AudioProcessor> drum(createHitmakerStudio(8,"HITMAKER Drum Machine"));
+            juce::MemoryBlock data;
+            drum->getStateInformation(data);
+            auto state=juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()));
+            state->deleteAllChildElements();
+            state->setAttribute("bars",4);
+            state->setAttribute("drumSound",1);
+            const int retained=2048-int(expected.size())+extra;
+            for (int i=0;i<retained+1;++i) {
+                auto* note=state->createNewChildElement("Note");
+                note->setAttribute("step",0);
+                note->setAttribute("length",1);
+                note->setAttribute("pitch",i==retained ? 36 : 60);
+                note->setAttribute("velocity",100);
+                note->setAttribute("role",i==retained ? bgp::drums : bgp::melody);
+            }
+            juce::AudioProcessor::copyXmlToBinary(*state,data);
+            drum->setStateInformation(data.getData(),int(data.getSize()));
+            std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*drum));
+            juce::ComboBox *genre=nullptr,*house=nullptr;
+            juce::TextButton* generate=nullptr;
+            for (auto* child:editor->getChildren()) {
+                if (child->getName()=="Genre") genre=dynamic_cast<juce::ComboBox*>(child);
+                if (child->getName()=="House MIDI groove") house=dynamic_cast<juce::ComboBox*>(child);
+                if (auto* button=dynamic_cast<juce::TextButton*>(child);
+                    button && button->getButtonText()=="GENERATE DRUMS") generate=button;
+            }
+            if (!genre || !house || !generate) return 220;
+            const auto found=std::find_if(bgp::genreNames.begin(),bgp::genreNames.end(),
+                [](const char* name) { return juce::String(name)=="House"; });
+            if (found==bgp::genreNames.end()) return 221;
+            genre->setSelectedId(int(found-bgp::genreNames.begin())+1,juce::sendNotificationSync);
+            int selected=0;
+            for (int i=0;i<house->getNumItems();++i)
+                if (house->getItemText(i)==juce::String(groove.name)) selected=house->getItemId(i);
+            if (!selected) return 227;
+            house->setSelectedId(selected,juce::sendNotificationSync);
+            drum->getStateInformation(data);
+            const auto before=juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()))->toString();
+            generate->onClick();
+            drum->getStateInformation(data);
+            state=juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()));
+            if (extra) {
+                if (state->toString()!=before) return 222;
+                bool warned=false;
+                for (auto* child:editor->getChildren())
+                    if (auto* label=dynamic_cast<juce::Label*>(child))
+                        warned|=label->isVisible() && !label->getBounds().isEmpty()
+                            && label->getText().contains("2048 note limit");
+                if (!warned) return 223;
+            } else {
+                std::vector<std::tuple<int,int,int,int>> actual,expectedHits;
+                int other=0;
+                for (const auto* note:state->getChildIterator()) {
+                    if (note->getIntAttribute("role")!=bgp::drums) { ++other; continue; }
+                    actual.emplace_back(note->getIntAttribute("step")*bgp::ticksPerStep+note->getIntAttribute("tickOffset"),
+                                        note->getIntAttribute("gateTicks"),note->getIntAttribute("pitch"),
+                                        note->getIntAttribute("velocity"));
+                }
+                for (const auto& hit:expected)
+                    expectedHits.emplace_back(hit.startTick(),hit.gateTicks,hit.pitch,hit.velocity);
+                std::sort(actual.begin(),actual.end());
+                std::sort(expectedHits.begin(),expectedHits.end());
+                if (actual!=expectedHits || other!=retained) return 226;
+            }
+        }
+    }
+    {
+        const auto directory=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+            .getChildFile("HITMAKER MIDI Generator Studio").getChildFile("House MIDI");
+        if (directory.createDirectory().failed()) return 210;
+        juce::TemporaryFile valid(directory.getNonexistentChildFile("house-32-bar-regression",".mid"));
+        juce::TemporaryFile tooLong(directory.getNonexistentChildFile("house-33-bar-regression",".mid"));
+        const auto write=[&](const juce::File& file,int lastTick) {
+            juce::MidiMessageSequence sequence;
+            auto first=juce::MidiMessage::noteOn(10,36,juce::uint8(100));
+            auto last=juce::MidiMessage::noteOn(10,38,juce::uint8(90));
+            first.setTimeStamp(0);
+            last.setTimeStamp(lastTick);
+            sequence.addEvent(first);
+            sequence.addEvent(last);
+            juce::MidiFile midi;
+            midi.setTicksPerQuarterNote(bgp::ticksPerQuarter);
+            midi.addTrack(sequence);
+            auto stream=file.createOutputStream();
+            return stream && midi.writeTo(*stream);
+        };
+        if (!write(valid.getFile(),31*bgp::ticksPerBar) || !write(tooLong.getFile(),32*bgp::ticksPerBar)) return 211;
+        std::unique_ptr<juce::AudioProcessor> drum(createHitmakerStudio(8,"HITMAKER Drum Machine"));
+        juce::MemoryBlock data;
+        drum->getStateInformation(data);
+        auto state=juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()));
+        state->deleteAllChildElements();
+        state->setAttribute("bars",32);
+        state->setAttribute("drumSound",1);
+        juce::AudioProcessor::copyXmlToBinary(*state,data);
+        drum->setStateInformation(data.getData(),int(data.getSize()));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*drum));
+        juce::ComboBox *genre=nullptr,*house=nullptr;
+        juce::TextButton* generate=nullptr;
+        for (auto* child:editor->getChildren()) {
+            if (child->getName()=="Genre") genre=dynamic_cast<juce::ComboBox*>(child);
+            if (child->getName()=="House MIDI groove") house=dynamic_cast<juce::ComboBox*>(child);
+            if (auto* button=dynamic_cast<juce::TextButton*>(child);
+                button && button->getButtonText()=="GENERATE DRUMS") generate=button;
+        }
+        if (!genre || !house || !generate) return 212;
+        const auto found=std::find_if(bgp::genreNames.begin(),bgp::genreNames.end(),
+            [](const char* name) { return juce::String(name)=="House"; });
+        if (found==bgp::genreNames.end()) return 213;
+        genre->setSelectedId(int(found-bgp::genreNames.begin())+1,juce::sendNotificationSync);
+        int selected=0;
+        for (int i=0;i<house->getNumItems();++i) {
+            if (house->getItemText(i)==valid.getFile().getFileNameWithoutExtension()) selected=house->getItemId(i);
+            if (house->getItemText(i)==tooLong.getFile().getFileNameWithoutExtension()) return 214;
+        }
+        if (!selected) return 215;
+        house->setSelectedId(selected,juce::sendNotificationSync);
+        generate->onClick();
+        drum->getStateInformation(data);
+        state=juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()));
+        bool lateHit=false;
+        for (const auto* note:state->getChildIterator())
+            lateHit|=note->getIntAttribute("role")==bgp::drums
+                && note->getIntAttribute("step")==31*bgp::stepsPerBar && note->getIntAttribute("pitch")==38;
+        if (!lateHit) return 216;
     }
     {
         std::unique_ptr<juce::AudioProcessor> drum(createHitmakerStudio(8,"HITMAKER Drum Machine"));
