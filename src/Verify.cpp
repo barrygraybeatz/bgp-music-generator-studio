@@ -1,6 +1,7 @@
 #include "Engine.h"
 #include "ControllerPads.h"
 #include "SampleAnalysis.h"
+#include "SampleChops.h"
 #include <cmath>
 #include <algorithm>
 #include <fstream>
@@ -11,6 +12,35 @@
 
 int main(int argc, char** argv) {
     using namespace bgp;
+    {
+        ChopBank bank;
+        bank.slice(ChopMode::even,32,120);
+        if (bank.count || bank.at(0,0)!=0) return 236;
+        auto source=std::make_shared<Sample>();
+        source->rate=8000;
+        source->mono.assign(3200,0.5f);
+        source->right.assign(3200,-0.25f);
+        bank.source=source;
+        bank.slice(ChopMode::even,32,120);
+        if (bank.count!=32 || bank.edges[31]!=3100 || bank.edges[32]!=3200
+            || bank.at(-1,0)!=0 || bank.at(32,0)!=0 || bank.at(31,-1)!=0
+            || bank.at(31,100.0/8000)!=0 || bank.at(31,0.005,0)<=0 || bank.at(31,0.005,1)>=0) return 237;
+        auto original=bank;
+        bank.reverse[31]=true;
+        bank.edges[31]--;
+        if (original.reverse[31] || original.edges[31]!=3100 || original.source!=bank.source
+            || source->mono[3100]!=0.5f) return 238;
+        source=std::make_shared<Sample>();
+        source->rate=8000;
+        source->mono.assign(7,0.5f);
+        bank.source=source;
+        for (auto mode : {ChopMode::even, ChopMode::transients, ChopMode::beats,
+                          ChopMode::eighths, ChopMode::sixteenths, ChopMode::triplets}) {
+            bank.slice(mode,32,120);
+            for (int i=0;i<bank.count;++i)
+                if (bank.edges[size_t(i)]>=bank.edges[size_t(i+1)] || bank.edges[size_t(i+1)]>7) return 239;
+        }
+    }
     for (int profile=0;profile<int(controllerProfiles.size());++profile) {
         if (!controllerProfiles[size_t(profile)].chromaticPads) continue;
         for (const int base:{24,36,52,112}) {

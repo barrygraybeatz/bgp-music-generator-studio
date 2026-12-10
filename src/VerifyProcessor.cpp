@@ -383,6 +383,83 @@ int main() {
     if (found.size() != 1 || found[0].directory != kit) return 12;
     bgp::Library library;
     juce::String error;
+    {
+        const auto stereo=directory.getChildFile("Chop stereo.wav");
+        {
+            std::unique_ptr<juce::OutputStream> stream=stereo.createOutputStream();
+            juce::WavAudioFormat format;
+            auto writer=format.createWriterFor(stream,juce::AudioFormatWriterOptions{}
+                .withSampleRate(8000).withNumChannels(2).withBitsPerSample(16));
+            juce::AudioBuffer<float> data(2,32000);
+            for (int i=0;i<data.getNumSamples();++i) {
+                data.setSample(0,i,0.5f);
+                data.setSample(1,i,-0.25f);
+            }
+            if (!writer || !writer->writeFromAudioSampleBuffer(data,0,data.getNumSamples())) return 236;
+        }
+        bgp::Sample sample;
+        if (!library.readChopSample(stereo,sample,error) || sample.mono.size()!=32000
+            || sample.right.size()!=32000 || sample.mono[100]<0.49f || sample.right[100]>-0.24f) return 237;
+        if (library.readChopSample(directory.getChildFile("missing.wav"),sample,error)
+            || sample.mono.size()!=32000 || error.isEmpty()) return 238;
+        const auto longFile=directory.getChildFile("Long chop.wav");
+        {
+            std::unique_ptr<juce::OutputStream> stream=longFile.createOutputStream();
+            juce::WavAudioFormat format;
+            auto writer=format.createWriterFor(stream,juce::AudioFormatWriterOptions{}
+                .withSampleRate(8000).withNumChannels(1).withBitsPerSample(16));
+            juce::AudioBuffer<float> data(1,11*8000);
+            data.clear();
+            if (!writer || !writer->writeFromAudioSampleBuffer(data,0,data.getNumSamples())) return 243;
+        }
+        bgp::Sample longSample;
+        if (!library.readChopSample(longFile,longSample,error) || longSample.mono.size()!=11*8000
+            || library.readSample(longFile,longSample,error)) return 244;
+        const auto tooLong=directory.getChildFile("Too long.wav");
+        {
+            std::unique_ptr<juce::OutputStream> stream=tooLong.createOutputStream();
+            juce::WavAudioFormat format;
+            auto writer=format.createWriterFor(stream,juce::AudioFormatWriterOptions{}
+                .withSampleRate(8000).withNumChannels(1).withBitsPerSample(16));
+            juce::AudioBuffer<float> data(1,61*8000);
+            data.clear();
+            if (!writer || !writer->writeFromAudioSampleBuffer(data,0,data.getNumSamples())) return 245;
+        }
+        if (library.readChopSample(tooLong,longSample,error) || longSample.mono.size()!=11*8000
+            || error.isEmpty()) return 246;
+        auto sampler=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(19,"Sampler state test"));
+        sampler->prepareToPlay(8000,256);
+        juce::MemoryBlock bytes;
+        sampler->getStateInformation(bytes);
+        auto project=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+        project->setAttribute("chopSource",stereo.getFullPathName());
+        project->setAttribute("chopStereo",true);
+        project->setAttribute("sliceCount",32);
+        project->setAttribute("sliceReverse",int(0x80000000u));
+        for (int i=0;i<=32;++i) project->setAttribute("sliceEdge"+juce::String(i),i*1000);
+        juce::AudioProcessor::copyXmlToBinary(*project,bytes);
+        sampler->setStateInformation(bytes.getData(),int(bytes.getSize()));
+        sampler->getStateInformation(bytes);
+        const auto saved=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+        if (!saved || saved->getIntAttribute("sliceCount")!=32
+            || unsigned(saved->getIntAttribute("sliceReverse"))!=0x80000000u
+            || saved->getIntAttribute("sliceEdge32")!=32000) return 239;
+        juce::AudioBuffer<float> rendered(2,256);
+        juce::MidiBuffer notes;
+        notes.addEvent(juce::MidiMessage::noteOn(1,67,juce::uint8(127)),0);
+        sampler->processBlock(rendered,notes);
+        if (rendered.getSample(0,100)*rendered.getSample(1,100)>=0) return 240;
+        notes.clear();
+        notes.addEvent(juce::MidiMessage::noteOn(1,68,juce::uint8(127)),0);
+        for (int i=0;i<5;++i) { sampler->processBlock(rendered,notes); notes.clear(); }
+        if (rendered.getMagnitude(0,256)!=0) return 241;
+        project->removeAttribute("chopStereo");
+        juce::AudioProcessor::copyXmlToBinary(*project,bytes);
+        sampler->setStateInformation(bytes.getData(),int(bytes.getSize()));
+        notes.addEvent(juce::MidiMessage::noteOn(1,36,juce::uint8(127)),0);
+        sampler->processBlock(rendered,notes);
+        if (std::abs(rendered.getSample(0,100)-rendered.getSample(1,100))>0.0001f) return 242;
+    }
     auto decoded = library.readKit(kit,error);
     if (!decoded || std::abs(decoded->pads[0].at(0) - 0.11f) > 0.001f) return 13;
     auto invalid = kit.getChildFile("16 Test.wav");
@@ -544,9 +621,11 @@ int main() {
     if (!library.readSample(rendered,renderedSound,error)
         || std::abs(renderedSound.at(0) - 0.0275 / std::sqrt(2.0)) > 0.001) return 24;
     bgp::ChopBank chops;
-    chops.source.rate = 48000;
-    chops.source.mono.resize(48000);
-    std::fill_n(chops.source.mono.begin() + 12048, 480, 0.5f);
+    auto chopSource=std::make_shared<bgp::Sample>();
+    chopSource->rate = 48000;
+    chopSource->mono.resize(48000);
+    std::fill_n(chopSource->mono.begin() + 12048, 480, 0.5f);
+    chops.source=chopSource;
     chops.slice(bgp::ChopMode::even, 4, 120);
     if (chops.edges[1] != 12000 || chops.edges[4] != 48000) return 151;
     chops.slice(bgp::ChopMode::transients, 4, 120);

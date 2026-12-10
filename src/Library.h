@@ -31,6 +31,7 @@ public:
                                      juce::String& error);
     std::unique_ptr<RecordedBank> readRecordedBank(const juce::File& root);
     bool readSample(const juce::File&, Sample&, juce::String& error);
+    bool readChopSample(const juce::File&, Sample&, juce::String& error);
 private:
     juce::AudioFormatManager formats;
 };
