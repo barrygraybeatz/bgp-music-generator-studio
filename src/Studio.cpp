@@ -4821,10 +4821,12 @@ private:
             genreBrowser.updateContent();
         }
         if (isSynthWorkspace()) {
-            if (selectedFactory>=builtInPresets &&
-                (!studio.settings.synthPatch.enabled ||
-                 studio.settings.synthPatch.values!=factoryPatches[size_t(selectedFactory-builtInPresets)].patch.values))
-                selectedFactory=-1;
+            if (selectedFactory>=builtInPresets) {
+                const auto& preset=factoryPatches[size_t(selectedFactory-builtInPresets)];
+                if (studio.settings.promptPatch.active() || studio.settings.synthSound!=preset.source ||
+                    studio.settings.synthPatch.enabled!=preset.patch.enabled)
+                    selectedFactory=-1;
+            }
             const auto found=std::find(synthBrowserRows.begin(),synthBrowserRows.end(),selectedFactory>=0 ? selectedFactory : studio.settings.synthSound);
             if (found==synthBrowserRows.end()) genreBrowser.deselectAllRows();
             else genreBrowser.selectRow(int(found-synthBrowserRows.begin()));
@@ -6881,7 +6883,6 @@ private:
         }
         settings.promptPatch={};
         settings.synthVariation=0;
-        selectedFactory=-1;
         synthDesigner.sync(settings.synthPatch);
         refreshBrowserSelection();
         studio.publish(false);
@@ -6889,9 +6890,13 @@ private:
             studio.audition.store(bgp::roleBit(bgp::synth));
             studio.previewSynth.store(true);
         }
-        status.setText(sampled ? "New variation of "+String(bgp::synthPresetNames[size_t(settings.synthSound)])
-                               : synthDesignGenre.getText()+" / "+synthDesignType.getText()+" generated",
-                       dontSendNotification);
+        if (selectedFactory>=builtInPresets)
+            status.setText("New variation of "+browserPresetName(selectedFactory),dontSendNotification);
+        else if (sampled)
+            status.setText("New variation of "+String(bgp::synthPresetNames[size_t(settings.synthSound)]),dontSendNotification);
+        else
+            status.setText(synthDesignGenre.getText()+" / "+synthDesignType.getText()+" generated",dontSendNotification);
+        presetWaveform.repaint();
         generate.hit();
     }
 

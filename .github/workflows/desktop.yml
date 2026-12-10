@@ -175,7 +175,10 @@ jobs:
           cp ../Documentation/QA-START-HERE.txt START-HERE.txt
           cp ../Documentation/HITMAKER-Instruction-Sheet.pdf .
           cp ../media/HITMAKER-Genre-Workflow-Guide.mp4 ../media/HITMAKER-Synthesizer-Guide.mp4 ../Documentation/HITMAKER-Synth-Guide.md .
-          cp ../assets/synth/HITMAKER-Factory-Synthesis.json .
+          curl --fail --location --retry 3 --output HITMAKER-Factory-Presets.zip https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/c3d9c07d04c62e6443696c54a0bbe0cb762e4ce0/HITMAKER-Factory-Presets.zip
+          printf '%s  %s\n' f1e4d70eb0d4ea7c6dbaed1e096fe93cf9029fec8e2d98b11f4df59790d26bf9 HITMAKER-Factory-Presets.zip | sha256sum -c -
+          unzip -tq HITMAKER-Factory-Presets.zip
+          unzip -p HITMAKER-Factory-Presets.zip 'Presets/Factory Synthesis.json' > HITMAKER-Factory-Synthesis.json
           sha256sum ./*.zip HITMAKER-Genre-Workflow-Guide.mp4 HITMAKER-Synthesizer-Guide.mp4 HITMAKER-Synth-Guide.md HITMAKER-Factory-Synthesis.json > SHA256SUMS.txt
           zip -0q ../HITMAKER-Complete-Download.zip ./*.zip START-HERE.txt HITMAKER-Instruction-Sheet.pdf HITMAKER-Genre-Workflow-Guide.mp4 HITMAKER-Synthesizer-Guide.mp4 HITMAKER-Synth-Guide.md HITMAKER-Factory-Synthesis.json SHA256SUMS.txt
           cd ..
@@ -189,7 +192,7 @@ jobs:
           cat > QA-RELEASE.md <<'EOF'
           Download **HITMAKER-Complete-Download.zip** and open **START-HERE.txt** for Windows and Mac installation, DAW scanning, standalone use, and choosing where to install the sounds.
 
-          The ZIP includes nine separate suite plugins and optional standalone apps, Windows x64 VST3, macOS universal VST3 and Audio Unit, 211 factory, electronic, and live drum kits, 29 recorded and wavetable-backed synth presets, 2,434 Sampler WAVs, an instruction PDF, the Synthesizer instruction video and written guide, the 1,600-preset Factory Synthesis expansion, and checksums. Factory sounds, presets, and MIDI are installed with the plugins. Choose the content folder in Windows Setup, or open Synthesizer → Content Location to choose or copy the content on either platform.
+          The ZIP includes nine separate suite plugins and optional standalone apps, Windows x64 VST3, macOS universal VST3 and Audio Unit, 211 factory, electronic, and live drum kits, recorded instrument sources including the new sampled guitars, 2,434 Sampler WAVs, an instruction PDF, the Synthesizer instruction video and written guide, the 525-preset factory collection with 25 sounds in each of 21 categories, and checksums. Factory sounds, presets, and MIDI are installed with the plugins. Choose the content folder in Windows Setup, or open Synthesizer → Content Location to choose or copy the content on either platform.
 
           Browse the [Factory Drum Kits](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Drum-Kits.md) and [Synth Preset Banks](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Synth-Presets.md). The factory sound ZIP includes both the drum kits and the new recorded synth bank. Install it from Library or extract it and select the Factory Sound Library folder.
 
