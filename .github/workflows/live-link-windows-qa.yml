@@ -1,0 +1,42 @@
+name: Publish validated Windows Live Link QA
+on:
+  push:
+    branches: [live-link-windows-qa-delivery]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: BGP-Windows-development
+          run-id: 48544130410
+          github-token: ${{ github.token }}
+      - name: Confirm Windows success and publish the verified installer archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          approved=532c322
+          archive=BGP_Music_Generator_Studio_Windows_Development.zip
+          sha256sum -c BGP_Windows_SHA256SUMS.txt
+          unzip -tq "$archive"
+          python - "$archive" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              for required in ('Windows_Setup.exe', 'Chords.vst3', 'Melody Generator.vst3',
+                               'Arp.vst3', 'Bassline 808.vst3', 'MIDI Generator.vst3'):
+                  assert any(required in name for name in z.namelist()), required
+          PY
+          sha=$(gh run view 48544130410 --json headSha --jq .headSha)
+          test "${sha:0:7}" = "$approved"
+          status=$(gh run view 48544130410 --json jobs --jq '.jobs[] | select(.name=="desktop (windows-2022)") | .conclusion')
+          test "$status" = success
+          cat > notes.md <<'NOTES'
+          In Chords and each follower, select the same Live A–H group. Changes to the leader's progression automatically update MIDI Generator, Melody Generator, Arp, and Bassline 808. Drum Machine follows context while keeping its kit. Use one Chords leader per group and separate groups for separate projects. Route or export MIDI as usual in your DAW.
+
+          Extract the archive, run Windows Setup, and rescan VST3 in your DAW. The installer includes factory content and optional standalones. This is an unsigned Windows QA build.
+          NOTES
+          gh release create "hitmaker-windows-live-link-$approved" "$archive#Windows installer bundle" BGP_Windows_SHA256SUMS.txt --target "$sha" --prerelease --title 'HITMAKER Windows · Live Link QA' --notes-file notes.md
