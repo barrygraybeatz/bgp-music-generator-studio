@@ -3233,7 +3233,7 @@ public:
         variation.onClick = [this] {
             if (isHiHatMaker()) { generateHatLanes(true); return; }
             if (studio.workspace==11) generateMidiArp(false);
-            else generatePattern(2 + uint32_t(parameters[8].getValue()),-1,false);
+            else generatePattern(2 + uint32_t(parameters[8].getValue()),-1,false,false,true);
         };
         play.onClick = [this] {
             if (activeTab==granularTab) granularView.preview();
@@ -5055,7 +5055,7 @@ private:
         roll.repaint();
     }
 
-    bool generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false) {
+    bool generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false,bool varyExisting=false) {
         if (referenceRole<0 && generationMask()==0) return false;
         const bool chooseFactoryDrums=studio.workspace==8 && referenceRole<0 && !studio.selectedKit
             && studio.settings.drumSound==0;
@@ -5123,6 +5123,15 @@ private:
                     note.gateTicks=2;
             }
         }
+        if (varyExisting && (s.mask & bgp::midiRoles)) {
+            auto varied=bgp::varyMidi(s,studio.pattern);
+            unsigned existingRoles=0;
+            for (const auto& n : varied) existingRoles|=bgp::roleBit(n.role);
+            generated.erase(std::remove_if(generated.begin(),generated.end(),[&](const auto& n) {
+                return (existingRoles & bgp::roleBit(n.role))!=0;
+            }),generated.end());
+            generated.insert(generated.begin(),varied.begin(),varied.end());
+        }
         if (referenceRole<0 && isHouseGenre() && (s.mask & bgp::roleBit(bgp::drums))) {
             const int id=houseMidi.getSelectedId();
             if (id>=2 && !houseGrooves.empty()) {
@@ -5146,7 +5155,10 @@ private:
         }
         if (referenceRole>=0) applyReferenceGroove(generated,s.bars,s.tempo);
         if (studio.workspace==6) {
-            bgp::fitBassToChords(generated,studio.pattern);
+            const bool hasBass=std::any_of(studio.pattern.begin(),studio.pattern.end(),[](const auto& note) {
+                return note.role==bgp::bass;
+            });
+            if (!varyExisting || !hasBass) bgp::fitBassToChords(generated,studio.pattern);
             bgp::addBassSlides(s,generated);
         }
         const int duration=s.bars*bgp::stepsPerBar;

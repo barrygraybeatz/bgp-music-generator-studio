@@ -137,6 +137,71 @@ int main(int argc, char** argv) {
     }
     std::cout << "16 musically distinct phrases per MIDI part across all 40 genres verified\n";
     {
+        for (int complexity : {0,100}) for (int scale=0;scale<int(scales.size());++scale) {
+            Settings s;
+            s.scale=scale; s.complexity=complexity; s.density=100; s.randomness=100;
+            s.mask=roleBit(chords)|roleBit(melody);
+            const auto notes=generate(s);
+            for (const auto& n : notes) {
+                if (n.role!=melody || n.step%4!=0) continue;
+                bool active=false,matching=false;
+                for (const auto& chord : notes) {
+                    if (chord.role!=chords || chord.startTick()>n.startTick() || chord.endTick()<=n.startTick()) continue;
+                    active=true;
+                    matching|=chord.pitch%12==n.pitch%12;
+                }
+                if (active && !matching) return 106;
+            }
+        }
+        for (int key=0;key<12;++key) for (int scale=0;scale<int(scales.size());++scale) {
+            Settings s;
+            s.key=key; s.scale=scale; s.octave=6; s.mask=midiRoles;
+            s.randomness=100; s.keyLocked=true; s.scaleLocked=true;
+            const auto source=generate(s);
+            for (const auto& n : source)
+                if (!valid(s,n) || std::find(scales[scale].begin(),scales[scale].end(),(n.pitch-key+120)%12)==scales[scale].end()) return 96;
+            ++s.seed;
+            const auto varied=varyMidi(s,source);
+            const auto repeated=varyMidi(s,source);
+            if (varied.size()!=source.size() || repeated.size()!=varied.size()) return 97;
+            bool changed=false;
+            for (size_t i=0;i<varied.size();++i) {
+                const auto& n=varied[i];
+                if (!valid(s,n) || std::find(scales[scale].begin(),scales[scale].end(),(n.pitch-key+120)%12)==scales[scale].end()
+                    || n.startTick()!=source[i].startTick() || n.durationTicks()!=source[i].durationTicks()
+                    || n.pitch!=repeated[i].pitch || n.role!=source[i].role) return 98;
+                if (n.role==chords && n.pitch%12!=source[i].pitch%12) return 99;
+                changed|=n.pitch!=source[i].pitch;
+            }
+            if (!changed) return 100;
+            s.mask=roleBit(melody);
+            const auto melodyVariation=varyMidi(s,source);
+            if (melodyVariation.empty() || std::any_of(melodyVariation.begin(),melodyVariation.end(),
+                [](const auto& n){ return n.role!=melody; })) return 101;
+        }
+        Settings s;
+        s.mask=roleBit(melody);
+        const Pattern edge{{0,1,127,80,melody},{4,2,0,90,melody},{0,1,36,100,drums}};
+        const auto varied=varyMidi(s,edge);
+        if (varied.size()!=2 || varied[0].pitch==127 || varied[1].pitch!=0) return 102;
+        if (!exportMidi((argc>1 ? std::filesystem::path(argv[1]) : std::filesystem::path("."))/"variation.mid",s,varied)) return 103;
+        s.mask=midiRoles;
+        s.seed=2;
+        const Pattern idea{{0,16,60,90,chords},{0,16,64,90,chords},{0,16,67,90,chords},
+                           {0,2,60,90,melody},{4,2,62,90,melody},{0,4,36,90,bass},
+                           {0,1,36,100,drums}};
+        const auto answer=varyMidi(s,idea);
+        if (answer.size()!=6 || answer[3].pitch==idea[3].pitch
+            || (answer[3].pitch%12!=0 && answer[3].pitch%12!=4 && answer[3].pitch%12!=7)
+            || answer[4].pitch!=idea[4].pitch || answer[5].pitch%12!=idea[5].pitch%12
+            || answer[5].pitch==idea[5].pitch) return 104;
+        s.mask=roleBit(chords);
+        const Pattern extreme{{0,1,127,90,chords}};
+        const auto inverted=varyMidi(s,extreme);
+        if (inverted.size()!=1 || inverted[0].pitch!=115) return 105;
+    }
+    std::cout << "Scale-safe source-based MIDI variations and export verified\n";
+    {
         Settings arp;
         arp.mask=roleBit(chords);
         const auto progression=generate(arp);

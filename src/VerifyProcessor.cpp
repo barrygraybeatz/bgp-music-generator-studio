@@ -1023,6 +1023,18 @@ int main() {
         notes.sort(false);
         return notes;
     };
+    auto timing=[](const juce::XmlElement& pattern,unsigned mask) {
+        juce::StringArray notes;
+        for (auto* note : pattern.getChildIterator()) {
+            const int role=note->getIntAttribute("role",-1);
+            if (role>=0 && (mask & bgp::roleBit(role)))
+                notes.add(juce::String(role)+":"+juce::String(note->getIntAttribute("step"))+":"
+                    +juce::String(note->getIntAttribute("length"))+":"+juce::String(note->getIntAttribute("tickOffset"))
+                    +":"+juce::String(note->getIntAttribute("gateTicks")));
+        }
+        notes.sort(false);
+        return notes;
+    };
     if (!routeClick("LIGHT BEAT") || routeClick("REGEN MIDI") || !routeClick("GENERATE FULL BEAT"))
         return 81;
     auto full=arrangement();
@@ -1211,6 +1223,7 @@ int main() {
         auto second=arrangement();
         if (section(*first,generatorMasks[i])==section(*second,generatorMasks[i])
             || section(*first,bgp::allRoles & ~generatorMasks[i])!=section(*second,bgp::allRoles & ~generatorMasks[i])
+            || timing(*first,generatorMasks[i])!=timing(*second,generatorMasks[i])
             || first->getIntAttribute("key")!=second->getIntAttribute("key")
             || first->getIntAttribute("scale")!=second->getIntAttribute("scale")) return 89;
     }
@@ -1251,11 +1264,11 @@ int main() {
                     returned=!layer->isVisible();
                 }
     if (!returned) return 105;
-    bgp::Settings timing;
-    timing.tempo=120;
+    bgp::Settings midiSettings;
+    midiSettings.tempo=120;
     const bgp::Pattern hits{{1,1,44,110,bgp::drums,40},{2,1,44,110,bgp::drums,80,58},{3,1,44,110,bgp::drums,40,58}};
     const auto midiFile=directory.getChildFile("triplet-timing.mid");
-    if (!bgp::exportMidi(std::filesystem::u8path(midiFile.getFullPathName().toStdString()),timing,hits)) return 126;
+    if (!bgp::exportMidi(std::filesystem::u8path(midiFile.getFullPathName().toStdString()),midiSettings,hits)) return 126;
     juce::MidiFile contents;
     juce::FileInputStream midiInput(midiFile);
     if (!contents.readFrom(midiInput) || contents.getTimeFormat()!=480) return 127;
