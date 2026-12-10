@@ -2,9 +2,11 @@
 #include "MixerStrip.h"
 #include "Library.h"
 #include "Engine.h"
+#include "HouseMidiBank.h"
 #include "SoundPrompt.h"
 #include "SampleChops.h"
 #include "Granular.h"
+#include "ContemporarySynthBank.h"
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -190,6 +192,148 @@ int main() {
         if (!state().contains("tickOffset=\"40\"") || !state().contains("gateTicks=\"160\"")) return 229;
     }
     {
+        const auto directory=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+            .getChildFile("HITMAKER MIDI Generator Studio").getChildFile("House MIDI");
+        if (directory.createDirectory().failed()) return 219;
+        juce::TemporaryFile midi(directory.getNonexistentChildFile("house-capacity-regression",".mid"));
+        const bgp::HouseGroove groove{midi.getFile().getFileNameWithoutExtension().toStdString(),2,
+            {{0,36,100},{120,44,80},{bgp::ticksPerBar,38,90}}};
+        const bgp::Pattern source{{0,1,36,100,bgp::drums},{1,1,44,80,bgp::drums},
+                                  {bgp::stepsPerBar,1,38,90,bgp::drums}};
+        bgp::Settings settings;
+        if (!bgp::exportMidi(std::filesystem::u8path(midi.getFile().getFullPathName().toStdString()),settings,source))
+            return 218;
+        bgp::Pattern expected;
+        bgp::applyHouseMidi(expected,groove,4);
+        for (int extra : {0,1}) {
+            std::unique_ptr<juce::AudioProcessor> drum(createHitmakerStudio(8,"HITMAKER Drum Machine"));
+            juce::MemoryBlock data;
+            drum->getStateInformation(data);
+            auto state=juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()));
+            state->deleteAllChildElements();
+            state->setAttribute("bars",4);
+            state->setAttribute("drumSound",1);
+            const int retained=2048-int(expected.size())+extra;
+            for (int i=0;i<retained+1;++i) {
+                auto* note=state->createNewChildElement("Note");
+                note->setAttribute("step",0);
+                note->setAttribute("length",1);
+                note->setAttribute("pitch",i==retained ? 36 : 60);
+                note->setAttribute("velocity",100);
+                note->setAttribute("role",i==retained ? bgp::drums : bgp::melody);
+            }
+            juce::AudioProcessor::copyXmlToBinary(*state,data);
+            drum->setStateInformation(data.getData(),int(data.getSize()));
+            std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*drum));
+            juce::ComboBox *genre=nullptr,*house=nullptr;
+            juce::TextButton* generate=nullptr;
+            for (auto* child:editor->getChildren()) {
+                if (child->getName()=="Genre") genre=dynamic_cast<juce::ComboBox*>(child);
+                if (child->getName()=="House MIDI groove") house=dynamic_cast<juce::ComboBox*>(child);
+                if (auto* button=dynamic_cast<juce::TextButton*>(child);
+                    button && button->getButtonText()=="GENERATE DRUMS") generate=button;
+            }
+            if (!genre || !house || !generate) return 220;
+            const auto found=std::find_if(bgp::genreNames.begin(),bgp::genreNames.end(),
+                [](const char* name) { return juce::String(name)=="House"; });
+            if (found==bgp::genreNames.end()) return 221;
+            genre->setSelectedId(int(found-bgp::genreNames.begin())+1,juce::sendNotificationSync);
+            int selected=0;
+            for (int i=0;i<house->getNumItems();++i)
+                if (house->getItemText(i)==juce::String(groove.name)) selected=house->getItemId(i);
+            if (!selected) return 227;
+            house->setSelectedId(selected,juce::sendNotificationSync);
+            drum->getStateInformation(data);
+            const auto before=juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()))->toString();
+            generate->onClick();
+            drum->getStateInformation(data);
+            state=juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()));
+            if (extra) {
+                if (state->toString()!=before) return 222;
+                bool warned=false;
+                for (auto* child:editor->getChildren())
+                    if (auto* label=dynamic_cast<juce::Label*>(child))
+                        warned|=label->isVisible() && !label->getBounds().isEmpty()
+                            && label->getText().contains("2048 note limit");
+                if (!warned) return 223;
+            } else {
+                std::vector<std::tuple<int,int,int,int>> actual,expectedHits;
+                int other=0;
+                for (const auto* note:state->getChildIterator()) {
+                    if (note->getIntAttribute("role")!=bgp::drums) { ++other; continue; }
+                    actual.emplace_back(note->getIntAttribute("step")*bgp::ticksPerStep+note->getIntAttribute("tickOffset"),
+                                        note->getIntAttribute("gateTicks"),note->getIntAttribute("pitch"),
+                                        note->getIntAttribute("velocity"));
+                }
+                for (const auto& hit:expected)
+                    expectedHits.emplace_back(hit.startTick(),hit.gateTicks,hit.pitch,hit.velocity);
+                std::sort(actual.begin(),actual.end());
+                std::sort(expectedHits.begin(),expectedHits.end());
+                if (actual!=expectedHits || other!=retained) return 226;
+            }
+        }
+    }
+    {
+        const auto directory=juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+            .getChildFile("HITMAKER MIDI Generator Studio").getChildFile("House MIDI");
+        if (directory.createDirectory().failed()) return 210;
+        juce::TemporaryFile valid(directory.getNonexistentChildFile("house-32-bar-regression",".mid"));
+        juce::TemporaryFile tooLong(directory.getNonexistentChildFile("house-33-bar-regression",".mid"));
+        const auto write=[&](const juce::File& file,int lastTick) {
+            juce::MidiMessageSequence sequence;
+            auto first=juce::MidiMessage::noteOn(10,36,juce::uint8(100));
+            auto last=juce::MidiMessage::noteOn(10,38,juce::uint8(90));
+            first.setTimeStamp(0);
+            last.setTimeStamp(lastTick);
+            sequence.addEvent(first);
+            sequence.addEvent(last);
+            juce::MidiFile midi;
+            midi.setTicksPerQuarterNote(bgp::ticksPerQuarter);
+            midi.addTrack(sequence);
+            auto stream=file.createOutputStream();
+            return stream && midi.writeTo(*stream);
+        };
+        if (!write(valid.getFile(),31*bgp::ticksPerBar) || !write(tooLong.getFile(),32*bgp::ticksPerBar)) return 211;
+        std::unique_ptr<juce::AudioProcessor> drum(createHitmakerStudio(8,"HITMAKER Drum Machine"));
+        juce::MemoryBlock data;
+        drum->getStateInformation(data);
+        auto state=juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()));
+        state->deleteAllChildElements();
+        state->setAttribute("bars",32);
+        state->setAttribute("drumSound",1);
+        juce::AudioProcessor::copyXmlToBinary(*state,data);
+        drum->setStateInformation(data.getData(),int(data.getSize()));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*drum));
+        juce::ComboBox *genre=nullptr,*house=nullptr;
+        juce::TextButton* generate=nullptr;
+        for (auto* child:editor->getChildren()) {
+            if (child->getName()=="Genre") genre=dynamic_cast<juce::ComboBox*>(child);
+            if (child->getName()=="House MIDI groove") house=dynamic_cast<juce::ComboBox*>(child);
+            if (auto* button=dynamic_cast<juce::TextButton*>(child);
+                button && button->getButtonText()=="GENERATE DRUMS") generate=button;
+        }
+        if (!genre || !house || !generate) return 212;
+        const auto found=std::find_if(bgp::genreNames.begin(),bgp::genreNames.end(),
+            [](const char* name) { return juce::String(name)=="House"; });
+        if (found==bgp::genreNames.end()) return 213;
+        genre->setSelectedId(int(found-bgp::genreNames.begin())+1,juce::sendNotificationSync);
+        int selected=0;
+        for (int i=0;i<house->getNumItems();++i) {
+            if (house->getItemText(i)==valid.getFile().getFileNameWithoutExtension()) selected=house->getItemId(i);
+            if (house->getItemText(i)==tooLong.getFile().getFileNameWithoutExtension()) return 214;
+        }
+        if (!selected) return 215;
+        house->setSelectedId(selected,juce::sendNotificationSync);
+        generate->onClick();
+        drum->getStateInformation(data);
+        state=juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()));
+        bool lateHit=false;
+        for (const auto* note:state->getChildIterator())
+            lateHit|=note->getIntAttribute("role")==bgp::drums
+                && note->getIntAttribute("step")==31*bgp::stepsPerBar && note->getIntAttribute("pitch")==38;
+        if (!lateHit) return 216;
+    }
+    {
         std::unique_ptr<juce::AudioProcessor> drum(createHitmakerStudio(8,"HITMAKER Drum Machine"));
         std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*drum));
         juce::Component* grid=nullptr;
@@ -253,6 +397,29 @@ int main() {
         if (!drop || !drop->isInterestedInFileDrag(midiDrop)) return 236;
         drop->filesDropped(midiDrop,1,1);
         if (!state().contains("hatMidiPitch=")) return 237;
+        const auto writeHatMidi=[](const juce::File& destination,int endTick) {
+            juce::MidiMessageSequence sequence;
+            auto on=juce::MidiMessage::noteOn(1,60,juce::uint8(100));
+            auto off=juce::MidiMessage::noteOff(1,60);
+            on.setTimeStamp(31*bgp::ticksPerBar);
+            off.setTimeStamp(endTick);
+            sequence.addEvent(on);
+            sequence.addEvent(off);
+            juce::MidiFile midi;
+            midi.setTicksPerQuarterNote(bgp::ticksPerQuarter);
+            midi.addTrack(sequence);
+            auto stream=destination.createOutputStream();
+            return stream && midi.writeTo(*stream);
+        };
+        juce::TemporaryFile boundary(".mid"), tooLong(".mid");
+        if (!writeHatMidi(boundary.getFile(),32*bgp::ticksPerBar)
+            || !writeHatMidi(tooLong.getFile(),32*bgp::ticksPerBar+1)) return 238;
+        drop->filesDropped({boundary.getFile().getFullPathName()},1,1);
+        const auto boundaryState=state();
+        if (!boundaryState.contains("bars=\"32\"") || !boundaryState.contains("pitch=\"42\"")
+            || !boundaryState.contains("step=\"496\"") || !boundaryState.contains("length=\"16\"")) return 239;
+        drop->filesDropped({tooLong.getFile().getFullPathName()},1,1);
+        if (state()!=boundaryState) return 240;
         juce::TemporaryFile wave(".wav");
         {
             std::unique_ptr<juce::OutputStream> stream=wave.getFile().createOutputStream();
@@ -1338,7 +1505,7 @@ int main() {
     const auto factoryBank=juce::SystemStats::getEnvironmentVariable("BGP_VERIFY_SYNTH_BANK",{});
     const int expectedFactoryPresets=factoryBank=="1" ? 1100 : factoryBank.getIntValue();
     const bool verifyFactoryBank=expectedFactoryPresets>0;
-    if (!presets || presets->getListBoxModel()->getNumRows()!=int(bgp::synthPresetNames.size())+expectedFactoryPresets) return 167;
+    if (!presets || presets->getListBoxModel()->getNumRows()!=int(bgp::synthPresetNames.size()+bgp::contemporarySynthBank.size())+expectedFactoryPresets) return 167;
     presets->selectRow(7);
     plugin->getStateInformation(state);
     patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
@@ -1368,6 +1535,28 @@ int main() {
             !click("Preview Preset")) return 252;
         plugin->processBlock(presetPreviewAudio,presetPreviewMidi);
         if (presetPreviewAudio.getMagnitude(0,256)<=0.00001f) return 253;
+    }
+    int contemporaryId=0;
+    for (juce::PopupMenu::MenuItemIterator item(*bankFilter->getRootMenu(),true); item.next();)
+        if (item.getItem().text==bgp::contemporarySynthBankName) contemporaryId=item.getItem().itemID;
+    if (!contemporaryId) return 254;
+    bankFilter->setSelectedId(contemporaryId,juce::sendNotificationSync);
+    if (presets->getListBoxModel()->getNumRows()!=int(bgp::contemporarySynthBank.size())) return 254;
+    bankFilter->setSelectedId(1,juce::sendNotificationSync);
+    for (size_t i=0;i<bgp::contemporarySynthBank.size();++i) {
+        presets->selectRow(int(bgp::synthPresetNames.size())+expectedFactoryPresets+int(i));
+        plugin->getStateInformation(state);
+        const auto saved=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+        if (!saved || !saved->getBoolAttribute("customSynthEnabled")) return 254;
+        for (int c=0;c<bgp::SynthPatch::size;++c)
+            if (saved->getIntAttribute("customSynth"+juce::String(c),-999)!=bgp::contemporarySynthBank[i].values[size_t(c)]) return 254;
+        plugin->setStateInformation(state.getData(),int(state.getSize()));
+        juce::MemoryBlock restored;
+        plugin->getStateInformation(restored);
+        const auto reloaded=juce::AudioProcessor::getXmlFromBinary(restored.getData(),int(restored.getSize()));
+        if (!reloaded || !reloaded->getBoolAttribute("customSynthEnabled")) return 254;
+        for (int c=0;c<bgp::SynthPatch::size;++c)
+            if (reloaded->getIntAttribute("customSynth"+juce::String(c),-999)!=bgp::contemporarySynthBank[i].values[size_t(c)]) return 254;
     }
     if (!click("HOME") || !browserByName("Genre browser") ||
         browserByName("Genre browser")->getModel()->getNumRows()!=int(bgp::genreNames.size())) return 169;
@@ -1622,6 +1811,17 @@ int main() {
     if (!dedicatedState || dedicatedState->getIntAttribute("key")!=arpKey ||
         dedicatedState->getIntAttribute("scale")!=arpScale) return 220;
     if (const auto next=arpPhrase(*dedicatedState); next.empty() || next==initialArp) return 221;
+    if (!dedicatedArp->producesMidi() || !clickArp("Play")) return 222;
+    dedicatedArp->prepareToPlay(48000,256);
+    juce::AudioBuffer<float> arpAudio(2,256);
+    bool arpNote=false;
+    for (int block=0;block<400 && !arpNote;++block) {
+        juce::MidiBuffer output;
+        dedicatedArp->processBlock(arpAudio,output);
+        if (arpAudio.getMagnitude(0,256)!=0.0f) return 223;
+        for (const auto event:output) arpNote|=event.getMessage().isNoteOn();
+    }
+    if (!arpNote) return 224;
     plugin->setStateInformation(state.getData(),int(state.getSize()));
     auto testMixer=[&](bool routed,bool muted,bool distorted) {
         std::unique_ptr<juce::AudioProcessor> test(createPluginFilter());
@@ -1714,17 +1914,39 @@ int main() {
     }
     {
         const auto synth=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"Generated sound test"));
+        juce::MemoryBlock oldState;
+        synth->getStateInformation(oldState);
+        auto oldProject=juce::AudioProcessor::getXmlFromBinary(oldState.getData(),int(oldState.getSize()));
+        if (!oldProject) return 192;
+        oldProject->setAttribute("polyRandom",37);
+        oldProject->setAttribute("chordScale",1);
+        oldProject->setAttribute("synthFxWet0",42);
+        for (int i=bgp::SynthPatch::lfoShape1;i<bgp::SynthPatch::size;++i)
+            oldProject->removeAttribute("customSynth"+juce::String(i));
+        juce::AudioProcessor::copyXmlToBinary(*oldProject,oldState);
+        synth->setStateInformation(oldState.getData(),int(oldState.getSize()));
+        synth->getStateInformation(oldState);
+        const auto restoredOld=juce::AudioProcessor::getXmlFromBinary(oldState.getData(),int(oldState.getSize()));
+        if (!restoredOld || restoredOld->getIntAttribute("polyRandom")!=37) return 192;
+        for (int i=bgp::SynthPatch::lfoShape1;i<bgp::SynthPatch::size;++i)
+            if (restoredOld->getIntAttribute("customSynth"+juce::String(i),-1)!=bgp::SynthPatch::defaults[i]) return 192;
         const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*synth));
         juce::ComboBox* soundGenre=nullptr;
         juce::ComboBox* soundType=nullptr;
         juce::Button* generateSound=nullptr;
+        juce::Button* undoSound=nullptr;
+        juce::Button* redoSound=nullptr;
         for (auto* control:editor->getChildren()) {
             if (control->getName()=="Sound generation genre") soundGenre=dynamic_cast<juce::ComboBox*>(control);
             if (control->getName()=="Sound type") soundType=dynamic_cast<juce::ComboBox*>(control);
             if (auto* button=dynamic_cast<juce::Button*>(control);
-                button && button->getButtonText()=="GENERATE SOUND") generateSound=button;
+                button && button->getButtonText()=="RE-GEN SOUND") generateSound=button;
+            if (auto* button=dynamic_cast<juce::Button*>(control)) {
+                if (button->getButtonText()=="Undo") undoSound=button;
+                if (button->getButtonText()=="Redo") redoSound=button;
+            }
         }
-        if (!soundGenre || !soundType || !generateSound || !generateSound->isVisible()) return 192;
+        if (!soundGenre || !soundType || !generateSound || !generateSound->isVisible() || !undoSound || !redoSound) return 192;
         soundGenre->setSelectedId(4,juce::dontSendNotification);
         soundType->setSelectedId(bgp::SynthPatch::bassSound+1,juce::dontSendNotification);
         generateSound->onClick();
@@ -1732,6 +1954,8 @@ int main() {
         synth->getStateInformation(firstPatch);
         const auto first=juce::AudioProcessor::getXmlFromBinary(firstPatch.getData(),int(firstPatch.getSize()));
         if (!first || !first->getBoolAttribute("customSynthEnabled") ||
+            first->getIntAttribute("polyRandom")!=37 || first->getIntAttribute("chordScale")!=1 ||
+            first->getIntAttribute("synthFxWet0")!=42 ||
             first->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::attack))>40) return 193;
         soundType->setSelectedId(bgp::SynthPatch::padSound+1,juce::dontSendNotification);
         generateSound->onClick();
@@ -1746,10 +1970,15 @@ int main() {
         const auto next=juce::AudioProcessor::getXmlFromBinary(nextPatch.getData(),int(nextPatch.getSize()));
         if (!next || std::abs(next->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::cutoff))-
                              second->getIntAttribute("customSynth"+juce::String(bgp::SynthPatch::cutoff)))<24) return 194;
-        for (int i=0;i<bgp::SynthPatch::size;++i) {
-            const auto key="customSynth"+juce::String(i);
-            if (next->getIntAttribute(key)==second->getIntAttribute(key)) return 194;
-        }
+        const auto recalled=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"Patch recall test"));
+        recalled->setStateInformation(nextPatch.getData(),int(nextPatch.getSize()));
+        juce::MemoryBlock recalledState;
+        recalled->getStateInformation(recalledState);
+        const auto recalledXml=juce::AudioProcessor::getXmlFromBinary(recalledState.getData(),int(recalledState.getSize()));
+        if (!recalledXml || !recalledXml->getBoolAttribute("customSynthEnabled")) return 194;
+        for (int i=0;i<bgp::SynthPatch::size;++i)
+            if (recalledXml->getIntAttribute("customSynth"+juce::String(i))!=
+                next->getIntAttribute("customSynth"+juce::String(i))) return 194;
         synth->prepareToPlay(48000,256);
         juce::AudioBuffer<float> preview(2,256);
         juce::MidiBuffer events;
@@ -1759,6 +1988,21 @@ int main() {
             peak=std::max(peak,double(preview.getMagnitude(0,256)));
         }
         if (!std::isfinite(peak) || peak<.001) return 195;
+        undoSound->onClick();
+        juce::MemoryBlock undoneState;
+        synth->getStateInformation(undoneState);
+        const auto undone=juce::AudioProcessor::getXmlFromBinary(undoneState.getData(),int(undoneState.getSize()));
+        if (!undone) return 195;
+        for (int i=0;i<bgp::SynthPatch::size;++i)
+            if (undone->getIntAttribute("customSynth"+juce::String(i))!=
+                second->getIntAttribute("customSynth"+juce::String(i))) return 195;
+        redoSound->onClick();
+        synth->getStateInformation(undoneState);
+        const auto redone=juce::AudioProcessor::getXmlFromBinary(undoneState.getData(),int(undoneState.getSize()));
+        if (!redone) return 195;
+        for (int i=0;i<bgp::SynthPatch::size;++i)
+            if (redone->getIntAttribute("customSynth"+juce::String(i))!=
+                next->getIntAttribute("customSynth"+juce::String(i))) return 195;
     }
     {
         using namespace juce;
@@ -1802,7 +2046,7 @@ int main() {
         auto* designer=findButton(*editor,"Designer",findButton);
         if (!designer) { std::cerr<<"Designer return missing\n"; return 264; }
         designer->onClick();
-        if (findButton(*editor,"Use Current Preset",findButton) || !findButton(*editor,"GENERATE SOUND",findButton)) {
+        if (findButton(*editor,"Use Current Preset",findButton) || !findButton(*editor,"RE-GEN SOUND",findButton)) {
             std::cerr<<"Granular mode did not return to Designer\n"; return 265;
         }
     }
