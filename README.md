@@ -147,7 +147,7 @@ Chords and Arp already have separate entries. The original MIDI Generator remain
 | [Arp](Documentation/images/suite/arp.jpg) | Generates arpeggios from existing chords or from scratch, with built-in sound. |
 | [Bassline 808](Documentation/images/suite/bass.jpg) | Separate Bassline and [808](Documentation/images/suite/808.jpg) tabs, shared genre presets, and automatic Drill slides. |
 | [Drum Machine](Documentation/images/suite/drums.jpg) | Plays 16 pads, imports samples, and generates drum grooves and triplet hi-hats. |
-| [Sampler](Documentation/images/suite/sampler.jpg) | Auto-chops WAV or AIFF into playable slices on up to 32 pads, with key/BPM detection, Randomize, per-pad pitch/level, Tape and Lo-Fi, and drag-out. |
+| [Sampler](Documentation/images/suite/sampler.jpg) | Auto-chops mono or stereo WAV or AIFF into playable slices on up to 32 pads (two banks of 16), with key/BPM detection, Randomize, per-pad pitch/level, Tape and Lo-Fi, and drag-out. |
 | [Synthesizer](Documentation/images/suite/synth-current.jpg) | Plays built-in patches and creates new timbres with the synth controls and Sound Prompt. |
 | [Pedalboard](Documentation/images/suite/fx.jpg) | Processes external audio and creates effect chains with per-effect wet/dry and strength. |
 

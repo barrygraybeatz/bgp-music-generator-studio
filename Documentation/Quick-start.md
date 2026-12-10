@@ -12,7 +12,7 @@ This development build contains synthesized tones and percussion only. See Miles
 
 1. Open **Sample Chops** and drop a WAV or AIFF onto the workspace, or click **Drop / Browse Sample**. The sampler accepts mono and stereo files up to 10 seconds and mixes stereo files to mono.
 2. Choose **Even slices** to divide the file evenly, or **Transient slices** to look for attacks near each division. For tempo-based chops, set the sample's BPM and choose a quarter-note, eighth-note, sixteenth-note, or eighth-note triplet grid.
-3. Choose 4, 8, 12, or 16 pads and click **Generate Chops** beneath the gloves or **Auto Chop**. A short sample may fill fewer pads on a tempo grid.
+3. Choose 4, 8, 12, 16, or 32 pads (the bank selector switches between pads 1–16 and 17–32) and click **Generate Chops** beneath the gloves or **Auto Chop**. A short sample may fill fewer pads on a tempo grid.
 4. Click a pad or play MIDI notes 36–51 to audition the slices. Drag the red waveform markers to adjust cuts. Click a pad and enable **Reverse Pad** to reverse that slice.
 5. Chops play one at a time and are separate from the drum kit. Keep the original sample handy. Slice edits are held in the open editor and do not save with projects.
 
