@@ -27,10 +27,11 @@ public:
             const auto item=crateResults.getSelectedId()-1;
             if (isPositiveAndBelow(item,crateMatches.size())) auditionCrate(item);
         };
-        crateFolder.onClick=[this] {
+        const juce::Component::SafePointer<SampleChopsView> safe(this);
+        crateFolder.onClick=[this, safe] {
             chooser=std::make_unique<FileChooser>("Choose a local sample crate",crateRoot);
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
-                [safe=Component::SafePointer<SampleChopsView>(this)](const FileChooser& dialog) {
+                [safe](const FileChooser& dialog) {
                     if (safe && dialog.getResult().isDirectory()) safe->indexCrate(dialog.getResult());
                 });
         };
@@ -39,10 +40,10 @@ public:
         nextWindow.onClick=[this] {
             if (sourceFile.exists() && load(sourceFile,bank.sourceOffset+10) && trigger) trigger(0);
         };
-        stemFolder.onClick=[this] {
+        stemFolder.onClick=[this, safe] {
             chooser=std::make_unique<FileChooser>("Choose a folder of aligned stems",crateRoot);
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
-                [safe=Component::SafePointer<SampleChopsView>(this)](const FileChooser& dialog) {
+                [safe](const FileChooser& dialog) {
                     if (safe && dialog.getResult().isDirectory()) safe->load(dialog.getResult());
                 });
         };

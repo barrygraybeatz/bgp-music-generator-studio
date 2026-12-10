@@ -4412,7 +4412,9 @@ private:
             g.drawFittedText(browserPresetName(index),26,0,std::max(0,width-84),height,Justification::centredLeft,1);
             g.setColour(Colour(0xffe6bc67));
             g.setFont(FontOptions(float(std::min(11,height-4))));
-            const bool sampled=index<builtInPresets && studio.recordedSources[size_t(index)];
+            const auto* patch=index<builtInPresets ? nullptr : &factoryPatches[size_t(index-builtInPresets)];
+            const bool sampled=patch ? !patch->patch.enabled && studio.recordedSources[size_t(patch->source)]
+                                     : studio.recordedSources[size_t(index)];
             g.drawText(sampled ? "Sampled" : "Synth",width-56,0,51,height,Justification::centredRight);
             return;
         }
@@ -4490,7 +4492,12 @@ private:
     TextButton loadMelody{"Load Melody"},loadSongStarter{"Load Song Starter"};
     int nextMelody=0,nextStarter=0;
     TextButton auditionPreset{"Preview Preset"},installSynthBank{"Install Bank"};
-    struct FactoryPatch { String name, bank, tags; bgp::SynthPatch patch; };
+    struct FactoryPatch {
+        String name, bank, tags;
+        bgp::SynthPatch patch;
+        bgp::SynthRackSettings rack;
+        int source=0;
+    };
     std::vector<FactoryPatch> factoryPatches;
     StringArray factoryBanks;
     int selectedFactory=-1;
@@ -4498,6 +4505,10 @@ private:
 
     static File factoryBankFile(bool preferInstalled=true) {
         const auto root=bgp::contentRoot();
+        if (preferInstalled) {
+            const auto imported=factoryBankFile(false);
+            if (imported.existsAsFile()) return imported;
+        }
         if (preferInstalled && root!=File{}) {
             const auto bank=root.getChildFile("Presets/Factory Synthesis.json");
             if (bank.existsAsFile()) return bank;
@@ -4549,10 +4560,10 @@ private:
     void readFactoryBank(const File& file,bool install) {
         std::vector<FactoryPatch> patches;
         StringArray banks, names;
-        const auto text=file.getSize()>0 && file.getSize()<=2'000'000 ? file.loadFileAsString() : String{};
+        const auto text=file.getSize()>0 && file.getSize()<=8'000'000 ? file.loadFileAsString() : String{};
         const auto data=JSON::parse(text);
         const auto* entries=data.getArray();
-        if (entries && (entries->size()==1100 || entries->size()==1600)) {
+        if (entries && (entries->size()>0 && entries->size()<=10'000)) {
             for (const auto& entry : *entries) {
                 const auto name=entry.getProperty("name",{}).toString().trim();
                 const auto bank=entry.getProperty("bank",{}).toString().trim();
@@ -4565,8 +4576,15 @@ private:
                 const auto tagList=entry.getProperty("tags",{});
                 if (const auto* items=tagList.getArray())
                     for (const auto& tag : *items) tags.add(tag.toString());
-                FactoryPatch patch{name,bank,tags.joinIntoString(" "),{}};
-                patch.patch.enabled=true;
+                FactoryPatch patch;
+                patch.name=name;
+                patch.bank=bank;
+                patch.tags=tags.joinIntoString(" ");
+                const auto source=entry.getProperty("source",0);
+                const auto designer=entry.getProperty("designer",true);
+                if (!source.isInt() || int(source)<0 || int(source)>=builtInPresets || !designer.isBool()) break;
+                patch.source=int(source);
+                patch.patch.enabled=bool(designer);
                 bool valid=true;
                 for (int i=0;i<controls->size();++i) {
                     const auto& control=controls->getReference(i);
@@ -4575,13 +4593,26 @@ private:
                         value>bgp::SynthPatch::maximum[size_t(i)]) { valid=false; break; }
                     patch.patch.values[size_t(i)]=value;
                 }
-                if (!valid) break;
+                const auto readRack=[&](const char* property,auto& destination,int max) {
+                    if (!entry.hasProperty(property)) return true;
+                    const auto array=entry.getProperty(property,{});
+                    const auto* values=array.getArray();
+                    if (!values || values->size()!=int(destination.size())) return false;
+                    for (int i=0;i<values->size();++i) {
+                        const auto item=values->getReference(i);
+                        if (!item.isInt() || int(item)<0 || int(item)>max) return false;
+                        destination[size_t(i)]=int(item);
+                    }
+                    return true;
+                };
+                if (!valid || !readRack("wet",patch.rack.wet,100) ||
+                    !readRack("amount",patch.rack.amount,100)) break;
                 names.add(name);
                 banks.addIfNotAlreadyThere(bank);
                 patches.push_back(patch);
             }
         }
-        if (patches.size()!=1100 && patches.size()!=1600) {
+        if (!entries || patches.empty() || patches.size()!=size_t(entries->size())) {
             if (install) status.setText("Invalid HITMAKER factory synth bank",dontSendNotification);
             return;
         }
@@ -4630,13 +4661,14 @@ private:
     void selectBrowserPreset(int index) {
         if (index<builtInPresets) { changeSynth(index); return; }
         const auto& preset=factoryPatches[size_t(index-builtInPresets)];
-        if (selectedFactory==index && studio.settings.synthPatch.enabled &&
-            studio.settings.synthPatch.values==preset.patch.values) return;
         checkpoint();
         selectedFactory=index;
         studio.settings.promptPatch={};
         studio.settings.synthVariation=0;
+        studio.settings.synthSound=preset.source;
         studio.settings.synthPatch=preset.patch;
+        studio.settings.synthRack=preset.rack;
+        synthRackView.sync(studio.settings.synthRack);
         synthDesigner.sync(studio.settings.synthPatch);
         studio.publish(false);
         synthPatch.setSelectedId(0,dontSendNotification);
@@ -4757,7 +4789,7 @@ private:
             const auto bank=synthCategory.getSelectedId()-2;
             for (int i=0;i<int(bgp::synthPresetNames.size());++i) {
                 const auto category=bgp::synthPresetCategory(i);
-                if ((bank<0 || category==bank) &&
+                if (((bank<0 && factoryPatches.empty()) || category==bank) &&
                     (String(bgp::synthPresetNames[size_t(i)]).containsIgnoreCase(filter) ||
                      String(bgp::synthCategoryNames[size_t(category)]).containsIgnoreCase(filter)))
                     synthBrowserRows.push_back(i);
@@ -6837,8 +6869,16 @@ private:
         auto& settings=studio.settings;
         const auto seed=uint32_t(Random::getSystemRandom().nextInt());
         const auto type=bgp::SynthPatch::SoundType(synthDesignType.getSelectedId()-1);
-        settings.synthPatch=bgp::SynthPatch::generateSound(
-            synthDesignGenre.getSelectedId()-1,type,seed,settings.synthPatch);
+        const bool sampled=!settings.synthPatch.enabled && !settings.promptPatch.active() &&
+            studio.recordedSources[size_t(settings.synthSound)];
+        if (sampled) {
+            varyRecordedSynth(seed);
+        } else if (selectedFactory>=builtInPresets) {
+            settings.synthPatch=settings.synthPatch.randomized(seed,80);
+        } else {
+            settings.synthPatch=bgp::SynthPatch::generateSound(
+                synthDesignGenre.getSelectedId()-1,type,seed,settings.synthPatch);
+        }
         settings.promptPatch={};
         settings.synthVariation=0;
         selectedFactory=-1;
@@ -6849,7 +6889,8 @@ private:
             studio.audition.store(bgp::roleBit(bgp::synth));
             studio.previewSynth.store(true);
         }
-        status.setText(synthDesignGenre.getText()+" / "+synthDesignType.getText()+" generated",
+        status.setText(sampled ? "New variation of "+String(bgp::synthPresetNames[size_t(settings.synthSound)])
+                               : synthDesignGenre.getText()+" / "+synthDesignType.getText()+" generated",
                        dontSendNotification);
         generate.hit();
     }
@@ -6865,6 +6906,24 @@ private:
         generate.hit();
     }
 
+    void varyRecordedSynth(uint32_t seed) {
+        using Rack=bgp::SynthRackSettings;
+        auto& rack=studio.settings.synthRack;
+        Random random{int64(seed)};
+        const auto vary=[&](int slot,int wetLow,int wetRange) {
+            int wet=wetLow+random.nextInt(wetRange);
+            if (std::abs(wet-rack.wet[size_t(slot)])<7)
+                wet=wetLow+(wet-wetLow+wetRange/2)%wetRange;
+            rack.wet[size_t(slot)]=wet;
+            rack.amount[size_t(slot)]=25+random.nextInt(51);
+        };
+        vary(Rack::eq,14,42);
+        vary(Rack::chorus,0,37);
+        vary(Rack::reverb,0,28);
+        studio.settings.synthVariation=0;
+        synthRackView.sync(rack);
+    }
+
     void varySynthSound() {
         auto& s=studio.settings;
         if (s.promptPatch.active()) {
@@ -6877,6 +6936,9 @@ private:
             patch=patch.randomized(seed,90);
             synthDesigner.sync(patch);
             status.setText("New synth variation",dontSendNotification);
+        } else if (studio.recordedSources[size_t(s.synthSound)]) {
+            varyRecordedSynth(uint32_t(Random::getSystemRandom().nextInt()));
+            status.setText("New variation of "+String(bgp::synthPresetNames[size_t(s.synthSound)]),dontSendNotification);
         } else {
             s.synthVariation=1+s.synthVariation%15;
             showSynthSound();

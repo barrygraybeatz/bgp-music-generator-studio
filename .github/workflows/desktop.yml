@@ -26,13 +26,15 @@ jobs:
           done
           wait
           cat part-00 part-01 part-02 part-03 part-04 part-05 part-06 > HITMAKER-Instrument-Sounds.zip
+          curl --fail --location --retry 3 --output HITMAKER-Factory-Presets.zip https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/c3d9c07d04c62e6443696c54a0bbe0cb762e4ce0/HITMAKER-Factory-Presets.zip
           sha256sum -c <<'EOF'
           218589ce796af1076760564995a7c732cb9270f6c03fc07ce1bfab43411380e4  BGP_Factory_Sound_Library_v1.0.zip
           0973c7ac7577f8b6e93619464f698b6eceb2d0572ab8307acdc1cf3a4db5539a  HITMAKER-Beat-Starters.zip
           fbbe5071419909f0de1c195be963de51735ced4e0dc9b73bd855625f98f16536  HITMAKER-Instrument-Sounds.zip
+          f1e4d70eb0d4ea7c6dbaed1e096fe93cf9029fec8e2d98b11f4df59790d26bf9  HITMAKER-Factory-Presets.zip
           EOF
           mkdir content
-          python tools/package_content.py BGP_Factory_Sound_Library_v1.0.zip HITMAKER-Instrument-Sounds.zip HITMAKER-Beat-Starters.zip assets/synth/HITMAKER-Uploaded-MIDI.zip assets/synth/HITMAKER-Factory-Synthesis.json 'content/HITMAKER Content.zip'
+          python tools/package_content.py BGP_Factory_Sound_Library_v1.0.zip HITMAKER-Instrument-Sounds.zip HITMAKER-Beat-Starters.zip assets/synth/HITMAKER-Uploaded-MIDI.zip assets/synth/HITMAKER-Factory-Synthesis.json 'content/HITMAKER Content.zip' --curated-bank HITMAKER-Factory-Presets.zip
           unzip -tq 'content/HITMAKER Content.zip'
       - uses: actions/upload-artifact@v4
         with:
