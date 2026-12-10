@@ -101,6 +101,7 @@ struct SynthPatch {
             warm,spacious,electric,dark,spacious,electric,electric,dark,warm,warm,
             warm,bright,bright,bright,dark,electric,warm,warm,spacious,spacious,
         };
+        type=SoundType(std::clamp(int(type),0,int(soundTypeCount)-1));
         auto recipe=recipes[size_t(type)];
         switch (colors[size_t(std::clamp(genre,0,39))]) {
             case warm: recipe.cutoff-=12; recipe.second=type==keysSound ? additive : triangle; break;
@@ -148,7 +149,7 @@ struct SynthPatch {
             || ((previousWave!=edged[0] && previousWave!=edged[1]) && previous.values[cutoff]<55);
         const auto& dominant=brightPatch ? edged : round;
         v[waveA]=dominant[unit(waveA)>.5];
-        v[waveB]=brightPatch ? recipe.second : sine;
+        v[waveB]=recipe.second;
         v[waveC]=brightPatch ? square : triangle;
         if (brightPatch) {
             v[cutoff]=std::clamp(v[cutoff]+40,83,100);
@@ -156,7 +157,7 @@ struct SynthPatch {
             v[release]=type==padSound ? std::clamp(v[release],320,480) : std::clamp(v[release],45,100);
             v[blend]=std::clamp(v[blend]-19,8,24);
             v[levelC]=type==bassSound ? 24 : 7;
-            v[detune]=type==bassSound ? 3 : 16;
+            v[detune]=type==bassSound ? int(unit(detune)*4) : 10+int(unit(detune)*10);
             if (type==keysSound || type==pluckSound) {
                 v[decay]=std::clamp(v[decay]/2,95,240);
                 v[sustain]=std::clamp(v[sustain]/3,4,16);
@@ -169,25 +170,18 @@ struct SynthPatch {
                 : type==keysSound ? std::clamp(v[release]+390,480,750) : std::clamp(v[release]+135,190,390);
             v[blend]=std::clamp(v[blend]-23,5,19);
             v[levelC]=5;
-            v[detune]=1;
+            v[detune]=type==bassSound ? 0 : int(unit(detune)*5);
             v[sustain]=type==pluckSound ? 25 : std::clamp(v[sustain]+22,64,94);
         }
-        // Keep coincident secondary shapes in the same harmonic family.
-        if (v[waveB]==previous.values[waveB]) v[waveB]=brightPatch ? fm : triangle;
-        if (v[waveC]==previous.values[waveC]) v[waveC]=brightPatch ? saw : sine;
         for (size_t i=0;i<lfoShapeControls.size();++i) {
             const auto shape=lfoShapeControls[i], target=targetControls[i];
-            patch.values[shape]=(previous.values[shape]+1+std::min(2,int(unit(shape)*3.0)))%int(lfoShapeNames.size());
-            patch.values[target]=1-previous.values[target];
+            patch.values[shape]=std::min(3,int(unit(shape)*4.0));
+            patch.values[target]=unit(target)>.5 ? 1 : 0;
             if (i==0) {
-                v[rateControls[i]]=brightPatch ? 31+int(unit(shape)*25.0) : 5+int(unit(shape)*12.0);
-                v[depthControls[i]]=brightPatch ? 46+int(unit(target)*21.0) : 10+int(unit(target)*16.0);
+                v[rateControls[i]]=brightPatch ? 16+int(unit(shape)*20.0) : 5+int(unit(shape)*12.0);
+                v[depthControls[i]]=brightPatch ? 12+int(unit(target)*14.0) : 4+int(unit(target)*12.0);
             }
         }
-        // Integer rounding or a clamped range can otherwise leave a knob unchanged.
-        for (size_t i=0;i<patch.values.size();++i)
-            if (patch.values[i]==previous.values[i])
-                patch.values[i]+=patch.values[i]<maximum[i] ? 1 : -1;
         return patch;
     }
 

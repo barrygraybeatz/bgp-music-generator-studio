@@ -17,7 +17,8 @@
 
 - The **Sampled** badge identifies a preset with recorded instrument zones loaded from **Sounds**. The **Synth** badge identifies a preset played by the synth engine. The Factory Synthesis expansion patches use the synth engine. The waveform panel shows the selected sample or the synthesized signal before effects.
 - **Sound Prompt** builds a playable sound from the instruments and qualities you enter. Try “hip-hop flute” or “warm electric piano.” Play the result from your MIDI keyboard or preview it in the plugin.
-- **Regenerate Sound** changes the current sound. **Synth Designer** lets you build a patch with three oscillators, modulation and an amplitude envelope. Choose among analog waveforms, FM and wavetable sources. Enable the custom patch to hear the designer settings.
+- In the dedicated Synthesizer, choose a genre and sound type, then click **Re-Gen Sound** for a new editable patch. Successive patches contrast brighter and mellower voicings while keeping the selected sound type. **Undo** restores the previous sound and **Redo** brings the new one back. The separate Studio workspace retains its **Regenerate Sound** variation control.
+- **Synth Designer** lets you edit three oscillator layers, modulation and an amplitude envelope. Choose among analog-style waveforms, FM and an original morphing wavetable. Re-Gen enables the custom patch; edits apply to new notes.
 - **Poly Random** sets how much variation the synth applies independently to each voice. **Portamento** controls pitch glide. The pitch-motion controls set the range and timing of independent per-note modulation, up to 100 cents.
 - Open **FX Rack** to shape the patch with effects. **Save New Unique Preset** saves a patch to **User/Presets**, including its chord settings and learned voicing. Use **Load Preset** to recall it.
 
@@ -45,11 +46,20 @@ rate, depth and destination. Enable the custom patch to hear these changes
 on new notes. Saved projects and presets with no LFO shape use Sine.
 
 GENERATE A NEW PATCH
-In Designer, click Generate to change all 24 synthesis values from the
-previous patch. The new values still use the chosen genre and sound type.
-This includes oscillator shapes, blend, detune, cutoff, ADSR, and the shape,
-rate, depth and destination of each LFO. Save the result with Save New
-Unique Preset. Chord, riff, and performance settings keep their values.
+In Designer, select a genre and sound type and click Re-Gen Sound. It creates
+a new patch using bounded recipes, contrasting oscillator families and
+envelopes rather than requiring every control to change. Save the result with
+Save New Unique Preset. Chord, riff, effects, and performance settings keep
+their values. A short preview plays when transport and Host Sync are off;
+otherwise play the keyboard or use Preview Preset when safe. Undo/Redo works
+while the editor is open; save a preset for persistent recall.
+
+The three Designer layers are synthesized oscillators, not imported one-shot
+sample layers. Granular can load WAV or AIFF as a separate source. The existing
+one-key riff banks transpose and cycle prebuilt phrases; they are not a
+scale-aware melody generator, and live riff performance is not exported as
+MIDI. These workflows are original HITMAKER features, not exact reproductions
+of another instrument.
 
 GRANULAR SYNTHESIZER
 Open Granular to hear the selected factory preset through the grain engine.
