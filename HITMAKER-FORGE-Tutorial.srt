@@ -1,0 +1,432 @@
+1
+00:00:00,280 --> 00:00:03,668
+Hey, welcome to Hitmaker Forge from Barry Gray Beatz.
+
+2
+00:00:03,668 --> 00:00:07,311
+Let's pick a preset, make a patch, and play it with MIDI.
+
+3
+00:00:08,040 --> 00:00:12,787
+The factory bank has five hundred ten presets in twenty-
+one categories.
+
+4
+00:00:12,787 --> 00:00:16,263
+Pick a category, search by name, and click a preset.
+
+5
+00:00:16,263 --> 00:00:18,937
+Use Preview Preset or play the keyboard.
+
+6
+00:00:18,937 --> 00:00:23,216
+The source display tells you whether the patch uses a
+recording.
+
+7
+00:00:26,611 --> 00:00:30,791
+[Synthesizer audio example]
+
+8
+00:00:31,320 --> 00:00:33,121
+Here's Steel String Acoustic.
+
+9
+00:00:33,121 --> 00:00:36,662
+Hear that pick attack, and the resonance right behind it?
+
+10
+00:00:36,662 --> 00:00:38,215
+That's a recorded guitar.
+
+11
+00:00:42,054 --> 00:00:46,234
+[Synthesizer audio example]
+
+12
+00:00:46,760 --> 00:00:48,852
+This is Big Cone, eight oh eight.
+
+13
+00:00:48,852 --> 00:00:49,930
+Play it down low.
+
+14
+00:00:49,930 --> 00:00:52,023
+Listen to the weight of the tail.
+
+15
+00:00:57,819 --> 00:01:01,999
+[Synthesizer audio example]
+
+16
+00:01:02,520 --> 00:01:06,037
+Close Bow has a slower entrance and a long hold.
+
+17
+00:01:06,037 --> 00:01:09,114
+Try bells, brass, keys, or woodwinds next.
+
+18
+00:01:09,114 --> 00:01:12,118
+Play a note and a chord to see what fits.
+
+19
+00:01:17,538 --> 00:01:21,718
+[Synthesizer audio example]
+
+20
+00:01:22,240 --> 00:01:23,411
+Let's make a lead.
+
+21
+00:01:23,411 --> 00:01:24,647
+Start at Init Sine.
+
+22
+00:01:24,647 --> 00:01:27,900
+Under Performance, choose Lead and press Generate.
+
+23
+00:01:27,900 --> 00:01:29,591
+This is our starting tone.
+
+24
+00:01:37,095 --> 00:01:41,275
+[Synthesizer audio example]
+
+25
+00:01:41,800 --> 00:01:43,547
+Same notes and same level.
+
+26
+00:01:43,547 --> 00:01:46,906
+First comes the original, then the generated lead.
+
+27
+00:01:46,906 --> 00:01:50,131
+Use Undo when you want to compare them in Forge.
+
+28
+00:01:53,138 --> 00:01:57,318
+A · Original
+
+29
+00:01:57,488 --> 00:02:01,668
+B · Generated
+
+30
+00:02:02,120 --> 00:02:04,737
+Designer gives you three oscillators.
+
+31
+00:02:04,737 --> 00:02:08,909
+Sine is round, saw is bright, and square has a hollow
+edge.
+
+32
+00:02:08,909 --> 00:02:11,526
+A and B Blend balances the first two.
+
+33
+00:02:11,526 --> 00:02:13,506
+C Blend brings in the third.
+
+34
+00:02:13,506 --> 00:02:16,193
+Use B and C Detune for a little width.
+
+35
+00:02:16,920 --> 00:02:18,539
+Cutoff sets brightness.
+
+36
+00:02:18,539 --> 00:02:21,143
+Attack is how fast the note comes in.
+
+37
+00:02:21,143 --> 00:02:23,466
+Decay drops to the sustain level.
+
+38
+00:02:23,466 --> 00:02:27,126
+Release is how long the note fades after you let go.
+
+39
+00:02:27,126 --> 00:02:29,448
+A shorter envelope makes a pluck.
+
+40
+00:02:30,160 --> 00:02:33,549
+Each L F O has a shape, a rate, and a depth.
+
+41
+00:02:33,549 --> 00:02:34,628
+Rate is speed.
+
+42
+00:02:34,628 --> 00:02:36,631
+Depth is how far it moves.
+
+43
+00:02:36,631 --> 00:02:38,556
+Amplitude makes it pulse.
+
+44
+00:02:38,556 --> 00:02:40,559
+Cutoff changes brightness.
+
+45
+00:02:40,559 --> 00:02:43,794
+Start with a slow sine and a little depth.
+
+46
+00:02:44,520 --> 00:02:47,599
+Under Performance, Portamento enables glide.
+
+47
+00:02:47,599 --> 00:02:50,467
+Poly Randomizer adds per-voice variation.
+
+48
+00:02:50,467 --> 00:02:53,406
+Strum Direction and Time spread the notes.
+
+49
+00:02:53,406 --> 00:02:58,234
+Sample and Hold Rate and Range set the pace and width of
+pitch steps.
+
+50
+00:02:58,234 --> 00:03:02,642
+The pitch envelope shapes how that movement comes in and
+fades.
+
+51
+00:03:03,360 --> 00:03:05,896
+Output controls the listening level.
+
+52
+00:03:05,896 --> 00:03:11,038
+In your digital audio workstation, turn on Host Sync to
+follow its tempo.
+
+53
+00:03:11,038 --> 00:03:13,855
+In standalone, set the tempo right here.
+
+54
+00:03:14,600 --> 00:03:16,228
+Open the effects rack.
+
+55
+00:03:16,228 --> 00:03:22,591
+Pick distortion, chorus, phaser, flanger, delay, reverb,
+equalization, or compression.
+
+56
+00:03:22,591 --> 00:03:24,515
+Amount changes the effect.
+
+57
+00:03:24,515 --> 00:03:26,069
+Wet Dry blends it in.
+
+58
+00:03:26,069 --> 00:03:30,804
+Move Earlier or Move Later puts it in another spot in the
+chain.
+
+59
+00:03:31,520 --> 00:03:35,764
+Open Sound Prompt and try a short idea, like breathy
+flute.
+
+60
+00:03:35,764 --> 00:03:38,785
+Press Generate to hear the interpretation.
+
+61
+00:03:38,785 --> 00:03:40,655
+Change one word at a time.
+
+62
+00:03:46,480 --> 00:03:50,660
+[Synthesizer audio example]
+
+63
+00:03:51,160 --> 00:03:52,183
+Open Granular.
+
+64
+00:03:52,183 --> 00:03:55,323
+Use the current preset or load a wave file.
+
+65
+00:03:55,323 --> 00:03:57,515
+Frame Position picks the spot.
+
+66
+00:03:57,515 --> 00:04:03,504
+Grain Size sets the length, Scatter spreads the grains,
+and Pitch transposes them.
+
+67
+00:04:03,504 --> 00:04:08,836
+Try a different mode, mute or lock a layer, or export the
+layer as audio.
+
+68
+00:04:09,560 --> 00:04:13,186
+Choose C major or C minor. Press C in Block mode.
+
+69
+00:04:13,296 --> 00:04:16,692
+Play F in Strum mode. Now play G in Arp mode.
+
+70
+00:04:16,802 --> 00:04:20,821
+Click Learn Chord. Press C, E, and G. Click Lock Chord.
+
+71
+00:04:20,931 --> 00:04:26,354
+Play C, then D. Triad resets the voicing. Chords Off takes
+you back to riffs.
+
+72
+00:04:27,080 --> 00:04:28,308
+Click Load Melody.
+
+73
+00:04:28,308 --> 00:04:31,309
+The built-in phrase opens in the piano roll.
+
+74
+00:04:31,309 --> 00:04:35,402
+Hold a key to trigger it, or send MIDI from your
+controller.
+
+75
+00:04:42,272 --> 00:04:47,822
+[Synthesizer audio example]
+
+76
+00:04:48,320 --> 00:04:51,488
+Click Load Song Starter for a built-in sequence.
+
+77
+00:04:51,488 --> 00:04:57,625
+Choose another take in Beat Starters, or use Locate MIDI
+Library if your files are elsewhere.
+
+78
+00:04:57,625 --> 00:04:59,539
+Edit Starter opens the notes.
+
+79
+00:04:59,539 --> 00:05:04,159
+Here's a half-time bell pattern at one hundred eight beats
+per minute.
+
+80
+00:05:12,301 --> 00:05:17,851
+[Synthesizer audio example]
+
+81
+00:05:18,360 --> 00:05:20,765
+Now try a key five semitones higher.
+
+82
+00:05:20,765 --> 00:05:22,502
+The pitches move together.
+
+83
+00:05:22,502 --> 00:05:23,905
+The rhythm stays put.
+
+84
+00:05:30,185 --> 00:05:35,735
+[Synthesizer audio example]
+
+85
+00:05:36,240 --> 00:05:41,380
+In Designer, drag one MIDI file onto the plugin window, or
+click Import MIDI.
+
+86
+00:05:41,380 --> 00:05:46,253
+With Beat Starters selected, the file goes into the
+current starter slot.
+
+87
+00:05:46,253 --> 00:05:48,122
+Check the notes in the roll.
+
+88
+00:05:48,122 --> 00:05:52,394
+This one's eighty-four beats per minute, with low boom bap
+keys.
+
+89
+00:06:00,128 --> 00:06:05,678
+[Synthesizer audio example]
+
+90
+00:06:06,200 --> 00:06:07,352
+Draw adds notes.
+
+91
+00:06:07,352 --> 00:06:10,952
+Select lets you edit them, and Erase removes them.
+
+92
+00:06:10,952 --> 00:06:14,120
+Choose your Grid, then use Snap or Quantize.
+
+93
+00:06:14,120 --> 00:06:17,289
+Switch off Piano Roll to return to Designer.
+
+94
+00:06:18,000 --> 00:06:21,124
+Click Save New Unique Preset under Generate.
+
+95
+00:06:21,124 --> 00:06:23,681
+Name your patch and choose a folder.
+
+96
+00:06:23,681 --> 00:06:26,521
+Forge suggests your user presets folder.
+
+97
+00:06:26,521 --> 00:06:29,361
+Use Load Preset up top to open it again.
+
+98
+00:06:30,080 --> 00:06:32,927
+For factory updates, click Install Bank.
+
+99
+00:06:32,927 --> 00:06:37,911
+If the button says Content Location, pick Install a Synth
+Preset Bank.
+
+100
+00:06:37,911 --> 00:06:39,904
+Open the supplied bank file.
+
+101
+00:06:39,904 --> 00:06:45,029
+Install its sample content too, so recorded presets can
+find the source.
+
+102
+00:06:45,760 --> 00:06:49,491
+Pick a patch, shape it, save it, and try it with your own
+phrase.
+
+103
+00:06:49,491 --> 00:06:50,639
+Thanks for watching.
