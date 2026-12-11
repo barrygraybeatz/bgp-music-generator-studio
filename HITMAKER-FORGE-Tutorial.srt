@@ -1,0 +1,657 @@
+1
+00:00:00,230 --> 00:00:03,601
+Welcome to Hitmaker Forge, the synthesizer from Barry Gray
+Beatz.
+
+2
+00:00:03,601 --> 00:00:06,817
+This tutorial uses the current Hitmaker Synthesizer
+interface.
+
+3
+00:00:06,817 --> 00:00:10,862
+We will browse real sounds, build and save a preset, and
+turn a MIDI phrase into something you can play with one
+
+4
+00:00:10,862 --> 00:00:12,885
+key.
+
+5
+00:00:13,510 --> 00:00:18,074
+This factory content revision contains five hundred ten
+presets in twenty-one categories.
+
+6
+00:00:18,074 --> 00:00:19,920
+The list on the left is the browser.
+
+7
+00:00:19,920 --> 00:00:23,509
+Choose a category, type a name or tag into search, and
+click a preset.
+
+8
+00:00:23,509 --> 00:00:27,816
+The source display tells you whether the sound uses a
+recording or the synth engine.
+
+9
+00:00:27,816 --> 00:00:29,867
+Preview Preset gives you a quick listen.
+
+10
+00:00:29,867 --> 00:00:31,970
+The on-screen keyboard plays it directly.
+
+11
+00:00:31,970 --> 00:00:36,180
+[Synthesizer audio example]
+
+12
+00:00:36,510 --> 00:00:38,617
+Here is Steel String Acoustic from Guitars.
+
+13
+00:00:38,617 --> 00:00:40,284
+This preset uses recorded strings.
+
+14
+00:00:40,284 --> 00:00:43,371
+Listen for the sharp pick attack and the sound that follows
+it.
+
+15
+00:00:43,371 --> 00:00:47,145
+The same notes on a synth patch can have a very different
+attack and sustain.
+
+16
+00:00:47,145 --> 00:00:51,380
+[Synthesizer audio example]
+
+17
+00:00:51,710 --> 00:00:53,295
+Next is Big Cone eight oh eight.
+
+18
+00:00:53,295 --> 00:00:56,266
+Play it low and listen to the weight and length of the
+tail.
+
+19
+00:00:56,266 --> 00:00:59,783
+Switch categories whenever the sound has a different role
+in the track.
+
+20
+00:00:59,783 --> 00:01:02,705
+Keep the output conservative while auditioning bass sounds.
+
+21
+00:01:02,705 --> 00:01:06,940
+[Synthesizer audio example]
+
+22
+00:01:07,270 --> 00:01:08,939
+Here is Close Bow from Strings.
+
+23
+00:01:08,939 --> 00:01:11,199
+Listen to how the note comes in and holds.
+
+24
+00:01:11,199 --> 00:01:15,613
+The bank also has bells, keys, brass, leads, woodwinds, and
+orchestral categories.
+
+25
+00:01:15,613 --> 00:01:19,920
+Try a single note and then a chord when deciding whether a
+sound belongs up front or behind the rest of the
+
+26
+00:01:19,920 --> 00:01:22,073
+arrangement.
+
+27
+00:01:22,073 --> 00:01:26,300
+[Synthesizer audio example]
+
+28
+00:01:26,630 --> 00:01:28,874
+For a fresh sound, open the built-in Init Sine.
+
+29
+00:01:28,874 --> 00:01:32,504
+In Performance, set Sound Type to Lead, then press the
+orange Generate bell.
+
+30
+00:01:32,504 --> 00:01:36,467
+This lets you hear the difference between a plain
+oscillator and a generated patch.
+
+31
+00:01:36,467 --> 00:01:40,097
+When you start from a factory sound, Generate works from
+that sound instead.
+
+32
+00:01:40,097 --> 00:01:41,816
+Here is Init Sine before generating.
+
+33
+00:01:41,816 --> 00:01:46,020
+[Synthesizer audio example]
+
+34
+00:01:46,350 --> 00:01:48,847
+Listen to the original, then the generated version.
+
+35
+00:01:48,847 --> 00:01:50,610
+Both play the exact same MIDI notes.
+
+36
+00:01:50,610 --> 00:01:52,666
+Watch the waveform and the control values.
+
+37
+00:01:52,666 --> 00:01:57,612
+Regenerate Sound gives you another variation, and Undo lets
+you return to the sound you started with.
+
+38
+00:01:57,612 --> 00:02:01,792
+A · Original
+
+39
+00:02:01,962 --> 00:02:06,142
+B · Generated
+
+40
+00:02:06,550 --> 00:02:11,017
+In Designer, enable Use Custom Patch for Playing and
+Generation when you want these oscillator settings to drive
+
+41
+00:02:11,017 --> 00:02:13,250
+the sound.
+
+42
+00:02:13,250 --> 00:02:15,429
+Oscillators A, B, and C are the sources.
+
+43
+00:02:15,429 --> 00:02:19,787
+Try a sine for a rounded tone, a saw for brightness, a
+square for a hollow tone, or one of the more complex wave
+
+44
+00:02:19,787 --> 00:02:21,965
+models.
+
+45
+00:02:21,965 --> 00:02:24,035
+A B Blend moves between the first two.
+
+46
+00:02:24,035 --> 00:02:25,560
+C Blend brings in the third.
+
+47
+00:02:25,560 --> 00:02:27,848
+B and C Detune shift their pitch in cents.
+
+48
+00:02:27,848 --> 00:02:29,700
+A few cents can thicken the sound.
+
+49
+00:02:30,350 --> 00:02:31,679
+Cutoff controls brightness.
+
+50
+00:02:31,679 --> 00:02:35,271
+Lower it for a softer tone, and raise it for more of the
+upper harmonics.
+
+51
+00:02:35,271 --> 00:02:37,387
+Attack sets how quickly the sound comes in.
+
+52
+00:02:37,387 --> 00:02:40,438
+Decay sets the time it takes to fall from the peak to
+Sustain.
+
+53
+00:02:40,438 --> 00:02:42,504
+Sustain is a level while you hold the key.
+
+54
+00:02:42,504 --> 00:02:45,063
+Release is how long it fades after you lift the key.
+
+55
+00:02:45,063 --> 00:02:47,327
+A short attack and decay work well for plucks.
+
+56
+00:02:47,327 --> 00:02:49,541
+Slower attack and release make a sound bloom.
+
+57
+00:02:50,190 --> 00:02:53,913
+Below the envelope are three independent low frequency
+oscillators.
+
+58
+00:02:53,913 --> 00:02:57,635
+For each L F O, choose a shape, a rate, a depth, and a
+destination.
+
+59
+00:02:57,635 --> 00:02:58,746
+Rate sets the speed.
+
+60
+00:02:58,746 --> 00:03:00,357
+Depth sets how much it moves.
+
+61
+00:03:00,357 --> 00:03:02,135
+Amplitude makes the sound pulse.
+
+62
+00:03:02,135 --> 00:03:03,691
+Cutoff moves its brightness.
+
+63
+00:03:03,691 --> 00:03:06,302
+Start with a sine, slow rate, and modest depth.
+
+64
+00:03:06,302 --> 00:03:10,136
+Leave a depth at zero to hear the sound without that layer
+of motion.
+
+65
+00:03:10,750 --> 00:03:13,340
+Performance is where you shape how notes respond.
+
+66
+00:03:13,340 --> 00:03:15,032
+Portamento enables pitch motion.
+
+67
+00:03:15,032 --> 00:03:17,358
+Glide sets how long the note takes to slide.
+
+68
+00:03:17,358 --> 00:03:20,159
+Poly Randomizer adds variation between played voices.
+
+69
+00:03:20,159 --> 00:03:24,388
+Choose the strum direction and set Strum Time to change the
+space between notes.
+
+70
+00:03:24,388 --> 00:03:28,089
+Sample and Hold Rate and Range set the speed and width of
+pitch steps.
+
+71
+00:03:28,089 --> 00:03:32,265
+Attack, Sustain, Release, and Envelope Range shape the
+separate pitch envelope.
+
+72
+00:03:32,265 --> 00:03:35,119
+Start with a small range before using it as an effect.
+
+73
+00:03:35,750 --> 00:03:36,969
+Output is in the header.
+
+74
+00:03:36,969 --> 00:03:39,762
+Turn it down before testing a loud preset or an effect.
+
+75
+00:03:39,762 --> 00:03:43,266
+In a D A W, use Host Sync when you want timing to follow
+the project.
+
+76
+00:03:43,266 --> 00:03:45,805
+In standalone, you can set the tempo on the synth.
+
+77
+00:03:45,805 --> 00:03:51,087
+The link controls let you send or receive shared musical
+context with other compatible Hitmaker modules.
+
+78
+00:03:51,710 --> 00:03:54,142
+Open F X Rack to work on the effects chain.
+
+79
+00:03:54,142 --> 00:03:59,798
+The slots include distortion, chorus, phaser, flanger,
+delay, reverb, equalization, and compression.
+
+80
+00:03:59,798 --> 00:04:02,795
+Select a slot and set its Amount and Wet Dry balance.
+
+81
+00:04:02,795 --> 00:04:05,680
+Wet Dry at zero leaves the dry sound for that slot.
+
+82
+00:04:05,680 --> 00:04:09,865
+Move Earlier or Move Later changes the order, which can
+change the result.
+
+83
+00:04:09,865 --> 00:04:13,258
+Try small adjustments and compare at a similar output
+level.
+
+84
+00:04:13,870 --> 00:04:16,333
+Sound Prompt gives you a different starting point.
+
+85
+00:04:16,333 --> 00:04:21,012
+Click Sound Prompt, type a short musical description such
+as breathy flute, and press Generate.
+
+86
+00:04:21,012 --> 00:04:25,150
+The synth interprets the instrument or texture words and
+offers a patch to audition.
+
+87
+00:04:25,150 --> 00:04:28,893
+Try changing one descriptive word at a time so you can tell
+what it changed.
+
+88
+00:04:28,893 --> 00:04:33,100
+[Synthesizer audio example]
+
+89
+00:04:33,430 --> 00:04:37,522
+Open Granular and choose Use Current Preset, or load a wave
+or A I F F file.
+
+90
+00:04:37,522 --> 00:04:40,323
+The source is broken into tiny pieces called grains.
+
+91
+00:04:40,323 --> 00:04:41,130
+Select a layer.
+
+92
+00:04:41,130 --> 00:04:44,146
+Frame Position chooses where the grains are picked from.
+
+93
+00:04:44,146 --> 00:04:45,707
+Grain Size sets their length.
+
+94
+00:04:45,707 --> 00:04:47,431
+Scatter spreads their positions.
+
+95
+00:04:47,431 --> 00:04:48,884
+Pitch transposes the layer.
+
+96
+00:04:48,884 --> 00:04:51,523
+Try Ambient Cloud, Phase Motion, and Frame Maker.
+
+97
+00:04:51,523 --> 00:04:56,226
+Mute a layer to hear the others, lock a layer to preserve
+it when generating, or export a layer or the full texture
+
+98
+00:04:56,226 --> 00:04:58,577
+as a wave file.
+
+99
+00:04:59,190 --> 00:05:01,741
+Under One Key Chords, select C major or C minor.
+
+100
+00:05:01,741 --> 00:05:03,388
+Block plays the chord together.
+
+101
+00:05:03,388 --> 00:05:04,664
+Strum spaces the voices.
+
+102
+00:05:04,664 --> 00:05:06,258
+Arp repeats the notes in time.
+
+103
+00:05:06,258 --> 00:05:10,669
+To teach Forge a voicing, press Learn Chord, play your
+notes, and press Lock Chord.
+
+104
+00:05:10,669 --> 00:05:15,664
+Play C to hear the learned voicing, or another key to hear
+it move through the selected scale.
+
+105
+00:05:15,664 --> 00:05:17,630
+Press Triad to return to the default.
+
+106
+00:05:17,630 --> 00:05:20,181
+Turn Chords Off to work with riffs and starters.
+
+107
+00:05:20,830 --> 00:05:22,868
+Click Load Melody for a built-in phrase.
+
+108
+00:05:22,868 --> 00:05:26,436
+The notes appear in the piano roll, and the mode becomes My
+MIDI Riff.
+
+109
+00:05:26,436 --> 00:05:30,410
+You can also use the riff bank to choose a genre and try
+its one-key patterns.
+
+110
+00:05:30,410 --> 00:05:35,099
+Hold a key on the keyboard or send MIDI from your
+controller or D A W to trigger the phrase.
+
+111
+00:05:35,099 --> 00:05:39,300
+[Synthesizer audio example]
+
+112
+00:05:39,630 --> 00:05:42,122
+Click Load Song Starter to load a built-in sequence.
+
+113
+00:05:42,122 --> 00:05:44,806
+The Beat Starters menu lets you choose a different take.
+
+114
+00:05:44,806 --> 00:05:48,257
+If you have the separate MIDI library installed, use the
+browse options.
+
+115
+00:05:48,257 --> 00:05:52,618
+If it is elsewhere, choose Locate MIDI Library and point
+Forge at the Beat Starters folder.
+
+116
+00:05:52,618 --> 00:05:54,583
+Edit Starter opens the notes for editing.
+
+117
+00:05:54,583 --> 00:05:56,836
+Here is the starter at its first trigger pitch.
+
+118
+00:05:56,836 --> 00:06:01,060
+[Synthesizer audio example]
+
+119
+00:06:01,390 --> 00:06:03,940
+Now trigger the same sequence five semitones higher.
+
+120
+00:06:03,940 --> 00:06:07,960
+The pitches move together, so the groove and the note
+relationships are preserved.
+
+121
+00:06:07,960 --> 00:06:12,814
+This is useful for testing the same idea in different
+registers or against a new chord progression.
+
+122
+00:06:12,814 --> 00:06:17,020
+[Synthesizer audio example]
+
+123
+00:06:17,350 --> 00:06:21,439
+To bring in your own pitched MIDI, go to Designer and drag
+a single dot mid or dot MIDI file straight onto the synth
+
+124
+00:06:21,439 --> 00:06:23,483
+window.
+
+125
+00:06:23,483 --> 00:06:26,154
+Import MIDI does the same thing through a file picker.
+
+126
+00:06:26,154 --> 00:06:29,567
+When Beat Starters is selected, the file becomes the
+current starter.
+
+127
+00:06:29,567 --> 00:06:31,249
+Otherwise it becomes My MIDI Riff.
+
+128
+00:06:31,249 --> 00:06:34,018
+In this example I dropped a file called My Forge Phrase.
+
+129
+00:06:34,018 --> 00:06:37,876
+The notes appeared in the roll, and they can now be played
+with a trigger key.
+
+130
+00:06:37,876 --> 00:06:42,100
+[Synthesizer audio example]
+
+131
+00:06:42,430 --> 00:06:46,743
+Use Draw to enter notes, Select to work with existing
+notes, and Erase to remove them.
+
+132
+00:06:46,743 --> 00:06:49,852
+Set the Grid resolution, then enable Snap to guide your
+edits.
+
+133
+00:06:49,852 --> 00:06:51,557
+Quantize aligns notes to the grid.
+
+134
+00:06:51,557 --> 00:06:54,516
+Choose Edit Riff or Edit Starter to get back to the phrase.
+
+135
+00:06:54,516 --> 00:06:57,976
+When you want to return to the sound controls, switch off
+Piano Roll.
+
+136
+00:06:58,590 --> 00:07:02,494
+When the sound is right, click Save New Unique Preset under
+the Generate bell.
+
+137
+00:07:02,494 --> 00:07:04,796
+Enter a name and choose where to put the file.
+
+138
+00:07:04,796 --> 00:07:07,898
+Forge suggests the user presets folder for your content
+setup.
+
+139
+00:07:07,898 --> 00:07:10,451
+A saved sound has the dot hitmaker synth extension.
+
+140
+00:07:10,451 --> 00:07:14,705
+To reopen it, use Load Preset in the top left of the main
+panel and select that file.
+
+141
+00:07:15,350 --> 00:07:17,118
+The factory bank can be updated.
+
+142
+00:07:17,118 --> 00:07:21,463
+Use Install Bank, or open Content Location and choose
+Install a Synth Preset Bank, depending on what the button
+
+143
+00:07:21,463 --> 00:07:23,636
+shows.
+
+144
+00:07:23,636 --> 00:07:26,177
+Select the supplied factory bank J S O N file.
+
+145
+00:07:26,177 --> 00:07:30,596
+If that bank uses new instrument recordings, install its
+Sounds content as well.
+
+146
+00:07:30,596 --> 00:07:34,297
+The sample-based presets need those recordings to play as
+designed.
+
+147
+00:07:34,910 --> 00:07:36,692
+That is the Hitmaker Forge workflow.
+
+148
+00:07:36,692 --> 00:07:41,791
+Find a sound, generate or shape a variation, save it, and
+play it with a starter or with your own MIDI.
+
+149
+00:07:41,791 --> 00:07:42,781
+Thanks for watching.
+
+150
+00:07:42,781 --> 00:07:45,603
+For more information, find Barry Gray Beatz on Instagram.
