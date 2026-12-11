@@ -1,0 +1,259 @@
+1
+00:00:00,280 --> 00:00:03,668
+Hey, welcome to Hitmaker Forge from Barry Gray Beatz.
+
+2
+00:00:03,668 --> 00:00:07,311
+Let's pick a preset, make a patch, and play it with MIDI.
+
+3
+00:00:08,040 --> 00:00:12,787
+The factory bank has five hundred ten presets in twenty-
+one categories.
+
+4
+00:00:12,787 --> 00:00:16,263
+Pick a category, search by name, and click a preset.
+
+5
+00:00:16,263 --> 00:00:18,937
+Use Preview Preset or play the keyboard.
+
+6
+00:00:18,937 --> 00:00:23,216
+The source display tells you whether the patch uses a
+recording.
+
+7
+00:00:26,611 --> 00:00:30,791
+[Synthesizer audio example]
+
+8
+00:00:31,320 --> 00:00:32,491
+Let's make a lead.
+
+9
+00:00:32,491 --> 00:00:33,727
+Start at Init Sine.
+
+10
+00:00:33,727 --> 00:00:36,980
+Under Performance, choose Lead and press Generate.
+
+11
+00:00:36,980 --> 00:00:38,671
+This is our starting tone.
+
+12
+00:00:46,175 --> 00:00:50,355
+[Synthesizer audio example]
+
+13
+00:00:50,880 --> 00:00:52,627
+Same notes and same level.
+
+14
+00:00:52,627 --> 00:00:55,986
+First comes the original, then the generated lead.
+
+15
+00:00:55,986 --> 00:00:59,211
+Use Undo when you want to compare them in Forge.
+
+16
+00:01:02,218 --> 00:01:06,398
+A · Original
+
+17
+00:01:06,568 --> 00:01:10,748
+B · Generated
+
+18
+00:01:11,200 --> 00:01:13,817
+Designer gives you three oscillators.
+
+19
+00:01:13,817 --> 00:01:17,989
+Sine is round, saw is bright, and square has a hollow
+edge.
+
+20
+00:01:17,989 --> 00:01:20,606
+A and B Blend balances the first two.
+
+21
+00:01:20,606 --> 00:01:22,586
+C Blend brings in the third.
+
+22
+00:01:22,586 --> 00:01:25,273
+Use B and C Detune for a little width.
+
+23
+00:01:26,000 --> 00:01:27,619
+Cutoff sets brightness.
+
+24
+00:01:27,619 --> 00:01:30,223
+Attack is how fast the note comes in.
+
+25
+00:01:30,223 --> 00:01:32,546
+Decay drops to the sustain level.
+
+26
+00:01:32,546 --> 00:01:36,206
+Release is how long the note fades after you let go.
+
+27
+00:01:36,206 --> 00:01:38,528
+A shorter envelope makes a pluck.
+
+28
+00:01:39,240 --> 00:01:42,629
+Each L F O has a shape, a rate, and a depth.
+
+29
+00:01:42,629 --> 00:01:43,708
+Rate is speed.
+
+30
+00:01:43,708 --> 00:01:45,711
+Depth is how far it moves.
+
+31
+00:01:45,711 --> 00:01:47,636
+Amplitude makes it pulse.
+
+32
+00:01:47,636 --> 00:01:49,639
+Cutoff changes brightness.
+
+33
+00:01:49,639 --> 00:01:52,874
+Start with a slow sine and a little depth.
+
+34
+00:01:53,600 --> 00:01:55,228
+Open the effects rack.
+
+35
+00:01:55,228 --> 00:02:01,591
+Pick distortion, chorus, phaser, flanger, delay, reverb,
+equalization, or compression.
+
+36
+00:02:01,591 --> 00:02:03,515
+Amount changes the effect.
+
+37
+00:02:03,515 --> 00:02:05,069
+Wet Dry blends it in.
+
+38
+00:02:05,069 --> 00:02:09,804
+Move Earlier or Move Later puts it in another spot in the
+chain.
+
+39
+00:02:10,520 --> 00:02:14,146
+Choose C major or C minor. Press C in Block mode.
+
+40
+00:02:14,256 --> 00:02:17,652
+Play F in Strum mode. Now play G in Arp mode.
+
+41
+00:02:17,762 --> 00:02:21,781
+Click Learn Chord. Press C, E, and G. Click Lock Chord.
+
+42
+00:02:21,891 --> 00:02:27,314
+Play C, then D. Triad resets the voicing. Chords Off takes
+you back to riffs.
+
+43
+00:02:28,040 --> 00:02:31,208
+Click Load Song Starter for a built-in sequence.
+
+44
+00:02:31,208 --> 00:02:37,345
+Choose another take in Beat Starters, or use Locate MIDI
+Library if your files are elsewhere.
+
+45
+00:02:37,345 --> 00:02:39,259
+Edit Starter opens the notes.
+
+46
+00:02:39,259 --> 00:02:43,879
+Here's a half-time bell pattern at one hundred eight beats
+per minute.
+
+47
+00:02:52,021 --> 00:02:57,571
+[Synthesizer audio example]
+
+48
+00:02:58,080 --> 00:03:03,220
+In Designer, drag one MIDI file onto the plugin window, or
+click Import MIDI.
+
+49
+00:03:03,220 --> 00:03:08,093
+With Beat Starters selected, the file goes into the
+current starter slot.
+
+50
+00:03:08,093 --> 00:03:09,962
+Check the notes in the roll.
+
+51
+00:03:09,962 --> 00:03:14,234
+This one's eighty-four beats per minute, with low boom bap
+keys.
+
+52
+00:03:21,968 --> 00:03:27,518
+[Synthesizer audio example]
+
+53
+00:03:28,040 --> 00:03:29,192
+Draw adds notes.
+
+54
+00:03:29,192 --> 00:03:32,792
+Select lets you edit them, and Erase removes them.
+
+55
+00:03:32,792 --> 00:03:35,960
+Choose your Grid, then use Snap or Quantize.
+
+56
+00:03:35,960 --> 00:03:39,129
+Switch off Piano Roll to return to Designer.
+
+57
+00:03:39,840 --> 00:03:42,964
+Click Save New Unique Preset under Generate.
+
+58
+00:03:42,964 --> 00:03:45,521
+Name your patch and choose a folder.
+
+59
+00:03:45,521 --> 00:03:48,361
+Forge suggests your user presets folder.
+
+60
+00:03:48,361 --> 00:03:51,201
+Use Load Preset up top to open it again.
+
+61
+00:03:51,920 --> 00:03:55,651
+Pick a patch, shape it, save it, and try it with your own
+phrase.
+
+62
+00:03:55,651 --> 00:03:56,799
+Thanks for watching.
