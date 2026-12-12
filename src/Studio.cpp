@@ -3633,7 +3633,7 @@ public:
             g.fillPath(face);
             bgp::drawRackWordmark(g,{25,25,177,27});
             const String title=studio.workspace==6 ? "BASSLINE 808" : studio.workspace==19 ? "SAMPLER"
-                : isHiHatMaker() ? "HI HAT\nMAKER" : "DRUM\nMACHINE";
+                : isHiHatMaker() ? "HI HAT\nMAKER" : "BEAT\nSHIFT";
             bgp::drawRackTitle(g,title,{22,67,181,146},40,2);
             panel(g,{414,49,1168,380});
             if (studio.workspace==6) {
@@ -3706,7 +3706,7 @@ public:
         g.fillRect(49,37,8,23);
         g.fillRect(61,37,8,23);
         caption(g,"HITMAKER",{80,23,190,44},33,Justification::centredLeft);
-        caption(g,"SYNTHESIZER",{34,63,238,33},21,Justification::centredLeft);
+        caption(g,"FORGE",{34,63,238,33},21,Justification::centredLeft);
         caption(g,"FACTORY PRESETS",{28,104,229,31},18,Justification::centredLeft);
         if (activeTab==granularTab) {
             caption(g,"OUTPUT",{1382,19,64,23},13);
