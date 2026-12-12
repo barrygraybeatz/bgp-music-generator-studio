@@ -21,12 +21,13 @@ const std::array<std::vector<int>, 28> scales{{
     {0,2,4,5,7,8,11},{0,1,4,5,7,8,11},{0,2,3,6,7,8,11},{0,1,4,5,6,8,11},
     {0,2,4,5,6,8,10},{0,1,5,7,8},{0,2,3,7,8},{0,1,5,7,10},
     {0,1,3,5,7,9,11},{0,1,3,5,7,8,11},{0,1,4,6,8,10,11},{0,2,4,6,9,10},{0,1,3,7,8}}};
-const std::array<const char*, 40> genreNames{
+const std::array<const char*, genreCount> genreNames{
     "Hip-Hop","Trap","Boom Bap","Drill","R&B","Neo Soul","Soul","Gospel",
     "Afrobeats","Amapiano","Afro House","Dancehall","Reggae","Reggaeton","Latin",
     "Salsa","Bachata","Pop","K-Pop","EDM","House","Deep House","Tech House",
     "Techno","Trance","Dubstep","Drum and Bass","Jungle","Lo-Fi","Jazz","Blues",
-    "Funk","Disco","Rock","Metal","Punk","Country","Folk","Classical","Cinematic"};
+    "Funk","Disco","Rock","Metal","Punk","Country","Folk","Classical","Cinematic",
+    "Detroit","Bay Area Hyphy"};
 namespace {
 struct DrumPhrase {
     unsigned kick, backbeat, closedHat, openHat, rim, tom;
@@ -78,7 +79,18 @@ constexpr DrumGroove drumGrooves[] {
     {}, // Folk
     {{0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0141}, {0x0100, 0x0000, 0x0000, 0x0000, 0x0000, 0x4481}, true}, // Classical
     {{0x0241, 0x0000, 0x0000, 0x0000, 0x0000, 0x4124}, {0x1121, 0x0000, 0x0000, 0x0000, 0x0000, 0xe444}, true}, // Cinematic
+    {{0x0889, 0x1010, 0x4545, 0x0000, 0x0080, 0x0000},
+     {0x4145, 0x1010, 0x1515, 0x0000, 0x2000, 0x0000}, true, 39}, // Detroit
+    {{0x1429, 0x1010, 0x1111, 0x0000, 0x4044, 0x0200},
+     {0x4221, 0x1010, 0x4511, 0x0000, 0x0844, 0x2000}, true, 39}, // Bay Area Hyphy
 };
+constexpr DrumGroove regionalAlternate[]{
+    {{0x4205, 0x1010, 0x4145, 0x0000, 0x0800, 0x0000},
+     {0x0909, 0x1010, 0x1545, 0x0000, 0x4000, 0x0000}, true, 39},
+    {{0x4881, 0x1010, 0x1115, 0x0000, 0x0444, 0x0020},
+     {0x2249, 0x1010, 0x5111, 0x0000, 0x4404, 0x0080}, true, 39}
+};
+static_assert(std::size(regionalAlternate)==genreCount-originalGenreCount);
 static_assert(std::size(drumGrooves)==std::tuple_size_v<decltype(genreNames)>);
 struct Genre {
     int tempo, progression, subdivision, melodyBias;
@@ -104,11 +116,12 @@ constexpr Genre genres[] = {
     {118,2,2,4,0x1111,0x1010,0x4444}, {123,0,2,3,0x0901,0x1010,0x4000},
     {156,1,1,12,0x55d5,0x1010,0x4040}, {175,2,2,-2,0x4545,0x1010,0x0000},
     {106,0,2,2,0x0101,0x1010,0x0400}, {94,0,2,-9,0x0101,0x1000,0x0200},
-    {84,3,1,15,0x0000,0x0000,0x0000}, {72,1,2,-12,0x0001,0x1000,0x8000}
+    {84,3,1,15,0x0000,0x0000,0x0000}, {72,1,2,-12,0x0001,0x1000,0x8000},
+    {102,1,2,-5,0x0889,0x1010,0x4084}, {107,0,2,-14,0x1429,0x1010,0x2084}
 };
-static_assert(std::size(genres) == 40);
+static_assert(std::size(genres) == genreCount);
 }
-int genreTempo(int genre) { return genres[std::clamp(genre,0,39)].tempo; }
+int genreTempo(int genre) { return genres[std::clamp(genre,0,genreCount-1)].tempo; }
 const std::array<const char*,10> styleNames{
     "Sparse Pocket","Swing Session","Late Night","Double Time","Offbeat Keys",
     "Heavy Accent","Open Atmosphere","Broken Rhythm","Tight Groove","Wide Harmony"
@@ -137,7 +150,7 @@ bool valid(const Settings& s) {
         && s.bars >= 4 && s.bars <= 32 && s.tempo >= 40 && s.tempo <= 240
         && s.flexMask<=allRoles && s.primaryStyle>=0 && s.primaryStyle<10
         && s.secondaryStyle>=0 && s.secondaryStyle<10 && s.styleBlend>=0 && s.styleBlend<=100
-        && s.density >= 0 && s.density <= 100 && s.mask <= allRoles && s.genre >= 0 && s.genre < 40
+        && s.density >= 0 && s.density <= 100 && s.mask <= allRoles && s.genre >= 0 && s.genre < genreCount
         && s.complexity >= -1 && s.complexity <= 100 && s.octave >= 2 && s.octave <= 6
         && s.velocity >= 1 && s.velocity <= 100 && s.length >= 25 && s.length <= 100
         && s.sound >= -1 && s.sound <= 3
@@ -512,7 +525,8 @@ Pattern generate(const Settings& s) {
         }
         const unsigned kick=genre.kick ? genre.kick : s.mask==roleBit(drums) ? 0x0101u : 0u;
         const unsigned snare=genre.snare ? genre.snare : s.mask==roleBit(drums) ? 0x1000u : 0u;
-        const auto& groove = drumGrooves[s.genre];
+        const auto& groove = s.genre>=originalGenreCount && ((s.seed>>1)+unsigned(bar/2))%2
+            ? regionalAlternate[s.genre-originalGenreCount] : drumGrooves[s.genre];
         if (groove.defined) {
             const auto& phrase = ((bar+int(s.seed&1u))%2==0) ? groove.first : groove.second;
             for (int step=0;step<stepsPerBar;++step) {
@@ -553,12 +567,12 @@ Pattern generate(const Settings& s) {
             }
         }
         (void)rhythm(); // Preserve the percussion engine's seeded sequence.
-        constexpr std::array<std::array<int,2>,40> percussionVoice{{
+        constexpr std::array<std::array<int,2>,genreCount> percussionVoice{{
             {82,75},{37,82},{76,82},{37,75},{82,60},{60,82},{82,56},{56,82},
             {64,82},{45,75},{64,56},{76,60},{60,82},{64,75},{60,76},{64,56},
             {60,82},{82,75},{76,82},{56,75},{82,56},{64,82},{75,76},{37,76},
             {82,75},{76,37},{82,37},{60,82},{82,76},{76,37},{37,82},{56,64},
-            {56,82},{56,37},{45,56},{37,56},{76,82},{75,82},{76,60},{45,76}
+            {56,82},{56,37},{45,56},{37,56},{76,82},{75,82},{76,60},{45,76},{37,82},{56,75}
         }};
         const auto& voices=percussionVoice[s.genre];
         // Bachata's factory groove uses hand percussion. Keep those voices
@@ -645,9 +659,10 @@ std::array<double,2> ChannelEffects::process(std::array<double,2> input) {
 int genreSound(int genre) {
     constexpr int patches[] = {
         0,1,0,1,0,0,2,2,1,1,3,1,2,1,2,2,2,0,3,3,
-        3,3,3,1,3,1,1,1,0,0,2,2,3,2,1,2,2,2,0,3
+        3,3,3,1,3,1,1,1,0,0,2,2,3,2,1,2,2,2,0,3,1,0
     };
-    return patches[std::clamp(genre,0,39)];
+    static_assert(std::size(patches)==genreCount);
+    return patches[std::clamp(genre,0,genreCount-1)];
 }
 namespace {
 enum SynthCategory { piano, keys, strings, brass, guitar, bassPreset, eightOhEight, woodwind, synthLead, textures };
@@ -672,16 +687,21 @@ int synthPresetCategory(int preset) {
 }
 int bassPresetFor(const Settings& s) {
     constexpr int core[]{60,61,66,68};
-    if (s.bassVoicing<0) return (s.bass808 ? genre808Start : genreBassStart)+std::clamp(s.genre,0,39);
+    if (s.bassVoicing<0) {
+        const int genre=s.genre==detroitGenre ? 1 : s.genre==hyphyGenre ? 0
+            : std::clamp(s.genre,0,originalGenreCount-1);
+        return (s.bass808 ? genre808Start : genreBassStart)+genre;
+    }
     if (s.bassVoicing<4) return core[s.bassVoicing];
     return genreBassStart+s.bassVoicing-4;
 }
 int genreSynthPreset(int genre) {
     constexpr int defaults[]{
         22,66,13,drillPresetStart,24,23,25,26,48,60,8,80,2,61,76,17,47,18,88,89,
-        19,59,62,94,91,69,61,65,20,83,49,64,34,51,56,54,48,79,13,37
+        19,59,62,94,91,69,61,65,20,83,49,64,34,51,56,54,48,79,13,37,66,22
     };
-    return defaults[std::clamp(genre,0,39)];
+    static_assert(std::size(defaults)==genreCount);
+    return defaults[std::clamp(genre,0,genreCount-1)];
 }
 namespace {
 struct TapePreset {
@@ -748,7 +768,7 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
     constexpr double tau = 6.283185307179586;
     if (rhythmic(role)) {
         const int tone=role==drums ? std::clamp(sound,0,3) : 0;
-        const int style=std::clamp(genre,0,39);
+        const int style=std::clamp(genre,0,genreCount-1);
         const bool kick=pitch==36;
         const bool sub=pitch==35;
         constexpr double kickPitch[]{48,40,58,51}, decayScale[]{1,.76,1.49,1.11};

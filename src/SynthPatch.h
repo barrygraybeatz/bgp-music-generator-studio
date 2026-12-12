@@ -95,14 +95,15 @@ struct SynthPatch {
             {fm,sine,additive,70,7,480,37,360,14},
         }};
         enum Color { warm, dark, bright, spacious, electric };
-        constexpr std::array<Color,40> colors{
+        constexpr Color colors[]{
             warm,dark,warm,dark,warm,warm,warm,spacious,bright,warm,
             spacious,bright,warm,bright,bright,bright,warm,bright,bright,electric,
             warm,spacious,electric,dark,spacious,electric,electric,dark,warm,warm,
             warm,bright,bright,bright,dark,electric,warm,warm,spacious,spacious,
+            dark,bright,
         };
         auto recipe=recipes[size_t(type)];
-        switch (colors[size_t(std::clamp(genre,0,39))]) {
+        switch (colors[std::clamp(genre,0,int(std::size(colors))-1)]) {
             case warm: recipe.cutoff-=12; recipe.second=type==keysSound ? additive : triangle; break;
             case dark: recipe.cutoff-=22; recipe.second=type==bassSound ? square : phaseDistortion; break;
             case bright: recipe.cutoff+=10; recipe.second=type==padSound ? supersaw : fm; break;

@@ -49,6 +49,19 @@ int main(int argc, char** argv) {
         if (pattern.empty() || !std::all_of(pattern.begin(), pattern.end(),
                 [&](auto note) { return valid(profile, note); })) return 6;
     }
+    std::set<std::set<std::pair<int,int>>> regionalPatterns;
+    for (const int genre:{detroitGenre,hyphyGenre}) {
+        for (unsigned seed:{0u,2u}) {
+            Settings settings;
+            settings.genre=genre;
+            settings.mask=roleBit(drums);
+            settings.seed=seed;
+            std::set<std::pair<int,int>> hits;
+            for (const auto& note:generate(settings)) hits.emplace(note.step,note.pitch);
+            if (hits.count({4,39})!=1 || hits.count({12,39})!=1
+                || !regionalPatterns.insert(std::move(hits)).second) return 236;
+        }
+    }
     using MusicalPattern=std::set<std::tuple<int,int,int>>;
     for (int genre=0;genre<int(genreNames.size());++genre) {
         Settings s;
@@ -81,7 +94,7 @@ int main(int argc, char** argv) {
             }
         }
     }
-    std::cout << "16 musically distinct phrases per MIDI part across all 40 genres verified\n";
+    std::cout << "16 musically distinct phrases per MIDI part across all " << genreCount << " genres verified\n";
     {
         Settings arp;
         arp.mask=roleBit(chords);
@@ -370,7 +383,10 @@ int main(int argc, char** argv) {
                 if (dedicated!=synth || !std::isfinite(dedicated)) return 33;
                 signature.push_back(dedicated);
             }
-            if (!lowEndSignatures.insert(signature).second) return 34;
+            const bool unique=lowEndSignatures.insert(signature).second;
+            if (genre<originalGenreCount && !unique) return 34;
+            if (genre>=originalGenreCount && (unique ||
+                preset!=(sub ? genre808Start : genreBassStart)+(genre==detroitGenre ? 1 : 0))) return 34;
         }
         Settings percs;
         percs.genre=genre;
@@ -470,5 +486,5 @@ int main(int argc, char** argv) {
     }
     if (!exportWave(target / "verification.wav", s, pattern)
         || !exportMidi(target / "verification.mid", s, pattern)) return 5;
-    std::cout << "672 key/scale/length combinations, 40 genre profiles, track masks, and export writes verified\n";
+    std::cout << "672 key/scale/length combinations, " << genreCount << " genre profiles, track masks, and export writes verified\n";
 }

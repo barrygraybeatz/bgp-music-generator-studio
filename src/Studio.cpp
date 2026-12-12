@@ -199,7 +199,7 @@ public:
             {{0,2,3,4,6,8,12},{0,2,4,7,11,12,16},7}, // Classical
             {{0,7,12},{0,7,15},3}, // Cinematic
         };
-        static_assert(std::size(motifs)==bgp::genreNames.size());
+        static_assert(std::size(motifs)==bgp::originalGenreCount);
         // Preserve the opening motif and vary the answer and turnaround.
         constexpr std::array<int,3> rests[riffsPerGenre]{
             {-1,-1,-1}, {1,-1,-1}, {-1,1,-1}, {-1,-1,1}, {1,1,-1},
@@ -207,7 +207,7 @@ public:
             {2,-1,-1}, {-1,2,-1}, {-1,-1,2}, {2,1,-1}, {1,2,-1}
         };
         static const auto banks=[&] {
-            std::array<std::array<bgp::Pattern,riffsPerGenre>,bgp::genreNames.size()> result;
+            std::array<std::array<bgp::Pattern,riffsPerGenre>,bgp::originalGenreCount> result;
             for (size_t genre=0;genre<result.size();++genre) {
                 const auto& motif=motifs[genre];
                 for (int take=0;take<riffsPerGenre;++take) {
@@ -2723,7 +2723,7 @@ public:
         importRiff.onClick=[this] { chooseSynthRiff(); };
         synthRiffMode.setName("One-key riff bank");
         synthRiffMode.addItem("Riffs Off",1);
-        for (size_t i=0;i<bgp::genreNames.size();++i)
+        for (int i=0;i<bgp::originalGenreCount;++i)
             synthRiffMode.addItem(bgp::genreNames[i],int(i)+2);
         synthRiffMode.addItem("My MIDI Riff",Studio::customRiffBank+1);
         synthRiffMode.addItem("Beat Starters",Studio::songStarterBank+1);
@@ -6140,8 +6140,20 @@ private:
         startPlayback(bgp::roleBit(bgp::drums));
         status.setText(hatVoice.getText()+" | "+hatRhythm.getText(),dontSendNotification);
     }
+    static int kitGenreIndex(int genreIndex) {
+        if (genreIndex==bgp::detroitGenre) return 1;
+        if (genreIndex==bgp::hyphyGenre) return 0;
+        return genreIndex;
+    }
     int defaultDrumKitForGenre(int genreIndex) const {
-        const auto prefix=String(genreIndex+1).paddedLeft('0',2)+" ";
+        const auto prefix=String(kitGenreIndex(genreIndex)+1).paddedLeft('0',2)+" ";
+        if (genreIndex==bgp::detroitGenre || genreIndex==bgp::hyphyGenre) {
+            const String preferred=genreIndex==bgp::detroitGenre ? "Hard Trap" : "West Coast";
+            const auto found=std::find_if(kits.begin(),kits.end(),[&](const auto& kit) {
+                return kit.name.startsWith(prefix) && kit.name.endsWithIgnoreCase(preferred);
+            });
+            if (found!=kits.end()) return int(found-kits.begin())+1;
+        }
         const auto found=std::find_if(kits.begin(),kits.end(),[&](const auto& kit) {
             return kit.name.startsWith(prefix);
         });
@@ -6151,7 +6163,7 @@ private:
         const int index=kitGenre.getSelectedId()-1;
         const int style=kitStyle.getSelectedId();
         if (!isPositiveAndBelow(index,int(bgp::genreNames.size()))) return;
-        const auto prefix=String(index+1).paddedLeft('0',2)+" ";
+        const auto prefix=String(kitGenreIndex(index)+1).paddedLeft('0',2)+" ";
         const String genreName(bgp::genreNames[size_t(index)]);
         std::vector<const bgp::LibraryKit*> matches, preferred;
         for (const auto& kit:kits) {
@@ -6564,8 +6576,8 @@ private:
             temp.bassVoicing=choice;
             bassVoice.addItem(bgp::synthPresetNames[bgp::bassPresetFor(temp)],choice+2);
         }
-        const int offset=settings.bass808 ? 40 : 0;
-        for (int genreIndex=0;genreIndex<40;++genreIndex) {
+        const int offset=settings.bass808 ? bgp::originalGenreCount : 0;
+        for (int genreIndex=0;genreIndex<bgp::originalGenreCount;++genreIndex) {
             const int patchIndex=offset+genreIndex;
             bassVoice.addItem(bgp::synthPresetNames[bgp::genreBassStart+patchIndex],patchIndex+6);
         }
