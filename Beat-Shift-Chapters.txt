@@ -1,0 +1,14 @@
+HITMAKER BEAT SHIFT | Drum Machine tutorial
+
+00:00  Meet Beat Shift
+00:15  Load a drum kit
+00:37  Audition the pads
+00:59  Generate a groove
+01:23  Change one lane
+01:49  Set grid and swing
+02:09  Open Hi-Hat Maker
+02:32  Add a triplet fill
+02:54  Choose a hat one-shot
+03:18  Export MIDI
+03:40  Export audio
+03:50  Play it back
