@@ -1,0 +1,13 @@
+HITMAKER MIDI PLAYERS | Live Link tutorial
+
+00:00  Meet Live Link
+00:14  Start with Chords
+00:40  Choose Live A
+01:00  Add Melody Generator
+01:21  Add Arp
+01:42  Add Bassline 808
+02:03  Change the leader
+02:32  Play linked parts in a DAW
+02:56  MIDI Generator and manual link
+03:18  Drag MIDI out
+03:40  Hear the linked arrangement
