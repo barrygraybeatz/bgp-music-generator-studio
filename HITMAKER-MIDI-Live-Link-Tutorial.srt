@@ -1,0 +1,218 @@
+1
+00:00:00,300 --> 00:00:01,751
+Welcome to Hit Maker.
+
+2
+00:00:01,751 --> 00:00:02,994
+This is Live Link.
+
+3
+00:00:02,994 --> 00:00:10,455
+Start with Chords, then let Melody Generator, Arp, and
+Bassline eight oh eight build around its progression.
+
+4
+00:00:10,750 --> 00:00:13,850
+[Linked MIDI parts playing]
+
+5
+00:00:14,300 --> 00:00:15,656
+Open Chords first.
+
+6
+00:00:15,656 --> 00:00:19,573
+Set your key, scale, and tempo, then press Generate.
+
+7
+00:00:19,573 --> 00:00:24,319
+For this demo I’m using C minor at ninety-two beats per
+minute.
+
+8
+00:00:24,319 --> 00:00:26,805
+Here’s the progression by itself.
+
+9
+00:00:26,805 --> 00:00:28,161
+Leave Chords open.
+
+10
+00:00:28,161 --> 00:00:31,325
+It’s the leader for the parts we add next.
+
+11
+00:00:33,750 --> 00:00:39,850
+[Linked MIDI parts playing]
+
+12
+00:00:40,300 --> 00:00:42,923
+Open the Link menu and choose Live A.
+
+13
+00:00:42,923 --> 00:00:44,980
+Do the same in each follower.
+
+14
+00:00:44,980 --> 00:00:48,667
+In a Live group, Chords sends updates automatically.
+
+15
+00:00:48,667 --> 00:00:55,686
+If a follower says it’s waiting, check that Chords is open
+and both menus show the same Live group.
+
+16
+00:01:00,300 --> 00:01:03,286
+Now open Melody Generator and choose Live A.
+
+17
+00:01:03,286 --> 00:01:07,697
+Its roll fills with a melody that follows the shared
+progression.
+
+18
+00:01:07,697 --> 00:01:12,447
+Play it with Chords to hear where the melody sits against
+the harmony.
+
+19
+00:01:15,750 --> 00:01:20,850
+[Linked MIDI parts playing]
+
+20
+00:01:21,300 --> 00:01:22,523
+Set Arp to Live A.
+
+21
+00:01:22,523 --> 00:01:26,123
+It uses the chord notes to build a repeating pattern.
+
+22
+00:01:26,123 --> 00:01:29,656
+Watch how the note positions differ from the melody.
+
+23
+00:01:29,656 --> 00:01:33,935
+They’re separate parts, so you can use one, the other, or
+both.
+
+24
+00:01:36,750 --> 00:01:41,850
+[Linked MIDI parts playing]
+
+25
+00:01:42,300 --> 00:01:44,834
+Set Bassline eight oh eight to Live A.
+
+26
+00:01:44,834 --> 00:01:48,434
+The bass follows the same harmony in a lower register.
+
+27
+00:01:48,434 --> 00:01:52,168
+Give it the low end and keep the chord voicing above it.
+
+28
+00:01:52,168 --> 00:01:54,435
+Here are chords and bass together.
+
+29
+00:01:57,750 --> 00:02:02,850
+[Linked MIDI parts playing]
+
+30
+00:02:03,300 --> 00:02:07,724
+Back in Chords, change the key to F minor and generate
+again.
+
+31
+00:02:07,724 --> 00:02:09,900
+Leave the followers in Live A.
+
+32
+00:02:09,900 --> 00:02:13,092
+Watch each roll update from the same change.
+
+33
+00:02:13,092 --> 00:02:15,631
+First hear the C minor arrangement.
+
+34
+00:02:15,631 --> 00:02:18,097
+Then hear the new F minor version.
+
+35
+00:02:23,050 --> 00:02:31,850
+[Linked MIDI parts playing]
+
+36
+00:02:32,300 --> 00:02:35,486
+Live Link shares the progression and settings.
+
+37
+00:02:35,486 --> 00:02:43,034
+In your digital audio workstation, put each part on its own
+instrument track or use your host’s MIDI routing.
+
+38
+00:02:43,034 --> 00:02:46,219
+Turn on Host Sync to follow the project tempo.
+
+39
+00:02:46,219 --> 00:02:48,435
+Balance the parts as you listen.
+
+40
+00:02:50,750 --> 00:02:55,850
+[Linked MIDI parts playing]
+
+41
+00:02:56,300 --> 00:02:59,478
+The main MIDI Generator can also join Live A.
+
+42
+00:02:59,478 --> 00:03:04,420
+For a one-time transfer, choose a matching regular Link
+group instead.
+
+43
+00:03:04,420 --> 00:03:09,646
+Click Send Context on the source, then Receive Context on
+the destination.
+
+44
+00:03:09,646 --> 00:03:13,529
+That’s useful when you want to choose when to transfer.
+
+45
+00:03:18,300 --> 00:03:22,830
+Drag MIDI from the plugin onto an instrument track in your
+session.
+
+46
+00:03:22,830 --> 00:03:26,616
+You can also click the drag control to save a MIDI file.
+
+47
+00:03:26,616 --> 00:03:28,712
+Export just the parts you want.
+
+48
+00:03:28,712 --> 00:03:32,768
+The clips remain editable in your digital audio workstation.
+
+49
+00:03:40,300 --> 00:03:41,366
+That’s Live Link.
+
+50
+00:03:41,366 --> 00:03:44,751
+Chords sets the harmony, and the other players follow.
+
+51
+00:03:44,751 --> 00:03:48,136
+Here’s the linked arrangement with the parts together.
+
+52
+00:03:48,750 --> 00:03:59,850
+[Linked MIDI parts playing]
