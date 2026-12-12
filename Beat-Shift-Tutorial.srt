@@ -1,0 +1,224 @@
+1
+00:00:00,300 --> 00:00:02,293
+Welcome to Hit Maker Beat Shift.
+
+2
+00:00:02,293 --> 00:00:03,851
+This is the drum machine.
+
+3
+00:00:03,851 --> 00:00:10,453
+We'll pick a kit, make a hip-hop groove, change one lane,
+then build and export a separate hi-hat pattern.
+
+4
+00:00:10,750 --> 00:00:14,850
+[Drum Machine audio]
+
+5
+00:00:15,300 --> 00:00:16,901
+Start with one drum kit.
+
+6
+00:00:16,901 --> 00:00:22,171
+In the kit section, click Open and choose the folder that
+holds your one-shots.
+
+7
+00:00:22,171 --> 00:00:25,039
+Beat Shift fills the pads from that folder.
+
+8
+00:00:25,039 --> 00:00:28,374
+You can also pick a factory kit from the kit menu.
+
+9
+00:00:28,374 --> 00:00:31,443
+Check the pad labels before building the beat.
+
+10
+00:00:37,300 --> 00:00:38,362
+Tap a few pads.
+
+11
+00:00:38,362 --> 00:00:41,691
+Start with kick, then snare, then a closed hat.
+
+12
+00:00:41,691 --> 00:00:44,240
+Each pad lights when it's triggered.
+
+13
+00:00:44,240 --> 00:00:49,198
+To swap a one-shot, drag a wave file onto the pad you want
+to replace.
+
+14
+00:00:49,198 --> 00:00:54,226
+Here I’m dropping in the same short trap hat we’ll use in Hi
+Hat Maker.
+
+15
+00:00:55,150 --> 00:00:58,850
+[Drum Machine audio]
+
+16
+00:00:59,300 --> 00:01:01,699
+Choose Hip Hop in the genre browser.
+
+17
+00:01:01,699 --> 00:01:04,698
+Set the tempo to ninety-two beats per minute.
+
+18
+00:01:04,698 --> 00:01:07,897
+Press the gold Generate bell, then play it back.
+
+19
+00:01:07,897 --> 00:01:12,762
+Listen to the space between the kick and snare before you
+add more notes.
+
+20
+00:01:15,750 --> 00:01:22,850
+[Drum Machine audio]
+
+21
+00:01:23,300 --> 00:01:27,258
+Keep the kick and snare, and change just the closed hats.
+
+22
+00:01:27,258 --> 00:01:29,897
+Use the generate control on that lane.
+
+23
+00:01:29,897 --> 00:01:33,021
+You can click the grid to add or remove hits.
+
+24
+00:01:33,021 --> 00:01:39,201
+Compare the edited groove with the first one, and use Undo
+if you want the original back.
+
+25
+00:01:41,750 --> 00:01:48,850
+[Drum Machine audio]
+
+26
+00:01:49,300 --> 00:01:52,191
+Grid sets how closely you can place steps.
+
+27
+00:01:52,191 --> 00:01:56,596
+Start with sixteenth notes, then use a finer setting for a
+fill.
+
+28
+00:01:56,596 --> 00:01:59,280
+Swing changes the feel of the offbeats.
+
+29
+00:01:59,280 --> 00:02:03,479
+Make a small adjustment and listen before turning it
+farther.
+
+30
+00:02:09,300 --> 00:02:11,811
+Open Hi Hat Maker from Drum Machine.
+
+31
+00:02:11,811 --> 00:02:15,997
+Choose Closed Hat and select Straight Eighths as the rhythm.
+
+32
+00:02:15,997 --> 00:02:17,044
+Press Generate.
+
+33
+00:02:17,044 --> 00:02:19,346
+The notes appear in the hat roll.
+
+34
+00:02:19,346 --> 00:02:22,764
+This is the starting rhythm before we add a fill.
+
+35
+00:02:25,750 --> 00:02:31,850
+[Drum Machine audio]
+
+36
+00:02:32,300 --> 00:02:35,910
+Choose Triplets in the rhythm menu and generate again.
+
+37
+00:02:35,910 --> 00:02:40,121
+Listen for three evenly spaced notes where you expect the
+roll.
+
+38
+00:02:40,121 --> 00:02:42,595
+Click in the grid to refine the hits.
+
+39
+00:02:42,595 --> 00:02:45,469
+Keep a little space so the roll stands out.
+
+40
+00:02:47,750 --> 00:02:53,850
+[Drum Machine audio]
+
+41
+00:02:54,300 --> 00:02:58,349
+Use Load One Shot to bring in your own hi-hat sample.
+
+42
+00:02:58,349 --> 00:03:01,404
+A short wave or A I F F file works here.
+
+43
+00:03:01,404 --> 00:03:06,370
+Play the same pattern with the new sample and compare the
+attack.
+
+44
+00:03:06,370 --> 00:03:10,801
+Check the key and scale controls if you want pitched hats.
+
+45
+00:03:12,750 --> 00:03:17,850
+[Drum Machine audio]
+
+46
+00:03:18,300 --> 00:03:23,592
+Drag MIDI onto your drum instrument track, or click the
+button to save the file.
+
+47
+00:03:23,592 --> 00:03:26,833
+From Drum Machine you'll export the drum pattern.
+
+48
+00:03:26,833 --> 00:03:30,471
+From Hi Hat Maker you'll export the selected hat voice.
+
+49
+00:03:30,471 --> 00:03:34,043
+Set the destination track to the kit you want to hear.
+
+50
+00:03:40,300 --> 00:03:45,271
+Use Export Wave if you need audio with the kit and timing
+already in it.
+
+51
+00:03:50,300 --> 00:03:51,363
+That's Beat Shift.
+
+52
+00:03:51,363 --> 00:03:55,141
+Build the groove, make it yours, and bring it into your
+session.
+
+53
+00:03:55,750 --> 00:03:59,850
+[Drum Machine audio]
