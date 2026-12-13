@@ -3444,6 +3444,9 @@ public:
         }
         if (studio.workspace==6) {
             addAndMakeVisible(bassVoice);
+            addChildComponent(uploadedBassPatterns);
+            uploadedBassPatterns.setName("Uploaded 808 patterns");
+            uploadedBassPatterns.setTooltip("Select a MIDI pattern from the installed 808 bank, then press Generate.");
             sound.setVisible(false);
             addAndMakeVisible(basslineTab);
             addAndMakeVisible(eightOhEightTab);
@@ -3817,6 +3820,7 @@ public:
             for (size_t i=0;i<bassKnobs.size();++i)
                 put(bassKnobs[i],{1178+int(i)*101,35,78,76});
             put(grid,{425,381,111,42}); put(snap,{542,381,91,42});
+            put(uploadedBassPatterns,{644,381,254,42});
             put(dragMidi,{1378,381,198,42});
             put(roll,{425,122,1150,250});
         } else if (studio.workspace==19) {
@@ -4152,6 +4156,7 @@ public:
                 put(basslineTab,243,251,170,31);
                 put(eightOhEightTab,423,251,170,31);
                 put(bassSlideMode,607,251,176,31);
+                put(uploadedBassPatterns,614,906,266,36);
                 put(bassSlideTime,794,251,193,31);
                 for (size_t i=0;i<bassKnobs.size();++i) put(bassKnobs[i],1000+int(i)*73,231,67,70);
             } else if (!isDedicatedDrumEditor()) putTabs({studio.initialTab()});
@@ -5219,6 +5224,15 @@ private:
     }
 
     void generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false) {
+        if (studio.workspace==6 && studio.settings.bass808 && referenceRole<0
+            && uploadedBassPatterns.getSelectedId()>1 && !uploadedBassFiles.isEmpty()) {
+            const int choice=uploadedBassPatterns.getSelectedId();
+            const int index=choice==2 ? int((studio.settings.seed+seedChange)%unsigned(uploadedBassFiles.size()))
+                                      : choice-3;
+            if (isPositiveAndBelow(index,uploadedBassFiles.size()))
+                loadUploadedBassPattern(uploadedBassFiles[index],seedChange);
+            return;
+        }
         if (referenceRole<0 && generationMask()==0) return;
         const bool chooseFactoryDrums=studio.workspace==8 && referenceRole<0 && !studio.selectedKit
             && studio.settings.drumSound==0;
@@ -6678,7 +6692,86 @@ private:
         syncBassTab();
     }
 
+    ComboBox uploadedBassPatterns;
+    Array<File> uploadedBassFiles;
+
+    void updateUploadedBassPatterns() {
+        const auto root=bgp::contentRoot();
+        const auto folder=root==File{} ? File{} : root.getChildFile("MIDIs/Uploaded MIDI/808 Bass");
+        auto files=folder.isDirectory()
+            ? folder.findChildFiles(File::findFiles,false,"*.mid;*.midi") : Array<File>{};
+        struct CompareFiles {
+            int compareElements(const File& a,const File& b) const {
+                return a.getFileName().compareNatural(b.getFileName());
+            }
+        } compare;
+        files.sort(compare);
+        if (files!=uploadedBassFiles || uploadedBassPatterns.getNumItems()==0) {
+            const auto previous=uploadedBassPatterns.getText();
+            uploadedBassFiles=std::move(files);
+            uploadedBassPatterns.clear(dontSendNotification);
+            uploadedBassPatterns.addItem("Procedural generator",1);
+            if (!uploadedBassFiles.isEmpty()) uploadedBassPatterns.addItem("Updated 808 MIDI bank",2);
+            int selected=uploadedBassFiles.isEmpty() || previous=="Procedural generator" ? 1 : 2;
+            for (int i=0;i<uploadedBassFiles.size();++i) {
+                const auto title=uploadedBassFiles[i].getFileNameWithoutExtension();
+                uploadedBassPatterns.addItem(title,i+3);
+                if (title==previous) selected=i+3;
+            }
+            uploadedBassPatterns.setSelectedId(selected,dontSendNotification);
+        }
+        uploadedBassPatterns.setVisible(studio.settings.bass808 && !uploadedBassFiles.isEmpty());
+    }
+
+    void loadUploadedBassPattern(const File& file,uint32_t seedChange) {
+        const auto reject=[this] { status.setText("Could not load the selected 808 MIDI.",dontSendNotification); };
+        if (file.getSize()<14 || file.getSize()>2*1024*1024) { reject(); return; }
+        auto input=file.createInputStream();
+        MidiFile midi;
+        if (!input || !midi.readFrom(*input) || midi.getTimeFormat()<=0) { reject(); return; }
+        constexpr int limit=32*bgp::ticksPerBar;
+        const auto toTick=[&midi](double time) {
+            return roundToInt(std::clamp(time*bgp::ticksPerQuarter/midi.getTimeFormat(),0.,double(limit)));
+        };
+        bgp::Pattern notes;
+        int endTick=1, sourceBpm=0;
+        for (int i=0;i<midi.getNumTracks();++i) {
+            for (const auto* event:*midi.getTrack(i)) {
+                const auto& message=event->message;
+                if (message.isTempoMetaEvent() && message.getTempoSecondsPerQuarterNote()>0 && sourceBpm==0)
+                    sourceBpm=jlimit(40,240,roundToInt(60./message.getTempoSecondsPerQuarterNote()));
+                if (!message.isNoteOn() || message.getChannel()==10) continue;
+                const int start=toTick(message.getTimeStamp());
+                if (start>=limit || notes.size()>=size_t(maxNotes)) { reject(); return; }
+                const int end=event->noteOffObject ? toTick(event->noteOffObject->message.getTimeStamp())
+                    : std::min(limit,start+bgp::ticksPerStep);
+                const int length=std::max(1,end-start);
+                notes.push_back({start/bgp::ticksPerStep,1,message.getNoteNumber(),message.getVelocity(),bgp::bass,
+                    start%bgp::ticksPerStep,length});
+                endTick=std::max(endTick,start+length);
+            }
+        }
+        if (notes.empty()) { reject(); return; }
+        auto& pattern=studio.pattern;
+        const auto remaining=std::count_if(pattern.begin(),pattern.end(),[](const auto& note) { return note.role!=bgp::bass; });
+        if (size_t(remaining)+notes.size()>size_t(maxNotes)) { reject(); return; }
+        checkpoint();
+        auto& settings=studio.settings;
+        settings.seed+=seedChange;
+        settings.bars=std::max(settings.bars,(endTick+bgp::ticksPerBar-1)/bgp::ticksPerBar);
+        if (sourceBpm>0 && studio.hostTempo.load()<=0) settings.tempo=sourceBpm;
+        pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[](const auto& note) { return note.role==bgp::bass; }),
+                      pattern.end());
+        pattern.insert(pattern.end(),notes.begin(),notes.end());
+        studio.publish();
+        syncSettings();
+        roll.repaint();
+        generate.hit();
+        status.setText("Loaded "+file.getFileNameWithoutExtension(),dontSendNotification);
+    }
+
     void syncBassTab() {
+        updateUploadedBassPatterns();
         const auto& settings=studio.settings;
         auto automatic=settings;
         automatic.bassVoicing=bgp::automaticGenreBass;
