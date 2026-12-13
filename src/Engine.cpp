@@ -52,7 +52,8 @@ constexpr DrumGroove drumGrooves[] {
     {{0x1111, 0x0000, 0x0000, 0x4444, 0x0000, 0x0000}, {0x1111, 0x0000, 0x0000, 0x4444, 0x0000, 0x0000}, true}, // Afro House
     {{0x4121, 0x2448, 0x4444, 0x0000, 0x0080, 0x0000}, {0x8481, 0x4848, 0x4444, 0x8000, 0x1000, 0x0000}, true, 39}, // Dancehall
     {{0x0100, 0x0000, 0x5154, 0x0400, 0x0100, 0x0000}, {0x0100, 0x0000, 0x5454, 0x0000, 0x0100, 0x0000}, true}, // Reggae
-    {}, // Reggaeton
+    {{0x1111, 0x4848, 0x8484, 0x0000, 0x0000, 0x0000},
+     {0x1111, 0x4848, 0x8484, 0x0000, 0x0000, 0x0000}, true}, // Reggaeton
     {}, // Latin
     {{0x0000, 0x0000, 0x0000, 0x0000, 0x1511, 0xa549}, {0x0000, 0x0000, 0x0000, 0x0000, 0x1511, 0xa9a5}, true}, // Salsa
     {{0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000}, {0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000}, true}, // Bachata
@@ -103,7 +104,7 @@ constexpr Genre genres[] = {
     {102,3,2,8,0x0881,0x1010,0x2208}, {110,0,2,14,0x0441,0x1010,0x8088},
     {105,1,1,6,0x0921,0x1040,0x8888}, {112,2,2,-8,0x1111,0x1010,0x2248},
     {120,0,2,0,0x1111,0x1010,0x8488}, {101,2,2,1,0x0441,0x2010,0x8882},
-    {76,0,2,-10,0x0100,0x1000,0x2222}, {93,1,2,-5,0x1111,0x4040,0x8882},
+    {76,0,2,-10,0x0100,0x1000,0x2222}, {96,1,2,-5,0x1111,0x4848,0x8882},
     {110,3,1,8,0x0101,0x0820,0x9248}, {184,3,1,12,0x0480,0x2104,0x8849},
     {128,1,2,2,0x1111,0x1000,0x9249}, {114,2,2,7,0x1101,0x1010,0x4408},
     {126,1,1,10,0x1109,0x1010,0x880a}, {130,2,1,9,0x1111,0x1010,0x4444},
@@ -535,11 +536,13 @@ Pattern generate(const Settings& s) {
                 if (phrase.backbeat & bit) note(drums,start+step,1,groove.backbeatPitch,step%4==0 ? 106 : 92);
                 if (!s.drumTriplets && (phrase.closedHat & bit) && !(phrase.openHat & bit))
                     note(drums,start+step,1,42,step%4==0 ? 79 : step%2==0 ? 63 : 52);
-                if (!s.drumTriplets && (phrase.openHat & bit)) note(drums,start+step,1,46,69);
+                if (!s.drumTriplets && ((phrase.openHat & bit) ||
+                    (s.genre==reggaetonGenre && bar%4==3 && step==14)))
+                    note(drums,start+step,1,46,69);
                 if (phrase.rim & bit) note(drums,start+step,1,37,58);
                 if (phrase.tom & bit) note(drums,start+step,1,45,72);
             }
-            if (complexity>=70 && s.density>=65 && bar%4==3 && s.genre!=0 && s.genre!=1) {
+            if (complexity>=70 && s.density>=65 && bar%4==3 && s.genre!=0 && s.genre!=1 && s.genre!=reggaetonGenre) {
                 const unsigned ghost=13u+2u*(drumRandom()&1u);
                 if (!((phrase.backbeat | phrase.rim) & (1u<<ghost)))
                     note(drums,start+int(ghost),1,37,48);

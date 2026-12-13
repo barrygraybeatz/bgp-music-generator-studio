@@ -108,6 +108,7 @@ enum class ArpRhythm { straight, syncopated, stutter };
 Pattern makeArpeggio(const Settings&,const Pattern&,ArpDirection,int spacingTicks,int startTone=0,bool varyPhrase=false,ArpRhythm rhythm=ArpRhythm::straight);
 extern const std::array<const char*, 28> scaleNames;
 extern const std::array<std::vector<int>, 28> scales;
+inline constexpr int reggaetonGenre=13;
 inline constexpr int originalGenreCount=40;
 inline constexpr int detroitGenre=originalGenreCount;
 inline constexpr int hyphyGenre=detroitGenre+1;

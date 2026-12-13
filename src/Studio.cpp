@@ -6270,8 +6270,9 @@ private:
     }
     int defaultDrumKitForGenre(int genreIndex) const {
         const auto prefix=String(kitGenreIndex(genreIndex)+1).paddedLeft('0',2)+" ";
-        if (genreIndex==bgp::detroitGenre || genreIndex==bgp::hyphyGenre) {
-            const String preferred=genreIndex==bgp::detroitGenre ? "Hard Trap" : "West Coast";
+        if (genreIndex==bgp::detroitGenre || genreIndex==bgp::hyphyGenre || genreIndex==bgp::reggaetonGenre) {
+            const String preferred=genreIndex==bgp::detroitGenre ? "Hard Trap"
+                : genreIndex==bgp::hyphyGenre ? "West Coast" : "Bright Snap";
             const auto found=std::find_if(kits.begin(),kits.end(),[&](const auto& kit) {
                 return kit.name.startsWith(prefix) && kit.name.endsWithIgnoreCase(preferred);
             });

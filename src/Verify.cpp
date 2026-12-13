@@ -62,6 +62,22 @@ int main(int argc, char** argv) {
                 || !regionalPatterns.insert(std::move(hits)).second) return 236;
         }
     }
+    {
+        Settings settings;
+        settings.genre=reggaetonGenre;
+        settings.mask=roleBit(drums);
+        settings.bars=4;
+        settings.humanize=0;
+        settings.swing=50;
+        auto pattern=generate(settings);
+        if (genreTempo(reggaetonGenre)!=96 || pattern.size()!=49) return 237;
+        for (const auto& n:pattern) {
+            const int step=n.step%stepsPerBar;
+            const unsigned mask=n.pitch==36 ? 0x1111 : n.pitch==38 ? 0x4848 : n.pitch==42 ? 0x8484
+                : n.pitch==46 && n.step/stepsPerBar==3 ? 0x4000 : 0;
+            if ((mask&(1u<<step))==0) return 238;
+        }
+    }
     using MusicalPattern=std::set<std::tuple<int,int,int>>;
     for (int genre=0;genre<int(genreNames.size());++genre) {
         Settings s;
