@@ -5,6 +5,7 @@
 #include <random>
 #include "HouseMidiBank.h"
 #include "Engine.h"
+#include "AiDrums.h"
 #include "ControllerPads.h"
 #include "PedalboardView.h"
 #include "SuiteLink.h"
@@ -25,6 +26,7 @@
 #include <atomic>
 #include <cmath>
 #include <optional>
+#include <future>
 
 namespace {
 using namespace juce;
@@ -378,6 +380,8 @@ public:
             publishedSamples = customSamples;
         }
     }
+
+    auto drumEditVersion() const { return std::make_pair(revision,kitRevision); }
 
     void publish(bool restart = true) {
         const SpinLock::ScopedLockType guard(exchange);
@@ -2878,6 +2882,9 @@ public:
         addChildComponent(kitGenre);
         addChildComponent(kitStyle);
         addChildComponent(generateKit);
+        addChildComponent(aiDrums);
+        aiDrums.setTooltip("Generate a pattern with OpenAI and optionally synthesize its drum sounds.");
+        aiDrums.onClick=[this] { openAiDrums(); };
         kitGenre.setName("Kit genre");
         kitStyle.setName("Kit style");
         for (auto* name:bgp::genreNames) kitGenre.addItem(name,kitGenre.getNumItems()+1);
@@ -4215,6 +4222,7 @@ public:
         put(kitGenre,641,471,200,30);
         put(kitStyle,849,471,172,30);
         put(generateKit,1029,471,205,30);
+        put(aiDrums,1244,471,128,30);
         put(tripletHats,1251,431,119,28);
         put(drumBar,1320,508,245,29);
         put(houseMidi,641,621,246,29);
@@ -5965,6 +5973,7 @@ private:
         const bool drumPage=drumGrid.isVisible();
         const bool hatsSelected=isHiHatMaker();
         const bool showPads=drumPage && !hatsSelected;
+        aiDrums.setVisible(showPads && isDedicatedDrumEditor() && !rackLayoutActive());
         if (JUCEApplicationBase::isStandaloneApp()) {
             midiActivity.setVisible(!hatsSelected);
             controllerProfiles.setVisible(!hatsSelected);
@@ -6140,6 +6149,120 @@ private:
         startPlayback(bgp::roleBit(bgp::drums));
         status.setText(hatVoice.getText()+" | "+hatRhythm.getText(),dontSendNotification);
     }
+    TextButton aiDrums{"AI GENERATE"};
+    std::future<bgp::AiDrumResult> pendingAiDrums;
+    std::pair<uint64_t,uint64_t> aiEditVersion{};
+    int aiBars=4, aiGenre=0, aiTempo=120;
+    void openAiDrums() {
+        if (pendingAiDrums.valid()) return;
+        auto* dialog=new AlertWindow("AI Drum Forge",
+            "Your prompt, genre, tempo and bar count are sent to OpenAI. Your API key is used for this request.",
+                                     MessageBoxIconType::NoIcon, this);
+        dialog->addTextEditor("prompt",{},"Prompt");
+        dialog->addTextEditor("key",{},"OpenAI API key",true);
+        dialog->addButton("Pattern + sounds",2);
+        dialog->addButton("Pattern only",1);
+        dialog->addButton("Cancel",0);
+        dialog->enterModalState(true,ModalCallbackFunction::create(
+            [safe=Component::SafePointer<Editor>(this),dialog](int choice) {
+                if (!safe || choice==0) return;
+                auto secret=dialog->getTextEditorContents("key").trim();
+                auto prompt=dialog->getTextEditorContents("prompt").trim().substring(0,1500);
+                if (secret.isEmpty() || secret.containsAnyOf("\r\n")) {
+                    safe->status.setText("Enter a valid OpenAI API key.",dontSendNotification);
+                    return;
+                }
+                safe->aiBars=jlimit(1,32,int(safe->bars.getValue()));
+                safe->aiGenre=jlimit(0,bgp::genreCount-1,safe->genre.getSelectedId()-1);
+                safe->aiTempo=jlimit(40,240,roundToInt(safe->tempo.getValue()));
+                const auto genreName=String(bgp::genreNames[size_t(safe->aiGenre)]);
+                safe->aiEditVersion=safe->studio.drumEditVersion();
+                safe->pendingAiDrums=std::async(std::launch::async,
+                    [secret=std::move(secret),prompt=std::move(prompt),genreName,bpm=safe->aiTempo,
+                     count=safe->aiBars,withSounds=choice==2] {
+                        return bgp::requestAiDrums(secret,prompt,genreName,bpm,count,withSounds);
+                    });
+                safe->aiDrums.setEnabled(false);
+                safe->status.setText("Generating AI drums…",dontSendNotification);
+            }),true);
+    }
+
+    void finishAiDrums() {
+        if (!pendingAiDrums.valid() || pendingAiDrums.wait_for(std::chrono::seconds(0))!=std::future_status::ready)
+            return;
+        aiDrums.setEnabled(true);
+        bgp::AiDrumResult result;
+        try { result=pendingAiDrums.get(); }
+        catch (const std::exception&) { result.error="AI generation failed. Try again."; }
+        if (result.error.isNotEmpty()) {
+            status.setText(result.error,dontSendNotification);
+            return;
+        }
+        if (studio.drumEditVersion()!=aiEditVersion || isHiHatMaker()
+            || genre.getSelectedId()!=aiGenre+1 || int(bars.getValue())!=aiBars) {
+            status.setText("Drum settings changed. Generate again to use the new settings.",dontSendNotification);
+            return;
+        }
+        auto& pattern=studio.pattern;
+        const auto remaining=std::count_if(pattern.begin(),pattern.end(),[](const auto& note) {
+            return note.role!=bgp::drums;
+        });
+        if (size_t(remaining)+result.notes.size()>size_t(maxNotes)) {
+            status.setText("There is too little room for this pattern.",dontSendNotification);
+            return;
+        }
+        std::array<File,16> files;
+        const bool withSounds=!result.sounds.empty();
+        if (withSounds) {
+            const auto bank=bgp::userContentFolder("Sounds").getChildFile("AI Drums").getChildFile(Uuid().toString());
+            if (bank.createDirectory().failed()) {
+                status.setText("Could not create the AI sounds folder.",dontSendNotification);
+                return;
+            }
+            WavAudioFormat format;
+            for (auto& [pad,sample]:result.sounds) {
+                auto file=bank.getChildFile("Pad "+String(pad+1)+".wav");
+                std::unique_ptr<OutputStream> output=file.createOutputStream();
+                if (!output) break;
+                auto writer=format.createWriterFor(output,AudioFormatWriterOptions{}
+                    .withSampleRate(sample.rate).withNumChannels(1).withBitsPerSample(24));
+                if (!writer) break;
+                AudioBuffer<float> audio(1,int(sample.mono.size()));
+                audio.copyFrom(0,0,sample.mono.data(),audio.getNumSamples());
+                if (!writer->writeFromAudioSampleBuffer(audio,0,audio.getNumSamples())) break;
+                files[size_t(pad)]=file;
+            }
+            if (std::any_of(result.sounds.begin(),result.sounds.end(),[&files](const auto& sound) {
+                    return files[size_t(sound.first)]==File{};
+                })) {
+                bank.deleteRecursively();
+                status.setText("Could not write the AI drum sounds.",dontSendNotification);
+                return;
+            }
+        }
+        checkpoint(withSounds);
+        if (withSounds) {
+            if (!studio.selectedKit) studio.selectedKit=std::make_unique<bgp::Kit>();
+            for (auto& [pad,sample]:result.sounds) {
+                studio.selectedKit->pads[size_t(pad)]=std::move(sample);
+                studio.customSamples[size_t(pad)]=files[size_t(pad)];
+            }
+            studio.settings.drumSound=0;
+            drumSounds.setSelectedId(1,dontSendNotification);
+            studio.publishKit();
+        }
+        studio.settings.bars=aiBars;
+        studio.settings.genre=aiGenre;
+        studio.settings.tempo=aiTempo;
+        pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[this](const auto& note) {
+            return note.role==bgp::drums || note.endTick()>aiBars*bgp::ticksPerBar;
+        }),pattern.end());
+        pattern.insert(pattern.end(),result.notes.begin(),result.notes.end());
+        studio.publish();
+        drumGrid.repaint();
+        status.setText(withSounds ? "AI pattern and drum sounds created." : "AI pattern created.",dontSendNotification);
+    }
+
     static int kitGenreIndex(int genreIndex) {
         if (genreIndex==bgp::detroitGenre) return 1;
         if (genreIndex==bgp::hyphyGenre) return 0;
@@ -7065,6 +7188,7 @@ private:
     }
     unsigned shownLiveUpdate=0;
     void timerCallback() override {
+        finishAiDrums();
         if (shownLiveUpdate!=studio.liveUpdate) {
             shownLiveUpdate=studio.liveUpdate;
             syncSettings();
