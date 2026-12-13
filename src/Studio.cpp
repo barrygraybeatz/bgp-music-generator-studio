@@ -3078,7 +3078,8 @@ public:
         genre.onChange = [this] {
             studio.settings.genre=std::max(0,genre.getSelectedId()-1);
             updateHouseMidiVisibility();
-            tempo.setValue(bgp::genreTempo(genre.getSelectedId()-1));
+            const int selectedGenre=genre.getSelectedId()-1;
+            tempo.setValue(selectedGenre==28 && studio.workspace==8 && hasBerylKit() ? 73 : bgp::genreTempo(selectedGenre));
             refreshBrowserSelection();
             if ((scopeForTab() & bgp::midiRoles) && !soundLock.getToggleState())
                 sound.setSelectedId(bgp::genreSound(genre.getSelectedId()-1)+1);
@@ -5311,6 +5312,10 @@ private:
                 if (index<houseGrooves.size()) bgp::applyHouseMidi(generated,houseGrooves[index],s.bars);
             }
         }
+        if (referenceRole<0 && s.genre==28 && s.mask==bgp::roleBit(bgp::drums) &&
+            studio.workspace==8 && (studio.kitFolder.getFileName()=="Kit 0 - Beryl" ||
+                (chooseFactoryDrums && hasBerylKit())))
+            bgp::applyHouseMidi(generated,berylShowcaseGroove(),s.bars);
         if (referenceRole==bgp::chords || referenceRole==bgp::bass || referenceArp) {
             auto harmonySettings=s;
             harmonySettings.mask=bgp::roleBit(bgp::chords);
@@ -6277,6 +6282,29 @@ private:
         status.setText(withSounds ? "AI pattern and drum sounds created." : "AI pattern created.",dontSendNotification);
     }
 
+    bool hasBerylKit() const {
+        return std::any_of(kits.begin(),kits.end(),[](const auto& kit) {
+            return kit.directory.getFileName()=="Kit 0 - Beryl";
+        });
+    }
+    static const bgp::HouseGroove& berylShowcaseGroove() {
+        // Four bars reconstructed from repeated transients in the 73 BPM showcase.
+        static const bgp::HouseGroove groove{"Beryl Showcase",4,{
+            {30,36,106}, {46,42,58}, {260,42,72}, {480,38,102}, {480,39,60},
+            {741,42,72}, {891,36,106}, {906,42,58}, {1016,36,106}, {1031,42,58},
+            {1440,38,102}, {1440,39,60}, {1465,42,72}, {1710,42,72}, {1960,36,106},
+            {1976,42,58}, {2175,42,72}, {2400,38,102}, {2400,39,60}, {2655,42,72},
+            {2806,36,106}, {2821,42,58}, {2921,36,106}, {2936,42,58}, {3135,42,72},
+            {3360,38,102}, {3360,39,60}, {3615,42,72}, {3776,36,106}, {3780,42,58},
+            {3871,36,106}, {3886,42,58}, {4100,42,72}, {4320,38,102}, {4320,39,60},
+            {4580,42,72}, {4731,36,106}, {4746,42,58}, {4856,36,106}, {4871,42,58},
+            {5280,38,102}, {5280,39,60}, {5550,42,72}, {5801,36,106}, {5816,42,58},
+            {6015,42,72}, {6240,38,102}, {6240,39,60}, {6495,42,72}, {6646,36,106},
+            {6661,42,58}, {6760,36,106}, {6776,42,58}, {6975,42,72}, {7200,38,102},
+            {7200,39,60}, {7455,42,72}, {7616,36,106}, {7620,42,58}
+        }};
+        return groove;
+    }
     static int kitGenreIndex(int genreIndex) {
         if (genreIndex==bgp::detroitGenre) return 1;
         if (genreIndex==bgp::hyphyGenre) return 0;
@@ -6740,7 +6768,7 @@ private:
                 const auto& message=event->message;
                 if (message.isTempoMetaEvent() && message.getTempoSecondsPerQuarterNote()>0 && sourceBpm==0)
                     sourceBpm=jlimit(40,240,roundToInt(60./message.getTempoSecondsPerQuarterNote()));
-                if (!message.isNoteOn() || message.getChannel()==10) continue;
+                if (!message.isNoteOn()) continue;
                 const int start=toTick(message.getTimeStamp());
                 if (start>=limit || notes.size()>=size_t(maxNotes)) { reject(); return; }
                 const int end=event->noteOffObject ? toTick(event->noteOffObject->message.getTimeStamp())

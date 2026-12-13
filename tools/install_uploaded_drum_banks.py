@@ -55,6 +55,12 @@ def install(root, knock, platinum, beryl, bass_midi):
         categories.setdefault(name.parent.name, []).append((name, data))
     mapping = ['Kicks', 'Snares', 'Claps', 'Hi Hats', 'Open Hats', None, None, None,
                None, 'Shakers', None, None, None, None, None, None]
+    showcase_pads = {
+        'Kicks': 'Kick - Luxury',
+        'Snares': 'Snare - Egg',
+        'Claps': 'Clap - Jokes',
+        'Hi Hats': 'Hi Hat - Broken',
+    }
     # Sparse kit slots without a matching Beryl source remain unassigned in the
     # one-shot library. For the playable 16-pad kit use the existing slot sounds.
     parent = root / 'Sounds' / '29 Lo-Fi'
@@ -77,7 +83,8 @@ def install(root, knock, platinum, beryl, bass_midi):
                 entries = categories.get(category)
                 if not entries:
                     raise ValueError(f'Missing Beryl pad category: {category}')
-                name,data = entries[0]
+                match = showcase_pads.get(category)
+                name,data = next((entry for entry in entries if match and entry[0].stem.startswith(match)), entries[0])
             else:
                 fallback = sorted(old_kits[0].glob(f'{index:02d} *.wav'))
                 if len(fallback)!=1:
