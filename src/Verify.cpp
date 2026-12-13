@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "FactoryDrumCharts.h"
 #include "ControllerPads.h"
 #include "SampleAnalysis.h"
 #include <cmath>
@@ -78,6 +79,30 @@ int main(int argc, char** argv) {
             if ((mask&(1u<<step))==0) return 238;
         }
     }
+    for (const auto& chart:factoryDrumCharts) {
+        if (chart.hits.empty() || chart.hits.size()%5!=0) return 239;
+        std::set<std::pair<int,int>> hits;
+        for (size_t i=0;i<chart.hits.size();i+=5) {
+            const auto hit=decodeDrumChartHit(chart.hits.substr(i,5));
+            if (hit.tick>=chart.bars*ticksPerBar || hit.velocity<1 ||
+                std::find(Kit::notes.begin(),Kit::notes.end(),hit.pitch)==Kit::notes.end() ||
+                !hits.emplace(hit.tick,hit.pitch).second) return 240;
+        }
+        for (int bars:{1,4,8,32}) {
+            Settings settings;
+            settings.bars=bars;
+            settings.genre=chart.genre;
+            for (bool triplets:{false,true}) {
+                settings.drumTriplets=triplets;
+                Pattern pattern{{0,1,60,100,melody}};
+                applyFactoryDrumChart(pattern,chart,settings);
+                if (pattern.size()<2 || pattern.front().role!=melody ||
+                    !std::all_of(pattern.begin(),pattern.end(),[&](const auto& n) { return valid(settings,n); }))
+                    return 241;
+            }
+        }
+    }
+    std::cout << std::size(factoryDrumCharts) << " factory drum MIDI options verified\n";
     using MusicalPattern=std::set<std::tuple<int,int,int>>;
     for (int genre=0;genre<int(genreNames.size());++genre) {
         Settings s;

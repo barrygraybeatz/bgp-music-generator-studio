@@ -4,6 +4,7 @@
 #include <string_view>
 #include <random>
 #include "HouseMidiBank.h"
+#include "FactoryDrumCharts.h"
 #include "Engine.h"
 #include "AiDrums.h"
 #include "ControllerPads.h"
@@ -2852,7 +2853,7 @@ public:
         factoryKit.setName("Factory drum kit");
         loadKit.setTooltip("Open one drum kit folder, or choose a WAV or AIFF for the selected pad.");
         loadKit.onClick = [this] { chooseKitFolder(); };
-        factoryKit.onChange = [this] { loadSelectedKit(); };
+        factoryKit.onChange = [this] { automaticKitFolder=File{}; loadSelectedKit(); };
         clearKit.onClick = [this] {
             studio.settings.drumSound=0;
             drumSounds.setSelectedId(1,dontSendNotification);
@@ -3060,8 +3061,8 @@ public:
         scanLibrary();
         addChildComponent(houseMidi);
         addChildComponent(importHouseMidi);
-        houseMidi.setName("House MIDI groove");
-        houseMidi.setTooltip("Choose a House MIDI pattern, then press Generate Drums.");
+        houseMidi.setName("Drum MIDI pattern");
+        houseMidi.setTooltip("Choose a MIDI pattern or use Generator, then press Generate Drums.");
         importHouseMidi.onClick=[this] { chooseHouseMidi(); };
         refreshHouseMidiBank();
         genre.setName("Genre");
@@ -5235,8 +5236,14 @@ private:
             return;
         }
         if (referenceRole<0 && generationMask()==0) return;
-        const bool chooseFactoryDrums=studio.workspace==8 && referenceRole<0 && !studio.selectedKit
-            && studio.settings.drumSound==0;
+        const bool usingAutomaticKit=automaticKitFolder!=File{} && studio.kitFolder==automaticKitFolder
+            && std::none_of(studio.customSamples.begin(),studio.customSamples.end(),[](const auto& file) {
+                return file!=File{};
+            });
+        const int nextFactoryKit=defaultDrumKitForGenre(genre.getSelectedId()-1);
+        const bool chooseFactoryDrums=studio.workspace==8 && referenceRole<0 && studio.settings.drumSound==0
+            && (!studio.selectedKit || usingAutomaticKit) && nextFactoryKit>0
+            && kits[size_t(nextFactoryKit-1)].directory!=studio.kitFolder;
         checkpoint(chooseFactoryDrums);
         auto& s=studio.settings;
         const int previousKey=s.key, previousScale=s.scale, previousSound=s.sound;
@@ -5305,14 +5312,19 @@ private:
                     note.gateTicks=2;
             }
         }
-        if (referenceRole<0 && isHouseGenre() && (s.mask & bgp::roleBit(bgp::drums))) {
+        if (referenceRole<0 && (s.mask & bgp::roleBit(bgp::drums))) {
             const int id=houseMidi.getSelectedId();
-            if (id>=2 && !houseGrooves.empty()) {
-                const auto index=id==2 ? size_t(s.seed)%houseGrooves.size() : size_t(id-3);
-                if (index<houseGrooves.size()) bgp::applyHouseMidi(generated,houseGrooves[index],s.bars);
+            if (id>=2 && chartMenuGenre==s.genre && houseMidi.isVisible()) {
+                const auto index=id==2 ? size_t(s.seed) : size_t(id-3);
+                const auto total=chartOptions.size()+(isHouseGenre() ? houseGrooves.size() : 0);
+                if (total>0 && (id==2 || index<total)) {
+                    const auto choice=index%total;
+                    if (choice<chartOptions.size()) bgp::applyFactoryDrumChart(generated,*chartOptions[choice],s);
+                    else bgp::applyHouseMidi(generated,houseGrooves[choice-chartOptions.size()],s.bars);
+                }
             }
         }
-        if (referenceRole<0 && s.genre==28 && s.mask==bgp::roleBit(bgp::drums) &&
+        if (referenceRole<0 && !s.drumTriplets && s.genre==28 && s.mask==bgp::roleBit(bgp::drums) &&
             studio.workspace==8 && (studio.kitFolder.getFileName()=="Kit 0 - Beryl" ||
                 (chooseFactoryDrums && hasBerylKit())))
             bgp::applyHouseMidi(generated,berylShowcaseGroove(),s.bars);
@@ -5352,11 +5364,10 @@ private:
         const auto available=size_t(maxNotes)-fullPattern.size();
         fullPattern.insert(fullPattern.end(),generated.begin(),generated.begin()+std::min(available,generated.size()));
         if (chooseFactoryDrums && (s.mask & bgp::roleBit(bgp::drums))) {
-            const int factoryKitId=defaultDrumKitForGenre(s.genre);
-            if (factoryKitId>0) {
-                factoryKit.setSelectedId(factoryKitId,dontSendNotification);
-                loadSelectedKit();
-            }
+            factoryKit.setSelectedId(nextFactoryKit,dontSendNotification);
+            loadSelectedKit();
+            if (studio.kitFolder==kits[size_t(nextFactoryKit-1)].directory)
+                automaticKitFolder=studio.kitFolder;
         }
         studio.publish();
         if (referenceRole>=0 || hasOtherParts || activeTab==5 || activeTab==9) syncSettings();
@@ -5379,6 +5390,9 @@ private:
     ComboBox houseMidi;
     TextButton importHouseMidi{"Import MIDI…"};
     std::vector<bgp::HouseGroove> houseGrooves;
+    std::vector<const bgp::DrumChart*> chartOptions;
+    int chartMenuGenre=-1;
+    File automaticKitFolder;
 
     bool isHouseGenre() const {
         const auto id=genre.getSelectedId();
@@ -5387,9 +5401,11 @@ private:
     }
 
     void updateHouseMidiVisibility() {
-        const bool show=!isHiHatMaker() && isHouseGenre() && (activeTab==8 || activeTab==9);
+        if (chartMenuGenre!=genre.getSelectedId()-1) updateDrumChartMenu();
+        const bool show=!isHiHatMaker() && (isHouseGenre() || !chartOptions.empty())
+            && (activeTab==8 || activeTab==9);
         houseMidi.setVisible(show);
-        importHouseMidi.setVisible(show && !studio.isDemo());
+        importHouseMidi.setVisible(show && isHouseGenre() && !studio.isDemo());
     }
 
     static File legacyHouseMidiDirectory() {
@@ -5425,7 +5441,6 @@ private:
     }
 
     void refreshHouseMidiBank() {
-        const String selected=houseMidi.getText();
         houseGrooves=bgp::houseMidiBank;
         Array<File> files;
         const auto content=bgp::contentRoot();
@@ -5447,11 +5462,24 @@ private:
         std::stable_sort(houseGrooves.begin(),houseGrooves.end(),[](const auto& a,const auto& b) {
             return String(a.name).compareNatural(String(b.name))<0;
         });
+        updateDrumChartMenu();
+    }
+
+    void updateDrumChartMenu() {
+        const int selectedGenre=genre.getSelectedId()-1;
+        const String selected=chartMenuGenre==selectedGenre ? houseMidi.getText() : String{};
+        chartMenuGenre=selectedGenre;
+        chartOptions.clear();
+        for (const auto& chart:bgp::factoryDrumCharts)
+            if (chart.genre==selectedGenre) chartOptions.push_back(&chart);
         houseMidi.clear(dontSendNotification);
-        houseMidi.addItem("House MIDI • Generator",1);
-        houseMidi.addItem("House MIDI • Random",2);
-        for (size_t i=0;i<houseGrooves.size();++i)
-            houseMidi.addItem(String(houseGrooves[i].name),int(i)+3);
+        houseMidi.addItem("Pattern / Generator",1);
+        houseMidi.addItem("Pattern / Random MIDI",2);
+        for (size_t i=0;i<chartOptions.size();++i)
+            houseMidi.addItem(chartOptions[i]->name,int(i)+3);
+        if (isHouseGenre())
+            for (size_t i=0;i<houseGrooves.size();++i)
+                houseMidi.addItem(String(houseGrooves[i].name),int(chartOptions.size()+i)+3);
         int selection=1;
         for (int i=0;i<houseMidi.getNumItems();++i)
             if (houseMidi.getItemText(i)==selected) selection=houseMidi.getItemId(i);
@@ -6312,9 +6340,20 @@ private:
     }
     int defaultDrumKitForGenre(int genreIndex) const {
         const auto prefix=String(kitGenreIndex(genreIndex)+1).paddedLeft('0',2)+" ";
-        if (genreIndex==bgp::detroitGenre || genreIndex==bgp::hyphyGenre || genreIndex==bgp::reggaetonGenre) {
-            const String preferred=genreIndex==bgp::detroitGenre ? "Hard Trap"
-                : genreIndex==bgp::hyphyGenre ? "West Coast" : "Bright Snap";
+        const String preferred=[genreIndex]() -> const char* {
+            switch (genreIndex) {
+                case 2: return "Warm Tape";
+                case 3: return "Concrete Snap";
+                case 4: return "Dry Attack";
+                case 17: case 18: return "Bright Snap";
+                case 19: return "Dry Attack";
+                case bgp::detroitGenre: return "Hard Trap";
+                case bgp::hyphyGenre: return "West Coast";
+                case bgp::reggaetonGenre: return "Bright Snap";
+                default: return "";
+            }
+        }();
+        if (preferred.isNotEmpty()) {
             const auto found=std::find_if(kits.begin(),kits.end(),[&](const auto& kit) {
                 return kit.name.startsWith(prefix) && kit.name.endsWithIgnoreCase(preferred);
             });
@@ -6693,6 +6732,7 @@ private:
         const auto kit=from.back().kit;
         to.push_back({studio.settings,studio.pattern,captureKit(kit.has_value())});
         if (kit) {
+            automaticKitFolder=File{};
             studio.kitFolder=kit->folder;
             studio.customSamples=kit->sources;
             String error;
