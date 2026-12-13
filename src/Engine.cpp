@@ -1205,11 +1205,16 @@ void fitBassToChords(Pattern& bassNotes,const Pattern& harmony) {
         if (bassNote.role!=bass) continue;
         const Note* root=nullptr;
         for (const auto& chord : harmony) {
-            if (chord.role!=chords || chord.step*ticksPerStep>bassNote.startTick()) continue;
-            if (!root || chord.step>root->step ||
-                (chord.step==root->step && chord.pitch<root->pitch)) root=&chord;
+            if (chord.role!=chords || chord.startTick()>bassNote.startTick()) continue;
+            if (!root || chord.startTick()>root->startTick() ||
+                (chord.startTick()==root->startTick() && chord.pitch<root->pitch)) root=&chord;
         }
         if (!root) continue;
+        const auto onset=root->startTick();
+        for (const auto& chord:harmony)
+            if (chord.role==chords && chord.startTick()<=bassNote.startTick() &&
+                chord.startTick()>=onset-ticksPerStep/2 && chord.endTick()>onset && chord.pitch<root->pitch)
+                root=&chord;
         const int difference=(root->pitch-bassNote.pitch+132)%12;
         bassNote.pitch=std::clamp(bassNote.pitch+(difference>6 ? difference-12 : difference),0,127);
     }

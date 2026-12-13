@@ -4,6 +4,11 @@
 #include <juce_core/juce_core.h>
 #include <optional>
 #include <tuple>
+#if JUCE_WINDOWS
+ #include <process.h>
+#else
+ #include <unistd.h>
+#endif
 
 namespace bgp {
 struct SuiteLink {
@@ -14,8 +19,13 @@ struct SuiteLink {
         return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
             .getChildFile("HITMAKER").getChildFile("Suite Link").getChildFile(group+".xml");
     }
-    static juce::File liveLocation(int group) {
-        return location("Live "+juce::String::charToString(juce::juce_wchar('A'+group-11)));
+    static juce::File automaticLocation() {
+       #if JUCE_WINDOWS
+        const auto process=::_getpid();
+       #else
+        const auto process=::getpid();
+       #endif
+        return location("Automatic "+juce::String(process));
     }
 
     bool matches(const SuiteLink& other) const {

@@ -28,6 +28,7 @@
 #include <cmath>
 #include <optional>
 #include <future>
+#include <mutex>
 
 namespace {
 using namespace juce;
@@ -75,10 +76,22 @@ public:
             }
         }
         publish();
-        if (canLiveLink()) startTimer(400);
+        if (workspace==1) {
+            const std::lock_guard<std::mutex> lock(chordLeadersMutex);
+            if (chordLeaders.empty()) bgp::SuiteLink::automaticLocation().deleteFile();
+            chordLeaders.push_back(this);
+        }
+        if (canLiveLink()) startTimer(200);
     }
 
-    ~Studio() override { stopTimer(); }
+    ~Studio() override {
+        stopTimer();
+        if (workspace!=1) return;
+        const std::lock_guard<std::mutex> lock(chordLeadersMutex);
+        if (!chordLeaders.empty() && chordLeaders.front()==this)
+            bgp::SuiteLink::automaticLocation().deleteFile();
+        chordLeaders.erase(std::remove(chordLeaders.begin(),chordLeaders.end(),this),chordLeaders.end());
+    }
 
     bool canLiveLink() const {
         return workspace==1 || workspace==2 || workspace==6 || workspace==8
@@ -395,33 +408,34 @@ public:
     }
 
 private:
+    inline static std::mutex chordLeadersMutex;
+    inline static std::vector<Studio*> chordLeaders;
     std::optional<bgp::SuiteLink> sentHarmony, followedHarmony;
-    int previousLiveGroup=0;
     int liveHeartbeat=0;
 
     void timerCallback() override {
-        const auto group=linkGroup.load();
-        if (group!=previousLiveGroup) {
-            sentHarmony.reset();
-            followedHarmony.reset();
-            previousLiveGroup=group;
-        }
-        if (group<11 || group>18) return;
-        const auto file=bgp::SuiteLink::liveLocation(group);
+        const auto file=bgp::SuiteLink::automaticLocation();
         if (workspace==1) {
+            const std::lock_guard<std::mutex> lock(chordLeadersMutex);
+            if (chordLeaders.empty() || chordLeaders.front()!=this) return;
             bgp::SuiteLink next{settings,{}};
+            if (const auto bpm=hostTempo.load();bpm>0)
+                next.settings.tempo=jlimit(40,240,roundToInt(bpm));
             for (const auto& note:pattern)
-                if (note.role==bgp::chords && bgp::valid(settings,note)) next.chords.push_back(note);
+                if (note.role==bgp::chords && bgp::valid(next.settings,note)) next.chords.push_back(note);
             if (!sentHarmony || !sentHarmony->matches(next)) {
-                if (bgp::SuiteLink::send(file,settings,next.chords)) sentHarmony=std::move(next);
-            } else if (++liveHeartbeat>=3) {
+                if (bgp::SuiteLink::send(file,next.settings,next.chords)) sentHarmony=std::move(next);
+            } else if (++liveHeartbeat>=5) {
                 liveHeartbeat=0;
                 if (!file.setLastModificationTime(Time::getCurrentTime())) sentHarmony.reset();
             }
             return;
         }
         if (Time::getCurrentTime().toMilliseconds()-file.getLastModificationTime().toMilliseconds()>4000) {
-            followedHarmony.reset();
+            if (followedHarmony) {
+                followedHarmony.reset();
+                ++liveUpdate;
+            }
             return;
         }
         auto incoming=bgp::SuiteLink::receive(file);
@@ -1511,7 +1525,7 @@ public:
             masterVolume->setValueNotifyingHost(masterVolume->convertTo0to1(float(std::clamp(gainDb,-60.0,6.0))));
         if (pedalboard) pedalboard->restore(*xml);
         const auto savedGroup=xml->getIntAttribute("suiteLinkGroup",1);
-        linkGroup=savedGroup>=11 && savedGroup<=18 && canLiveLink() ? savedGroup : jlimit(1,8,savedGroup);
+        linkGroup=savedGroup>=11 && savedGroup<=18 ? 1 : jlimit(1,8,savedGroup);
         const auto restorePhrase=[&](const char* attribute,UserPhrase& phrase) {
         phrase={};
         const auto savedRiff=xml->getStringAttribute(attribute);
@@ -3403,20 +3417,13 @@ public:
                     studio.granularKeyboardEnabled.store(true);
                 }
             };
-        } else if (!studio.isDemo()) {
+        } else if (!studio.isDemo() && !studio.canLiveLink()) {
             addAndMakeVisible(linkGroup);
             addAndMakeVisible(sendLink);
             addAndMakeVisible(receiveLink);
             linkGroup.addItemList({"Link A","Link B","Link C","Link D","Link E","Link F","Link G","Link H"},1);
-            if (studio.canLiveLink())
-                for (int i=0;i<8;++i) linkGroup.addItem("Live "+String::charToString(juce_wchar('A'+i)),11+i);
             linkGroup.setSelectedId(studio.linkGroup,dontSendNotification);
-            linkGroup.onChange=[this] {
-                studio.linkGroup=linkGroup.getSelectedId();
-                if (studio.linkGroup>=11)
-                    status.setText(studio.workspace==1 ? "Live Link leader • changes are sent automatically"
-                        : "Waiting for Chords in "+linkGroup.getText(),dontSendNotification);
-            };
+            linkGroup.onChange=[this] { studio.linkGroup=linkGroup.getSelectedId(); };
             sendLink.onClick=[this] {
                 const auto ok=bgp::SuiteLink::send(bgp::SuiteLink::location(linkGroup.getText()),studio.settings,studio.pattern);
                 status.setText(ok ? "Musical context sent to "+linkGroup.getText() : "Could not send suite link",dontSendNotification);
@@ -3532,7 +3539,8 @@ public:
             return true;
         return !studio.isDemo() && (!pedalView || !pedalView->isVisible()) && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
             && (File(files[0]).hasFileExtension("wav;aif;aiff") ||
-               ((usesReferenceSample(activeTab) || isSynthWorkspace()) && File(files[0]).hasFileExtension("mid;midi")));
+               ((studio.workspace==1 || usesReferenceSample(activeTab) || isSynthWorkspace()) &&
+                    File(files[0]).hasFileExtension("mid;midi")));
     }
     void fileDragEnter(const StringArray&,int,int) override {
         sampleDrop.setColour(TextButton::buttonColourId,Colour(0xff790c09));
@@ -5351,8 +5359,16 @@ private:
             }
             linked->fitPattern(generated);
         }
+        if (linked && referenceRole<0) {
+            linked->fitPattern(generated);
+            if (s.mask & bgp::roleBit(bgp::chords)) {
+                generated.erase(std::remove_if(generated.begin(),generated.end(),
+                    [](const auto& note) { return note.role==bgp::chords; }),generated.end());
+                generated.insert(generated.end(),linked->chords.begin(),linked->chords.end());
+            }
+        }
         if (studio.workspace==6) {
-            bgp::fitBassToChords(generated,studio.pattern);
+            if (!linked) bgp::fitBassToChords(generated,studio.pattern);
             bgp::addBassSlides(s,generated);
         }
         const int duration=s.bars*bgp::stepsPerBar;
@@ -5736,7 +5752,80 @@ private:
         std::stable_sort(generated.begin(),generated.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
     }
 
+    void loadChordMidi(const File& file) {
+        const auto reject=[this] {
+            status.setText("Choose pitched chord MIDI up to 32 bars.",dontSendNotification);
+        };
+        auto input=file.getSize()>0 && file.getSize()<=2*1024*1024 ? file.createInputStream() : nullptr;
+        MidiFile midi;
+        if (!input || !midi.readFrom(*input) || midi.getTimeFormat()<=0) { reject(); return; }
+
+        constexpr int limit=32*bgp::ticksPerBar;
+        const auto toTick=[&midi](double time) { return time*bgp::ticksPerQuarter/midi.getTimeFormat(); };
+        auto settings=studio.settings;
+        bgp::Pattern chords;
+        std::array<double,12> chroma{};
+        int finalTick=0;
+        for (int track=0;track<midi.getNumTracks();++track) {
+            for (const auto* event:*midi.getTrack(track)) {
+                const auto& note=event->message;
+                if (!note.isNoteOn() || note.getChannel()==10) continue;
+                const auto rawStart=toTick(note.getTimeStamp());
+                if (!std::isfinite(rawStart) || rawStart<0 || rawStart>=limit || chords.size()>=size_t(maxNotes)) {
+                    reject();
+                    return;
+                }
+                const int start=std::min(limit-1,roundToInt(rawStart));
+                const double rawEnd=event->noteOffObject ? toTick(event->noteOffObject->message.getTimeStamp())
+                                                        : start+bgp::ticksPerStep;
+                if (!std::isfinite(rawEnd) || rawEnd>limit) { reject(); return; }
+                const int end=std::max(start+1,roundToInt(rawEnd));
+                chords.push_back({start/bgp::ticksPerStep,1,note.getNoteNumber(),note.getVelocity(),bgp::chords,
+                                  start%bgp::ticksPerStep,end-start});
+                chroma[size_t(note.getNoteNumber()%12)]+=double(note.getVelocity())*(end-start);
+                finalTick=std::max(finalTick,end);
+            }
+        }
+        if (chords.empty()) { reject(); return; }
+        std::stable_sort(chords.begin(),chords.end(),[](const auto& a,const auto& b) {
+            return std::make_pair(a.startTick(),a.pitch)<std::make_pair(b.startTick(),b.pitch);
+        });
+        settings.bars=(finalTick+bgp::ticksPerBar-1)/bgp::ticksPerBar;
+        MidiMessageSequence signatures;
+        midi.findAllKeySigEvents(signatures);
+        if (signatures.getNumEvents()>0) {
+            const auto& key=signatures.getEventPointer(0)->message;
+            const bool major=key.isKeySignatureMajorKey();
+            settings.key=(7*key.getKeySignatureNumberOfSharpsOrFlats()+(major ? 60 : 69))%12;
+            settings.scale=major ? 0 : 1;
+        } else {
+            bgp::SampleAnalysis estimated;
+            bgp::estimateKey(estimated,chroma);
+            if (estimated.key>=0) {
+                settings.key=estimated.key;
+                settings.scale=estimated.scale;
+            }
+        }
+        MidiMessageSequence tempos;
+        midi.findAllTempoEvents(tempos);
+        if (tempos.getNumEvents()>0 && studio.hostTempo.load()<=0) {
+            const auto seconds=tempos.getEventPointer(0)->message.getTempoSecondsPerQuarterNote();
+            if (std::isfinite(seconds) && seconds>0) settings.tempo=int(std::clamp(60/seconds,40.,240.));
+        }
+        checkpoint();
+        studio.settings=settings;
+        studio.pattern=std::move(chords);
+        studio.publish();
+        syncSettings();
+        roll.repaint();
+        status.setText("Loaded chords from "+file.getFileNameWithoutExtension(),dontSendNotification);
+    }
+
     void loadReference(const File& file) {
+        if (studio.workspace==1 && file.hasFileExtension("mid;midi")) {
+            loadChordMidi(file);
+            return;
+        }
         if (file.hasFileExtension("mid;midi")) {
             const auto midi=analyseMidiReference(file);
             if (!midi) {
@@ -7355,7 +7444,8 @@ private:
             shownLiveUpdate=studio.liveUpdate;
             syncSettings();
             roll.repaint();
-            status.setText("Following Chords • "+linkGroup.getText(),dontSendNotification);
+            status.setText(studio.currentLiveHarmony() ? "Following Chords" : "Chords disconnected",
+                           dontSendNotification);
         }
         const auto drumHits=studio.drumPadHits.exchange(0,std::memory_order_relaxed);
         const auto chopHits=studio.chopPadHits.exchange(0,std::memory_order_relaxed);
