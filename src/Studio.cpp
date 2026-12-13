@@ -5790,7 +5790,24 @@ private:
         std::stable_sort(chords.begin(),chords.end(),[](const auto& a,const auto& b) {
             return std::make_pair(a.startTick(),a.pitch)<std::make_pair(b.startTick(),b.pitch);
         });
-        settings.bars=(finalTick+bgp::ticksPerBar-1)/bgp::ticksPerBar;
+        for (int track=0;track<midi.getNumTracks();++track) {
+            const auto end=toTick(midi.getTrack(track)->getEndTime());
+            if (std::isfinite(end) && end>=0 && end<=limit)
+                finalTick=std::max(finalTick,roundToInt(end));
+        }
+        const int clipBars=(finalTick+bgp::ticksPerBar-1)/bgp::ticksPerBar;
+        settings.bars=std::max(4,clipBars);
+        if (clipBars<4 && 4%clipBars==0) {
+            const auto initialCount=chords.size();
+            if (initialCount*size_t(4/clipBars)>size_t(maxNotes)) { reject(); return; }
+            for (int repeat=clipBars;repeat<4;repeat+=clipBars) {
+                for (size_t i=0;i<initialCount;++i) {
+                    auto copy=chords[i];
+                    copy.step+=repeat*bgp::stepsPerBar;
+                    chords.push_back(copy);
+                }
+            }
+        }
         MidiMessageSequence signatures;
         midi.findAllKeySigEvents(signatures);
         if (signatures.getNumEvents()>0) {

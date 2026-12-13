@@ -1613,7 +1613,7 @@ int main() {
         juce::TemporaryFile midi(".mid");
         bgp::Settings source;
         source.tempo=122;
-        source.bars=3;
+        source.bars=4;
         bgp::Pattern progression{
             {0,1,53,101,bgp::chords,12,2200}, {0,1,57,91,bgp::chords,32,2180},
             {16,1,55,97,bgp::chords,60,3300}, {16,1,58,94,bgp::chords,80,3280}
@@ -1630,7 +1630,7 @@ int main() {
         };
         tick();
         const auto shared=bgp::SuiteLink::receive(bgp::SuiteLink::automaticLocation());
-        if (!shared || shared->settings.bars!=3 || shared->settings.tempo!=122 ||
+        if (!shared || shared->settings.bars!=4 || shared->settings.tempo!=122 ||
             shared->chords.size()!=progression.size() || shared->chords.front().startTick()!=12 ||
             shared->chords.front().durationTicks()!=2200) return 253;
         std::unique_ptr<juce::AudioProcessor> secondLeader(createHitmakerStudio(1,"Second Chords"));
@@ -1642,7 +1642,7 @@ int main() {
             juce::MemoryBlock data;
             follower->getStateInformation(data);
             const auto xml=juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()));
-            if (!xml || xml->getIntAttribute("tempo")!=122 || xml->getIntAttribute("bars")!=3 ||
+            if (!xml || xml->getIntAttribute("tempo")!=122 || xml->getIntAttribute("bars")!=4 ||
                 xml->getIntAttribute("key")!=shared->settings.key) return 254;
         }
         secondLeader.reset();
