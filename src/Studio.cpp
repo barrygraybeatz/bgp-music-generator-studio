@@ -81,7 +81,10 @@ public:
             if (chordLeaders.empty()) bgp::SuiteLink::automaticLocation().deleteFile();
             chordLeaders.push_back(this);
         }
-        if (canLiveLink()) startTimer(200);
+        if (canLiveLink()) {
+            timerCallback();
+            startTimer(200);
+        }
     }
 
     ~Studio() override {
@@ -99,6 +102,7 @@ public:
     }
 
     const std::optional<bgp::SuiteLink>& currentLiveHarmony() const { return followedHarmony; }
+    void publishImportedChords() { if (workspace==1) timerCallback(); }
     unsigned liveUpdate=0;
 
     static File libraryLocationFile() {
@@ -5833,6 +5837,7 @@ private:
         studio.settings=settings;
         studio.pattern=std::move(chords);
         studio.publish();
+        studio.publishImportedChords();
         syncSettings();
         roll.repaint();
         status.setText("Loaded chords from "+file.getFileNameWithoutExtension(),dontSendNotification);
@@ -6904,7 +6909,7 @@ private:
         MidiFile midi;
         if (!input || !midi.readFrom(*input) || midi.getTimeFormat()<=0) { reject(); return; }
         constexpr int limit=32*bgp::ticksPerBar;
-        const auto toTick=[&midi](double time) {
+        const auto toTick=[&midi,limit](double time) {
             return roundToInt(std::clamp(time*bgp::ticksPerQuarter/midi.getTimeFormat(),0.,double(limit)));
         };
         bgp::Pattern notes;

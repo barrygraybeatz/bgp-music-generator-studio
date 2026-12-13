@@ -1632,7 +1632,14 @@ int main() {
         const auto shared=bgp::SuiteLink::receive(bgp::SuiteLink::automaticLocation());
         if (!shared || shared->settings.bars!=4 || shared->settings.tempo!=122 ||
             shared->chords.size()!=progression.size() || shared->chords.front().startTick()!=12 ||
-            shared->chords.front().durationTicks()!=2200) return 253;
+            shared->chords.front().durationTicks()!=2200) {
+            if (shared && !shared->chords.empty())
+                std::cerr << "Imported chord link: " << shared->settings.bars << " bars, "
+                          << shared->settings.tempo << " BPM, " << shared->chords.size() << " notes, first start "
+                          << shared->chords.front().startTick() << ", gate " << shared->chords.front().durationTicks() << '\n';
+            else std::cerr << "Chord leader did not publish a progression\n";
+            return 253;
+        }
         std::unique_ptr<juce::AudioProcessor> secondLeader(createHitmakerStudio(1,"Second Chords"));
         std::vector<std::unique_ptr<juce::AudioProcessor>> followers;
         for (int workspace:{102,2,6,11})
