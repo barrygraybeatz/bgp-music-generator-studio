@@ -25,7 +25,10 @@ struct SuiteLink {
        #else
         const auto process=::getpid();
        #endif
-        return location("Automatic "+juce::String(process));
+        const auto user=juce::String::toHexString(juce::SystemStats::getLogonName().hashCode64());
+        return juce::File::getSpecialLocation(juce::File::tempDirectory)
+            .getChildFile("HITMAKER Live Link "+user)
+            .getChildFile(juce::String(process)+".xml");
     }
 
     bool matches(const SuiteLink& other) const {

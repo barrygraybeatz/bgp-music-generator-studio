@@ -416,8 +416,10 @@ private:
     inline static std::vector<Studio*> chordLeaders;
     std::optional<bgp::SuiteLink> sentHarmony, followedHarmony;
     int liveHeartbeat=0;
+    std::atomic<bool> rejoinLiveLink{false};
 
     void timerCallback() override {
+        if (rejoinLiveLink.exchange(false)) followedHarmony.reset();
         const auto file=bgp::SuiteLink::automaticLocation();
         if (workspace==1) {
             const std::lock_guard<std::mutex> lock(chordLeadersMutex);
@@ -1345,7 +1347,9 @@ public:
         }
         copyXmlToBinary(xml, data);
     }
-    void setStateInformation(const void* data, int size) override { restore(data, size); }
+    void setStateInformation(const void* data, int size) override {
+        if (restore(data,size) && canLiveLink()) rejoinLiveLink=true;
+    }
     bool restore(const void* data, int size) {
         auto xml = getXmlFromBinary(data, size);
         if (!xml || !xml->hasTagName("BGPProject") || xml->getIntAttribute("version") != 1) return false;
