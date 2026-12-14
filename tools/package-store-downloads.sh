@@ -1,16 +1,15 @@
 set -euo pipefail
 r=barrygraybeatz/bgp-music-generator-studio
 gh release download hitmaker-complete-6e69f6c -R "$r" -p HITMAKER-Plugin-Suite-1.0.zip -p HITMAKER-Plugin-Suite-1.0.sha256
-shasum -a 256 -c HITMAKER-Plugin-Suite-1.0.sha256
+sha256sum -c HITMAKER-Plugin-Suite-1.0.sha256
 mkdir -p windows macos packages
 unzip -oq HITMAKER-Plugin-Suite-1.0.zip 'HITMAKER-Plugin-Suite-1.0-Windows.zip' 'HITMAKER-Plugin-Suite-1.0-macOS.zip'
 unzip -oq HITMAKER-Plugin-Suite-1.0-Windows.zip -d windows
 unzip -oq HITMAKER-Plugin-Suite-1.0-macOS.zip -d macos
-pkgutil --expand-full macos/BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg mac-pkg
 python3 - <<'PY'
 from pathlib import Path
 import shutil, subprocess
-items={'beat-shift':'Drum Machine','chop-deck':'Sampler','hookline':'Melody Generator','undertone':'Bassline 808','arp-relay':'Arp','chord-anchor':'Chords','live-link':'MIDI Generator','forge':'Synthesizer','stomplink':'Pedalboard'}
+items={'beat-shift':'Drum Machine','chop-deck':'Sampler','hookline':'Melody Generator','undertone':'Bassline 808','arp-relay':'Arp','chord-anchor':'Chords','live-link':'MIDI Generator','forge':'Synthesizer'}
 for slug, name in items.items():
     base='HITMAKER '+name
     root=Path('staging')/slug

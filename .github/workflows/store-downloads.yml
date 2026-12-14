@@ -1,12 +1,12 @@
 name: Package HITMAKER individual downloads
 on:
   push:
-    branches: [hitmaker-individual-downloads]
+    branches: [hitmaker-individual-downloads-ubuntu]
 permissions:
   contents: read
 jobs:
   package:
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: bash tools/package-store-downloads.sh
@@ -58,11 +58,5 @@ jobs:
         with:
           name: HITMAKER-forge-1.0
           path: packages/HITMAKER-forge-1.0.zip
-          if-no-files-found: error
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        with:
-          name: HITMAKER-stomplink-1.0
-          path: packages/HITMAKER-stomplink-1.0.zip
           if-no-files-found: error
           retention-days: 7
