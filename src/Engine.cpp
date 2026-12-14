@@ -386,7 +386,7 @@ void applyFactoryDrumChart(Pattern& pattern,const DrumChart& chart,const Setting
     }
 }
 
-Pattern generate(const Settings& s) {
+Pattern generate(const Settings& s,bool midiVariation) {
     Pattern out;
     if (!valid(s)) return out;
     std::mt19937 random(s.seed);
@@ -406,7 +406,13 @@ Pattern generate(const Settings& s) {
         const int drumSwing=swingThisHit ? s.swing*ticksPerStep/200 : 0;
         step=shiftedStep(role,step);
         if (!rhythmic(role)) {
-            pitch = std::clamp(pitch + 12*(s.octave-4),0,127);
+            pitch += 12*(s.octave-4);
+            // Fold out-of-range pitches by octaves so their pitch classes stay in key.
+            if (midiVariation) {
+                while (pitch<0) pitch+=12;
+                while (pitch>127) pitch-=12;
+            }
+            pitch=std::clamp(pitch,0,127);
             length = std::max(1,length*s.length/100);
         } else if (step % 4 == 0) {
             velocity += s.groove/8;
@@ -454,6 +460,20 @@ Pattern generate(const Settings& s) {
         case 36: pocket=&country; break;
         default: break;
     }
+    // Accent patterns for the Variation button, from sparse pickups to denser
+    // syncopation. A take pairs one of these with a separate contour.
+    constexpr unsigned variedLeads[]{0x4109,0x8492,0x5005,0x2288,0x9204,0x4091,0x2842,0x1498,
+                                      0x8025,0x4520,0x0903,0x2241,0x8461,0x3048,0x0815,0x6220};
+    constexpr unsigned variedBass[]{0x0001,0x0401,0x0081,0x1201,0x4811,0x8401,0x4141,0x0025,
+                                     0x9001,0x4109,0x1801,0x8041,0x0501,0x8881,0x4209,0x1101};
+    constexpr int variedContour[][4]{{0,0,4,2},{4,2,4,0},{0,6,4,2},{2,4,0,0},
+                                     {4,4,2,6},{2,0,6,4},{0,4,6,0},{6,2,0,4}};
+    constexpr int variedChordStart[]{0,1,0,2,0,3,0,1};
+    constexpr int variedChordGate[]{15,6,12,8,10,7,9,12};
+    constexpr int alternateProgressions[][4]{{0,4,2,5},{0,1,3,4},{0,5,4,1},{0,3,2,5},
+                                               {0,4,3,1},{0,6,1,4},{0,2,5,3},{0,5,6,4}};
+    std::mt19937 variationRandom(s.seed ^ 0x9fb21c65u);
+    const auto take=midiVariation ? variationRandom() : 0u;
     const auto& genre = genres[s.genre];
     const unsigned phrase=(s.seed+3*(s.seed/16))%8;
     const auto& progression = progressions[(genre.progression+ s.seed%16)%16];
@@ -468,11 +488,14 @@ Pattern generate(const Settings& s) {
         const int start=bar*stepsPerBar;
         const unsigned phraseBar=(phrase+(bar%4==3 ? 3u : 0u))%8;
         const int pocketIndex=int(phraseBar%4);
-        const int chordStart=pocket ? pocket->chordStart[pocketIndex] : chordStarts[phraseBar];
-        const int chordGate=pocket ? pocket->chordGate[pocketIndex] : chordGates[phraseBar];
-        const unsigned bassMask=pocket && !s.bass808 ? pocket->bass[pocketIndex] : bassRhythms[phraseBar];
-        const int root=progression[bar%4];
-        const int inversion=int((phrase+unsigned(bar/2))%3);
+        const auto rhythmIndex=(take+unsigned(bar%2)*3u+unsigned(bar%4==3)*5u)%16u;
+        const auto chordIndex=(rhythmIndex+unsigned(bar/2))%8u;
+        const int chordStart=midiVariation ? variedChordStart[chordIndex] : pocket ? pocket->chordStart[pocketIndex] : chordStarts[phraseBar];
+        const int chordGate=midiVariation ? variedChordGate[chordIndex] : pocket ? pocket->chordGate[pocketIndex] : chordGates[phraseBar];
+        const unsigned bassMask=midiVariation ? variedBass[rhythmIndex] : pocket && !s.bass808 ? pocket->bass[pocketIndex] : bassRhythms[phraseBar];
+        const bool alternate=midiVariation && ((take>>8)&1u);
+        const int root=alternate ? alternateProgressions[(take>>12)%8u][bar%4] : progression[bar%4];
+        const int inversion=int(((midiVariation ? take>>16 : phrase)+unsigned(bar/2))%3);
         const auto chordNotes=out.size();
         for (int tone=0;tone<(complexity>=66 ? 4 : 3);++tone) {
             const int pitch=48+degree(root+tone*2)+(tone<inversion ? 12 : 0);
@@ -501,9 +524,10 @@ Pattern generate(const Settings& s) {
             strum(start+chordStart);
             strum(start+12);
         }
-        unsigned melodyMask=pocket ? pocket->lead[pocketIndex] : melodyRhythms[phraseBar];
+        unsigned melodyMask=midiVariation ? variedLeads[rhythmIndex] : pocket ? pocket->lead[pocketIndex] : melodyRhythms[phraseBar];
         if (density>=68) melodyMask|=melodyRhythms[(phraseBar+3)%8];
-        const auto& contour=melodicContours[(phrase+unsigned(bar%2)*3)%8];
+        const auto& contour=midiVariation ? variedContour[((take>>4)+unsigned(bar%2)*3)%8]
+                                         : melodicContours[(phrase+unsigned(bar%2)*3)%8];
         int event=0;
         Note pending{-1,0,0,0,melody};
         const auto emitMelody=[&](int next) {
@@ -536,7 +560,8 @@ Pattern generate(const Settings& s) {
             int next=step+1;
             while (next<stepsPerBar && !(bassMask & (1u<<next))) ++next;
             const int available=shiftedStep(bass,start+next)-shiftedStep(bass,start+step);
-            const int gate=s.bass808 ? (step==0 ? 10 : 5)+int(phraseBar%3) : (step==0 ? 5 : 2)+int(phraseBar%3);
+            const int variantGate=1+int(((take>>20)+unsigned(phraseBar))%6);
+            const int gate=midiVariation ? (step==0 && s.bass808 ? variantGate+5 : variantGate) : s.bass808 ? (step==0 ? 10 : 5)+int(phraseBar%3) : (step==0 ? 5 : 2)+int(phraseBar%3);
             note(bass,start+step,std::min(gate,available),24+degree(root+movement),step==0 ? 100 : 84);
         }
         if (s.synthSound>=firstSequencePreset && s.synthSound<initPreset) {
@@ -1225,7 +1250,8 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
     const int total=settings.bars*stepsPerBar*ticksPerStep;
     std::vector<int> tones;
     int index=std::max(0,startTone);
-    const int restSlot=1+int(settings.seed%6);
+    constexpr unsigned variationRests[]{0x24,0x88,0x40,0x12,0x10,0x42,0x28,0xa0};
+    const auto restPattern=variationRests[settings.seed%8];
     std::mt19937 random(settings.seed);
     int previous=-1;
     for (int tick=0, slot=0;tick<total;tick+=spacingTicks,++slot) {
@@ -1257,8 +1283,9 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
         }
         // The note order and rhythm are independent. Rests do not consume a
         // chord tone, and a ratchet repeats the current tone in its grid cell.
-        if (rhythm==ArpRhythm::syncopated ? (slot%8==2 || slot%8==6)
-                                          : (varyPhrase && slot%8==restSlot)) continue;
+        const unsigned restMask=rhythm==ArpRhythm::syncopated ? 0x44u : 0u;
+        const unsigned extraRests=varyPhrase ? restPattern : 0u;
+        if ((restMask | extraRests) & (1u<<unsigned(slot%8))) continue;
         const int gatePercent=varyPhrase ? (slot%4==int((settings.seed/6)%4) ? 88 : 58) : 75;
         const int emphasis=tick%ticksPerQuarter==0 ? 101 : tick%(ticksPerQuarter/2)==0 ? 89 : 79;
         const auto velocity=std::clamp(((emphasis+(index%count==0 ? 4 : 0))*settings.velocity)/100,1,127);

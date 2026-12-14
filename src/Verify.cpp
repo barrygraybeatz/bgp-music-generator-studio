@@ -12,6 +12,41 @@
 
 int main(int argc, char** argv) {
     using namespace bgp;
+    // Fixed key, tempo and style should still produce different phrases.
+    for (int role : {chords,melody,bass}) {
+        Settings settings;
+        settings.genre=0;
+        settings.key=6;
+        settings.scale=1;
+        settings.mask=roleBit(role);
+        settings.bass808=role==bass;
+        std::set<std::vector<std::pair<int,int>>> phrases;
+        for (uint32_t seed=0;seed<24;++seed) {
+            settings.seed=seed;
+            std::vector<std::pair<int,int>> phrase;
+            for (const auto& note : generate(settings,true)) {
+                if (!valid(settings,note) || note.role!=role) return 250;
+                const int degree=(note.pitch-settings.key+12)%12;
+                const auto& scale=scales[size_t(settings.scale)];
+                if (std::find(scale.begin(),scale.end(),degree)==scale.end()) return 251;
+                phrase.emplace_back(note.startTick(),note.pitch);
+            }
+            if (phrase.empty()) return 252;
+            phrases.insert(std::move(phrase));
+        }
+        if (phrases.size()<18) return 253;
+    }
+    SynthPatch source;
+    source.enabled=true;
+    for (uint32_t seed=0;seed<24;++seed) {
+        const auto next=source.contrastingVariation(seed);
+        if (!next.enabled || next.values[SynthPatch::waveA]==source.values[SynthPatch::waveA] ||
+            std::abs(next.values[SynthPatch::cutoff]-source.values[SynthPatch::cutoff])<18) return 254;
+        for (size_t index=0;index<next.values.size();++index)
+            if (next.values[index]<SynthPatch::minimum[index] ||
+                next.values[index]>SynthPatch::maximum[index]) return 255;
+        source=next;
+    }
     for (int profile=0;profile<int(controllerProfiles.size());++profile) {
         if (!controllerProfiles[size_t(profile)].chromaticPads) continue;
         for (const int base:{24,36,52,112}) {

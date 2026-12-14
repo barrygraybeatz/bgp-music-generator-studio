@@ -19,22 +19,25 @@ struct SmartPreset {
                                       P::leadSound,P::padSound,P::padSound,P::leadSound};
         auto patch=P::generateSound(genre,types[category],seed,previous);
         auto& v=patch.values;
+        const bool open=previous.values[P::cutoff]<=values[brightness];
+        const auto unit=[seed](uint32_t lane) { return (P::randomBipolar(seed,lane)+1.)*.5; };
         if (category==bells) {
-            v[P::waveA]=P::fm;
-            v[P::waveB]=P::sine;
-            v[P::attack]=4;
-            v[P::decay]=440;
+            v[P::waveA]=open ? P::fm : P::additive;
+            v[P::waveB]=open ? P::sine : P::triangle;
+            v[P::attack]=open ? 2 : 8;
+            v[P::decay]=open ? 255+int(unit(41)*130) : 490+int(unit(41)*170);
             v[P::sustain]=5;
         } else if (category==strings || category==brass) {
-            v[P::waveA]=P::saw;
+            v[P::waveA]=open ? P::saw : P::wavetable;
             v[P::waveB]=category==strings ? P::triangle : P::square;
-            v[P::attack]=category==strings ? 140 : 22;
+            v[P::attack]=category==strings ? (open ? 100 : 220) : (open ? 15 : 40);
             v[P::sustain]=76;
         }
-        v[P::cutoff]=std::clamp(values[brightness]+(v[P::cutoff]-50)/4,3,100);
+        const int shading=8+int(unit(42)*10);
+        v[P::cutoff]=std::clamp(values[brightness]+(open ? shading : -shading),3,100);
         v[P::waveC]=P::sine;
         v[P::levelC]=values[weight]*45/100;
-        v[P::lfoDepth]=values[motion]*72/100;
+        v[P::lfoDepth]=values[motion]*(open ? 83 : 49)/100;
         v[P::lfoDepth2]=values[motion]/4;
         v[P::lfoDepth3]=values[motion]/8;
         v[P::blend]=std::clamp(v[P::blend]/2+values[texture]/3,3,65);

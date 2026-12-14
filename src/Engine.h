@@ -199,7 +199,7 @@ Pattern generateHats(const Settings&,HatVoice,HatRhythm);
 Pattern generateHatPhrase(const Settings&,HatVoice,HatRhythm,bool variation=false);
 void pitchHatPhrase(Pattern&,const Settings&);
 Pattern generateDrumLane(const Settings&,int pitch,HatRhythm);
-Pattern generate(const Settings&);
+Pattern generate(const Settings&, bool midiVariation=false);
 bool rearrangeMidi(Pattern&, int bars, unsigned mask=midiRoles);
 extern const std::array<const char*,10> styleNames;
 void applyTypeBeatStyle(Settings&);

@@ -3449,9 +3449,10 @@ public:
         };
         variation.onClick = [this] {
             if (isHiHatMaker()) { generateHatLanes(true); return; }
-            if (studio.workspace==6 && referenceSample!=File{}) { generateReferenceBass(); return; }
-            if (studio.workspace==11) generateMidiArp(false);
-            else generatePattern(2 + uint32_t(parameters[8].getValue()),-1,false);
+            if (activeTab==17) { regenerateSynth(); return; }
+            if (studio.workspace==6 && referenceSample!=File{}) { generateReferenceBass(true); return; }
+            if (studio.workspace==11) generateMidiArp(false,true);
+            else generatePattern(2 + uint32_t(parameters[8].getValue()),-1,false,false,true);
         };
         play.onClick = [this] {
             if (activeTab==granularTab) granularView.preview();
@@ -4869,7 +4870,7 @@ private:
             PopupMenu expansions;
             for (int i=0;i<factoryBanks.size();++i)
                 expansions.addItem(i+int(bgp::synthCategoryNames.size())+2,factoryBanks[i]);
-            root.addSubMenu("Expansion Banks",expansions);
+            root.addSubMenu("Factory Preset Banks",expansions);
         }
         synthCategory.setSelectedId(1,dontSendNotification);
     }
@@ -5414,7 +5415,7 @@ private:
                                  bgp::ArpRhythm(jlimit(0,2,arpRhythm.getSelectedId()-1)));
     }
 
-    void generateMidiArp(bool newKey=true) {
+    void generateMidiArp(bool newKey=true,bool variationTake=false) {
         auto chords=studio.pattern;
         const auto& linked=studio.currentLiveHarmony();
         if (linked) chords=linked->chords;
@@ -5432,9 +5433,9 @@ private:
         if (fresh) {
             settings.mask=bgp::roleBit(bgp::chords);
             if (newKey) randomizeTonality(settings);
-            chords=bgp::generate(settings);
+            chords=bgp::generate(settings,variationTake);
         }
-        auto arpeggio=buildArp(settings,chords,hasArp);
+        auto arpeggio=buildArp(settings,chords,hasArp || variationTake);
         if (arpeggio.empty()) return;
         checkpoint();
         studio.settings.seed=settings.seed;
@@ -5455,7 +5456,7 @@ private:
         roll.repaint();
     }
 
-    void generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false) {
+    void generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false,bool variationTake=false) {
         if (studio.workspace==6 && studio.settings.bass808 && referenceRole<0
             && uploadedBassPatterns.getSelectedId()>1 && !uploadedBassFiles.isEmpty()) {
             const int choice=uploadedBassPatterns.getSelectedId();
@@ -5518,7 +5519,9 @@ private:
         if (!linked && newKey && referenceRole<0 && ((s.mask & keyChangingRoles) || unaccompaniedBass))
             randomizeTonality(s);
         if (studio.workspace==17 && activeTab==17 && newKey) varySynthSound();
-        auto generated=bgp::generate(s);
+        const bool variedMidi=variationTake && (studio.workspace==1 || studio.workspace==2 ||
+            studio.workspace==Studio::melodyWorkspace || studio.workspace==6);
+        auto generated=bgp::generate(s,variedMidi);
         if (studio.workspace==2 && referenceRole<0 && !generated.empty()) {
             const auto notesInScope=[&](const bgp::Pattern& pattern) {
                 std::vector<std::tuple<int,int,int,int>> notes;
@@ -5531,7 +5534,7 @@ private:
             const auto previous=notesInScope(studio.pattern);
             for (int retry=0;retry<6 && notesInScope(generated)==previous;++retry) {
                 ++s.seed;
-                generated=bgp::generate(s);
+                generated=bgp::generate(s,variedMidi);
             }
             if (notesInScope(generated)==previous) {
                 auto& note=generated.front();
@@ -6136,7 +6139,7 @@ private:
         status.setText(message,dontSendNotification);
         repaint();
     }
-    void generateReferenceBass() {
+    void generateReferenceBass(bool variationTake=false) {
         if (referenceSample==File{}) return;
         auto settings=studio.settings;
         settings.mask=bgp::roleBit(bgp::bass);
@@ -6169,7 +6172,7 @@ private:
         bgp::Pattern result;
         const int mode=bassReferenceMode.getSelectedId();
         if (mode==2) {
-            result=bgp::generate(settings);
+            result=bgp::generate(settings,variationTake);
             bgp::fitBassToChords(result,harmony);
             bgp::addBassSlides(settings,result);
         } else {
@@ -7727,7 +7730,7 @@ private:
         } else if (sampled) {
             varyRecordedSynth(seed);
         } else if (selectedFactory>=builtInPresets) {
-            settings.synthPatch=settings.synthPatch.randomized(seed,80);
+            settings.synthPatch=settings.synthPatch.contrastingVariation(seed);
         } else {
             settings.synthPatch=bgp::SynthPatch::generateSound(
                 synthDesignGenre.getSelectedId()-1,type,seed,settings.synthPatch);
@@ -7756,6 +7759,7 @@ private:
     }
 
     void regenerateSynth() {
+        if (smartPresets.getToggleState()) { generateSmartSound(); return; }
         checkpoint();
         varySynthSound();
         studio.publish(false);
@@ -7770,16 +7774,18 @@ private:
         using Rack=bgp::SynthRackSettings;
         auto& rack=studio.settings.synthRack;
         Random random{int64(seed)};
-        const auto vary=[&](int slot,int wetLow,int wetRange) {
-            int wet=wetLow+random.nextInt(wetRange);
-            if (std::abs(wet-rack.wet[size_t(slot)])<7)
-                wet=wetLow+(wet-wetLow+wetRange/2)%wetRange;
-            rack.wet[size_t(slot)]=wet;
-            rack.amount[size_t(slot)]=25+random.nextInt(51);
-        };
-        vary(Rack::eq,14,42);
-        vary(Rack::chorus,0,37);
-        vary(Rack::reverb,0,28);
+        const bool driven=rack.wet[Rack::distortion]>=27;
+        const bool wide=rack.wet[Rack::chorus]>=40;
+        // Cycle through distinct treatments without replacing the recorded instrument.
+        rack.wet[Rack::distortion]=!driven && !wide ? 30+random.nextInt(12) : 0;
+        rack.amount[Rack::distortion]=24+random.nextInt(18);
+        rack.wet[Rack::chorus]=driven ? 44+random.nextInt(15) : 0;
+        rack.amount[Rack::chorus]=45+random.nextInt(24);
+        rack.wet[Rack::eq]=75+random.nextInt(15);
+        rack.amount[Rack::eq]=driven ? 39+random.nextInt(10) : wide ? 12+random.nextInt(16)
+                                                                  : 71+random.nextInt(16);
+        rack.wet[Rack::reverb]=driven ? 40+random.nextInt(14) : wide ? 0 : 9+random.nextInt(11);
+        rack.amount[Rack::reverb]=42+random.nextInt(20);
         studio.settings.synthVariation=0;
         synthRackView.sync(rack);
     }
@@ -7793,15 +7799,19 @@ private:
         } else if (s.synthPatch.enabled) {
             auto& patch=s.synthPatch;
             const auto seed=uint32_t(Random::getSystemRandom().nextInt());
-            patch=patch.randomized(seed,90);
+            patch=patch.contrastingVariation(seed);
             synthDesigner.sync(patch);
             status.setText("New synth variation",dontSendNotification);
         } else if (studio.recordedSources[size_t(s.synthSound)]) {
             varyRecordedSynth(uint32_t(Random::getSystemRandom().nextInt()));
             status.setText("New variation of "+String(bgp::synthPresetNames[size_t(s.synthSound)]),dontSendNotification);
         } else {
-            s.synthVariation=1+s.synthVariation%15;
-            showSynthSound();
+            const auto seed=uint32_t(Random::getSystemRandom().nextInt());
+            const auto type=bgp::SynthPatch::SoundType(synthDesignType.getSelectedId()-1);
+            s.synthPatch=bgp::SynthPatch::generateSound(synthDesignGenre.getSelectedId()-1,type,seed,s.synthPatch);
+            s.synthVariation=0;
+            synthDesigner.sync(s.synthPatch);
+            status.setText("New synthesized variation",dontSendNotification);
         }
     }
     void buildPromptSound() {

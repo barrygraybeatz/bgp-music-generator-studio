@@ -103,6 +103,35 @@ struct SynthPatch {
         return result;
     }
 
+    SynthPatch contrastingVariation(uint32_t seed) const {
+        if (resonator.enabled) return generateResonator(seed);
+        auto result=randomized(seed,90);
+        const auto unit=[seed](Control c) { return (randomBipolar(seed ^ 0xb227319au,uint32_t(c))+1.0)*.5; };
+        auto& v=result.values;
+        const bool open=values[cutoff]<61;
+        constexpr std::array<Shape,3> round{sine,triangle,wavetable};
+        constexpr std::array<Shape,4> edge{saw,square,fm,phaseDistortion};
+        // Choose different timbral families even when cutoff is already at an extreme.
+        const auto familyIndex=[&](const auto& family) {
+            auto index=std::min(family.size()-1,size_t(unit(waveA)*family.size()));
+            if (family[index]==values[waveA]) index=(index+1)%family.size();
+            return family[index];
+        };
+        v[waveA]=open ? familyIndex(edge) : familyIndex(round);
+        v[cutoff]=open ? 79+int(unit(cutoff)*19) : 22+int(unit(cutoff)*20);
+        v[blend]=open ? 24+int(unit(blend)*20) : 8+int(unit(blend)*12);
+        const bool slow=values[attack]>=80;
+        if (slow) {
+            v[attack]=open ? 95+int(unit(attack)*70) : 240+int(unit(attack)*120);
+            v[release]=open ? 350+int(unit(release)*110) : 630+int(unit(release)*190);
+        } else {
+            v[attack]=open ? 2+int(unit(attack)*7) : 20+int(unit(attack)*31);
+            v[decay]=open ? 105+int(unit(decay)*95) : 230+int(unit(decay)*160);
+        }
+        v[lfoDepth]=open ? 35+int(unit(lfoDepth)*25) : 8+int(unit(lfoDepth)*13);
+        return result;
+    }
+
     enum SoundType { bassSound, leadSound, padSound, pluckSound, keysSound, soundTypeCount };
     inline static constexpr std::array<const char*,soundTypeCount> soundTypeNames{
         "Bass","Lead","Pad","Pluck","Keys"};
