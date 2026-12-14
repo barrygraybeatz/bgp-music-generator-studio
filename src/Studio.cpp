@@ -296,6 +296,7 @@ public:
     std::atomic<bool> chopWorkspace{false};
     File chopFile;
     std::atomic<int> chopTrigger{-1};
+    std::atomic<unsigned> chopRecall{0};
     void previewLoopFlip(bgp::Sample sample) {
         auto next=std::make_unique<bgp::Sample>(std::move(sample));
         const SpinLock::ScopedLockType guard(exchange);
@@ -578,7 +579,7 @@ public:
                 if (chopRevision != appliedChops) {
                     activeChops.swap(pendingChops);
                     appliedChops = chopRevision;
-                    chopPad = -1;
+                    chopPad = queuedChop = -1;
                 }
                 if (recordedRevision!=appliedRecorded) {
                     activeRecorded.swap(pendingRecorded);
@@ -675,7 +676,10 @@ public:
             queuedChopVelocity=velocity;
         };
         chopStop = stopped;
-        if (chopMode && requestedChop>=0) triggerChop(requestedChop,1.f,0);
+        if (chopMode && requestedChop>=0) {
+            queuedChop=-1;
+            startChop(requestedChop,1.f);
+        }
         const auto* recorded=activeRecorded && !activeSettings.synthPatch.enabled
             && !activeSettings.promptPatch.active() && activeSettings.synthVariation==0
             ? &(*activeRecorded)[size_t(activeSettings.synthSound)] : nullptr;
@@ -1268,7 +1272,8 @@ public:
         std::array<size_t,17> sliceEdges{};
         unsigned sliceReverse=0;
         std::array<size_t,16> sliceStarts{},sliceEnds{};
-        int sliceSourceBpm=0;
+        int sliceSourceBpm=0,sliceMode=0,sliceRequested=16,slicePitch=0,sliceWindow=10;
+        double sliceGridBpm=120.;
         double sliceSourceOffset=0;
         unsigned sliceStemMask=15;
         int sliceCount=0;
@@ -1291,6 +1296,11 @@ public:
                     sliceSourceOffset=chops->sourceOffset;
                     sliceStemMask=chops->stemMask;
                     sliceCount=chops->count;
+                    sliceMode=int(chops->mode);
+                    sliceRequested=chops->requestedCount;
+                    sliceGridBpm=chops->gridBpm;
+                    slicePitch=chops->pitchSemitones;
+                    sliceWindow=chops->windowSeconds;
                     for (int i=0;i<sliceCount;++i) if (chops->reverse[i]) sliceReverse|=1u<<i;
                 }
             }
@@ -1445,9 +1455,14 @@ public:
         };
         savePhrase("customRiff",userRiff);
         savePhrase("songStarter",songStarter);
-        if (workspace==19 && sliceCount>0) {
+        if (workspace==19 && sampleSource!=File{}) {
             xml.setAttribute("chopSource",sampleSource.getFullPathName());
             xml.setAttribute("sliceCount",sliceCount);
+            xml.setAttribute("sliceMode",sliceMode);
+            xml.setAttribute("sliceRequested",sliceRequested);
+            xml.setAttribute("sliceGridBpm",sliceGridBpm);
+            xml.setAttribute("slicePitch",slicePitch);
+            xml.setAttribute("sliceWindow",sliceWindow);
             xml.setAttribute("sliceReverse",int(sliceReverse));
             for (int edge=0;edge<=sliceCount;++edge)
                 xml.setAttribute("sliceEdge"+String(edge),int(sliceEdges[edge]));
@@ -1620,12 +1635,19 @@ public:
             const int count=jlimit(0,16,xml->getIntAttribute("sliceCount"));
             const auto offset=xml->getDoubleAttribute("sliceSourceOffset",0);
             bank.stemMask=unsigned(jlimit(0,15,xml->getIntAttribute("sliceStemMask",15)));
-            const bool decoded=count>0 && (source.isDirectory()
+            const int savedWindow=xml->getIntAttribute("sliceWindow",10);
+            bank.windowSeconds=!source.isDirectory() && (savedWindow==30 || savedWindow==60) ? savedWindow : 10;
+            const bool decoded=source!=File{} && (source.isDirectory()
                 ? library.readStemWindow(source,bank.source,error,offset,bank.stemMask,bank.stemsAvailable)
-                : library.readSampleWindow(source,bank.source,error,offset));
+                : library.readSampleWindow(source,bank.source,error,offset,bank.windowSeconds));
             if (decoded) {
                 bank.sourceOffset=std::max(0.,offset);
                 bank.count=count;
+                bank.mode=bgp::ChopMode(jlimit(0,int(bgp::ChopMode::tails),xml->getIntAttribute("sliceMode")));
+                bank.requestedCount=jlimit(1,16,xml->getIntAttribute("sliceRequested",count));
+                bank.pitchSemitones=jlimit(-24,24,xml->getIntAttribute("slicePitch"));
+                const auto savedGridBpm=xml->getDoubleAttribute("sliceGridBpm",120.);
+                if (std::isfinite(savedGridBpm)) bank.gridBpm=jlimit(1.,1000.,savedGridBpm);
                 const auto reversed=unsigned(xml->getIntAttribute("sliceReverse"));
                 for (int edge=0;edge<=count;++edge) {
                     const int position=xml->getIntAttribute("sliceEdge"+String(edge),-1);
@@ -1643,6 +1665,7 @@ public:
                 }
             }
             publishChops(bank,source);
+            ++chopRecall;
         }
         String error;
         selectedKit = kitFolder.isDirectory() ? library.readKit(kitFolder, error) : nullptr;
@@ -3772,7 +3795,9 @@ public:
         setSize(1600,designHeight);
         if (studio.workspace==2) midiGenerator.setSelectedId(2,dontSendNotification);
         if (studio.workspace==19) {
+            shownChopRecall=studio.chopRecall.load();
             auto [file,bank]=studio.currentChops();
+            if (!bank.count) chops.setDefaultSliceCount(8);
             chops.restoreBank(bank,file);
         }
         if (studio.workspace==6) {
@@ -3834,7 +3859,6 @@ public:
             };
             syncBassTab();
         }
-        if (studio.workspace==19) chops.setDefaultSliceCount(8);
         selectTab(studio.initialTab(),false);
         if (studio.workspace<0) {
             addAndMakeVisible(rackView);
@@ -3863,7 +3887,7 @@ public:
         if (isHiHatMaker())
             return !studio.isDemo() && files.size()==1 && File::isAbsolutePath(files[0])
                 && File(files[0]).hasFileExtension("wav;aif;aiff;mid;midi");
-        if (studio.workspace==8 && files.size()==1 && File::isAbsolutePath(files[0]) && File(files[0]).isDirectory())
+        if ((studio.workspace==8 || activeTab==19) && files.size()==1 && File::isAbsolutePath(files[0]) && File(files[0]).isDirectory())
             return true;
         return !studio.isDemo() && (!pedalView || !pedalView->isVisible()) && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
             && (File(files[0]).hasFileExtension("wav;aif;aiff") ||
@@ -8519,8 +8543,16 @@ private:
         tempo.setValue(bpm,dontSendNotification);
         if (chops.isVisible()) chops.setTempo(bpm,follows);
     }
-    unsigned shownLiveUpdate=0;
+    unsigned shownLiveUpdate=0, shownChopRecall=0;
     void timerCallback() override {
+        if (studio.workspace==19) {
+            const auto recall=studio.chopRecall.load();
+            if (shownChopRecall!=recall) {
+                shownChopRecall=recall;
+                auto [file,bank]=studio.currentChops();
+                chops.restoreBank(bank,file);
+            }
+        }
         finishAiDrums();
         if (shownLiveUpdate!=studio.liveUpdate) {
             shownLiveUpdate=studio.liveUpdate;

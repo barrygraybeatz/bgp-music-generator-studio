@@ -11,10 +11,11 @@ class LoopFlipView : public juce::Component {
 public:
     std::function<void(Sample)> audition;
     std::function<void()> close;
+    std::function<bool(const juce::File&,double)> printed;
     LoopFlipView() {
         using namespace juce;
         for (auto* c : std::initializer_list<Component*>{&back,&align,&half,&twice,&useSource,&sync,&bars,&slices,
-                &tight,&flip,&play,&stop,&original,&undo,&redo,&keep,&takes,&reverse,&rest,&lock,&solo,&mode,&effect,&save,&drag})
+                &tight,&flip,&play,&stop,&original,&undo,&redo,&keep,&takes,&reverse,&rest,&lock,&solo,&mode,&effect,&save,&drag,&print})
             addAndMakeVisible(*c);
         for (const int n : {1,2,4,8,16}) bars.addItem(String(n)+" bars",n);
         bars.addItem("Auto bars",17); bars.setSelectedId(17);
@@ -103,6 +104,16 @@ public:
                     AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"Save WAV","The flip could not be saved.");
             });
         };
+        print.onClick=[this] {
+            if (!source || !printed) return;
+            const auto folder=userContentFolder("Sounds").getChildFile("Chop Deck Prints");
+            if (folder.createDirectory().wasOk()) {
+                const auto file=folder.getNonexistentChildFile("Loop Flip",".wav",true);
+                if (write(file) && printed(file,engine.settings.targetBpm)) return;
+            }
+            AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"Print & Re-Chop",
+                                             "The rendered loop could not be loaded onto the pads.");
+        };
         drag.exportDrag=[this] { dragOut(); };
         drag.onClick=save.onClick;
         engine.reset();
@@ -132,7 +143,7 @@ public:
         layout(area.removeFromTop(28),{&sliders[0],&sliders[1],&flip,&play,&stop,&original,&undo,&redo,&keep,&takes});
         input=area.removeFromTop(std::max(25,area.getHeight()/5)).reduced(1);
         timeline=area.removeFromTop(std::max(28,area.getHeight()/4)).reduced(1);
-        layout(area.removeFromBottom(25),{&reverse,&rest,&lock,&solo,&mode,&effect,&save,&drag});
+        layout(area.removeFromBottom(25),{&reverse,&rest,&lock,&solo,&mode,&effect,&save,&drag,&print});
         layout(area.removeFromTop(area.getHeight()/2),{&sliders[2],&sliders[3],&sliders[4],&sliders[5],&sliders[6],
             &sliders[13],&sliders[14],&sliders[15]});
         layout(area,{&sliders[7],&sliders[8],&sliders[9],&sliders[10],&sliders[11],&sliders[12],&sliders[16]});
@@ -294,6 +305,7 @@ private:
         s.mode=mode.getSelectedId()-1; s.pitch=value(7); s.nudge=value(8)*.001f; s.gate=amount(9);
         s.repeat=int(value(10)); s.filter=amount(11); s.tape=amount(12); s.effect=effect.getSelectedId()-1; s.effectMix=amount(16);
     }
+    juce::TextButton print{"Print & Re-Chop"};
     Sample render() {
         readSettings();
         return source ? engine.render(*source) : Sample{};

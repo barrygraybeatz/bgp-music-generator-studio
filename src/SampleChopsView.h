@@ -18,7 +18,7 @@ public:
     }
     explicit SampleChopsView(Library& files) : library(files) {
         using namespace juce;
-        for (auto* control : std::initializer_list<Component*>{&browse, &method, &count, &bpm, &chop, &reverse, &status, &output})
+        for (auto* control : std::initializer_list<Component*>{&browse, &method, &count, &bpm, &chop, &reverse, &status, &output, &merge, &undoSlice, &sliceHelp, &pitch, &windowSize})
             addAndMakeVisible(*control);
         for (auto* item : std::initializer_list<Component*>{&crateFolder,&crateSearch,&crateResults,&crateNext,&crateShuffle,&nextWindow,&stemFolder,&stemSolo,&reChop,&matchTempo,&sourceTempo})
             addAndMakeVisible(*item);
@@ -26,6 +26,15 @@ public:
         addChildComponent(flipView);
         flipView.audition=[this](Sample sample) { if (auditionFlip) auditionFlip(std::move(sample)); };
         flipView.close=[this] { flipView.setVisible(false); };
+        flipView.printed=[this](const File& file,double bakedTempo) {
+            sourceTempo.setValue(bakedTempo,dontSendNotification);
+            if (bank.sourceBpm>0) bank.sourceBpm=int(sourceTempo.getValue());
+            pitch.setValue(0,dontSendNotification);
+            bank.pitchSemitones=0;
+            windowSize.setSelectedId(60,dontSendNotification);
+            updateGridTempo();
+            return load(file);
+        };
         openFlip.onClick=[this] {
             if (!extendedFlipSource && sourceFile.existsAsFile()) {
                 juce::String error;
@@ -55,7 +64,8 @@ public:
         crateNext.onClick=[this] { stepCrate(false); };
         crateShuffle.onClick=[this] { stepCrate(true); };
         nextWindow.onClick=[this] {
-            if (sourceFile.exists() && load(sourceFile,bank.sourceOffset+10) && trigger) trigger(0);
+            const auto duration=bank.source.rate>0 ? bank.source.mono.size()/bank.source.rate : 10.;
+            if (sourceFile.exists() && load(sourceFile,bank.sourceOffset+duration) && trigger) trigger(0);
         };
         stemFolder.onClick=[this, safe] {
             chooser=std::make_unique<FileChooser>("Choose a folder of aligned stems",crateRoot);
@@ -78,32 +88,74 @@ public:
             addAndMakeVisible(toggle);
         }
         reChop.onClick=[this] {
+            const auto before=captureEdit();
             if (!bank.reroll(selected,Random::getSystemRandom().nextDouble())) return;
+            remember(before);
             if (publish) publish(bank);
             refresh();
             if (trigger) trigger(selected);
         };
+        sourceTempo.setName("Source tempo");
         sourceTempo.setRange(40,240,1);
         sourceTempo.setValue(120);
         sourceTempo.setTextValueSuffix(" source BPM");
         sourceTempo.setTextBoxStyle(Slider::TextBoxLeft,false,110,24);
         const auto timing=[this] {
             bank.sourceBpm=matchTempo.getToggleState() ? int(sourceTempo.getValue()) : 0;
+            updateGridTempo();
+            resetFlipSource();
             if (publish && hasSample()) publish(bank);
         };
         matchTempo.onClick=timing;
         sourceTempo.onValueChange=timing;
         method.addItemList({"Even slices", "Transient slices", "Quarter-note grid", "Eighth-note grid",
-                            "Sixteenth-note grid", "Eighth-note triplets"}, 1);
+                            "Sixteenth-note grid", "Eighth-note triplets", "Bar grid", "Half-note grid",
+                            "Thirty-second-note grid", "Quarter-note triplets", "Manual markers",
+                            "2-bar phrases", "4-bar phrases", "Vocal / one-shot regions", "Decay tails"}, 1);
+        method.setName("Slice method");
+        windowSize.setName("Sample window length");
+        for (int seconds : {10,30,60}) windowSize.addItem(String(seconds)+" s window",seconds);
+        windowSize.setSelectedId(10,dontSendNotification);
+        windowSize.setTooltip("Choose the length of the next file window. Only the WAV and AIFF loader supports longer windows.");
+        pitch.setName("Slice pitch");
+        pitch.setRange(-24,24,1);
+        pitch.setSliderStyle(Slider::IncDecButtons);
+        pitch.setTextBoxStyle(Slider::TextBoxLeft,false,54,20);
+        pitch.setTextValueSuffix(" st");
+        pitch.setTooltip("Pitch and speed move together. Audition a pad, then Auto Chop to cut the pitched timing.");
+        pitch.onValueChange=[this] {
+            bank.pitchSemitones=int(pitch.getValue());
+            if (publish && hasSample()) publish(bank);
+        };
         method.setSelectedId(1);
-        for (const int n : {4, 7, 8, 12, 16}) count.addItem(String(n) + " pads", n);
+        sliceHelp.setText("Double-click to split • Drag to trim • Right-click a marker to merge",dontSendNotification);
+        setName("Sample slicer");
+        for (int n=1;n<=16;++n) count.addItem(String(n) + (n==1 ? " pad" : " pads"), n);
         count.setSelectedId(16);
         count.setName("Chop pad count");
         count.onChange=[this] { resized(); };
-        bpm.setRange(40, 240, 1);
+        bpm.setName("Slice grid tempo");
+        bpm.setRange(1, 1000, .01);
         bpm.setValue(120);
         bpm.setTextValueSuffix(" BPM");
         bpm.setTextBoxStyle(Slider::TextBoxLeft, false, 64, 22);
+        bpm.onValueChange=[this] { localGridTempo=bpm.getValue(); };
+        merge.onClick=[this] { removeMarker(selected); };
+        undoSlice.onClick=[this] {
+            if (edits.empty()) return;
+            const auto last=edits.back();
+            edits.pop_back();
+            bank.edges=last.edges;
+            bank.reverse=last.reverse;
+            bank.takeStart=last.starts;
+            bank.takeEnd=last.ends;
+            bank.count=last.count;
+            bank.mode=last.mode;
+            bank.requestedCount=last.requested;
+            bank.gridBpm=last.tempo;
+            syncSliceControls();
+            finishEdit(last.selected);
+        };
         browse.onClick = [this] {
             chooser = std::make_unique<FileChooser>("Load a sample to chop", bgp::installedInstrumentFolder(), "*.wav;*.aif;*.aiff");
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
@@ -112,8 +164,9 @@ public:
         chop.onClick = [this] { autoChop(); };
         reverse.onClick = [this] {
             if (selected < 0) return;
+            remember(captureEdit());
             bank.reverse[size_t(selected)] = reverse.getToggleState();
-            publish(bank);
+            if (publish) publish(bank);
             refresh();
         };
         for (int i = 0; i < 16; ++i) {
@@ -137,13 +190,23 @@ public:
     const juce::File& loadedFile() const { return sourceFile; }
     void restoreBank(const ChopBank& saved,const juce::File& file) {
         bank=saved;
+        edits.clear();
+        if (!bank.source.mono.empty()) {
+            localGridTempo=bank.gridBpm;
+            syncSliceControls();
+        }
+        pitch.setValue(bank.pitchSemitones,juce::dontSendNotification);
+        windowSize.setSelectedId(bank.windowSeconds,juce::dontSendNotification);
+        flipView.setVisible(false);
         matchTempo.setToggleState(bank.sourceBpm>0,juce::dontSendNotification);
         if (bank.sourceBpm>0) sourceTempo.setValue(bank.sourceBpm,juce::dontSendNotification);
+        updateGridTempo();
         sourceFile=file;
         filename=file.getFileName();
         resetFlipSource();
         syncStems();
         selected=-1;
+        if (selectedPadChanged) selectedPadChanged();
         refresh();
         resized();
     }
@@ -152,12 +215,19 @@ public:
         const bool sameStems=file==sourceFile && file.isDirectory();
         const auto mask=sameStems ? bank.stemMask : 15u;
         unsigned available=0;
-        const bool decoded=file.isDirectory() ? library.readStemWindow(file,bank.source,error,offset,mask,available)
-                                              : library.readSampleWindow(file,bank.source,error,offset);
+        Sample decodedSample;
+        const int seconds=file.isDirectory() ? 10 : windowSize.getSelectedId();
+        const bool decoded=file.isDirectory() ? library.readStemWindow(file,decodedSample,error,offset,mask,available)
+                                              : library.readSampleWindow(file,decodedSample,error,offset,seconds);
         if (!decoded) {
             status.setText(error + " (WAV/AIFF)", juce::dontSendNotification);
             return false;
         }
+        bank.source=std::move(decodedSample);
+        bank.windowSeconds=seconds;
+        bank.count=0;
+        edits.clear();
+        flipView.setVisible(false);
         sourceFile=file;
         bank.sourceOffset=offset;
         bank.stemMask=mask;
@@ -177,8 +247,10 @@ public:
     }
     void setTempo(double tempo,bool fromHost=false) {
         flipView.setTempo(tempo,fromHost);
-        bpm.setEnabled(!fromHost);
-        if (fromHost || bank.count==0) bpm.setValue(tempo,juce::dontSendNotification);
+        if (fromHost) hostGridTempo=tempo;
+        else if (bank.count==0) localGridTempo=tempo;
+        followsHost=fromHost;
+        updateGridTempo();
     }
 
     void setDefaultSliceCount(int slices) { count.setSelectedId(slices,juce::dontSendNotification); }
@@ -192,8 +264,11 @@ public:
 
     void resized() override {
         flipView.setBounds(getLocalBounds());
-        auto area = getLocalBounds().reduced(16, 9);
-        auto crate=area.removeFromTop(38);
+        const auto scaledHeight=[this](int pixels) {
+            return juce::roundToInt(pixels*std::clamp(getHeight()/422.f,.33f,1.25f));
+        };
+        auto area=getLocalBounds().reduced(scaledHeight(16),scaledHeight(9));
+        auto crate=area.removeFromTop(scaledHeight(38));
         const int slot=crate.getWidth()/13;
         crateFolder.setBounds(crate.removeFromLeft(slot*2).reduced(2));
         crateSearch.setBounds(crate.removeFromLeft(slot*2).reduced(2));
@@ -201,11 +276,11 @@ public:
         crateNext.setBounds(crate.removeFromLeft(slot*2).reduced(2));
         crateShuffle.setBounds(crate.removeFromLeft(slot*2).reduced(2));
         nextWindow.setBounds(crate.reduced(2));
-        auto stems=area.removeFromTop(29);
+        auto stems=area.removeFromTop(scaledHeight(29));
         stemFolder.setBounds(stems.removeFromLeft(stems.getWidth()/5).reduced(2,0));
         for (auto& control:stemToggles) control.setBounds(stems.removeFromLeft(stems.getWidth()/6).reduced(2,0));
         stemSolo.setBounds(stems.removeFromLeft(stems.getWidth()/2).reduced(2,0));
-        auto row = area.removeFromTop(38);
+        auto row = area.removeFromTop(scaledHeight(38));
         const int unit = row.getWidth() / 10;
         browse.setBounds(row.removeFromLeft(unit * 2).reduced(3));
         method.setBounds(row.removeFromLeft(unit * 2).reduced(3));
@@ -213,7 +288,7 @@ public:
         bpm.setBounds(row.removeFromLeft(unit * 2).reduced(3));
         chop.setBounds(row.removeFromLeft(unit * 2).reduced(3));
         reverse.setBounds(row.reduced(3));
-        auto info=area.removeFromTop(26);
+        auto info=area.removeFromTop(scaledHeight(26));
         output.setBounds(info.removeFromRight(info.getWidth()/4).reduced(3,0));
         const auto part=info.getWidth()/7;
         reChop.setBounds(info.removeFromRight(part*2).reduced(2,0));
@@ -221,14 +296,22 @@ public:
         sourceTempo.setBounds(info.removeFromRight(part*2).reduced(2,0));
         openFlip.setBounds(info.removeFromRight(std::min(115,info.getWidth()/2)).reduced(2,0));
         status.setBounds(info);
+        bpm.setTextBoxStyle(juce::Slider::TextBoxLeft,false,std::min(64,bpm.getWidth()/2),scaledHeight(22));
+        sourceTempo.setTextBoxStyle(juce::Slider::TextBoxLeft,false,std::min(110,sourceTempo.getWidth()*2/3),scaledHeight(24));
+        auto editRow=area.removeFromTop(scaledHeight(27));
+        merge.setBounds(editRow.removeFromLeft(editRow.getWidth()/7).reduced(2,1));
+        undoSlice.setBounds(editRow.removeFromLeft(editRow.getWidth()/6).reduced(2,1));
+        windowSize.setBounds(editRow.removeFromLeft(editRow.getWidth()/5).reduced(2,1));
+        pitch.setBounds(editRow.removeFromLeft(editRow.getWidth()/5).reduced(2,1));
+        sliceHelp.setBounds(editRow.reduced(5,0));
         if (rackLayout) {
             const int columns=std::max(8,bank.count);
-            auto padRow=area.removeFromBottom(53);
-            waveform=area.reduced(3,5);
+            auto padRow=area.removeFromBottom(scaledHeight(53));
+            waveform=area.reduced(3,scaledHeight(5));
             for (int i=0;i<16;++i) {
                 const int left=padRow.getX()+padRow.getWidth()*i/columns;
                 const int right=padRow.getX()+padRow.getWidth()*(i+1)/columns;
-                pads[size_t(i)].setBounds(i<columns ? juce::Rectangle<int>(left,padRow.getY(),right-left,53).reduced(3)
+                pads[size_t(i)].setBounds(i<columns ? juce::Rectangle<int>(left,padRow.getY(),right-left,padRow.getHeight()).reduced(scaledHeight(3))
                                                    : juce::Rectangle<int>());
             }
             return;
@@ -252,7 +335,7 @@ public:
         g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1), 7, 1);
         g.setColour(Colour(0xff080808));
         g.fillRect(waveform);
-        if (bank.count == 0) return;
+        if (!hasSample()) return;
         const auto& data = bank.source.mono;
         const auto xAt = [&](size_t frame) { return float(waveform.getX()) + float(frame) / float(data.size()) * float(waveform.getWidth()); };
         const float y = float(waveform.getCentreY());
@@ -270,6 +353,20 @@ public:
             g.drawVerticalLine(waveform.getX()+x, y - std::clamp(*peak.second,-1.0f,1.0f) * height,
                                y - std::clamp(*peak.first,-1.0f,1.0f) * height);
         }
+        g.setFont(FontOptions(12).withStyle("Bold"));
+        for (int i=0;i<bank.count;++i) {
+            const auto first=xAt(bank.start(i));
+            const auto last=xAt(bank.end(i));
+            if (bank.takeEnd[size_t(i)] && i!=selected) {
+                g.setColour(waveAccent.withAlpha(.09f));
+                g.fillRect(first,float(waveform.getY()),last-first,float(waveform.getHeight()));
+            }
+            if (last-first>=21) {
+                g.setColour(waveAccent.withAlpha(.88f));
+                g.drawText(String(i+1),Rectangle<float>(first+3,float(waveform.getY()+3),last-first-6,15),
+                           Justification::centredLeft);
+            }
+        }
         for (int i = 1; i <= bank.count; ++i) {
             g.setColour(waveAccent.brighter(.5f));
             g.drawLine(xAt(bank.edges[size_t(i)]), float(waveform.getY()),
@@ -278,37 +375,76 @@ public:
     }
 
     void mouseDown(const juce::MouseEvent& e) override {
-        if (!waveform.contains(e.getPosition()) || bank.count == 0) return;
-        const auto where = frameAt(e.x);
-        const auto tolerance = std::max<size_t>(1, bank.source.mono.size() * 8 / size_t(waveform.getWidth()));
-        for (int i = 1; i <= bank.count; ++i) {
-            const auto edge = bank.edges[size_t(i)];
-            if (std::max(edge, where) - std::min(edge, where) <= tolerance) {
-                dragging = i;
-                return;
-            }
+        if (!waveform.contains(e.getPosition()) || !bank.count) return;
+        const auto where=frameAt(e.x);
+        int nearest=-1;
+        auto distance=std::max<size_t>(1,bank.source.mono.size()*8/size_t(waveform.getWidth()))+1;
+        for (int i=0;i<=bank.count;++i) {
+            const auto edge=bank.edges[size_t(i)];
+            const auto gap=std::max(edge,where)-std::min(edge,where);
+            if (gap<distance) { nearest=i; distance=gap; }
+        }
+        if (e.mods.isPopupMenu()) {
+            removeMarker(nearest);
+            return;
+        }
+        if (e.getNumberOfClicks()>1) return;
+        if (nearest>=0) {
+            dragging=nearest;
+            dragBefore=captureEdit();
+            return;
+        }
+        const auto pad=bank.padAt(where);
+        if (pad>=0) {
+            selected=pad;
+            if (selectedPadChanged) selectedPadChanged();
+            refresh();
+            if (trigger) trigger(pad);
         }
     }
+
+    void mouseDoubleClick(const juce::MouseEvent& e) override {
+        if (!waveform.contains(e.getPosition())) return;
+        dragging=-1;
+        const auto frame=frameAt(e.x);
+        const auto pad=bank.padAt(frame);
+        const auto before=captureEdit();
+        if (!bank.splitAt(frame)) return;
+        remember(before);
+        finishEdit(pad+1);
+    }
+
     void mouseDrag(const juce::MouseEvent& e) override {
-        if (dragging < 1) return;
-        const auto i = size_t(dragging);
-        const auto upper = dragging == bank.count ? bank.source.mono.size() : bank.edges[i+1] - 1;
+        if (dragging<0 || waveform.isEmpty()) return;
+        const auto i=size_t(dragging);
+        const auto upper=dragging==bank.count ? bank.source.mono.size() : bank.edges[i+1]-1;
+        const auto lower=i>0 ? bank.edges[i-1]+1 : 0;
+        const auto edge=std::clamp(frameAt(e.x),lower,upper);
+        if (edge==bank.edges[i]) return;
         if (i>0) bank.takeEnd[i-1]=0;
         if (i<size_t(bank.count)) bank.takeEnd[i]=0;
-        bank.edges[i] = std::clamp(frameAt(e.x), bank.edges[i-1] + 1, upper);
+        bank.edges[i]=edge;
         repaint();
     }
+
     void mouseUp(const juce::MouseEvent&) override {
-        if (dragging < 1) return;
-        dragging = -1;
-        publish(bank);
+        if (dragging<0) return;
+        const auto marker=dragging;
+        dragging=-1;
+        if (bank.edges==dragBefore.edges) {
+            bank.takeEnd=dragBefore.ends;
+            return;
+        }
+        remember(dragBefore);
+        bank.mode=ChopMode::manual;
+        finishEdit(std::max(0,marker-1));
     }
 
 private:
     Library& library;
     juce::File sourceFile,crateRoot;
     juce::Array<juce::File> crateFiles,crateMatches;
-    juce::TextButton crateFolder{"Crate Folder"},crateNext{"Next Sample"},crateShuffle{"Surprise Me"},nextWindow{"Next 10 sec"},reChop{"New Chop for Pad"};
+    juce::TextButton crateFolder{"Crate Folder"},crateNext{"Next Sample"},crateShuffle{"Surprise Me"},nextWindow{"Next Window"},reChop{"New Chop for Pad"};
     juce::TextButton stemFolder{"Open Stem Folder"};
     std::array<juce::ToggleButton,4> stemToggles;
     juce::ComboBox stemSolo;
@@ -346,6 +482,7 @@ private:
         bank.source=std::move(mixed);
         bank.stemsAvailable=available;
         bank.stemMask=mask;
+        resetFlipSource();
         if (publish) publish(bank);
         refresh();
         if (selected>=0 && trigger) trigger(selected);
@@ -411,7 +548,10 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     std::array<DrumPad, 16> pads;
     juce::TextButton browse{"Drop / Browse Sample"}, chop{"Auto Chop"};
-    juce::ComboBox method, count;
+    juce::TextButton merge{"Merge Left"},undoSlice{"Undo Slice Edit"};
+    juce::Label sliceHelp;
+    juce::ComboBox method, count, windowSize;
+    juce::Slider pitch;
     juce::Slider bpm;
     juce::ToggleButton reverse{"Reverse Pad"};
     juce::Label status;
@@ -421,21 +561,71 @@ private:
     size_t frameAt(int x) const {
         return size_t(std::clamp(x-waveform.getX(),0,waveform.getWidth())) * bank.source.mono.size() / size_t(waveform.getWidth());
     }
-    void autoChop() {
-        bank.slice(ChopMode(method.getSelectedId()-1), count.getSelectedId(), bpm.getValue());
-        selected = -1;
+    struct SliceEdit {
+        std::array<size_t,17> edges;
+        std::array<bool,16> reverse;
+        std::array<size_t,16> starts,ends;
+        int count,requested,selected;
+        ChopMode mode;
+        double tempo;
+    };
+    std::vector<SliceEdit> edits;
+    SliceEdit dragBefore{};
+    double localGridTempo=120.,hostGridTempo=120.;
+    bool followsHost=false;
+
+    SliceEdit captureEdit() const {
+        return {bank.edges,bank.reverse,bank.takeStart,bank.takeEnd,bank.count,bank.requestedCount,
+                selected,bank.mode,bank.gridBpm};
+    }
+    void remember(const SliceEdit& before) {
+        if (edits.size()==24) edits.erase(edits.begin());
+        edits.push_back(before);
+    }
+    void updateGridTempo() {
+        bpm.setEnabled(!followsHost && bank.sourceBpm==0);
+        bpm.setValue(bank.sourceBpm>0 ? bank.sourceBpm : followsHost ? hostGridTempo : localGridTempo,
+                     juce::dontSendNotification);
+    }
+    void syncSliceControls() {
+        method.setSelectedId(int(bank.mode)+1,juce::dontSendNotification);
+        count.setSelectedId(bank.requestedCount,juce::dontSendNotification);
+    }
+    void finishEdit(int pad) {
+        selected=pad;
+        method.setSelectedId(int(bank.mode)+1,juce::dontSendNotification);
         if (selectedPadChanged) selectedPadChanged();
-        publish(bank);
+        if (publish) publish(bank);
         refresh();
         resized();
     }
+    void removeMarker(int marker) {
+        const auto before=captureEdit();
+        if (!bank.removeMarker(marker)) return;
+        remember(before);
+        finishEdit(marker-1);
+    }
+    void autoChop() {
+        if (!hasSample()) return;
+        const auto mode=ChopMode(juce::jlimit(0,int(ChopMode::tails),method.getSelectedId()-1));
+        if (mode==ChopMode::manual && bank.count && bank.mode==ChopMode::manual) return;
+        if (bank.count) remember(captureEdit());
+        bank.slice(mode,count.getSelectedId(),bpm.getValue());
+        finishEdit(-1);
+        if (!bank.count) status.setText(mode==ChopMode::tails ? "No clear decay tails found. Try manual markers."
+                                                           : "No isolated hits found. Try manual markers.",
+                                         juce::dontSendNotification);
+    }
     void refresh() {
         using namespace juce;
-        chop.setEnabled(bank.count != 0);
+        chop.setEnabled(hasSample());
+        merge.setEnabled(selected>0 && selected<bank.count);
+        undoSlice.setEnabled(!edits.empty());
         openFlip.setEnabled(bank.count!=0);
         reverse.setEnabled(selected >= 0);
         reChop.setEnabled(selected>=0);
-        nextWindow.setEnabled(bank.count>0);
+        nextWindow.setEnabled(hasSample());
+        pitch.setEnabled(hasSample());
         reverse.setToggleState(selected >= 0 && bank.reverse[size_t(selected)], dontSendNotification);
         for (int i = 0; i < 16; ++i) {
             auto& pad = pads[size_t(i)];
@@ -445,8 +635,9 @@ private:
             pad.repaint();
             pad.setEnabled(i < bank.count);
         }
-        status.setText(bank.count ? filename+"  •  "+String(bank.sourceOffset,0)+"s"
-                                 : "Drop a WAV / AIFF or choose a crate folder.",
+        status.setText(bank.count ? filename+"  •  "+String(bank.count)+" slices  •  "+String(bank.sourceOffset,0)+"s"
+                                 : hasSample() ? filename+"  •  No slices found"
+                                               : "Drop a WAV / AIFF or choose a crate folder.",
                        dontSendNotification);
         repaint();
     }

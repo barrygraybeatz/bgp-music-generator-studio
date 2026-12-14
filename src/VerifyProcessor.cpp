@@ -563,6 +563,39 @@ int main() {
     if (std::abs(int(chops.edges[1]) - 12048) > 144 || chops.edges[1] == 12000) return 152;
     chops.slice(bgp::ChopMode::triplets, 16, 120);
     if (chops.count != 6 || chops.edges[1] != 8000 || chops.edges[6] != 48000) return 153;
+    {
+        bgp::ChopBank manual;
+        manual.source.rate=44100;
+        manual.source.mono.resize(44100);
+        manual.slice(bgp::ChopMode::quarterTriplets,16,117.);
+        const double step=44100.*60./117./1.5;
+        if (manual.edges[2]!=size_t(std::llround(step*2)) || manual.edges[size_t(manual.count)]!=44100)
+            return 292;
+        manual.slice(bgp::ChopMode::even,4,120.);
+        manual.reverse[2]=true;
+        if (!manual.setTake(2,4000,5000) || !manual.splitAt(5000) || manual.count!=5 ||
+            manual.edges[1]!=5000 || !manual.reverse[3] || manual.start(3)!=4000 ||
+            manual.padAt(5000)!=1) return 293;
+        if (!manual.removeMarker(1) || manual.count!=4 || manual.edges[1]!=11025 ||
+            !manual.reverse[2] || manual.start(2)!=4000 || manual.removeMarker(0)) return 294;
+        manual.pitchSemitones=12;
+        manual.slice(bgp::ChopMode::sixteenths,16,120.);
+        if (manual.pitchRatio()!=2. || manual.edges[1]!=11025) return 304;
+        manual.pitchSemitones=0;
+        manual.source.mono.assign(44100*10,0.);
+        manual.slice(bgp::ChopMode::twoBar,16,120.);
+        if (manual.count!=3 || manual.edges[1]!=44100*4) return 305;
+        manual.source.mono.assign(44100,0.);
+        for (const int start:{4410,22050})
+            for (int i=0;i<4410;++i) manual.source.mono[size_t(start+i)]=.7f*std::exp(-i/1200.f);
+        manual.slice(bgp::ChopMode::oneShots,8,120.);
+        if (manual.count!=2 || manual.start(0)<4000 || manual.start(1)<21000 ||
+            manual.padAt(18000)!=-1) return 306;
+        const auto attack=manual.start(0);
+        manual.slice(bgp::ChopMode::tails,8,120.);
+        if (manual.count!=2 || manual.start(0)<=attack || manual.end(0)>=22050) return 307;
+
+    }
     if (!click("SAMPLE CHOPS")) return 154;
     drag->filesDropped({aiff.getFullPathName()},500,600);
     juce::ComboBox* chopCount = nullptr;
@@ -588,6 +621,73 @@ int main() {
     plugin->processBlock(audio,midi);
     if (audio.getMagnitude(0,256) != 0) return 156;
     std::cout << "Sample Chops grid, transient detection, AIFF drop, and MIDI-triggered playback verified\n";
+    {
+        using namespace juce;
+        auto sampler=std::unique_ptr<AudioProcessor>(createHitmakerStudio(19,"Chop Deck slicing test"));
+        std::unique_ptr<AudioProcessorEditor> window(detailedEditor(*sampler));
+        auto* target=dynamic_cast<FileDragAndDropTarget*>(window.get());
+        if (!target) return 295;
+        target->filesDropped({aiff.getFullPathName()},500,600);
+        Component* slicer=nullptr;
+        for (auto* component:window->getChildren())
+            if (component->getName()=="Sample slicer") slicer=component;
+        if (!slicer || !slicer->isVisible()) return 296;
+        ComboBox* method=nullptr;
+        Button* undo=nullptr;
+        Button* merge=nullptr;
+        Button* match=nullptr;
+        Button* autoChop=nullptr;
+        Slider* sourceTempo=nullptr;
+        for (auto* control:slicer->getChildren()) {
+            if (control->getName()=="Slice method") method=dynamic_cast<ComboBox*>(control);
+            if (control->getName()=="Source tempo") sourceTempo=dynamic_cast<Slider*>(control);
+            if (auto* button=dynamic_cast<Button*>(control)) {
+                if (button->getButtonText()=="Undo Slice Edit") undo=button;
+                if (button->getButtonText()=="Merge Left") merge=button;
+                if (button->getButtonText()=="Match BPM") match=button;
+                if (button->getButtonText()=="Auto Chop") autoChop=button;
+            }
+        }
+        if (!method || !undo || !merge || !match || !autoChop || !sourceTempo || method->getNumItems()!=15) return 297;
+        const auto snapshot=[&] {
+            MemoryBlock bytes;
+            sampler->getStateInformation(bytes);
+            return AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+        };
+        if (snapshot()->getIntAttribute("sliceCount")!=8) return 298;
+        window->setBoundsConstrained({0,0,800,500});
+        const Point<float> position{float(slicer->getWidth())*.19f,float(slicer->getHeight())*.55f};
+        const auto now=Time::getCurrentTime();
+        const MouseEvent doubleClick(Desktop::getInstance().getMainMouseSource(),position,
+            ModifierKeys::leftButtonModifier,0,0,0,0,0,slicer,slicer,now,position,now,2,false);
+        slicer->mouseDoubleClick(doubleClick);
+        const auto split=snapshot();
+        if (split->getIntAttribute("sliceCount")!=9 || split->getIntAttribute("sliceMode")!=int(bgp::ChopMode::manual) ||
+            !undo->isEnabled() || !merge->isEnabled()) return 299;
+        undo->onClick();
+        if (snapshot()->getIntAttribute("sliceCount")!=8) return 300;
+        slicer->mouseDoubleClick(doubleClick);
+        merge->onClick();
+        if (snapshot()->getIntAttribute("sliceCount")!=8) return 301;
+        sourceTempo->setValue(91,sendNotificationSync);
+        match->setToggleState(true,sendNotificationSync);
+        method->setSelectedId(int(bgp::ChopMode::beats)+1,sendNotificationSync);
+        autoChop->onClick();
+        const auto matched=snapshot();
+        if (matched->getIntAttribute("sliceSourceBpm")!=91 ||
+            matched->getDoubleAttribute("sliceGridBpm")!=91.) return 303;
+        MemoryBlock saved;
+        AudioProcessor::copyXmlToBinary(*split,saved);
+        auto reopened=std::unique_ptr<AudioProcessor>(createHitmakerStudio(19,"Chop Deck slice recall"));
+        reopened->setStateInformation(saved.getData(),int(saved.getSize()));
+        MemoryBlock recalled;
+        reopened->getStateInformation(recalled);
+        const auto state=AudioProcessor::getXmlFromBinary(recalled.getData(),int(recalled.getSize()));
+        if (!state || state->getIntAttribute("sliceCount")!=9 ||
+            state->getIntAttribute("sliceEdge2")!=split->getIntAttribute("sliceEdge2") ||
+            state->getIntAttribute("sliceRequested")!=8) return 302;
+    }
+
     const auto findButton=[](juce::Component& parent,const juce::String& label) -> juce::Button* {
         const auto search=[&](auto&& self,juce::Component& component) -> juce::Button* {
             if (!component.isVisible()) return nullptr;
