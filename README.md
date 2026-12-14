@@ -64,7 +64,7 @@ In Drum Generator or Drum Machine, open **Hi Hat Maker**, choose a hat type and 
 
 ## Drum and synth menus
 
-The drum browser groups Deep House and Tech House under House, Jungle under Drum & Bass, Salsa and Bachata under Latin, and Metal and Punk under Rock / Metal. Reggaeton keeps its own entry. Folk, Classical, and Cinematic are available outside the main drum browser. Drum swing uses timing offsets within the grid, and Bachata plays its hand percussion in drum-only mode. The synth preset browser groups the existing banks under Keys & Pianos, Bass & 808s, Acoustic Instruments, Synth & Motion, Specialty Banks, and Expansion Banks.
+The drum browser groups Deep House and Tech House under House, Jungle under Drum & Bass, Salsa and Bachata under Latin, and Metal and Punk under Rock / Metal. Reggaeton keeps its own entry. Folk, Classical, and Cinematic are available outside the main drum browser. Drum swing uses timing offsets within the grid, and Bachata plays its hand percussion in drum-only mode. The synth preset browser groups the existing banks under Keys & Pianos, Bass & 808s, Acoustic Instruments, Synth & Motion, Specialty Banks, and Factory Preset Banks.
 
 ## One-key riffs and Beat Starters
 
@@ -86,7 +86,7 @@ In Synthesizer, **Sound Prompt** accepts instrument descriptions such as `hip ho
 
 [Browse the HITMAKER sound and drum kit catalog](https://hitmaker-zanderjaz-drum-kits.singlekey7.chatgpt.site/catalog.html). See instrument categories, all 211 factory kit names, 26 additional Hip-Hop kits, and 110 optional Zanderjaz source kits. The catalog includes a downloadable CSV.
 
-[Download the categorized Instrument Sounds expansion](https://hitmaker-instrument-sounds.singlekey7.chatgpt.site). It includes 2,434 rendered WAVs organized by instrument for HITMAKER Sampler.
+[Download the categorized Factory Instrument Sounds](https://hitmaker-instrument-sounds.singlekey7.chatgpt.site). It includes 2,434 rendered WAVs organized by instrument for HITMAKER Sampler.
 
 [Browse 110 Zanderjaz kits by genre](https://hitmaker-zanderjaz-drum-kits.singlekey7.chatgpt.site). Download the original ZIPs from Zanderjaz and use their WAV files in the Drum Machine or Sampler. Check the source usage terms before using the sounds in a release.
 
@@ -188,14 +188,16 @@ The installer offers standalone apps for all nine suite plugins as an optional s
 
 In **Synthesizer**, choose a preset bank in the left browser, search within it, and use **Preview Preset** to hear the current sound without a MIDI controller. Switch to **Designer** or **FX Rack** to edit it.
 
-### Factory Synthesis expansion
+### Factory Synthesis preset bank
 
-[Download the 1,600-patch Factory Synthesis bank](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/assets/synth/HITMAKER-Factory-Synthesis.json). The shared content installer copies the bank into **Presets**. To import the JSON separately, use **Synthesizer → Install Bank**. Choose an **Expansion** category in the left browser and use **Preview Preset** to audition sounds. Search terms include **Stab** and **String/Orchestra**.
+<a id="factory-synthesis-expansion"></a>
+
+[Download the 1,600-patch Factory Synthesis bank](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/assets/synth/HITMAKER-Factory-Synthesis.json). The shared content installer copies the bank into **Presets**. To import the JSON separately, use **Synthesizer → Install Bank**. Choose a factory preset category in the left browser and use **Preview Preset** to audition sounds. Search terms include **Stab** and **String/Orchestra**.
 
 The bank contains original three-oscillator patches. Keys, brass and plucked instrument tones are synthesized. The motion bank uses per-note LFOs, and HITMAKER's separate Arp generator produces arpeggiated MIDI. This patch bank is separate from the sampled instrument library.
 
-The expansion includes **Brass, Bells, Bass, 808, Winds, Synth, Piano, Keys, Strings, Leads, Chords, and Choir**, with 100 patches per bank. The Chords bank contains sounds voiced for playing chords. Piano, Strings, and Choir patches use synthesis.
+The factory preset bank includes **Brass, Bells, Bass, 808, Winds, Synth, Piano, Keys, Strings, Leads, Chords, and Choir**, with 100 patches per bank. The Chords bank contains sounds voiced for playing chords. Piano, Strings, and Choir patches use synthesis.
 
-**Poly Randomizer** in Synthesizer Designer sets how much newly played notes vary independently. With Designer or the Factory Synthesis expansion, it varies oscillator blend, brightness, envelope timing, and modulation. It also adds subtle level and fine-tuning variations. Use **Regenerate Sound** to create an editable new voicing from a Designer or expansion patch. The factory expansion uses the same voicing randomizer with fixed preset seeds, so the downloaded presets load repeatably.
+**Poly Randomizer** in Synthesizer Designer sets how much newly played notes vary independently. With Designer or the Factory Synthesis preset bank, it varies oscillator blend, brightness, envelope timing, and modulation. It also adds subtle level and fine-tuning variations. Use **Regenerate Sound** to create an editable new voicing from a Designer or factory patch. The factory bank uses the same voicing randomizer with fixed preset seeds, so the downloaded presets load repeatably.
 
 **Hybrid, Flex, and Type Beat** are modes inside the Melody Generator plugin and its standalone app. Choose a mode at the top of Melody Generator. The default is Generate Melody.
