@@ -127,6 +127,7 @@ public:
         back.setButtonText(enabled ? "Load Sample" : "Sampler");
         flip.setButtonText(enabled ? "Generate Flip" : "Flip Loop");
     }
+    void shutdown() { chooser.reset(); stopPreview(); }
     void generate() { if (flip.onClick) flip.onClick(); }
     void playPreview() {
         if (!source || source->mono.empty() || !audition) return;

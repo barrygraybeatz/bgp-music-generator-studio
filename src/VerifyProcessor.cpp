@@ -3,6 +3,7 @@
 #include "Library.h"
 #include "Engine.h"
 #include "SoundPrompt.h"
+#include "AiSynth.h"
 #include "SampleChops.h"
 #include "ControllerPads.h"
 #include "Granular.h"
@@ -30,6 +31,40 @@ static juce::AudioProcessorEditor* detailedEditor(juce::AudioProcessor& processo
 
 int main() {
     juce::ScopedJuceInitialiser_GUI init;
+    {
+        auto response=std::make_unique<juce::DynamicObject>();
+        juce::Array<juce::var> controls;
+        for (int value:bgp::SynthPatch::defaults) controls.add(value);
+        response->setProperty("oscillatorPatch",controls);
+        response->setProperty("grainMix",28);
+        response->setProperty("grainAmount",59);
+        const juce::var recipe(response.release());
+        const auto parsed=bgp::parseAiSynth(recipe);
+        if (!parsed.patch.enabled || parsed.patch.values!=bgp::SynthPatch::defaults ||
+            parsed.rack.wet[bgp::SynthRackSettings::granular]!=28) return 326;
+        recipe.getDynamicObject()->setProperty("grainMix",99);
+        if (bgp::parseAiSynth(recipe).error.isEmpty()) return 327;
+    }
+
+    for (int repeat=0;repeat<3;++repeat) {
+        for (const int module : {1,2,8,17,19}) {
+            std::unique_ptr<juce::AudioProcessor> plugin(createHitmakerStudio(module,"Removal regression"));
+            auto editor=std::unique_ptr<juce::AudioProcessorEditor>(plugin->createEditorIfNeeded());
+            plugin->prepareToPlay(48000,128);
+            juce::AudioBuffer<float> stereo(2,128), mono(1,128), noChannels(0,128), empty(2,0);
+            juce::MidiBuffer events;
+            events.addEvent(juce::MidiMessage::noteOn(1,60,juce::uint8(100)),0);
+            plugin->processBlock(stereo,events);
+            editor.reset();
+            events.clear();
+            plugin->processBlock(empty,events);
+            plugin->processBlock(noChannels,events);
+            plugin->processBlock(mono,events);
+            plugin->releaseResources();
+            plugin.reset();
+            juce::Timer::callPendingTimersSynchronously();
+        }
+    }
     for (int workspace : {1,2,6,8,11,17,19,102}) {
         std::unique_ptr<juce::AudioProcessor> plugin(createHitmakerStudio(workspace,"Standalone full editor"));
         std::unique_ptr<juce::AudioProcessorEditor> editor(plugin->createEditor());
@@ -92,6 +127,11 @@ int main() {
         auto* beatStarters=button("Beat Starters");
         auto* synthPage=button("Synth");
         if (!melody || !starter || !play || !stop || !beatStarters || !synthPage || melody->isVisible()) return 253;
+        synth->prepareToPlay(44100,256);
+        juce::AudioBuffer<float> startup(2,256);
+        juce::MidiBuffer silent;
+        synth->processBlock(startup,silent);
+        if (startup.getMagnitude(0,256)>1.e-6f) return 325;
         beatStarters->onClick();
         if (!beatStarters->getToggleState() || !melody->isVisible() || !starter->isVisible()) return 318;
         synth->prepareToPlay(44100,256);
@@ -118,6 +158,32 @@ int main() {
             return peak>.02f;
         };
         if (!audition(*melody,"customRiff") || !audition(*starter,"songStarter")) return 254;
+        juce::ComboBox* length=nullptr;
+        juce::ComboBox* transpose=nullptr;
+        for (auto* child:editor->getChildren()) {
+            if (child->getName()=="Starter length") length=dynamic_cast<juce::ComboBox*>(child);
+            if (child->getName()=="Starter transpose") transpose=dynamic_cast<juce::ComboBox*>(child);
+        }
+        auto* variation=button("GENERATE MIDI");
+        const auto savedStarter=[&] {
+            juce::MemoryBlock bytes;
+            synth->getStateInformation(bytes);
+            auto saved=juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+            return juce::parseXML(saved->getStringAttribute("songStarter"));
+        };
+        if (!length || !transpose || !variation || !length->isVisible() || !transpose->isVisible()) return 321;
+        const auto initial=savedStarter();
+        length->setSelectedId(8,juce::sendNotificationSync);
+        const auto extended=savedStarter();
+        if (!extended || extended->getIntAttribute("bars")!=8 ||
+            extended->getNumChildElements()!=initial->getNumChildElements()*2) return 322;
+        transpose->setSelectedId(25,juce::sendNotificationSync);
+        const auto shifted=savedStarter();
+        if (shifted->getFirstChildElement()->getIntAttribute("pitch")!=
+            initial->getFirstChildElement()->getIntAttribute("pitch")+12) return 323;
+        variation->onClick();
+        if (savedStarter()->toString()==shifted->toString()) return 324;
+
         bool output=false;
         for (auto* child:editor->getChildren())
             if (child->getName()=="Master Volume" && dynamic_cast<juce::Slider*>(child)
@@ -125,6 +191,27 @@ int main() {
         if (!output) return 255;
         synthPage->onClick();
         if (beatStarters->getToggleState() || melody->isVisible() || starter->isVisible()) return 319;
+        auto* generateSound=button("GENERATE SOUND");
+        if (!generateSound || length->isVisible() || transpose->isVisible()) return 328;
+        const auto synthState=[&] {
+            juce::MemoryBlock bytes;
+            synth->getStateInformation(bytes);
+            return juce::AudioProcessor::getXmlFromBinary(bytes.getData(),int(bytes.getSize()));
+        };
+        generateSound->onClick();
+        const auto firstSound=synthState();
+        generateSound->onClick();
+        const auto nextSound=synthState();
+        if (!firstSound->getBoolAttribute("customSynthEnabled") ||
+            !nextSound->getBoolAttribute("customSynthEnabled")) return 329;
+        for (int control=0;control<bgp::SynthPatch::size;++control) {
+            const auto name="customSynth"+juce::String(control);
+            if (firstSound->getIntAttribute(name)==nextSound->getIntAttribute(name)) return 330;
+        }
+        const auto granular="synthFxWet"+juce::String(bgp::SynthRackSettings::granular);
+        if (firstSound->getIntAttribute(granular)<=0 ||
+            nextSound->getIntAttribute(granular)==firstSound->getIntAttribute(granular)) return 331;
+
         auto* target=dynamic_cast<juce::FileDragAndDropTarget*>(editor.get());
         juce::Component* waveform=nullptr;
         for (auto* item:editor->getChildren())

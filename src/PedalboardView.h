@@ -96,6 +96,8 @@ public:
         startTimerHz(8);
     }
     ~PedalboardView() override {
+        stopTimer();
+        presetChooser.reset();
         if (loopDialog) { loopDialog->setVisible(false); loopDialog->exitModalState(0); }
         presets.setModel(nullptr);
         outputVolume.setLookAndFeel(nullptr);

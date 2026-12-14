@@ -152,7 +152,9 @@ public:
         browse.onClick = [this] {
             chooser = std::make_unique<FileChooser>("Load a sample to chop", bgp::installedInstrumentFolder(), "*.wav;*.aif;*.aiff");
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-                [this](const FileChooser& browser) { if (browser.getResult().existsAsFile()) load(browser.getResult()); });
+                [safe=Component::SafePointer<SampleChopsView>(this)](const FileChooser& browser) {
+                    if (safe && browser.getResult().existsAsFile()) safe->load(browser.getResult());
+                });
         };
         chop.onClick = [this] { autoChop(); };
         reverse.onClick = [this] {
@@ -176,6 +178,11 @@ public:
         }
         syncStems();
         refresh();
+    }
+
+    void shutdown() {
+        chooser.reset();
+        flipView.shutdown();
     }
 
     std::function<void(const ChopBank&)> publish;

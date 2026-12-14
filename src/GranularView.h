@@ -25,7 +25,9 @@ public:
         browse.onClick = [this] {
             chooser = std::make_unique<FileChooser>("Load a granular source",bgp::installedInstrumentFolder(),"*.wav;*.aif;*.aiff");
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-                [this](const FileChooser& dialog) { if (dialog.getResult().existsAsFile()) load(dialog.getResult()); });
+                [safe=Component::SafePointer<GranularView>(this)](const FileChooser& dialog) {
+                    if (safe && dialog.getResult().existsAsFile()) safe->load(dialog.getResult());
+                });
         };
         addChildComponent(preset);
         preset.onClick=[this] { if (usePreset) usePreset(); };
@@ -78,7 +80,14 @@ public:
         syncLayer();
     }
 
-    ~GranularView() override { keyState.removeListener(this); }
+    ~GranularView() override {
+        shutdown();
+        keyState.removeListener(this);
+    }
+    void shutdown() {
+        stopTimer();
+        chooser.reset();
+    }
     void keyboardActive(bool active) {
         if (active) syncKeyboardSound();
         else {
@@ -348,11 +357,12 @@ private:
         }
         chooser=std::make_unique<FileChooser>("Export granular texture",File{}.getChildFile("HITMAKER Texture.wav"),"*.wav");
         chooser->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles | FileBrowserComponent::warnAboutOverwriting,
-            [this,exportLayer](const FileChooser& dialog) {
-                if (dialog.getResult()==File{}) return;
-                updateTexture();
+            [safe=Component::SafePointer<GranularView>(this),exportLayer](const FileChooser& dialog) {
+                if (!safe || dialog.getResult()==File{}) return;
+                safe->updateTexture();
                 const auto file=dialog.getResult().withFileExtension(".wav");
-                status.setText(writeTexture(file,exportLayer) ? "Exported "+file.getFileName() : "Could not export "+file.getFileName(),dontSendNotification);
+                safe->status.setText(safe->writeTexture(file,exportLayer) ? "Exported "+file.getFileName()
+                                         : "Could not export "+file.getFileName(),dontSendNotification);
             });
     }
 

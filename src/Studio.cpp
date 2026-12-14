@@ -7,6 +7,7 @@
 #include "FactoryDrumCharts.h"
 #include "Engine.h"
 #include "AiDrums.h"
+#include "AiSynth.h"
 #include "ControllerPads.h"
 #include "PedalboardView.h"
 #include "SuiteLink.h"
@@ -593,6 +594,7 @@ public:
 
     void processBlock(AudioBuffer<float>& buffer, MidiBuffer& midi) override {
         ScopedNoDenormals noDenormals;
+        if (buffer.getNumSamples()==0) return;
         for (const auto event:midi) {
             if (event.numBytes<3) continue;
             const int kind=event.data[0]&240;
@@ -940,6 +942,12 @@ public:
             renderMidi(buffer,midi,run,hostDriven,scope,stepSize,total,syncedSettings);
             return;
         }
+        // Some hosts submit partial buffers as they disable a channel. MIDI-only
+        // processing above remains independent of the audio output layout.
+        if (buffer.getNumChannels()<2) {
+            buffer.clear();
+            return;
+        }
         if (!run) resetPlayback();
         const auto arpStep=std::max(1,roundToInt(rate*15.0/tempo));
         auto event = midi.begin();
@@ -959,7 +967,7 @@ public:
         }
         const bool renderGranular = granularPlaying.load() && activeGranular;
         std::array<std::array<float*,2>,padOutputs+1> output{};
-        for (int bus=1;bus<getBusCount(false);++bus) {
+        for (int bus=1;bus<getBusCount(false) && bus<=padOutputs;++bus) {
             if (getChannelCountOfBus(false,bus)!=2) continue;
             const auto firstChannel=getChannelIndexInProcessBlockBuffer(false,bus,0);
             if (firstChannel+1>=buffer.getNumChannels()) continue;
@@ -2854,11 +2862,34 @@ public:
         };
         synthPromptPage.onClick=[this] { selectTab(soundPromptTab); };
         addChildComponent(promptResult);
+        addChildComponent(aiSound);
+        aiSound.setTooltip("Use OpenAI to design an editable patch from any description.");
+        aiSound.onClick=[this] { requestPromptPatch(); };
+        soundDescription.onTextChange=[this] { ++soundEditVersion; };
         soundDescription.setName("Sound description");
         soundDescription.setTextToShowWhenEmpty("Try: trap flute sound with bells",Colour(0xffada6a0));
-        soundDescription.onReturnKey=[this] { buildPromptSound(); };
+        soundDescription.onReturnKey=[this] {
+            if (studio.workspace==17 || soundApiKey.isNotEmpty()) requestPromptPatch();
+            else buildPromptSound();
+        };
         promptResult.setColour(Label::textColourId,Colour(0xfff4d697));
         promptResult.setText("Describe a sound, then press Generate Sound.",dontSendNotification);
+        addChildComponent(starterLength);
+        starterLength.setName("Starter length");
+        starterLength.addItem("4 Bars",4);
+        starterLength.addItem("8 Bars",8);
+        starterLength.onChange=[this] { editStarterLength(starterLength.getSelectedId()); };
+        addChildComponent(starterTranspose);
+        starterTranspose.setName("Starter transpose");
+        starterTranspose.setTextWhenNothingSelected("Transpose");
+        for (int shift=-12;shift<=12;++shift) {
+            if (shift!=0) starterTranspose.addItem((shift>0 ? "+" : "")+String(shift)+" st",shift+13);
+        }
+        starterTranspose.onChange=[this] {
+            const int selected=starterTranspose.getSelectedId();
+            starterTranspose.setSelectedId(0,dontSendNotification);
+            if (selected!=0) transposeStarter(selected-13);
+        };
         addChildComponent(synthRollToggle);
         synthRollToggle.setClickingTogglesState(studio.workspace!=17);
         addChildComponent(synthFxToggle);
@@ -3837,13 +3868,15 @@ public:
         generate.onClick = [this] {
             if (isHiHatMaker()) { generateHatLanes(); return; }
             if (activeTab==13) return;
+            if (showsStarterPage()) { generateStarterVariation(); return; }
             if (activeTab==17 && studio.workspace==17) { generateSynthSound(); return; }
             if (activeTab == 11 && midiGenerator.getSelectedId() == 1) {
                 generateMidiArp();
                 return;
             }
             if (activeTab == soundPromptTab) {
-                buildPromptSound();
+                if (studio.workspace==17 || soundApiKey.isNotEmpty()) requestPromptPatch();
+                else buildPromptSound();
                 return;
             }
             if (activeTab == granularTab) {
@@ -4028,6 +4061,13 @@ public:
         }
     }
     ~Editor() override {
+        closingEditor=true;
+        stopTimer();
+        if (aiSoundStream) aiSoundStream->cancel();
+        aiSoundConnection.reset();
+        chooser.reset();
+        granularView.shutdown();
+        chops.shutdown();
         synthKeys.allNotesOff(0);
         synthKeys.removeListener(this);
         studio.chopWorkspace.store(studio.workspace==19);
@@ -4063,6 +4103,9 @@ public:
     }
 
     bool isInterestedInFileDrag(const StringArray& files) override {
+        if (showsStarterPage())
+            return !studio.isDemo() && files.size()==1 && File::isAbsolutePath(files[0]) &&
+                   File(files[0]).hasFileExtension("mid;midi");
         if (studio.workspace==17 && (activeTab==granularTab || activeTab==17))
             return files.size()==1 && File::isAbsolutePath(files[0]) && File(files[0]).existsAsFile();
         if (isHiHatMaker())
@@ -4520,6 +4563,7 @@ public:
             put(snap,777,298,82,33); put(grid,865,298,129,33); put(quantize,1002,298,112,33);
             put(rollPitch,1122,298,96,33); put(rollOctave,1225,298,105,33);
             put(applyRollPitch,1338,298,117,33);
+            put(starterLength,313,786,115,29); put(starterTranspose,435,786,132,29);
             put(roll,307,338,1268,440);
             put(chordScaleMenu,713,164,131,30); put(chordPlayMenu,851,164,118,30);
             put(learnChord,977,164,128,30); put(resetChord,1113,164,146,30);
@@ -4548,9 +4592,10 @@ public:
                 put(pitchLabels[i],313+column*203,650,81,23);
                 put(pitchControls[i],396+column*203,650,112,23);
             }
-            put(soundDescription,312,300,858,46); put(promptResult,312,356,858,90);
+            put(soundDescription,312,300,858,46); put(aiSound,1180,300,200,46);
+            put(promptResult,312,356,858,90);
         }
-        put(synthKeyboard,310,800,1263,174);
+        put(synthKeyboard,310,starter ? 825 : 800,1263,starter ? 149 : 174);
         if (starter) synthKeyboard.setVisible(true);
         synthKeyboard.setKeyWidth(std::max(14.f,synthKeyboard.getWidth()/29.f));
         genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*.026f)));
@@ -4928,6 +4973,7 @@ public:
         soundDescription.setBounds(scaled({248,566,620,36}));
         synthDesignPage.setBounds(scaled({244,470,149,28}));
         synthPromptPage.setBounds(scaled({400,470,159,28}));
+        aiSound.setBounds(scaled({882,566,165,36}));
         promptResult.setBounds(scaled({248,615,950,34}));
         synthKeyboard.setKeyWidth(std::max(14.0f,synthKeyboard.getWidth()/29.0f));
         synthRollToggle.setBounds(scaled(studio.workspace==17 ? Rectangle<int>{1341,470,129,28} : Rectangle<int>{1175,431,124,28}));
@@ -5528,25 +5574,11 @@ private:
     void updateSynthCategoryMenu() {
         synthCategory.clear(dontSendNotification);
         synthCategory.addItem("All preset banks",1);
-        auto& root=*synthCategory.getRootMenu();
-        const auto addGroup=[&](const char* title,std::initializer_list<int> categories) {
-            PopupMenu menu;
-            for (const int category:categories)
-                menu.addItem(category+2,bgp::synthCategoryNames[size_t(category)]);
-            root.addSubMenu(title,menu);
-        };
-        addGroup("Keys & Pianos",{0,1,9});
-        addGroup("Bass & 808s",{5,6});
-        addGroup("Acoustic Instruments",{2,3,4,7});
-        addGroup("Synth & Motion",{8,10,11});
-        addGroup("Specialty Banks",{13,14,15});
-        synthCategory.addItem(bgp::synthCategoryNames[12],14);
-        if (!factoryBanks.isEmpty()) {
-            PopupMenu expansions;
-            for (int i=0;i<factoryBanks.size();++i)
-                expansions.addItem(i+int(bgp::synthCategoryNames.size())+2,factoryBanks[i]);
-            root.addSubMenu("Factory Preset Banks",expansions);
-        }
+        const int categories=int(bgp::synthCategoryNames.size());
+        for (int i=0;i<categories;++i)
+            synthCategory.addItem(bgp::synthCategoryNames[size_t(i)],i+2);
+        for (int i=0;i<factoryBanks.size();++i)
+            synthCategory.addItem(factoryBanks[i],i+categories+2);
         synthCategory.setSelectedId(1,dontSendNotification);
     }
 
@@ -5562,6 +5594,7 @@ private:
         studio.settings.synthLevel=1000;
         studio.settings.synthPatch=preset.patch;
         studio.settings.synthRack=preset.rack;
+        bypassSynthExtras();
         studio.matchSynthPresetLevel();
         synthRackView.sync(studio.settings.synthRack);
         synthDesigner.sync(studio.settings.synthPatch);
@@ -5704,7 +5737,20 @@ private:
         learnChord.setButtonText(studio.chordLearning.load() ? "Lock Chord" :
                                  studio.chordVoicing.load() ? "Relearn Chord" : "Learn Chord");
         synthRiffMode.setEnabled(!enabled);
-        const bool phrases=visible && (studio.workspace!=17 || showsStarterPage());
+        const bool starter=showsStarterPage();
+        starterLength.setVisible(starter);
+        starterTranspose.setVisible(starter);
+        if (studio.workspace==17 && activeTab==17) {
+            generate.setButtonText(starter ? "GENERATE MIDI" : "GENERATE SOUND");
+            generate.setTooltip(starter ? "Create a new MIDI variation of the starter on the piano roll."
+                                        : "Generate an editable synth sound.");
+        }
+        if (starter) {
+            const auto length=studio.userPhrase(studio.synthRiffBank.load()).bars;
+            starterLength.setSelectedId(length==4 || length==8 ? length : 0,dontSendNotification);
+            starterLength.setTextWhenNothingSelected(String(length)+" Bars");
+        }
+        const bool phrases=visible && (studio.workspace!=17 || starter);
         synthRiffMode.setVisible(phrases);
         editRiff.setVisible(phrases && !enabled);
         importRiff.setVisible(phrases && !enabled);
@@ -5743,7 +5789,7 @@ private:
             const auto bank=synthCategory.getSelectedId()-2;
             for (int i=0;i<int(bgp::synthPresetNames.size());++i) {
                 const auto category=bgp::synthPresetCategory(i);
-                if (((bank<0 && factoryPatches.empty()) || category==bank) &&
+                if ((bank<0 || category==bank) &&
                     (String(bgp::synthPresetNames[size_t(i)]).containsIgnoreCase(filter) ||
                      String(bgp::synthCategoryNames[size_t(category)]).containsIgnoreCase(filter)))
                     synthBrowserRows.push_back(i);
@@ -5843,7 +5889,7 @@ private:
 
     void changeSynth(int patch) {
         selectedFactory=-1;
-        if (!isPositiveAndBelow(patch,int(bgp::synthPresetNames.size())) || (patch==studio.settings.synthSound && !studio.synthOneShotSnapshot().second && studio.settings.synthVariation==0 && !studio.settings.synthPatch.enabled && !studio.settings.promptPatch.active())) return;
+        if (!isPositiveAndBelow(patch,int(bgp::synthPresetNames.size())) || (patch==studio.settings.synthSound && !studio.synthOneShotSnapshot().second && studio.settings.synthVariation==0 && !studio.settings.synthPatch.enabled && !studio.settings.promptPatch.active() && !studio.settings.synthRack.enabled() && !studio.settings.effects)) return;
         checkpoint();
         studio.clearSynthOneShot();
         studio.settings.synthSound=patch;
@@ -5852,7 +5898,8 @@ private:
         studio.settings.synthLevel=1000;
         studio.settings.synthPatch.enabled=false;
         studio.settings.synthPatch.resonator.enabled=false;
-        studio.settings.synthRack.wet[bgp::SynthRackSettings::granular]=0;
+        studio.settings.synthRack={};
+        bypassSynthExtras();
         synthRackView.sync(studio.settings.synthRack);
         studio.matchSynthPresetLevel();
         synthDesigner.sync(studio.settings.synthPatch);
@@ -5863,6 +5910,12 @@ private:
         showSynthSound();
         if (studio.workspace==17 && activeTab==granularTab) setGranularPresetSource();
     }
+    void bypassSynthExtras() {
+        if (studio.workspace!=17) return;
+        studio.settings.effects=false;
+        effectEnable.setToggleState(false,dontSendNotification);
+    }
+
     void showSynthSound() {
         presetWaveform.repaint();
         const auto& s=studio.settings;
@@ -6510,7 +6563,9 @@ private:
         const auto library=root==File{} ? File{} : root.getChildFile("MIDIs");
         chooser=std::make_unique<FileChooser>("Choose an audio or MIDI reference",library,"*.wav;*.aif;*.aiff;*.mid;*.midi");
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-            [this](const FileChooser& fc) { if (fc.getResult().existsAsFile()) loadReference(fc.getResult()); });
+            [safe=Component::SafePointer<Editor>(this)](const FileChooser& fc) {
+                if (safe && !safe->closingEditor && fc.getResult().existsAsFile()) safe->loadReference(fc.getResult());
+            });
     }
     void updatePhraseControls() {
         const bool starter=studio.synthRiffBank.load()==Studio::songStarterBank;
@@ -6557,6 +6612,84 @@ private:
         roll.showRiff(true);
         setWorkspace(5);
     }
+    void refreshStarterPhrase(const String& message) {
+        studio.publishCustomRiff(studio.synthRiffBank.load());
+        const int length=studio.userPhrase(studio.synthRiffBank.load()).bars;
+        starterLength.setSelectedId(length==4 || length==8 ? length : 0,dontSendNotification);
+        roll.repaint();
+        repaint();
+        status.setText(message,dontSendNotification);
+    }
+
+    void editStarterLength(int count) {
+        if (!showsStarterPage() || (count!=4 && count!=8)) return;
+        auto& phrase=studio.userPhrase(studio.synthRiffBank.load());
+        if (phrase.notes.empty() || phrase.bars==count) return;
+        checkpoint();
+        const int sourceTicks=phrase.bars*bgp::ticksPerBar;
+        const int targetTicks=count*bgp::ticksPerBar;
+        constexpr size_t noteLimit=4096;
+        bgp::Pattern resized;
+        for (int offset=0;offset<targetTicks;offset+=sourceTicks) {
+            for (auto note:phrase.notes) {
+                const int start=note.startTick()+offset;
+                if (start>=targetTicks || resized.size()>=noteLimit) continue;
+                note.step=start/bgp::ticksPerStep;
+                note.tickOffset=start%bgp::ticksPerStep;
+                note.gateTicks=std::min(note.durationTicks(),targetTicks-start);
+                note.length=(note.gateTicks+bgp::ticksPerStep-1)/bgp::ticksPerStep;
+                resized.push_back(note);
+            }
+        }
+        phrase.notes=std::move(resized);
+        phrase.bars=count;
+        refreshStarterPhrase(String(count)+"-bar starter");
+    }
+
+    void transposeStarter(int shift) {
+        if (!showsStarterPage()) return;
+        auto& phrase=studio.userPhrase(studio.synthRiffBank.load());
+        if (phrase.notes.empty()) return;
+        if (std::any_of(phrase.notes.begin(),phrase.notes.end(),[shift](auto note) {
+                return !isPositiveAndBelow(note.pitch+shift,128);
+            })) {
+            status.setText("Transposition would exceed the MIDI note range.",dontSendNotification);
+            return;
+        }
+        checkpoint();
+        for (auto& note:phrase.notes) note.pitch+=shift;
+        phrase.root=jlimit(0,127,phrase.root+shift);
+        refreshStarterPhrase("Starter transposed "+String(shift)+" semitones");
+    }
+
+    void generateStarterVariation() {
+        auto& phrase=studio.userPhrase(studio.synthRiffBank.load());
+        if (phrase.notes.empty()) return;
+        checkpoint();
+        Random random{int64(Random::getSystemRandom().nextInt64())};
+        std::stable_sort(phrase.notes.begin(),phrase.notes.end(),[](auto a,auto b) { return a.startTick()<b.startTick(); });
+        int original=-1,next=0,previous=-1;
+        const int limit=phrase.bars*bgp::ticksPerBar;
+        for (auto& note:phrase.notes) {
+            const int start=note.startTick();
+            if (start!=original) {
+                original=start;
+                // Move chord tones together and keep the original order and pitches.
+                const int push=(random.nextInt(2)==0 ? -1 : 1)*(1+random.nextInt(2))*bgp::ticksPerStep;
+                next=jlimit(std::max(0,previous),limit-1,start+push);
+                previous=next;
+            }
+            note.step=next/bgp::ticksPerStep;
+            note.tickOffset=next%bgp::ticksPerStep;
+            note.gateTicks=jlimit(1,limit-next,note.durationTicks()*(80+random.nextInt(31))/100);
+            note.length=(note.gateTicks+bgp::ticksPerStep-1)/bgp::ticksPerStep;
+            const int accent=4+random.nextInt(17);
+            note.velocity=note.velocity>110 ? note.velocity-accent : std::min(127,note.velocity+accent);
+        }
+        refreshStarterPhrase("New MIDI variation");
+        generate.hit();
+    }
+
     void loadFactoryMelody() {
         const int bank=studio.synthRiffBank.load();
         const int genre=bank>0 && bank<Studio::customRiffBank ? bank-1 : studio.settings.genre;
@@ -6656,6 +6789,7 @@ private:
         }
         MidiMessageSequence tempos;
         midi.findAllTempoEvents(tempos);
+        if (showsStarterPage()) checkpoint();
         phrase.bpm=studio.settings.tempo;
         if (tempos.getNumEvents()>0) {
             const double seconds=tempos.getEventPointer(0)->message.getTempoSecondsPerQuarterNote();
@@ -6668,6 +6802,10 @@ private:
         phrase.bars=(finalTick+bgp::ticksPerBar-1)/bgp::ticksPerBar;
         phrase.notes=std::move(notes);
         openRiffRoll(bank);
+        if (showsStarterPage()) {
+            riffTakeMenu.setSelectedId(0,dontSendNotification);
+            refreshBrowserSelection();
+        }
         status.setText(file.getFileNameWithoutExtension()+" | "+String(phrase.bpm)+" BPM",dontSendNotification);
     }
 
@@ -7011,7 +7149,10 @@ private:
     std::vector<bgp::LibraryKit> kits;
     int workspace = 0;
     bool installingFactory=false;
-    ThreadPool factoryInstaller{1};
+    struct FactoryOperation { Result result; File destination; bool full,copy; };
+    std::future<FactoryOperation> pendingFactoryOperation;
+    File pendingFactoryArchive;
+    bool closingEditor=false;
     Rectangle<int> waveform;
 
     void selectDrumPad(int pad) {
@@ -7093,6 +7234,7 @@ private:
         synthPromptPage.setColour(TextButton::buttonColourId,Colour(page==8 ? 0xff790c09 : 0xff171717));
         soundDescription.setVisible(page==8);
         promptResult.setVisible(page==8);
+        aiSound.setVisible(page==8);
         synthKeyboard.setVisible(page==8 || synthDesigner.isVisible() || synthRackView.isVisible());
         if (!synthKeyboard.isVisible()) synthKeys.allNotesOff(0);
         for (auto* component : std::initializer_list<Component*>{&mixerViewport,&masterStrip,&groupStrip})
@@ -7749,8 +7891,7 @@ private:
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
             [self=Component::SafePointer<Editor>(this)](const FileChooser& fc) {
                 const auto archive=fc.getResult();
-                if (archive.existsAsFile())
-                    MessageManager::callAsync([self,archive] { if (self) self->chooseFactoryDestination(archive); });
+                if (self && !self->closingEditor && archive.existsAsFile()) self->pendingFactoryArchive=archive;
             });
     }
     void chooseContentCopy() {
@@ -7760,32 +7901,20 @@ private:
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
             [self=Component::SafePointer<Editor>(this)](const FileChooser& fc) {
                 const auto destination=fc.getResult();
-                if (!self || !destination.isDirectory()) return;
+                if (!self || self->closingEditor || !destination.isDirectory()) return;
                 const auto source=bgp::contentRoot();
                 if (source==File{} || destination==source || destination.isAChildOf(source)) return;
                 const auto target=destination.getNonexistentChildFile("HITMAKER Content",{},false);
                 self->installingFactory=true;
                 self->installSynthBank.setEnabled(false);
-                self->factoryInstaller.addJob([self,source,target] {
+                self->pendingFactoryOperation=std::async(std::launch::async,[source,target] {
                     const bool copied=target.createDirectory().wasOk()
                         && source.getChildFile("Sounds").copyDirectoryTo(target.getChildFile("Sounds"))
                         && source.getChildFile("MIDIs").copyDirectoryTo(target.getChildFile("MIDIs"))
                         && source.getChildFile("Presets").copyDirectoryTo(target.getChildFile("Presets"));
                     if (!copied) target.deleteRecursively();
-                    MessageManager::callAsync([self,target,copied] {
-                        if (!self) return;
-                        self->installingFactory=false;
-                        self->installSynthBank.setEnabled(true);
-                        if (!copied) {
-                            self->status.setText("Could not copy factory content.",dontSendNotification);
-                            return;
-                        }
-                        if (!self->activateContent(target)) return;
-                        self->studio.libraryRoot=target.getChildFile("Sounds");
-                        self->scanLibrary();
-                        self->saveLibraryLocation();
-                        self->status.setText("Factory content location updated.",dontSendNotification);
-                    });
+                    return FactoryOperation{copied ? Result::ok() : Result::fail("Could not copy factory content."),
+                                            target,true,true};
                 });
             });
     }
@@ -7796,33 +7925,45 @@ private:
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
             [self=Component::SafePointer<Editor>(this),archive](const FileChooser& fc) {
                 const auto destination=fc.getResult();
-                if (self && destination.isDirectory()) self->installFactoryArchive(archive,destination);
+                if (self && !self->closingEditor && destination.isDirectory()) self->installFactoryArchive(archive,destination);
             });
     }
     void installFactoryArchive(const File& archive,const File& destination) {
         installingFactory=true;
         installLibrary.setEnabled(false);
         libraryStatus.setText("Installing and verifying factory sounds…",dontSendNotification);
-        factoryInstaller.addJob([self=Component::SafePointer<Editor>(this),archive,destination] {
+        pendingFactoryOperation=std::async(std::launch::async,[archive,destination] {
             const bool full=archive.getFileName()=="HITMAKER Content.zip";
             const auto result=full ? bgp::Library::installContentArchive(archive,destination)
                                    : bgp::Library::installFactoryArchive(archive,destination);
-            MessageManager::callAsync([self,result,destination,full] {
-                if (!self) return;
-                self->installingFactory=false;
-                self->installLibrary.setEnabled(true);
-                if (result.failed()) {
-                    self->libraryStatus.setText(result.getErrorMessage(),dontSendNotification);
-                    return;
-                }
-                const auto root=destination.getChildFile("HITMAKER Content");
-                if (full && !self->activateContent(root)) return;
-                self->studio.libraryRoot=full ? root.getChildFile("Sounds") : destination.getChildFile("Factory Sound Library");
-                self->studio.publishKit();
-                self->scanLibrary();
-                self->saveLibraryLocation();
-            });
+            return FactoryOperation{result,destination,full,false};
         });
+    }
+    void finishFactoryOperation() {
+        if (pendingFactoryArchive!=File{}) {
+            const auto archive=std::exchange(pendingFactoryArchive,File{});
+            chooseFactoryDestination(archive);
+        }
+        if (!pendingFactoryOperation.valid() ||
+            pendingFactoryOperation.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
+        installingFactory=false;
+        installLibrary.setEnabled(true);
+        installSynthBank.setEnabled(true);
+        FactoryOperation operation{Result::fail("Factory content operation failed."),{},false,false};
+        try { operation=pendingFactoryOperation.get(); } catch (const std::exception&) {}
+        if (operation.result.failed()) {
+            libraryStatus.setText(operation.result.getErrorMessage(),dontSendNotification);
+            status.setText(operation.result.getErrorMessage(),dontSendNotification);
+            return;
+        }
+        const auto root=operation.copy ? operation.destination : operation.destination.getChildFile("HITMAKER Content");
+        if (operation.full && !activateContent(root)) return;
+        studio.libraryRoot=operation.full ? root.getChildFile("Sounds")
+                                           : operation.destination.getChildFile("Factory Sound Library");
+        studio.publishKit();
+        scanLibrary();
+        saveLibraryLocation();
+        if (operation.copy) status.setText("Factory content location updated.",dontSendNotification);
     }
     bool activateContent(const File& root) {
         const auto pointer=bgp::contentLocationFile();
@@ -7925,10 +8066,9 @@ private:
         if (pad < 0 || pad >= 16) return;
         chooser = std::make_unique<FileChooser>("Import drum sample",bgp::installedInstrumentFolder(),"*.wav;*.aif;*.aiff");
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-            [this,pad](const FileChooser& fc) {
-                auto file = fc.getResult();
-                if (!file.existsAsFile()) return;
-                importPad(file,pad);
+            [safe=Component::SafePointer<Editor>(this),pad](const FileChooser& fc) {
+                const auto file=fc.getResult();
+                if (safe && !safe->closingEditor && file.existsAsFile()) safe->importPad(file,pad);
             });
     }
     void importPad(const File& file, int pad) {
@@ -7959,22 +8099,36 @@ private:
     ComboBox midiGenerator,arpSource,arpDirection,arpRate,arpRhythm;
     std::unique_ptr<SliderParameterAttachment> mixerMasterAttachment;
     struct KitEdit { File folder; std::array<File,16> sources; File automatic; };
-    struct Edit { bgp::Settings settings; bgp::Pattern pattern; std::optional<KitEdit> kit; Studio::SynthSource source; };
+    struct Edit { bgp::Settings settings; bgp::Pattern pattern; std::optional<KitEdit> kit; Studio::SynthSource source; std::optional<Studio::UserPhrase> phrase; int phraseBank=0; };
     std::vector<Edit> history, future;
     std::optional<KitEdit> captureKit(bool capture) const {
         return capture ? std::optional<KitEdit>{{studio.kitFolder,studio.customSamples,automaticKitFolder}} : std::nullopt;
     }
+    std::optional<Studio::UserPhrase> captureStarter(int bank) {
+        if (bank<Studio::customRiffBank) return {};
+        return studio.userPhrase(bank);
+    }
     void checkpoint(bool includeKit=false) {
+        ++soundEditVersion;
         if (history.size() == 64) history.erase(history.begin());
+        const int bank=showsStarterPage() ? studio.synthRiffBank.load() : 0;
         history.push_back({studio.settings,studio.pattern,captureKit(includeKit),
-                           studio.workspace==17 ? studio.synthOneShotSnapshot() : Studio::SynthSource{}});
+                           studio.workspace==17 ? studio.synthOneShotSnapshot() : Studio::SynthSource{},
+                           captureStarter(bank),bank});
         future.clear();
     }
     void restoreHistory(std::vector<Edit>& from, std::vector<Edit>& to) {
         if (from.empty()) return;
+        ++soundEditVersion;
         const auto kit=from.back().kit;
+        const int bank=from.back().phraseBank;
         to.push_back({studio.settings,studio.pattern,captureKit(kit.has_value()),
-                      studio.workspace==17 ? studio.synthOneShotSnapshot() : Studio::SynthSource{}});
+                      studio.workspace==17 ? studio.synthOneShotSnapshot() : Studio::SynthSource{},
+                      captureStarter(bank),bank});
+        if (from.back().phrase) {
+            studio.userPhrase(bank)=std::move(*from.back().phrase);
+            if (bank==studio.synthRiffBank.load()) refreshStarterPhrase("Starter restored");
+        }
         if (studio.workspace==17) studio.publishSynthSource(from.back().source);
         if (kit) {
             automaticKitFolder=kit->automatic;
@@ -8399,29 +8553,30 @@ private:
         chooser = std::make_unique<FileChooser>(button->getButtonText(), button==&midi ? bgp::userContentFolder("MIDIs") : File{}, "*" + suffix);
         chooser->launchAsync((reading ? FileBrowserComponent::openMode :
             FileBrowserComponent::saveMode | FileBrowserComponent::warnAboutOverwriting)
-            | FileBrowserComponent::canSelectFiles, [this,button,suffix,reading](const FileChooser& selected) {
-                auto file = selected.getResult();
-                if (file == File{}) return;
+            | FileBrowserComponent::canSelectFiles,
+            [safe=Component::SafePointer<Editor>(this),suffix,reading](const FileChooser& selected) {
+                auto file=selected.getResult();
+                if (!safe || safe->closingEditor || file==File{}) return;
                 if (!reading && !file.hasFileExtension(suffix)) file = file.withFileExtension(suffix);
                 bool success = false;
-                if (button == &midi || button == &wave) {
-                    success=writeExport(file,button==&wave);
+                if (suffix==".mid" || suffix==".wav") {
+                    success=safe->writeExport(file,suffix==".wav");
                 } else if (reading) {
                     MemoryBlock data;
-                    if (file.getSize() <= 1048576 && file.loadFileAsData(data)
-                        && studio.restore(data.getData(),int(data.getSize()))) {
-                        history.clear();
-                        future.clear();
-                        syncSettings();
-                        scanLibrary();
-                        success = true;
+                    if (file.getSize()<=1048576 && file.loadFileAsData(data)
+                        && safe->studio.restore(data.getData(),int(data.getSize()))) {
+                        safe->history.clear();
+                        safe->future.clear();
+                        safe->syncSettings();
+                        safe->scanLibrary();
+                        success=true;
                     }
                 } else {
                     MemoryBlock data;
-                    studio.getStateInformation(data);
-                    success = file.replaceWithData(data.getData(),data.getSize());
+                    safe->studio.getStateInformation(data);
+                    success=file.replaceWithData(data.getData(),data.getSize());
                 }
-                status.setText(success ? "Done" : "File operation failed",dontSendNotification);
+                safe->status.setText(success ? "Done" : "File operation failed",dontSendNotification);
             });
     }
     Studio& studio;
@@ -8434,6 +8589,12 @@ private:
     TextButton synthDesignPage{"Designer"},synthPromptPage{"Sound Prompt"},synthGranularPage{"Granular"};
     TextEditor soundDescription;
     Label promptResult;
+    TextButton aiSound{"Generate with AI"};
+    std::unique_ptr<AlertWindow> aiSoundConnection;
+    std::shared_ptr<WebInputStream> aiSoundStream;
+    std::future<bgp::AiSynthResult> pendingAiSound;
+    String soundApiKey;
+    uint64_t soundEditVersion=0,requestedSoundVersion=0;
 
     void setGranularPresetSource() {
         const auto name=selectedFactory>=builtInPresets
@@ -8543,19 +8704,12 @@ private:
         settings.synthLevel=1000;
         const auto seed=uint32_t(Random::getSystemRandom().nextInt());
         const auto type=bgp::SynthPatch::SoundType(synthDesignType.getSelectedId()-1);
-        const bool sampled=!settings.synthPatch.enabled && !settings.promptPatch.active() &&
-            (studio.synthOneShotSnapshot().second || studio.recordedSources[size_t(settings.synthSound)]);
-        const bool resonance=settings.synthPatch.enabled && settings.synthPatch.resonator.enabled;
-        if (resonance) {
-            settings.synthPatch=settings.synthPatch.generateResonator(seed);
-        } else if (sampled) {
-            varyRecordedSynth(seed);
-        } else if (selectedFactory>=builtInPresets) {
-            settings.synthPatch=settings.synthPatch.contrastingVariation(seed);
-        } else {
-            settings.synthPatch=bgp::SynthPatch::generateSound(
-                synthDesignGenre.getSelectedId()-1,type,seed,settings.synthPatch);
-        }
+        const auto previous=settings.synthPatch;
+        settings.synthPatch=bgp::SynthPatch::generateSound(
+            synthDesignGenre.getSelectedId()-1,type,seed,previous);
+        const bool resonance=previous.enabled && previous.resonator.enabled;
+        if (resonance) settings.synthPatch.resonator=previous.generateResonator(seed).resonator;
+        studio.clearSynthOneShot();
         settings.promptPatch={};
         settings.synthVariation=0;
         varyGranularRack(seed);
@@ -8573,8 +8727,6 @@ private:
                            +" resonator generated",dontSendNotification);
         else if (selectedFactory>=builtInPresets)
             status.setText("New variation of "+browserPresetName(selectedFactory),dontSendNotification);
-        else if (sampled)
-            status.setText("New variation of "+String(bgp::synthPresetNames[size_t(settings.synthSound)]),dontSendNotification);
         else
             status.setText(synthDesignGenre.getText()+" / "+synthDesignType.getText()+" generated",dontSendNotification);
         presetWaveform.repaint();
@@ -8582,7 +8734,7 @@ private:
     }
 
     void regenerateSynth() {
-        if (smartPresets.getToggleState()) { generateSmartSound(); return; }
+        if (studio.workspace==17) { generateSynthSound(); return; }
         checkpoint();
         varySynthSound();
         studio.matchSynthPresetLevel();
@@ -8618,44 +8770,105 @@ private:
         if (studio.workspace!=17) return;
         auto& rack=studio.settings.synthRack;
         const auto wet=rack.wet[bgp::SynthRackSettings::granular];
-        if (wet>0 || seed%3==0) {
-            rack.varyGranular(seed,wet>0 ? std::clamp(wet+int(seed%19)-9,15,85) : 20+int(seed%24));
-            synthRackView.sync(rack);
-        }
+        const int mix=wet<37 ? 45+int(seed%22) : 17+int(seed%15);
+        rack.varyGranular(seed,mix);
+        synthRackView.sync(rack);
     }
 
     void varySynthSound() {
         auto& s=studio.settings;
-        varyGranularRack(uint32_t(Random::getSystemRandom().nextInt()));
+        if (studio.workspace==17) {
+            generateSynthSound();
+            return;
+        }
         if (s.promptPatch.active()) {
-            auto& variation=s.promptPatch.variation;
-            variation=(variation+1)%16;
+            s.promptPatch.variation=(s.promptPatch.variation+1)%16;
             showPromptPatch();
         } else if (s.synthPatch.enabled) {
-            auto& patch=s.synthPatch;
-            const auto seed=uint32_t(Random::getSystemRandom().nextInt());
-            patch=patch.contrastingVariation(seed);
-            synthDesigner.sync(patch);
-            status.setText("New synth variation",dontSendNotification);
+            s.synthPatch=s.synthPatch.contrastingVariation(uint32_t(Random::getSystemRandom().nextInt()));
+            synthDesigner.sync(s.synthPatch);
         } else if (studio.synthOneShotSnapshot().second || studio.recordedSources[size_t(s.synthSound)]) {
             varyRecordedSynth(uint32_t(Random::getSystemRandom().nextInt()));
-            status.setText("New variation of "+String(bgp::synthPresetNames[size_t(s.synthSound)]),dontSendNotification);
-        } else if (studio.workspace==17) {
-            const auto seed=uint32_t(Random::getSystemRandom().nextInt());
-            const auto type=bgp::SynthPatch::SoundType(synthDesignType.getSelectedId()-1);
-            s.synthPatch=bgp::SynthPatch::generateSound(synthDesignGenre.getSelectedId()-1,type,seed,s.synthPatch);
-            s.synthVariation=0;
-            synthDesigner.sync(s.synthPatch);
-            status.setText("New synthesized variation",dontSendNotification);
         } else {
             s.synthVariation=1+s.synthVariation%15;
             showSynthSound();
         }
     }
+
+    void requestPromptPatch() {
+        if (pendingAiSound.valid()) return;
+        const auto description=soundDescription.getText().trim().substring(0,1500);
+        if (description.isEmpty()) {
+            promptResult.setText("Describe the sound you want to generate.",dontSendNotification);
+            return;
+        }
+        if (soundApiKey.isEmpty()) {
+            if (aiSoundConnection && aiSoundConnection->isCurrentlyModal()) return;
+            aiSoundConnection=std::make_unique<AlertWindow>("AI Sound Prompt",
+                "Your description and current patch controls are sent to OpenAI. Enter your API key to generate.",MessageBoxIconType::NoIcon,this);
+            aiSoundConnection->addTextEditor("key",{},"OpenAI API key",true);
+            aiSoundConnection->addButton("Generate",1);
+            aiSoundConnection->addButton("Cancel",0);
+            const Component::SafePointer<Editor> safe(this);
+            aiSoundConnection->enterModalState(true,ModalCallbackFunction::create([safe](int choice) {
+                if (!safe || safe->closingEditor || choice!=1) return;
+                auto key=safe->aiSoundConnection->getTextEditorContents("key").trim();
+                if (key.isEmpty() || key.containsAnyOf("\r\n")) {
+                    safe->promptResult.setText("Enter a valid OpenAI API key.",dontSendNotification);
+                    return;
+                }
+                safe->soundApiKey=std::move(key);
+                safe->requestPromptPatch();
+            }));
+            return;
+        }
+        requestedSoundVersion=soundEditVersion;
+        aiSound.setEnabled(false);
+        promptResult.setText("Designing a synth patch…",dontSendNotification);
+        aiSoundStream=bgp::makeAiSynthRequest(soundApiKey,description,studio.settings.synthPatch);
+        pendingAiSound=std::async(std::launch::async,[stream=aiSoundStream] { return bgp::readAiSynth(*stream); });
+    }
+
+    void finishPromptPatch() {
+        if (!pendingAiSound.valid() || pendingAiSound.wait_for(std::chrono::seconds(0))!=std::future_status::ready)
+            return;
+        aiSound.setEnabled(true);
+        bgp::AiSynthResult result;
+        try { result=pendingAiSound.get(); }
+        catch (const std::exception&) { result.error="AI sound generation failed. Try again."; }
+        aiSoundStream.reset();
+        if (result.error.isNotEmpty()) {
+            promptResult.setText(result.error,dontSendNotification);
+            if (result.error=="OpenAI rejected the API key.") soundApiKey.clear();
+            return;
+        }
+        if (requestedSoundVersion!=soundEditVersion || activeTab!=soundPromptTab) {
+            promptResult.setText("The sound or prompt changed. Generate again to apply the new settings.",dontSendNotification);
+            return;
+        }
+        checkpoint();
+        studio.clearSynthOneShot();
+        selectedFactory=-1;
+        auto& settings=studio.settings;
+        settings.promptPatch={};
+        settings.synthPatch=result.patch;
+        settings.synthRack=result.rack;
+        settings.synthVariation=0;
+        bypassSynthExtras();
+        studio.matchSynthPresetLevel();
+        studio.publish(false);
+        synthDesigner.sync(result.patch);
+        synthRackView.sync(result.rack);
+        refreshBrowserSelection();
+        presetWaveform.repaint();
+        generate.hit();
+        promptResult.setText("AI patch ready. Play the keys or open the Synth page to edit it.",dontSendNotification);
+    }
+
     void buildPromptSound() {
         auto parsed=bgp::interpretSoundPrompt(soundDescription.getText());
         if (!parsed.active()) {
-            promptResult.setText("Try an instrument such as flute, bells, piano, bass, or strings.",dontSendNotification);
+            promptResult.setText("Select Generate with AI to design a patch from this description.",dontSendNotification);
             return;
         }
         checkpoint();
@@ -8685,6 +8898,7 @@ private:
         if (patch.second>=0) label+=" + "+String(bgp::synthPresetNames[size_t(patch.second)]);
         promptResult.setText(label+"  |  Variation "+String(patch.variation+1)+"  |  Play the keyboard",dontSendNotification);
     }
+    ComboBox starterLength,starterTranspose;
     TextButton synthRollToggle{"Piano Roll"};
     ToggleButton synthFxToggle{"FX Rack"};
     int rememberedStarterBank=Studio::songStarterBank;
@@ -8807,6 +9021,8 @@ private:
             }
         }
         finishAiDrums();
+        finishPromptPatch();
+        finishFactoryOperation();
         if (shownLiveUpdate!=studio.liveUpdate) {
             shownLiveUpdate=studio.liveUpdate;
             syncSettings();

@@ -236,6 +236,9 @@ struct SynthPatch {
             if (i==0) {
                 v[rateControls[i]]=brightPatch ? 31+int(unit(shape)*25.0) : 5+int(unit(shape)*12.0);
                 v[depthControls[i]]=brightPatch ? 46+int(unit(target)*21.0) : 10+int(unit(target)*16.0);
+            } else {
+                v[rateControls[i]]=i==1 ? 4+int(unit(rateControls[i])*18.0) : 22+int(unit(rateControls[i])*50.0);
+                v[depthControls[i]]=5+int(unit(depthControls[i])*(brightPatch ? 29.0 : 16.0));
             }
         }
         // Integer rounding or a clamped range can otherwise leave a knob unchanged.
