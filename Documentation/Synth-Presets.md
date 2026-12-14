@@ -1,12 +1,12 @@
 # Synth Presets and Instrument Sounds
 
-In Synthesizer, open the category menu to browse the grouped factory banks or select Expansion Banks for installed add-ons. All Preset Banks searches across the library.
+In Synthesizer, open the category menu to browse the grouped factory banks or select the installed factory preset banks. All Preset Banks searches across the library.
 
-HITMAKER Synthesizer includes 225 built-in presets and supports the 1,600-patch Factory Synthesis expansion through **Install Bank**.
+HITMAKER Synthesizer includes 225 built-in presets and supports the 1,600-patch Factory Synthesis preset bank through **Install Bank**.
 
 ## Contemporary / Essentials
 
-The full Synthesizer also includes **20 new, original synthesis patches** under **Expansion Banks → Contemporary / Essentials**. They are built into the plugin and do not require the content installer. The existing 225 presets and the 1,600-patch expansion are unchanged; installing or reconnecting the latter keeps this edition available. Projects save the selected patch's control values, not its position in this bank.
+The full Synthesizer also includes **20 new, original synthesis patches** under **Factory Preset Banks → Contemporary / Essentials**. They are built into the plugin and do not require the content installer. The existing 225 presets and the 1,600-patch factory bank are unchanged; installing or reconnecting the latter keeps this edition available. Projects save the selected patch's control values, not its position in this bank.
 
 These are starting points, not restricted keyboard zones. The ranges below are recommended MIDI note numbers (middle C = 60); play chords on the comp sounds and single notes on bass and lead sounds. Velocity changes level on every patch and also changes the tone of FM and phase-distortion oscillators. Start around velocity 80–110 and lower the track level or soften velocity to make room in the mix.
 
@@ -74,7 +74,7 @@ Choose **Beat Starters** for 20 Melody + Bass pairs. **Edit Starter** opens the 
 
 ## Balanced collection
 
-The full Synthesizer includes 28 original synthesized presets under **Expansion Banks → Balanced /**, with four in each category. They require no content installation and remain available alongside the installed factory bank. Existing presets and their indices are unchanged; projects save the selected patch's control values.
+The full Synthesizer includes 28 original synthesized presets under **Factory Preset Banks → Balanced /**, with four in each category. They require no content installation and remain available alongside the installed factory bank. Existing presets and their indices are unchanged; projects save the selected patch's control values.
 
 | Category | Presets (role) |
 | --- | --- |
