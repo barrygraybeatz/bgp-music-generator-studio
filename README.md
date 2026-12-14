@@ -1,6 +1,4 @@
-[View all HITMAKER plugins at full size](Documentation/Full-Plugin-Gallery.md)
-
-## Desktop Workstation Edition
+# HITMAKER Plugin Suite 1.0
 
 The full-window editors keep the familiar HITMAKER controls and add engraved glass Generate bells, graphite panels, and a distinct accent color for each plugin.
 
@@ -15,26 +13,12 @@ The newest workflow uses Chord Anchor as the automatic chord leader, with Hookli
 
 [Watch the silent HITMAKER suite promo](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Live-Promo-Impact-Silent.mp4)
 
-# HITMAKER Music Generator Suite
-
-HITMAKER Studio is the all-in-one app for the generators, instruments, sampler, mixer, and effects. The suite also installs nine separate DAW plugins and their standalone editions. The Ringside redesign pairs black panels with brushed champagne metal and illuminated Generate bells. MIDI Generator places the reference waveform directly below the piano roll. [See the Studio app and all nine plugins](Documentation/Plugin-Gallery.md).
-
-[Watch the suite promo reel](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Suite-Promo-Reel.mp4).
-
-
-[Watch the silent HITMAKER suite promo](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/900f5d95517fd423a34fdb981a5c868eb9f0834f/media/HITMAKER-Live-Promo-Impact-Silent.mp4)
-
-# HITMAKER Music Generator Suite
-
-HITMAKER installs nine separate DAW plugins. The optional standalone apps let you use each tool outside a DAW. [See the individual plugin editors](Documentation/Full-Plugin-Gallery.md).
-
-[Watch the suite promo reel](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Suite-Promo-Reel.mp4).
 
 ## Download the latest verified desktop bundle
 
 ### Windows and macOS
 
-[Download HITMAKER for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-6e69f6c/HITMAKER-Complete-Download.zip) · [Release and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-6e69f6c)
+[Download HITMAKER for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-complete-6e69f6c/HITMAKER-Plugin-Suite-1.0.zip) · [Release and SHA-256](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-complete-6e69f6c)
 
 The bundle contains unsigned Windows x64 and macOS universal installers, VST3, macOS Audio Unit, factory sounds, presets, and MIDI. Standalone apps are selected by default and can be unchecked during setup. Windows Setup lets you choose the content drive and folder. On macOS, content installs automatically and can be copied or relocated in **Synthesizer → Content Location**.
 
@@ -108,11 +92,6 @@ In Synthesizer, **Sound Prompt** accepts instrument descriptions such as `hip ho
 
 [Download the updated HITMAKER sound library](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-sounds-aeb5beb/HITMAKER-Sound-Library.zip) to get the 207-kit drum archive, the 1,600-preset synth bank, six extra presets, and recorded trumpet source WAVs. [Installation instructions and checksums](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/tag/hitmaker-sounds-aeb5beb).
 
-## Free demo
-
-Try melody generation by genre, key, and scale. Edit notes in the piano roll, preview patterns with the built-in sounds, or play those sounds with a MIDI keyboard. The demo runs as a DAW instrument. The full suite adds the other generators, drum kits, sample tools, the Synthesizer workspace, effects, and MIDI/WAV export.
-
-[Windows x64 VST3 ZIP](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-free-demo-162ea9f/HITMAKER-Free-Demo-Windows.zip) · [Mac VST3 and Audio Unit ZIP (Intel and Apple Silicon)](https://github.com/barrygraybeatz/bgp-music-generator-studio/releases/download/hitmaker-free-demo-162ea9f/HITMAKER-Free-Demo-macOS.zip) · [Installation guide](Documentation/Free-Demo.md)
 
 ## Install and get started
 

@@ -1,4 +1,4 @@
-# HITMAKER plugin gallery
+# HITMAKER Plugin Suite 1.0 gallery
 
 These screenshots were captured from the working full-window plugin editors.
 

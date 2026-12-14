@@ -1,5 +1,4 @@
-HITMAKER MUSIC GENERATOR SUITE
-Desktop Workstation Edition
+HITMAKER Plugin Suite 1.0
 
 INSTALL THE SUITE
 Open the Windows or macOS ZIP and extract its files before running the installer.
@@ -12,7 +11,7 @@ Rescan VST3 plugins in your DAW.
 macOS Intel or Apple Silicon: run the universal installer PKG. The installer
 provides the VST3 and Audio Unit versions. In Customize, choose whether
 to install standalone apps. Rescan VST3 in your DAW or Audio Units in Logic.
-These test installers are unsigned. On macOS, allow the installer in
+The 1.0 installers are unsigned. The macOS package has not been notarized. On macOS, allow the installer in
 System Settings > Privacy & Security if macOS blocks it.
 
 SHARED SOUNDS, PRESETS AND MIDI
