@@ -1,0 +1,20 @@
+name: Package HITMAKER individual downloads
+on:
+  push:
+    branches: [hitmaker-individual-downloads]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/package-store-downloads.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hitmaker-individual-downloads
+          path: packages/*.zip
+          if-no-files-found: error
+          retention-days: 7
