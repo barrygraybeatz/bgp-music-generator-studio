@@ -1358,6 +1358,8 @@ public:
         xml.setAttribute("strumMs",saved.strumMs);
         xml.setAttribute("polyRandom",saved.polyRandom);
         xml.setAttribute("synthVoiceMode",saved.synthVoiceMode);
+        xml.setAttribute("rhythmicChords",saved.rhythmicChords);
+        xml.setAttribute("pluckMelody",saved.pluckMelody);
         xml.setAttribute("pitchMotion",saved.pitchMotion.enabled);
         xml.setAttribute("pitchMotionglideMs",saved.pitchMotion.glideMs);
         xml.setAttribute("pitchMotionholdRate",saved.pitchMotion.holdRate);
@@ -1528,6 +1530,8 @@ public:
         restored.strumMs=jlimit(4,45,xml->getIntAttribute("strumMs",18));
         restored.polyRandom=jlimit(0,100,xml->getIntAttribute("polyRandom"));
         restored.synthVoiceMode=jlimit(0,2,xml->getIntAttribute("synthVoiceMode"));
+        restored.rhythmicChords=xml->getBoolAttribute("rhythmicChords");
+        restored.pluckMelody=xml->getBoolAttribute("pluckMelody");
         restored.pitchMotion.enabled=xml->getBoolAttribute("pitchMotion");
         restored.pitchMotion.glideMs=jlimit(1,2000,xml->getIntAttribute("pitchMotionglideMs",restored.pitchMotion.glideMs));
         restored.pitchMotion.holdRate=jlimit(1,40,xml->getIntAttribute("pitchMotionholdRate",restored.pitchMotion.holdRate));
@@ -2881,6 +2885,21 @@ public:
                 slider->setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
                 slider->setTextBoxStyle(Slider::TextBoxBelow,false,64,16);
             }
+        for (auto* button : {&midiFullChords,&midiRhythmChords,&midiLead,&midiPluck}) {
+            addChildComponent(*button);
+            button->setClickingTogglesState(true);
+            const bool chordButton=button==&midiFullChords || button==&midiRhythmChords;
+            button->setRadioGroupId(chordButton ? 2319 : 2320,dontSendNotification);
+            button->onClick=[this,button,chordButton] {
+                if (chordButton) studio.settings.rhythmicChords=button==&midiRhythmChords;
+                else studio.settings.pluckMelody=button==&midiPluck;
+                studio.publish(false);
+            };
+        }
+        midiFullChords.setTooltip("Generate sustained chord voicings.");
+        midiRhythmChords.setTooltip("Generate syncopated chord hits and rests.");
+        midiLead.setTooltip("Generate lead phrases with longer notes.");
+        midiPluck.setTooltip("Generate shorter, syncopated pluck phrases.");
         chordMode.addItemList({"Basic","Advanced"},1);
         chordType.addItemList({"Short","Long","Sustained"},1);
         chordMode.onChange = [this] { parameters[0].setValue(chordMode.getSelectedId()==2 ? 75 : 45); };
@@ -3020,10 +3039,10 @@ public:
         sound.onChange = [this] {
             studio.settings.sound = sound.getSelectedId()-1;
             studio.publish(false);
-            if (studio.producesMidi()) {
+            if (studio.producesMidi() || studio.workspace==11) {
                 soundLock.setToggleState(true,dontSendNotification);
                 const int pitch=60+std::clamp(studio.settings.key,0,11);
-                if (JUCEApplicationBase::isStandaloneApp()) studio.theoryPreview.store(pitch);
+                if (studio.workspace==11 || JUCEApplicationBase::isStandaloneApp()) studio.theoryPreview.store(pitch);
                 else if (!studio.playing.load() || !studio.monitorMidiSound.load()) studio.previewMidiSound.store(pitch);
             }
             updatePresets();
@@ -4286,7 +4305,14 @@ public:
         put(grid,{1125,12,123,32}); put(snap,{1254,12,87,32}); put(quantize,{1347,12,109,32});
         put(bars,{1462,12,113,32});
         put(midiFourBars,{1462,12,54,32}); put(midiEightBars,{1521,12,54,32});
-        put(midiDownOctave,{24,54,116,33}); put(midiUpOctave,{146,54,116,33});
+        put(midiDownOctave,{24,52,66,33}); put(midiUpOctave,{94,52,67,33});
+        if (midiFullChords.isVisible() && midiLead.isVisible()) {
+            put(midiFullChords,{166,50,74,21}); put(midiRhythmChords,{244,50,89,21});
+            put(midiLead,{166,74,74,21}); put(midiPluck,{244,74,89,21});
+        } else {
+            put(midiFullChords,{166,52,74,33}); put(midiRhythmChords,{244,52,89,33});
+            put(midiLead,{166,52,74,33}); put(midiPluck,{244,52,89,33});
+        }
         put(roll,{360,54,1215,showsReferenceWaveform() ? 281 : 324});
         put(sampleDrop,{363,389,233,33});
         put(key,{604,389,83,33}); put(scale,{694,389,143,33});
@@ -4653,6 +4679,8 @@ public:
         put(scale,702,169,194,31); put(bars,928,169,194,31);
         put(midiFourBars,928,169,61,31); put(midiEightBars,994,169,61,31); put(midiLoopLength,1060,169,62,31);
         put(midiDownOctave,928,203,93,25); put(midiUpOctave,1028,203,94,25);
+        put(midiFullChords,478,203,107,25); put(midiRhythmChords,590,203,106,25);
+        put(midiLead,710,203,95,25); put(midiPluck,810,203,95,25);
         put(keyLock,563,146,110,23);
         put(scaleLock,789,146,110,23);
 
@@ -5309,6 +5337,8 @@ private:
         quantize{"Quantize"}, sampleDrop{"Drop audio or MIDI here"}, sampleGenerate{"Generate from sample"};
     ToggleButton keyLock{"Lock Key"}, scaleLock{"Lock Scale"}, soundLock{"Sound Lock"}, snap{"Snap"}, monitorMidi{"Monitor Sound"};
     ComboBox sound, octaveMenu, grid, sampleTarget, midiLoopLength;
+    TextButton midiFullChords{"Full Chords"}, midiRhythmChords{"Rhythm Chords"},
+               midiLead{"Lead"}, midiPluck{"Pluck"};
     TextButton midiFourBars{"4 Bars"}, midiEightBars{"8 Bars"},
                midiDownOctave{"−1 Octave"}, midiUpOctave{"+1 Octave"};
     Slider sampleTempo;
@@ -5625,6 +5655,12 @@ private:
         for (auto* control : std::initializer_list<Component*>{&arpSource,&arpDirection,&arpRate,&arpRhythm,&midiGenerator})
             control->setVisible(tab==11);
         chordType.setVisible(usesChordOptions(tab));
+        const bool canShapeChords=studio.workspace==1 || (studio.workspace==Studio::melodyWorkspace && tab==3);
+        const bool canShapeMelody=studio.workspace==Studio::melodyWorkspace && (tab==2 || tab==3);
+        midiFullChords.setVisible(canShapeChords);
+        midiRhythmChords.setVisible(canShapeChords);
+        midiLead.setVisible(canShapeMelody);
+        midiPluck.setVisible(canShapeMelody);
         for (auto& control : parameters) control.setVisible(usesGenerationOptions(tab));
         roll.shownRoles=(tab==1 || tab==2 || tab==3 || tab==6) ? generationMask() : scope;
         roll.readOnly=allTogether;
@@ -7841,6 +7877,8 @@ private:
         polyRandom.setValue(settings.polyRandom,dontSendNotification);
         portamento.setToggleState(settings.pitchMotion.enabled,dontSendNotification);
         synthVoiceModes[size_t(settings.synthVoiceMode)].setToggleState(true,dontSendNotification);
+        (settings.rhythmicChords ? midiRhythmChords : midiFullChords).setToggleState(true,dontSendNotification);
+        (settings.pluckMelody ? midiPluck : midiLead).setToggleState(true,dontSendNotification);
         for (size_t i=0;i<pitchControls.size();++i)
             pitchControls[i].setValue(settings.pitchMotion.*(pitchSpecs[i].field),dontSendNotification);
         strumTime.setEnabled(settings.strumDirection!=0);

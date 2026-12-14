@@ -54,6 +54,7 @@ struct HatSound {
 
 struct Settings {
     bool keyLocked=false, scaleLocked=false;
+    bool rhythmicChords=false, pluckMelody=false;
     int key = 0, scale = 0, bars = 4, tempo = 96, density = 55, genre = 0;
     int complexity = -1, octave = 4, velocity = 100, length = 100, sound = -1;
     PitchMotion pitchMotion;

@@ -165,6 +165,36 @@ int main(int argc, char** argv) {
         if (difference<1. || peak<.02 || peak>.5 ||
             renderVoice(settings,synth,60,3.,patch.tail(),.85,48000)!=0.) return 244;
     }
+    {
+        Settings phrasing;
+        phrasing.bars=8;
+        phrasing.seed=123;
+        phrasing.mask=roleBit(chords)|roleBit(melody);
+        const auto sustained=generate(phrasing);
+        phrasing.rhythmicChords=true;
+        phrasing.pluckMelody=true;
+        phrasing.strumDirection=1;
+        const auto articulated=generate(phrasing);
+        std::set<int> chordSteps, leadSteps, pluckSteps;
+        bool longLead=false, strummed=false;
+        for (const auto& note : sustained) {
+            if (note.role!=melody) continue;
+            leadSteps.insert(note.step);
+            longLead|=note.durationTicks()>ticksPerStep;
+        }
+        for (const auto& note : articulated) {
+            if (!valid(phrasing,note)) return 252;
+            if (note.role==chords) {
+                chordSteps.insert(note.step);
+                strummed|=note.tickOffset>0;
+                if (note.durationTicks()>3*ticksPerStep) return 253;
+            } else if (note.role==melody) {
+                pluckSteps.insert(note.step);
+                if (note.durationTicks()>ticksPerStep*3/4) return 254;
+            }
+        }
+        if (!longLead || !strummed || chordSteps.size()!=24 || pluckSteps==leadSteps) return 255;
+    }
     using MusicalPattern=std::set<std::tuple<int,int,int>>;
     for (int genre=0;genre<int(genreNames.size());++genre) {
         Settings s;

@@ -519,11 +519,18 @@ Pattern generate(const Settings& s,bool midiVariation) {
         const int root=alternate ? alternateProgressions[(take>>12)%8u][bar%4] : progression[bar%4];
         const int inversion=int(((midiVariation ? take>>16 : phrase)+unsigned(bar/2))%3);
         const auto chordNotes=out.size();
+        constexpr int chordRhythms[][3]{{0,6,11},{0,4,13},{1,8,14},{0,7,12}};
+        const auto& stabs=chordRhythms[(bar+phraseBar)%4];
         for (int tone=0;tone<(complexity>=66 ? 4 : 3);++tone) {
             const int pitch=48+degree(root+tone*2)+(tone<inversion ? 12 : 0);
-            note(chords,start+chordStart,chordGate,pitch,70+tone*3);
-            if (complexity>=74 && (phraseBar==1 || phraseBar==5))
-                note(chords,start+12,3,pitch,64+tone*3);
+            if (s.rhythmicChords) {
+                for (int hit=0;hit<3;++hit)
+                    note(chords,start+stabs[hit],hit==0 ? 3 : 2,pitch,80-hit*7+tone*3);
+            } else {
+                note(chords,start+chordStart,chordGate,pitch,70+tone*3);
+                if (complexity>=74 && (phraseBar==1 || phraseBar==5))
+                    note(chords,start+12,3,pitch,64+tone*3);
+            }
         }
         if (s.strumDirection!=0 && out.size()>chordNotes) {
             const auto strum=[&](int step) {
@@ -543,10 +550,18 @@ Pattern generate(const Settings& s,bool midiVariation) {
                     tone.gateTicks=tone.length*ticksPerStep-tone.tickOffset;
                 }
             };
-            strum(start+chordStart);
-            strum(start+12);
+            if (s.rhythmicChords) {
+                for (int step : stabs) strum(start+step);
+            } else {
+                strum(start+chordStart);
+                if (chordStart!=12) strum(start+12);
+            }
         }
         unsigned melodyMask=midiVariation ? variedLeads[rhythmIndex] : pocket ? pocket->lead[pocketIndex] : melodyRhythms[phraseBar];
+        if (s.pluckMelody) {
+            constexpr unsigned pluckRhythms[]{0x1249,0x444a,0x2944,0x8942,0x2229,0x4912,0x8425,0x144a};
+            melodyMask=pluckRhythms[(rhythmIndex+phraseBar)%8];
+        }
         if (density>=68) melodyMask|=melodyRhythms[(phraseBar+3)%8];
         const auto& contour=midiVariation ? variedContour[((take>>4)+unsigned(bar%2)*3)%8]
                                          : melodicContours[(phrase+unsigned(bar%2)*3)%8];
@@ -555,7 +570,13 @@ Pattern generate(const Settings& s,bool midiVariation) {
         const auto emitMelody=[&](int next) {
             if (pending.step<0) return;
             const int available=next-shiftedStep(melody,pending.step);
+            const auto oldSize=out.size();
             note(melody,pending.step,std::min(pending.length,available),pending.pitch,pending.velocity);
+            if (s.pluckMelody && out.size()>oldSize) {
+                auto& pluck=out.back();
+                pluck.gateTicks=std::min(pluck.durationTicks()*2/5,ticksPerStep*3/4);
+                pluck.length=1;
+            }
         };
         const int pulseChance=density<30 ? 0 : (density-30)/3;
         for (int step=0;step<stepsPerBar;++step) {

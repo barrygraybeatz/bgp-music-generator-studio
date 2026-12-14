@@ -1594,6 +1594,14 @@ int main() {
     if (!dedicatedState || dedicatedState->getIntAttribute("key")!=arpKey ||
         dedicatedState->getIntAttribute("scale")!=arpScale) return 220;
     if (const auto next=arpPhrase(*dedicatedState); next.empty() || next==initialArp) return 221;
+    for (int bars : {8,4}) {
+        if (!clickArp(juce::String(bars)+" Bars") || !clickArp("GENERATE ARP")) return 281;
+        auto updated=readArp();
+        if (!updated || updated->getIntAttribute("bars")!=bars) return 282;
+        const auto notes=arpPhrase(*updated);
+        if (notes.empty() || std::get<0>(notes.back())<(bars-1)*bgp::stepsPerBar ||
+            std::get<0>(notes.back())>=bars*bgp::stepsPerBar) return 283;
+    }
     plugin->setStateInformation(state.getData(),int(state.getSize()));
     auto testMixer=[&](bool routed,bool muted,bool distorted) {
         std::unique_ptr<juce::AudioProcessor> test(createPluginFilter());
