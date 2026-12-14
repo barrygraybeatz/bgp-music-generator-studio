@@ -58,6 +58,7 @@ struct Settings {
     int complexity = -1, octave = 4, velocity = 100, length = 100, sound = -1;
     PitchMotion pitchMotion;
     int polyRandom=0;
+    int synthVoiceMode=0;
     int strumDirection=0,strumMs=18;
     int swing = 0, groove = 0, humanize = 0, randomness = 0;
     uint32_t seed = 1;

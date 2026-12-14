@@ -607,8 +607,11 @@ public:
         if (scope!=lastScope || stopped!=lastStop || hatVoice!=lastHatVoice) {
             lastHatVoice=hatVoice;
             keys={};
+            heldSynthKeys={};
+            monoPitch=-1;
             lastPitch=-1;
             synthPreviewAge=-1;
+            midiSoundAudition={};
             pendingStrum={};
             previewing=-1;
             controllerHatAge=-1;
@@ -734,6 +737,52 @@ public:
             }
             lastPitch=pitch;
         };
+        // Chord and riff triggers keep their own multivoice playback rules.
+        const int voiceMode=workspace==17 && keyboardRole==bgp::synth && !chordMode && !riffBank &&
+                            !granularKeyboardEnabled.load() ? activeSettings.synthVoiceMode : 0;
+        if (voiceMode!=lastVoiceMode) {
+            keys={};
+            heldSynthKeys={};
+            pendingStrum={};
+            monoPitch=lastPitch=-1;
+            lastVoiceMode=voiceMode;
+        }
+        const auto changeMonoPitch=[&](int pitch,int velocity) {
+            if (monoPitch==pitch && voiceMode==2) return;
+            if (monoPitch>=0 && voiceMode==2 && keys[monoPitch].held) {
+                auto voice=keys[monoPitch];
+                keys[monoPitch]={};
+                const bool integrated=voice.motion.enabled || voice.pitchRatio!=1 || voice.motionStart>0;
+                voice.phaseAge=(integrated ? voice.phaseAge : voice.age)*std::exp2((monoPitch-pitch)/12.0);
+                voice.motion=activeSettings.pitchMotion;
+                voice.motionStart=voice.age;
+                voice.from=monoPitch;
+                keys[pitch]=voice;
+                lastPitch=pitch;
+            } else {
+                if (lastPitch>=0) keys[lastPitch]={};
+                previousPitch=lastPitch;
+                startKey(pitch,velocity/127.0);
+            }
+            monoPitch=pitch;
+        };
+        const auto playKey=[&](int pitch,int velocity) {
+            if (!voiceMode) { startKey(pitch,velocity/127.0); return; }
+            heldSynthKeys[pitch]={++synthKeyOrder,velocity};
+            changeMonoPitch(pitch,velocity);
+        };
+        const auto releaseKey=[&](int pitch) {
+            if (!voiceMode) { keys[pitch].held=false; return; }
+            heldSynthKeys[pitch]={};
+            if (monoPitch!=pitch) return;
+            const auto prior=std::max_element(heldSynthKeys.begin(),heldSynthKeys.end(),
+                [](const auto& a,const auto& b) { return a.order<b.order; });
+            if (prior->order) changeMonoPitch(int(prior-heldSynthKeys.begin()),prior->velocity);
+            else {
+                keys[pitch].held=false;
+                monoPitch=-1;
+            }
+        };
         const auto releaseChord=[&] {
             for (int n=0;n<playingChord.count;++n) keys[playingChord.pitches[n]].held=false;
             pendingStrum={};
@@ -773,8 +822,8 @@ public:
             } else if (riffBank) {
                 if (event>0) triggerRiff(int(pitch),event);
                 else if (riffRoot==int(pitch)) releaseRiff();
-            } else if (event>0) startKey(int(pitch),event/127.0);
-            else keys[pitch].held=false;
+            } else if (event>0) playKey(int(pitch),event);
+            else releaseKey(int(pitch));
         }
         bool run=playing.load();
         bool hostDriven=false;
@@ -899,17 +948,17 @@ public:
                     if (externalKeys && !granularKeys && kind == 144 && m.data[2]) {
                         if (chordMode) playChord(pitch,m.data[2]);
                         else if (riffBank) triggerRiff(pitch,m.data[2]);
-                        else if (strumEnabled) {
+                        else if (strumEnabled && !voiceMode) {
                             strumChord[pitch]=m.data[2];
                             chordInput=true;
-                        } else startKey(pitch,m.data[2]/127.0);
+                        } else playKey(pitch,m.data[2]);
                     }
                     if (kind==128 || (kind==144 && !m.data[2])) {
                         if (chordMode) releaseChordKey(pitch);
                         else {
                             if (riffBank) {
                                 if (pitch==riffRoot) releaseRiff();
-                            } else keys[pitch].held=false;
+                            } else releaseKey(pitch);
                             pendingStrum[pitch]={};
                         }
                         strumChord[pitch]=0;
@@ -918,7 +967,8 @@ public:
                         releaseRiff();
                         releaseChord();
                         keys={};
-                        lastPitch=-1;
+                        heldSynthKeys={};
+                        monoPitch=lastPitch=-1;
                         pendingStrum={};
                         strumChord={};
                     }
@@ -1038,7 +1088,7 @@ public:
                 if (key.velocity == 0) continue;
                 const bool motion=keyboardRole==bgp::synth && key.motion.enabled;
                 const auto* patch=keyboardRole==bgp::synth && key.patch.enabled ? &key.patch : nullptr;
-                const bool modulated=motion || (keyboardRole==bgp::synth && key.pitchRatio!=1);
+                const bool modulated=motion || (keyboardRole==bgp::synth && (key.pitchRatio!=1 || key.motionStart>0));
                 const bool playRecording=recorded && keyboardRole==bgp::synth && !patch;
                 auto sample = playRecording ? recorded->play(pitch,modulated ? key.phaseAge : key.age,key.release,key.velocity)
                     : usePromptSamples && keyboardRole==bgp::synth && !patch ? renderPrompt(pitch,key.age,key.release,key.velocity,modulated ? key.phaseAge : -1)
@@ -1046,7 +1096,7 @@ public:
                                                 modulated ? key.phaseAge : -1,patch);
                 if (modulated)
                     key.phaseAge+=key.pitchRatio*(motion ?
-                        std::exp2(key.motion.offset(pitch,key.from,key.seed,key.age,key.release)/12.0) : 1)/rate;
+                        std::exp2(key.motion.offset(pitch,key.from,key.seed,key.age-key.motionStart,key.release)/12.0) : 1)/rate;
                 if (keyboardRole==bgp::synth) sample*=key.level;
                 auto& bus=roles[keyboardRole];
                 bus[0] += sample * mix[keyboardRole][0];
@@ -1307,6 +1357,7 @@ public:
         xml.setAttribute("strumDirection",saved.strumDirection);
         xml.setAttribute("strumMs",saved.strumMs);
         xml.setAttribute("polyRandom",saved.polyRandom);
+        xml.setAttribute("synthVoiceMode",saved.synthVoiceMode);
         xml.setAttribute("pitchMotion",saved.pitchMotion.enabled);
         xml.setAttribute("pitchMotionglideMs",saved.pitchMotion.glideMs);
         xml.setAttribute("pitchMotionholdRate",saved.pitchMotion.holdRate);
@@ -1476,6 +1527,7 @@ public:
         restored.strumDirection=jlimit(0,2,xml->getIntAttribute("strumDirection",0));
         restored.strumMs=jlimit(4,45,xml->getIntAttribute("strumMs",18));
         restored.polyRandom=jlimit(0,100,xml->getIntAttribute("polyRandom"));
+        restored.synthVoiceMode=jlimit(0,2,xml->getIntAttribute("synthVoiceMode"));
         restored.pitchMotion.enabled=xml->getBoolAttribute("pitchMotion");
         restored.pitchMotion.glideMs=jlimit(1,2000,xml->getIntAttribute("pitchMotionglideMs",restored.pitchMotion.glideMs));
         restored.pitchMotion.holdRate=jlimit(1,40,xml->getIntAttribute("pitchMotionholdRate",restored.pitchMotion.holdRate));
@@ -1626,12 +1678,16 @@ private:
         uint32_t seed=0;
         bgp::PitchMotion motion;
         bgp::SynthPatch patch;
-        double level=1,pitchRatio=1;
+        double level=1,pitchRatio=1,motionStart=0;
     };
     double synthPreviewAge=-1;
     int lastPitch=-1;
     uint32_t pitchSeed=0;
     std::array<Key, 128> keys{};
+    struct HeldSynthKey { uint64_t order=0; int velocity=0; };
+    std::array<HeldSynthKey,128> heldSynthKeys{};
+    uint64_t synthKeyOrder=0;
+    int monoPitch=-1, lastVoiceMode=0;
     struct PendingStrum { int samples=0,velocity=0; };
     std::array<PendingStrum,128> pendingStrum{};
     bgp::ChordVoicing playingChord;
@@ -2780,6 +2836,22 @@ public:
         polyRandomLabel.setText("Poly Randomizer",dontSendNotification);
         addChildComponent(portamento);
         portamento.setClickingTogglesState(true);
+        portamento.setTooltip("Enable glide and pitch motion. Set the glide time beside the voice modes.");
+        for (size_t mode=0;mode<synthVoiceModes.size();++mode) {
+            auto& button=synthVoiceModes[mode];
+            addChildComponent(button);
+            button.setClickingTogglesState(true);
+            button.setRadioGroupId(2317,dontSendNotification);
+            button.onClick=[this,mode] {
+                if (studio.settings.synthVoiceMode==int(mode)) return;
+                checkpoint();
+                studio.settings.synthVoiceMode=int(mode);
+                studio.publish(false);
+            };
+        }
+        synthVoiceModes[0].setTooltip("Polyphonic playing. Sound multiple notes at once.");
+        synthVoiceModes[1].setTooltip("One voice, with a fresh envelope for every note.");
+        synthVoiceModes[2].setTooltip("One voice. Overlapping notes change pitch without restarting the amp envelope.");
         portamento.onClick=[this] {
             checkpoint();
             studio.settings.pitchMotion.enabled=portamento.getToggleState();
@@ -3262,10 +3334,18 @@ public:
             if (count!=4 && count!=8) midiLoopLength.addItem(String(count)+" Bars",count);
         midiLoopLength.setSelectedId(4,dontSendNotification);
         midiLoopLength.setTooltip("Choose the length of the next generated MIDI loop.");
-        midiLoopLength.onChange=[this] {
-            bars.setValue(midiLoopLength.getSelectedId(),dontSendNotification);
-            repaint();
-        };
+        midiLoopLength.onChange=[this] { selectMidiLoopLength(midiLoopLength.getSelectedId()); };
+        for (auto* button : {&midiFourBars,&midiEightBars,&midiDownOctave,&midiUpOctave}) addChildComponent(*button);
+        for (auto* button : {&midiFourBars,&midiEightBars}) {
+            button->setClickingTogglesState(true);
+            button->setRadioGroupId(2318,dontSendNotification);
+        }
+        midiFourBars.onClick=[this] { selectMidiLoopLength(4); };
+        midiEightBars.onClick=[this] { selectMidiLoopLength(8); };
+        midiDownOctave.setTooltip("Transpose all editable notes shown in the piano roll down one octave.");
+        midiUpOctave.setTooltip("Transpose all editable notes shown in the piano roll up one octave.");
+        midiDownOctave.onClick=[this] { transposeMidiLoop(-12); };
+        midiUpOctave.onClick=[this] { transposeMidiLoop(12); };
         key.addItemList({"C","C# / Db","D","D# / Eb","E","F",
                          "F# / Gb","G","G# / Ab","A","A# / Bb","B / Cb"},1);
         for (auto* name : bgp::scaleNames) scale.addItem(name, scale.getNumItems() + 1);
@@ -4164,10 +4244,12 @@ public:
             put(synthRackView,307,291,1267,388);
             put(synthDesignGenre,1020,111,123,23); put(synthDesignType,1149,111,124,23);
             put(synthPatch,1020,139,253,24); put(synthRegen,1020,169,253,24);
-            put(portamento,1020,201,105,25); put(strumDirection,1132,201,140,25);
-            put(pitchLabels[0],313,617,76,24); put(pitchControls[0],390,615,117,28);
-            put(polyRandomLabel,517,617,91,24); put(polyRandom,609,615,99,28);
-            put(strumTime,719,615,133,28);
+            put(strumDirection,1132,201,140,25);
+            for (size_t mode=0;mode<synthVoiceModes.size();++mode)
+                put(synthVoiceModes[mode],313+int(mode)*86,615,81,28);
+            put(pitchLabels[0],576,617,52,24); put(pitchControls[0],631,615,117,28);
+            put(polyRandomLabel,759,617,99,24); put(polyRandom,859,615,99,28);
+            put(strumTime,971,615,133,28); put(portamento,1115,615,119,28);
             for (size_t i=1;i<pitchControls.size();++i) {
                 const int column=int(i-1)%6;
                 put(pitchLabels[i],313+column*203,650,81,23);
@@ -4201,7 +4283,9 @@ public:
         }
         put(undo,{984,12,63,32}); put(redo,{1053,12,65,32});
         put(grid,{1125,12,123,32}); put(snap,{1254,12,87,32}); put(quantize,{1347,12,109,32});
-        put(bars,{1462,12,113,32}); put(midiLoopLength,{1462,12,113,32});
+        put(bars,{1462,12,113,32});
+        put(midiFourBars,{1462,12,54,32}); put(midiEightBars,{1521,12,54,32});
+        put(midiDownOctave,{24,54,116,33}); put(midiUpOctave,{146,54,116,33});
         put(roll,{360,54,1215,showsReferenceWaveform() ? 281 : 324});
         put(sampleDrop,{363,389,233,33});
         put(key,{604,389,83,33}); put(scale,{694,389,143,33});
@@ -4230,7 +4314,9 @@ public:
             put(rollPitch,{909,381,95,42}); put(rollOctave,{1011,381,98,42});
             put(applyRollPitch,{1116,381,129,42});
             put(dragMidi,{1378,381,198,42});
-            put(midiLoopLength,{425,70,135,37});
+            put(midiFourBars,{425,70,80,37}); put(midiEightBars,{512,70,80,37});
+            put(midiLoopLength,{599,70,93,37});
+            put(midiDownOctave,{706,70,96,37}); put(midiUpOctave,{809,70,96,37});
             put(roll,{425,122,1150,250});
         } else if (studio.workspace==19) {
             put(chops,{424,53,1154,372});
@@ -4563,7 +4649,9 @@ public:
             put(midiActivity,1225,56,245,26);
         }
         put(genre,24,169,194,31); put(sound,250,169,194,31); put(bassVoice,250,169,194,31); put(key,476,169,194,31);
-        put(scale,702,169,194,31); put(bars,928,169,194,31); put(midiLoopLength,928,169,194,31);
+        put(scale,702,169,194,31); put(bars,928,169,194,31);
+        put(midiFourBars,928,169,61,31); put(midiEightBars,994,169,61,31); put(midiLoopLength,1060,169,62,31);
+        put(midiDownOctave,928,203,93,25); put(midiUpOctave,1028,203,94,25);
         put(keyLock,563,146,110,23);
         put(scaleLock,789,146,110,23);
 
@@ -4968,6 +5056,7 @@ private:
     Slider strumTime,polyRandom;
     Label polyRandomLabel;
     TextButton portamento{"Portamento"};
+    std::array<TextButton,3> synthVoiceModes{TextButton{"Poly"},TextButton{"Mono"},TextButton{"Legato"}};
     struct PitchSpec { const char* name; int min,max; int bgp::PitchMotion::* field; };
     static constexpr std::array<PitchSpec,7> pitchSpecs{{
         {"Glide",1,2000,&bgp::PitchMotion::glideMs},
@@ -5219,6 +5308,8 @@ private:
         quantize{"Quantize"}, sampleDrop{"Drop audio or MIDI here"}, sampleGenerate{"Generate from sample"};
     ToggleButton keyLock{"Lock Key"}, scaleLock{"Lock Scale"}, soundLock{"Sound Lock"}, snap{"Snap"}, monitorMidi{"Monitor Sound"};
     ComboBox sound, octaveMenu, grid, sampleTarget, midiLoopLength;
+    TextButton midiFourBars{"4 Bars"}, midiEightBars{"8 Bars"},
+               midiDownOctave{"−1 Octave"}, midiUpOctave{"+1 Octave"};
     Slider sampleTempo;
     bgp::SampleAnalysis analysis;
     std::vector<std::pair<float,float>> referencePeaks;
@@ -6647,6 +6738,7 @@ private:
                                                  (page==5 && synthRollToggle.getToggleState())));
         synthDesigner.setVisible(page==5 && !synthRollToggle.getToggleState() && !synthFxToggle.getToggleState());
         portamento.setVisible(synthDesigner.isVisible());
+        for (auto& button : synthVoiceModes) button.setVisible(studio.workspace==17 && synthDesigner.isVisible());
         polyRandom.setVisible(synthDesigner.isVisible());
         polyRandomLabel.setVisible(synthDesigner.isVisible());
         for (size_t i=0;i<pitchControls.size();++i) {
@@ -6760,6 +6852,42 @@ private:
         if (voice<0 && previous>=0) studio.stopAudition(playbackScope());
     }
 
+    void selectMidiLoopLength(int length) {
+        if (length<4) return;
+        bars.setValue(length,dontSendNotification);
+        midiLoopLength.setSelectedId(length,dontSendNotification);
+        midiFourBars.setToggleState(length==4,dontSendNotification);
+        midiEightBars.setToggleState(length==8,dontSendNotification);
+        repaint();
+    }
+
+    void transposeMidiLoop(int semitones) {
+        if (roll.readOnly) return;
+        const bool followsChords=studio.currentLiveHarmony().has_value();
+        auto& pattern=studio.pattern;
+        const auto editable=[&](const auto& note) {
+            return (roll.shownRoles & bgp::roleBit(note.role)) && !bgp::rhythmic(note.role) &&
+                   !(followsChords && note.role==bgp::chords);
+        };
+        if (std::none_of(pattern.begin(),pattern.end(),editable)) return;
+        if (std::any_of(pattern.begin(),pattern.end(),[&](const auto& note) {
+            return editable(note) && (!isPositiveAndBelow(note.pitch+semitones,128) ||
+                (note.slideFrom>=0 && !isPositiveAndBelow(note.slideFrom+semitones,128)));
+        })) {
+            status.setText("These notes are at the MIDI pitch limit.",dontSendNotification);
+            return;
+        }
+        checkpoint();
+        for (auto& note : pattern) {
+            if (!editable(note)) continue;
+            note.pitch+=semitones;
+            if (note.slideFrom>=0) note.slideFrom+=semitones;
+        }
+        studio.publish();
+        roll.revealPitch(jlimit(0,127,roll.viewPitch()+semitones));
+        roll.repaint();
+    }
+
     void updateGenerationHeader() {
         const bool showHeader=showsGenerationHeader();
         for (auto* control : std::initializer_list<Component*>{&genre,&key,&scale,&keyLock,&scaleLock,&octaveMenu,&soundLock})
@@ -6768,6 +6896,8 @@ private:
         monitorMidi.setVisible(studio.producesMidi() && !JUCEApplicationBase::isStandaloneApp());
         const bool hasMidiLength=studio.producesMidi() || studio.workspace==6 || studio.workspace==11;
         midiLoopLength.setVisible(hasMidiLength);
+        for (auto* button : {&midiFourBars,&midiEightBars,&midiDownOctave,&midiUpOctave})
+            button->setVisible(hasMidiLength && roll.isVisible());
         bars.setVisible(!hasMidiLength && (isHiHatMaker() || showHeader ||
                         (studio.workspace==8 && (activeTab==8 || activeTab==9 || activeTab==10))));
     }
@@ -7706,6 +7836,7 @@ private:
         strumTime.setValue(settings.strumMs,dontSendNotification);
         polyRandom.setValue(settings.polyRandom,dontSendNotification);
         portamento.setToggleState(settings.pitchMotion.enabled,dontSendNotification);
+        synthVoiceModes[size_t(settings.synthVoiceMode)].setToggleState(true,dontSendNotification);
         for (size_t i=0;i<pitchControls.size();++i)
             pitchControls[i].setValue(settings.pitchMotion.*(pitchSpecs[i].field),dontSendNotification);
         strumTime.setEnabled(settings.strumDirection!=0);
@@ -7715,10 +7846,10 @@ private:
             settings.octave,settings.length,int(parameters[8].getValue()),settings.randomness};
         for (int i=0;i<10;++i) parameters[size_t(i)].setValue(values[i],dontSendNotification);
         updatePresets();
-        bars.setValue(studio.settings.bars,dontSendNotification);
-        midiLoopLength.setSelectedId(studio.settings.bars,dontSendNotification);
+        selectMidiLoopLength(studio.settings.bars);
         const bool followsChordLength=studio.currentLiveHarmony().has_value();
-        midiLoopLength.setEnabled(!followsChordLength);
+        for (auto* control : std::initializer_list<Component*>{&midiLoopLength,&midiFourBars,&midiEightBars})
+            control->setEnabled(!followsChordLength);
         midiLoopLength.setTooltip(followsChordLength ? "Loop length follows the linked Chord Anchor."
                                                     : "Choose the length of the next generated MIDI loop.");
         updateTempoDisplay();

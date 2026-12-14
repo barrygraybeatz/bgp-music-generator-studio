@@ -1961,13 +1961,13 @@ int main() {
             }
         }
         if (!generator->producesMidi() || !generate || !generate->isEnabled() || !play) return 234;
-        juce::ComboBox* loopLength=nullptr;
-        for (auto* item : editor->getChildren())
-            if (auto* menu=dynamic_cast<juce::ComboBox*>(item); menu && menu->getName()=="MIDI loop length" &&
-                menu->isVisible() && !menu->getBounds().isEmpty()) loopLength=menu;
-        if (!loopLength || !loopLength->isEnabled()) return 275;
         for (int length : {8,4}) {
-            loopLength->setSelectedId(length,juce::sendNotificationSync);
+            juce::Button* loopLength=nullptr;
+            for (auto* item : editor->getChildren())
+                if (auto* button=dynamic_cast<juce::Button*>(item); button && button->isVisible() &&
+                    button->getButtonText()==juce::String(length)+" Bars") loopLength=button;
+            if (!loopLength || !loopLength->isEnabled() || loopLength->getBounds().isEmpty()) return 275;
+            loopLength->onClick();
             generate->onClick();
             juce::MemoryBlock loopState;
             generator->getStateInformation(loopState);
@@ -2082,6 +2082,39 @@ int main() {
         }
         return result;
     };
+    const auto voiceModeAudio=[](const juce::String& mode,bool secondNote) {
+        std::unique_ptr<juce::AudioProcessor> synth(createHitmakerStudio(17,"Synth voice test"));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*synth));
+        for (auto* component : editor->getChildren())
+            if (auto* button=dynamic_cast<juce::Button*>(component); button && button->getButtonText()==mode &&
+                button->isVisible() && !button->getBounds().isEmpty()) button->onClick();
+        juce::MemoryBlock saved;
+        synth->getStateInformation(saved);
+        const auto state=juce::AudioProcessor::getXmlFromBinary(saved.getData(),int(saved.getSize()));
+        synth->prepareToPlay(48000,512);
+        std::array<float,2048> out{};
+        for (int block=0;block<4;++block) {
+            juce::MidiBuffer midi;
+            if (block==0) midi.addEvent(juce::MidiMessage::noteOn(1,60,juce::uint8(100)),0);
+            if (secondNote && block==1) midi.addEvent(juce::MidiMessage::noteOn(1,67,juce::uint8(90)),128);
+            if (secondNote && block==2) midi.addEvent(juce::MidiMessage::noteOff(1,67),128);
+            juce::AudioBuffer<float> signal(2,512);
+            synth->processBlock(signal,midi);
+            std::copy_n(signal.getReadPointer(0),512,out.begin()+block*512);
+        }
+        return std::pair{state->getIntAttribute("synthVoiceMode"),out};
+    };
+    {
+        const auto [polyMode,poly]=voiceModeAudio("Poly",true);
+        const auto [monoMode,mono]=voiceModeAudio("Mono",true);
+        const auto [legatoMode,legato]=voiceModeAudio("Legato",true);
+        if (polyMode!=0 || monoMode!=1 || legatoMode!=2 || poly==mono || mono==legato ||
+            *std::max_element(mono.begin()+1536,mono.end())<.001f ||
+            *std::max_element(legato.begin()+1536,legato.end())<.001f) {
+            std::cerr<<"Synth voice mode or note fallback failed\n";
+            return 278;
+        }
+    }
     bgp::PitchMotion motion;
     for (const int cents : {0,35,100,150}) {
         motion.holdCents=cents;
