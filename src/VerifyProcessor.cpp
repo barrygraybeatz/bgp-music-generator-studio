@@ -1986,6 +1986,56 @@ int main() {
             for (const auto event : midi) emittedNote|=event.getMessage().isNoteOn();
         }
         if (!emittedNote) return 238;
+        juce::ComboBox *factorySound=nullptr,*pitch=nullptr,*octave=nullptr;
+        juce::Button *monitor=nullptr,*stop=nullptr;
+        for (auto* control : editor->getChildren()) {
+            if (!control->isVisible() || control->getBounds().isEmpty()) continue;
+            if (auto* menu=dynamic_cast<juce::ComboBox*>(control)) {
+                if (menu->getName()=="Factory Sounds") factorySound=menu;
+                if (menu->getName()=="Piano roll pitch") pitch=menu;
+                if (menu->getName()=="Piano roll octave") octave=menu;
+            }
+            if (auto* button=dynamic_cast<juce::Button*>(control)) {
+                if (button->getButtonText()=="Monitor Sound") monitor=button;
+                if (button->getButtonText()=="Stop") stop=button;
+            }
+        }
+        if (!factorySound || !pitch || !octave || !monitor || !stop) {
+            std::cerr<<"Missing MIDI roll controls in "<<module.command<<"\n";
+            return 270;
+        }
+        stop->onClick();
+        pitch->setSelectedId(1,juce::sendNotificationSync);
+        octave->setSelectedId(6,juce::sendNotificationSync);
+        std::array<float,256> firstSound{};
+        const int firstPreset=factorySound->getSelectedId()%factorySound->getNumItems()+1;
+        factorySound->setSelectedId(firstPreset,juce::sendNotificationSync);
+        juce::MidiBuffer previewMidi;
+        generator->processBlock(signal,previewMidi);
+        if (signal.getMagnitude(0,256)<.001f) return 271;
+        std::copy_n(signal.getReadPointer(0),256,firstSound.begin());
+        auto secondPreset=firstPreset%factorySound->getNumItems()+1;
+        factorySound->setSelectedId(secondPreset,juce::sendNotificationSync);
+        previewMidi.clear();
+        generator->processBlock(signal,previewMidi);
+        float difference=0;
+        for (size_t i=0;i<firstSound.size();++i)
+            difference+=std::abs(firstSound[i]-signal.getSample(0,int(i)));
+        if (difference<.02f) return 272;
+        generator->getStateInformation(state);
+        xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+        if (xml->getIntAttribute("sound")!=secondPreset-1) return 273;
+        monitor->setToggleState(true,juce::dontSendNotification);
+        monitor->onClick();
+        play->onClick();
+        bool monitored=false;
+        for (int block=0;block<128 && !monitored;++block) {
+            juce::MidiBuffer midi;
+            generator->processBlock(signal,midi);
+            for (const auto event : midi)
+                monitored|=event.getMessage().isNoteOn() && signal.getMagnitude(0,256)>.00001f;
+        }
+        if (!monitored) return 274;
     }
     auto renderStrum=[](int direction,std::initializer_list<int> pitches,bool cancel,bool portamento=false,int polyAmount=0) {
         std::unique_ptr<juce::AudioProcessor> synth(createHitmakerStudio(17,"Synth strum test"));

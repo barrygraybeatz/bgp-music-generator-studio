@@ -142,12 +142,14 @@ public:
         audition.store(scope);
         previewPad.store(-1);
         theoryPreview.store(-1);
+        previewMidiSound.store(-1);
         previewRiffRoot.store(-1);
         granularPlaying.store(false);
         ++stopRevision;
     }
     std::array<std::atomic<int>,128> synthAuditionKeys{};
-    std::atomic<bool> previewSynth{false};
+    std::atomic<bool> previewSynth{false}, monitorMidiSound{false};
+    std::atomic<int> previewMidiSound{-1};
     std::atomic<int> synthPreviewPitch{60};
     std::atomic<int> synthRiffBank{0}, previewRiffRoot{-1}, riffCursorTick{-1};
     std::atomic<int> chordScale{0}, chordPlay{0};
@@ -812,7 +814,7 @@ public:
             keys[theoryNote]={0,0,0.8,false};
         }
         if (producesMidi() && !JUCEApplicationBase::isStandaloneApp()) {
-            renderMidi(buffer,midi,run,hostDriven,scope,stepSize,total);
+            renderMidi(buffer,midi,run,hostDriven,scope,stepSize,total,syncedSettings);
             return;
         }
         if (!run) resetPlayback();
@@ -1731,8 +1733,12 @@ private:
     MidiBuffer generatedMidi;
     int64_t expectedFrame=-1, nextMidiOff=0;
     bool midiReset=true;
+    struct MonitorVoice { double age=0, release=0, velocity=0; bool held=false; };
+    std::array<MonitorVoice,128> midiMonitorVoices{};
+    MonitorVoice midiSoundAudition;
+    int midiSoundPitch=60;
     void renderMidi(AudioBuffer<float>& buffer,MidiBuffer& midi,bool run,bool hostDriven,
-                    unsigned scope,double stepSize,int64_t total) {
+                    unsigned scope,double stepSize,int64_t total,const bgp::Settings& previewSettings) {
         buffer.clear();
         generatedMidi.clear();
         const auto silence=[&](int sample) {
@@ -1775,6 +1781,44 @@ private:
             }
         }
         expectedFrame=run ? frame : -1;
+        const bool monitor=monitorMidiSound.load();
+        if (!monitor) midiMonitorVoices={};
+        if (const int pitch=previewMidiSound.exchange(-1); isPositiveAndBelow(pitch,128)) {
+            midiSoundPitch=pitch;
+            midiSoundAudition={0,0,.8,true};
+        }
+        if (monitor || midiSoundAudition.velocity>0) {
+            const double delta=1/rate;
+            auto event=generatedMidi.begin();
+            const auto end=generatedMidi.end();
+            const auto render=[&](MonitorVoice& voice,int pitch) {
+                const double value=bgp::renderVoice(previewSettings,bgp::melody,pitch,voice.age,voice.release,voice.velocity,rate);
+                voice.age+=delta;
+                if (!voice.held && (voice.release+=delta)>=.15) voice.velocity=0;
+                return value;
+            };
+            const float level=masterGain();
+            for (int i=0;i<buffer.getNumSamples();++i) {
+                while (monitor && event!=end && (*event).samplePosition<=i) {
+                    const auto message=(*event++).getMessage();
+                    auto& voice=midiMonitorVoices[size_t(message.getNoteNumber())];
+                    if (message.isNoteOn()) voice={0,0,message.getFloatVelocity(),true};
+                    else voice.held=false;
+                }
+                double value=0;
+                if (monitor)
+                    for (size_t pitch=0;pitch<midiMonitorVoices.size();++pitch) {
+                        auto& voice=midiMonitorVoices[pitch];
+                        if (voice.velocity>0) value+=render(voice,int(pitch));
+                    }
+                if (midiSoundAudition.velocity>0) {
+                    if (midiSoundAudition.age>=.32) midiSoundAudition.held=false;
+                    value+=render(midiSoundAudition,midiSoundPitch);
+                }
+                const float output=level*float(std::tanh(value));
+                for (int channel=0;channel<buffer.getNumChannels();++channel) buffer.setSample(channel,i,output);
+            }
+        }
         midi.addEvents(generatedMidi,0,buffer.getNumSamples(),0);
         cursor.store(run ? int(frame/stepSize) : -1);
         cursorTick.store(run ? int(frame*bgp::ticksPerStep/stepSize) : -1);
@@ -1820,6 +1864,20 @@ public:
     unsigned shownRoles=bgp::midiRoles;
     bool readOnly=false;
     bool editingRiff=false;
+    int viewPitch() const { return highest-pitches/2; }
+    void revealPitch(int pitch) { setHighest(pitch+pitches/2); }
+    std::function<void(int)> onPitchViewChanged;
+    bool setSelectedPitch(int pitch) {
+        auto& notes=notesForEdit();
+        if (readOnly || !isPositiveAndBelow(selected,int(notes.size()))) return false;
+        auto& note=notes[size_t(selected)];
+        if (note.pitch==pitch) return true;
+        if (!editingRiff) beforeEdit();
+        note.pitch=jlimit(0,127,pitch);
+        publishEdit();
+        repaint();
+        return true;
+    }
     void showRiff(bool enabled) {
         if (editingRiff==enabled) return;
         editingRiff=enabled;
@@ -1839,7 +1897,7 @@ public:
         if (enabled && !studio.userPhrase(studio.synthRiffBank.load()).notes.empty()) {
             const auto highestNote=std::max_element(notesForEdit().begin(),notesForEdit().end(),
                 [](const auto& a,const auto& b) { return a.pitch<b.pitch; })->pitch;
-            highest=jlimit(pitches-1,127,highestNote+4);
+            setHighest(highestNote+4);
         }
         repaint();
     }
@@ -1949,8 +2007,7 @@ public:
         }
     }
     void mouseWheelMove(const MouseEvent&,const MouseWheelDetails& wheel) override {
-        if (wheel.deltaY != 0) highest = jlimit(pitches-1,127,highest+(wheel.deltaY>0 ? 4 : -4));
-        repaint();
+        if (wheel.deltaY!=0) setHighest(highest+(wheel.deltaY>0 ? 4 : -4));
     }
     std::function<void()> beforeEdit;
     void mouseDown(const MouseEvent& event) override {
@@ -2053,6 +2110,13 @@ private:
     bool edited = false, resizing = false;
     static constexpr int pitches = 37;
     int highest;
+    void setHighest(int pitch) {
+        const int next=jlimit(pitches-1,127,pitch);
+        if (next==highest) return;
+        highest=next;
+        if (onPitchViewChanged) onPitchViewChanged(viewPitch());
+        repaint();
+    }
     Rectangle<int> grid() const {
         return getLocalBounds().withTrimmedLeft(std::max(32,getWidth()/12))
             .withTrimmedTop(std::max(17,getHeight()/14)).withTrimmedBottom(std::max(22,getHeight()/8));
@@ -2466,6 +2530,7 @@ public:
             default: look.setAccent(look.accent); break;
         }
         setLookAndFeel(&look);
+        setupRollPitchControls();
         addChildComponent(chops);
         addChildComponent(drumOutput);
         for (auto* menu : {&drumOutput,&chops.output}) {
@@ -2854,9 +2919,21 @@ public:
             studio.audition.store(bgp::roleBit(bgp::synth));
             studio.previewSynth.store(true);
         };
+        sound.setName("Factory Sounds");
+        sound.setTooltip("Choose the instrument used to preview MIDI.");
+        addChildComponent(monitorMidi);
+        monitorMidi.setTooltip("Hear the selected factory sound in the DAW alongside outgoing MIDI.");
+        monitorMidi.setToggleState(studio.monitorMidiSound.load(),dontSendNotification);
+        monitorMidi.onClick=[this] { studio.monitorMidiSound.store(monitorMidi.getToggleState()); };
         sound.onChange = [this] {
             studio.settings.sound = sound.getSelectedId()-1;
             studio.publish(false);
+            if (studio.producesMidi()) {
+                soundLock.setToggleState(true,dontSendNotification);
+                const int pitch=60+std::clamp(studio.settings.key,0,11);
+                if (JUCEApplicationBase::isStandaloneApp()) studio.theoryPreview.store(pitch);
+                else if (!studio.playing.load() || !studio.monitorMidiSound.load()) studio.previewMidiSound.store(pitch);
+            }
             updatePresets();
         };
         for (int i = 2; i <= 6; ++i) octaveMenu.addItem(String(i),i);
@@ -3170,8 +3247,11 @@ public:
             const int selectedGenre=genre.getSelectedId()-1;
             tempo.setValue(selectedGenre==28 && studio.workspace==8 && hasDustyLoFiKit() ? 73 : bgp::genreTempo(selectedGenre));
             refreshBrowserSelection();
-            if ((scopeForTab() & bgp::midiRoles) && !soundLock.getToggleState())
-                sound.setSelectedId(bgp::genreSound(genre.getSelectedId()-1)+1);
+            if ((scopeForTab() & bgp::midiRoles) && !soundLock.getToggleState()) {
+                studio.settings.sound=bgp::genreSound(genre.getSelectedId()-1);
+                sound.setSelectedId(studio.settings.sound+1,dontSendNotification);
+                updatePresets();
+            }
             repaint();
             if (studio.workspace==6) syncBassTab();
             studio.publish(false);
@@ -4033,6 +4113,8 @@ public:
             put(importRiff,26,716,123,26); put(dragMidi,155,716,124,26);
             put(draw,500,298,85,33); put(select,592,298,85,33); put(erase,684,298,85,33);
             put(snap,777,298,82,33); put(grid,865,298,129,33); put(quantize,1002,298,112,33);
+            put(rollPitch,1122,298,96,33); put(rollOctave,1225,298,105,33);
+            put(applyRollPitch,1338,298,117,33);
             put(roll,307,338,1268,440);
             put(chordScaleMenu,713,164,131,30); put(chordPlayMenu,851,164,118,30);
             put(learnChord,977,164,128,30); put(resetChord,1113,164,146,30);
@@ -4080,6 +4162,7 @@ public:
         put(generate,{45,106,240,233});
         put(play,{37,341,71,42}); put(stop,{115,341,71,42}); put(loop,{193,341,86,42});
         put(rackView,{53,391,204,38});
+        put(sound,{24,13,171,34}); put(monitorMidi,{200,13,130,34});
         rackView.toFront(false);
         if (studio.workspace==Studio::melodyWorkspace) {
             for (int i=2;i<=5;++i) put(nav[size_t(i)],{360+(i-2)*141,12,133,32});
@@ -4090,7 +4173,9 @@ public:
         put(roll,{360,54,1215,showsReferenceWaveform() ? 281 : 324});
         put(sampleDrop,{363,389,233,33});
         put(key,{604,389,83,33}); put(scale,{694,389,143,33});
-        put(tempo,{844,389,103,33}); put(sampleTarget,{954,389,144,33}); put(sampleGenerate,{1105,389,201,33});
+        put(tempo,{844,389,103,33}); put(sampleTarget,{954,389,144,33}); put(sampleGenerate,{1105,389,150,33});
+        put(rollPitch,{1261,389,62,33}); put(rollOctave,{1328,389,62,33});
+        applyRollPitch.setBounds({});
         put(dragMidi,{1395,389,177,33});
     }
 
@@ -4110,6 +4195,8 @@ public:
                 put(bassKnobs[i],{1178+int(i)*101,35,78,76});
             put(grid,{425,381,111,42}); put(snap,{542,381,91,42});
             put(uploadedBassPatterns,{644,381,254,42});
+            put(rollPitch,{909,381,95,42}); put(rollOctave,{1011,381,98,42});
+            put(applyRollPitch,{1116,381,129,42});
             put(dragMidi,{1378,381,198,42});
             put(roll,{425,122,1150,250});
         } else if (studio.workspace==19) {
@@ -4448,6 +4535,7 @@ public:
         put(scaleLock,789,146,110,23);
 
         put(octaveMenu,1154,169,194,31); put(soundLock,1380,169,194,31);
+        put(monitorMidi,250,199,194,25);
         put(mode,0,0,0,0);
         const auto arrangeTabs = [&](std::initializer_list<int> tabs,int y) {
             int x=242, remainingWidth=1334;
@@ -4582,6 +4670,8 @@ public:
         put(arrangementMode,1429,468,143,33);
         put(draw,411,506,107,32); put(select,528,506,107,32); put(erase,645,506,107,32);
         put(quantize,762,506,128,32); put(snap,900,506,110,32); put(grid,1382,506,194,32);
+        put(rollPitch,1021,506,97,32); put(rollOctave,1125,506,105,32);
+        put(applyRollPitch,1237,506,132,32);
         const bool hasOptions=activeTab==4 || activeTab==5;
         put(roll,240,hasOptions ? 597 : 544,1338,hasOptions ? 284 : studio.workspace==2 ? 288 : 337);
         for (int role=0;role<bgp::tracks;++role)
@@ -4623,6 +4713,8 @@ public:
             if (showsReferenceWaveform()) {
                 put(draw,411,550,107,32); put(select,528,550,107,32); put(erase,645,550,107,32);
                 put(quantize,762,550,128,32); put(snap,900,550,110,32); put(grid,1382,550,194,32);
+                put(rollPitch,1021,550,97,32); put(rollOctave,1125,550,105,32);
+                put(applyRollPitch,1237,550,132,32);
                 put(roll,240,588,1338,293);
             }
             put(generate,isDedicatedDrumEditor() ? 1352 : 1314,
@@ -5092,7 +5184,7 @@ private:
     TextButton browserLibrary{"FACTORY LIBRARY"}, variation{"VARIATION"}, regenerate{"REGEN MIDI"},
         playTop{"Play"}, stopTop{"Stop"}, loopTop{"Loop"}, draw{"Draw"}, select{"Select"}, erase{"Erase"},
         quantize{"Quantize"}, sampleDrop{"Drop audio or MIDI here"}, sampleGenerate{"Generate from sample"};
-    ToggleButton keyLock{"Lock Key"}, scaleLock{"Lock Scale"}, soundLock{"Sound Lock"}, snap{"Snap"};
+    ToggleButton keyLock{"Lock Key"}, scaleLock{"Lock Scale"}, soundLock{"Sound Lock"}, snap{"Snap"}, monitorMidi{"Monitor Sound"};
     ComboBox sound, octaveMenu, grid, sampleTarget;
     Slider sampleTempo;
     bgp::SampleAnalysis analysis;
@@ -5127,6 +5219,42 @@ private:
         g.setColour(Colour(0xfff1eee9));
         g.setFont(FontOptions(height).withStyle("Bold"));
         g.drawFittedText(text,box,align,1);
+    }
+    ComboBox rollPitch,rollOctave;
+    TextButton applyRollPitch{"Set Note Pitch"};
+    void setupRollPitchControls() {
+        addChildComponent(rollPitch);
+        addChildComponent(rollOctave);
+        addChildComponent(applyRollPitch);
+        rollPitch.setName("Piano roll pitch");
+        rollOctave.setName("Piano roll octave");
+        rollPitch.setTooltip("Choose the pitch to reveal on the piano roll.");
+        rollOctave.setTooltip("Choose the octave to reveal on the piano roll. Middle C is C4.");
+        applyRollPitch.setTooltip("Apply this pitch and octave to the selected MIDI note.");
+        for (int pitch=0;pitch<12;++pitch)
+            rollPitch.addItem(MidiMessage::getMidiNoteName(pitch,true,false,4),pitch+1);
+        for (int octave=-1;octave<=9;++octave)
+            rollOctave.addItem("Oct "+String(octave),octave+2);
+        const auto sync=[this](int pitch) {
+            rollPitch.setSelectedId(pitch%12+1,dontSendNotification);
+            rollOctave.setSelectedId(pitch/12+1,dontSendNotification);
+        };
+        sync(roll.viewPitch());
+        roll.onPitchViewChanged=sync;
+        const auto selected=[this] {
+            return jlimit(0,127,(rollOctave.getSelectedId()-1)*12+rollPitch.getSelectedId()-1);
+        };
+        const auto navigate=[this,selected,sync] {
+            const auto pitch=selected();
+            roll.revealPitch(pitch);
+            sync(pitch);
+        };
+        rollPitch.onChange=navigate;
+        rollOctave.onChange=navigate;
+        applyRollPitch.onClick=[this,selected] {
+            if (!roll.setSelectedPitch(selected()))
+                status.setText("Select a MIDI note first.",dontSendNotification);
+        };
     }
     void setTool(Roll::Tool selected) {
         roll.tool=selected;
@@ -6471,6 +6599,12 @@ private:
         arrangementMode.setVisible(studio.workspace<0 && activeTab==0);
         arrangementMode.setButtonText(arrangement ? "Piano Roll" : "Arrangement");
         roll.setVisible((page==0 && !arrangement) || (page==5 && synthRollToggle.getToggleState()));
+        const bool pitchControlsVisible=roll.isVisible() && activeTab!=allTogetherTab &&
+                                         (studio.producesMidi() || studio.workspace==6 || studio.workspace==11 || studio.workspace==17);
+        rollPitch.setVisible(pitchControlsVisible);
+        rollOctave.setVisible(pitchControlsVisible);
+        applyRollPitch.setVisible(pitchControlsVisible);
+
         for (auto* control : std::initializer_list<Component*>{&draw,&select,&erase,&quantize,&snap,&grid})
             control->setVisible(!arrangement && ((page==0 && activeTab!=allTogetherTab) ||
                                                  (page==5 && synthRollToggle.getToggleState())));
@@ -6593,7 +6727,8 @@ private:
         const bool showHeader=showsGenerationHeader();
         for (auto* control : std::initializer_list<Component*>{&genre,&key,&scale,&keyLock,&scaleLock,&octaveMenu,&soundLock})
             control->setVisible(showHeader);
-        sound.setVisible(showHeader && studio.workspace!=6);
+        sound.setVisible((showHeader && studio.workspace!=6) || studio.producesMidi());
+        monitorMidi.setVisible(studio.producesMidi() && !JUCEApplicationBase::isStandaloneApp());
         bars.setVisible(isHiHatMaker() || showHeader || (studio.workspace==8 && (activeTab==8 || activeTab==9 || activeTab==10)));
     }
 
