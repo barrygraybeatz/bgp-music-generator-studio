@@ -33,10 +33,15 @@ int main() {
         std::unique_ptr<juce::AudioProcessorEditor> editor(plugin->createEditor());
         editor->setBoundsConstrained({0,0,800,workspace==8 ? 450 : 500});
         if (editor->getWidth()!=800 || editor->getHeight()!=(workspace==8 ? 450 : 500)) return 249;
-        for (auto* child:editor->getChildren())
+        bool masterVisible=false;
+        for (auto* child:editor->getChildren()) {
             if (auto* button=dynamic_cast<juce::TextButton*>(child);
                 button && (button->getButtonText()=="Full Controls" || button->getButtonText()=="Rack View"))
                 return 250;
+            if (auto* knob=dynamic_cast<juce::Slider*>(child); knob && knob->getName()=="Master Volume" &&
+                knob->isVisible() && !knob->getBounds().isEmpty()) masterVisible=true;
+        }
+        if (!masterVisible) return 284;
     }
 
     {
@@ -423,7 +428,7 @@ int main() {
     plugin->setStateInformation(restored.getData(), int(restored.getSize()));
     if (!click("DRUM MACHINE") || !click("1  Kick")) return 16;
     plugin->processBlock(audio, midi);
-    if (std::abs(audio.getSample(0,0) - 0.0275f) > 0.001f) return 17;
+    if (std::abs(audio.getSample(0,0) - decoded->pads[0].at(0)*.25f) > 0.001f) return 17;
     plugin->getStateInformation(state);
     xml = juce::AudioProcessor::getXmlFromBinary(state.getData(), int(state.getSize()));
     if (!xml || xml->getStringAttribute("kitFolder") != kit.getFullPathName()) return 18;
@@ -546,7 +551,7 @@ int main() {
         settings, {{0,1,36,127,bgp::drums}}, decoded.get())) return 23;
     bgp::Sample renderedSound;
     if (!library.readSample(rendered,renderedSound,error)
-        || std::abs(renderedSound.at(0) - 0.0275 / std::sqrt(2.0)) > 0.001) return 24;
+        || std::abs(renderedSound.at(0) - decoded->pads[0].at(0)*.25 / std::sqrt(2.0)) > 0.001) return 24;
     bgp::ChopBank chops;
     chops.source.rate = 48000;
     chops.source.mono.resize(48000);
@@ -797,13 +802,14 @@ int main() {
             }
         return false;
     };
-    const auto mix=bgp::mixFor(bgp::Settings{});
+    const bgp::Settings playbackSettings;
+    const auto mix=bgp::mixFor(playbackSettings);
     auto matches=[&](unsigned mask) {
         for (int i=0;i<256;++i) {
             double expected=0;
             for (int role=0;role<bgp::tracks;++role)
                 if (mask & bgp::roleBit(role))
-                    expected+=bgp::voice(role,pitches[role],i/48000.0,0,80.0/127,0,role==bgp::synth?0:-1)*mix[role][0];
+                    expected+=bgp::renderVoice(playbackSettings,role,pitches[role],i/48000.0,0,80.0/127,48000)*mix[role][0];
             if (std::abs(audio.getSample(0,i)-expected)>0.00002) return false;
         }
         return true;

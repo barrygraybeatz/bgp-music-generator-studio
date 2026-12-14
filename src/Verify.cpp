@@ -526,7 +526,7 @@ int main(int argc, char** argv) {
                 const double age=i/440.0;
                 const auto dedicated=renderVoice(s,bass,36,age,0,.83,48000);
                 const auto synth=voice(bgp::synth,36,age,0,.83,genre,preset,0,nullptr,48000);
-                if (dedicated!=synth || !std::isfinite(dedicated)) return 33;
+                if (std::abs(dedicated-synth*bassPresetTrim(preset))>1e-10 || !std::isfinite(dedicated)) return 33;
                 signature.push_back(dedicated);
             }
             const bool unique=lowEndSignatures.insert(signature).second;

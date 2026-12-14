@@ -4,7 +4,7 @@
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 
-int main() {
+static int verifyPedals() {
     juce::ScopedJuceInitialiser_GUI desktop;
     const std::unique_ptr<juce::AudioProcessor> plugin(createPluginFilter());
     if (plugin->acceptsMidi() || plugin->getTotalNumInputChannels()!=2) return 1;
@@ -99,7 +99,7 @@ int main() {
         if (auto* box=dynamic_cast<juce::ListBox*>(child)) presets=box;
         if (child->isVisible() && dynamic_cast<juce::Slider*>(child)) ++visibleSliders;
     }
-    if (!presets || !presets->getListBoxModel() || presets->getListBoxModel()->getNumRows()!=30 || presets->getX()>view->getWidth()/3 || visibleSliders!=9) return 8;
+    if (!presets || !presets->getListBoxModel() || presets->getListBoxModel()->getNumRows()!=30 || presets->getX()>view->getWidth()/3 || visibleSliders!=10) return 8;
     presets->selectRow(3);
     if (parameters[5*3]->getValue()!=1 || parameters[6*3]->getValue()!=1
         || parameters[8*3]->getValue()!=1 || parameters[11*3]->getValue()!=1
@@ -230,4 +230,11 @@ int main() {
     plugin->processBlock(mono,midi);
     if (mono.getSample(0,3)!=0.25f) return 7;
     std::cout << "Verified mono and stereo, transparent bypass, all twelve effects and state recall\n";
+    return 0;
+}
+
+int main() {
+    const int result=verifyPedals();
+    if (result) std::cerr<<"Pedal test failed at check "<<result<<'\n';
+    return result;
 }
