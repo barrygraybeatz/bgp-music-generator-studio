@@ -6361,12 +6361,16 @@ private:
             && std::none_of(studio.customSamples.begin(),studio.customSamples.end(),[](const auto& file) {
                 return file!=File{};
             });
-        const int nextFactoryKit=defaultDrumKitForGenre(genre.getSelectedId()-1,
-            usingAutomaticKit ? studio.kitFolder : File{});
-        const bool chooseFactoryDrums=studio.workspace==8 && referenceRole<0 && studio.settings.drumSound==0
-            && (!studio.selectedKit || usingAutomaticKit) && nextFactoryKit>0
-            && kits[size_t(nextFactoryKit-1)].directory!=studio.kitFolder;
-        checkpoint(chooseFactoryDrums);
+        const bool drumTake=studio.workspace==8 && referenceRole<0
+            && (generationMask() & bgp::roleBit(bgp::drums))!=0;
+        int nextFactoryKit=0;
+        std::unique_ptr<bgp::Kit> nextKit;
+        if (drumTake && (studio.settings.drumSound==0 || studio.settings.drumSound==automaticStockSound)
+            && (!studio.selectedKit || usingAutomaticKit))
+            std::tie(nextFactoryKit,nextKit)=differentFactoryDrumKit(genre.getSelectedId()-1,usingAutomaticKit);
+        const bool stockTake=drumTake && !nextKit && !studio.selectedKit
+            && (studio.settings.drumSound==0 || studio.settings.drumSound==automaticStockSound);
+        checkpoint(nextKit!=nullptr);
         auto& s=studio.settings;
         const int previousKey=s.key, previousScale=s.scale, previousSound=s.sound;
         const int previousBars=s.bars, previousTempo=s.tempo;
@@ -6496,11 +6500,15 @@ private:
         trimMidiLoop(fullPattern,s.bars);
         const auto available=size_t(maxNotes)-fullPattern.size();
         fullPattern.insert(fullPattern.end(),generated.begin(),generated.begin()+std::min(available,generated.size()));
-        if (chooseFactoryDrums && (s.mask & bgp::roleBit(bgp::drums))) {
+        if (nextKit) {
             factoryKit.setSelectedId(nextFactoryKit,dontSendNotification);
-            loadSelectedKit();
-            if (studio.kitFolder==kits[size_t(nextFactoryKit-1)].directory)
-                automaticKitFolder=studio.kitFolder;
+            loadSelectedKit(std::move(nextKit));
+            automaticKitFolder=studio.kitFolder;
+            automaticStockSound=-1;
+        } else if (stockTake) {
+            automaticStockSound=(s.drumSound+1)%drumSounds.getNumItems();
+            s.drumSound=automaticStockSound;
+            drumSounds.setSelectedId(s.drumSound+1,dontSendNotification);
         }
         studio.publish();
         if (referenceRole>=0 || hasOtherParts || activeTab==5 || activeTab==9) syncSettings();
@@ -6526,6 +6534,7 @@ private:
     std::vector<const bgp::DrumChart*> chartOptions;
     int chartMenuGenre=-1;
     File automaticKitFolder;
+    int automaticStockSound=-1;
 
     bool isHouseGenre() const {
         const auto id=genre.getSelectedId();
@@ -7647,7 +7656,7 @@ private:
         changeDrumLaneBank(3);
         generate.hit();
         startPlayback(bgp::roleBit(bgp::drums));
-        status.setText(hatVoice.getText()+" | "+hatRhythm.getText(),dontSendNotification);
+        status.setText(hatVoice.getText()+" | "+hatRhythm.getText()+" | Take "+String(settings.seed),dontSendNotification);
     }
     TextButton aiDrums{"AI GENERATE"};
     std::future<bgp::AiDrumResult> pendingAiDrums;
@@ -7832,6 +7841,28 @@ private:
         });
         return found==kits.end() ? 0 : int(found-kits.begin())+1;
     }
+    std::pair<int,std::unique_ptr<bgp::Kit>> differentFactoryDrumKit(int genreIndex,bool automatic) {
+        const auto prefix=String(kitGenreIndex(genreIndex)+1).paddedLeft('0',2)+" ";
+        const int first=defaultDrumKitForGenre(genreIndex,automatic ? studio.kitFolder : File{});
+        if (first<=0) return {};
+        for (size_t offset=0;offset<kits.size();++offset) {
+            const auto index=(size_t(first-1)+offset)%kits.size();
+            const auto& candidate=kits[index];
+            if (!candidate.name.startsWith(prefix) || candidate.directory==studio.kitFolder) continue;
+            String error;
+            auto loaded=studio.library.readKit(candidate.directory,error);
+            if (!loaded) continue;
+            if (!studio.selectedKit) return {int(index)+1,std::move(loaded)};
+            for (int pitch:{36,38,39,42,46}) {
+                const auto* before=studio.selectedKit->forNote(pitch);
+                const auto* after=loaded->forNote(pitch);
+                if (after && (!before || before->rate!=after->rate || before->mono!=after->mono))
+                    return {int(index)+1,std::move(loaded)};
+            }
+        }
+        return {};
+    }
+
     void buildDrumKit() {
         const int index=kitGenre.getSelectedId()-1;
         const int style=kitStyle.getSelectedId();
@@ -7913,12 +7944,12 @@ private:
         repaint();
     }
 
-    void loadSelectedKit() {
+    void loadSelectedKit(std::unique_ptr<bgp::Kit> prepared={}) {
         const int selected=factoryKit.getSelectedId()-1;
         if (!isPositiveAndBelow(selected,int(kits.size()))) return;
         const auto& item=kits[size_t(selected)];
         String error;
-        if (auto loaded=studio.library.readKit(item.directory,error)) {
+        if (auto loaded=prepared ? std::move(prepared) : studio.library.readKit(item.directory,error)) {
             studio.selectedKit=std::move(loaded);
             studio.settings.drumSound=0;
             studio.kitFolder=item.directory;
