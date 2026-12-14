@@ -2603,6 +2603,7 @@ public:
         synthDesignGenre.setSelectedId(1,dontSendNotification);
         synthDesignType.setSelectedId(bgp::SynthPatch::keysSound+1,dontSendNotification);
         if (studio.workspace==17) {
+            setupForgeSkins();
             addChildComponent(smartPresets);
             addChildComponent(smartCategory);
             addChildComponent(smartSource);
@@ -3795,9 +3796,167 @@ public:
         return studio.workspace==17 && activeTab==17 && synthRollToggle.getToggleState();
     }
 
+    struct ForgeSkin { String name; Colour accent, chassis; };
+    std::vector<ForgeSkin> forgeSkins;
+    ComboBox forgeSkin;
+    TextButton makeForgeSkin{"Skin Maker"};
+    Colour forgeChassis;
+    static File forgeSkinFile() {
+        return Studio::libraryLocationFile().getSiblingFile("forge-skins.xml");
+    }
+    void applyForgeSkin(int id) {
+        if (!isPositiveAndBelow(id-1,int(forgeSkins.size()))) return;
+        const auto& skin=forgeSkins[size_t(id-1)];
+        forgeChassis=skin.chassis;
+        look.setAccent(skin.accent);
+        generate.setAccent(skin.accent);
+        sendLookAndFeelChange();
+        repaint();
+    }
+    bool saveForgeSkins(int selected,bool saveColors=false) const {
+        InterProcessLock lock("HITMAKER FORGE skin settings");
+        const InterProcessLock::ScopedLockType locked(lock);
+        if (!locked.isLocked()) return false;
+        const auto file=forgeSkinFile();
+        auto data=XmlDocument::parse(file);
+        if (!data || !data->hasTagName("ForgeSkins")) data=std::make_unique<XmlElement>("ForgeSkins");
+        const auto& skin=forgeSkins[size_t(selected-1)];
+        data->setAttribute("selected",skin.name);
+        if (saveColors) {
+            XmlElement* entry=nullptr;
+            for (auto* item:data->getChildIterator())
+                if (item->hasTagName("Skin") && item->getStringAttribute("name").equalsIgnoreCase(skin.name)) {
+                    entry=item;
+                    break;
+                }
+            if (!entry) {
+                if (data->getNumChildElements()>=32) return false;
+                entry=data->createNewChildElement("Skin");
+            }
+            entry->setAttribute("name",skin.name);
+            entry->setAttribute("accent",skin.accent.toString());
+            entry->setAttribute("chassis",skin.chassis.toString());
+        }
+        return file.getParentDirectory().createDirectory().wasOk() && data->writeTo(file);
+    }
+    void setupForgeSkins() {
+        forgeSkins={{"Forge Orange",Colour(0xffff7828),{}},
+                    {"Midnight Blue",Colour(0xff58aaff),Colour(0xff14243d)},
+                    {"Ultraviolet",Colour(0xffb991ff),Colour(0xff2d1b3e)},
+                    {"Forest Jade",Colour(0xff54e4b1),Colour(0xff17372c)},
+                    {"Black & Gold",Colour(0xffe8bc69),Colour(0xff322819)}};
+        String selected;
+        if (const auto data=XmlDocument::parse(forgeSkinFile()); data && data->hasTagName("ForgeSkins")) {
+            selected=data->getStringAttribute("selected");
+            for (auto* item:data->getChildIterator()) {
+                if (!item->hasTagName("Skin") || forgeSkins.size()>=37) continue;
+                const auto name=item->getStringAttribute("name").trim().substring(0,40);
+                const auto accent=Colour::fromString(item->getStringAttribute("accent"));
+                const auto chassis=Colour::fromString(item->getStringAttribute("chassis"));
+                if (name.isNotEmpty() && accent.isOpaque() && chassis.isOpaque() &&
+                    std::none_of(forgeSkins.begin(),forgeSkins.end(),[&](const auto& skin) { return skin.name.equalsIgnoreCase(name); }))
+                    forgeSkins.push_back({name,accent,chassis});
+            }
+        }
+        int id=1;
+        for (size_t i=0;i<forgeSkins.size();++i) {
+            forgeSkin.addItem(forgeSkins[i].name,int(i)+1);
+            if (forgeSkins[i].name==selected) id=int(i)+1;
+        }
+        forgeSkin.setName("FORGE skin");
+        addAndMakeVisible(forgeSkin);
+        addAndMakeVisible(makeForgeSkin);
+        forgeSkin.setSelectedId(id,dontSendNotification);
+        applyForgeSkin(id);
+        forgeSkin.onChange=[this] {
+            const int next=forgeSkin.getSelectedId();
+            if (!isPositiveAndBelow(next-1,int(forgeSkins.size()))) return;
+            applyForgeSkin(next);
+            if (!saveForgeSkins(next)) status.setText("Could not remember the selected skin.",dontSendNotification);
+        };
+        makeForgeSkin.onClick=[this] { showForgeSkinMaker(); };
+    }
+    void showForgeSkinMaker() {
+        struct Pickers : Component {
+            Label accentLabel,chassisLabel;
+            static constexpr int pickerFlags() {
+                return ColourSelector::showColourAtTop | ColourSelector::showSliders | ColourSelector::showColourspace;
+            }
+            ColourSelector accent{pickerFlags()},chassis{pickerFlags()};
+            Pickers(Colour initialAccent,Colour initialChassis) {
+                accentLabel.setText("Accent and Generate bell",dontSendNotification);
+                chassisLabel.setText("Chassis",dontSendNotification);
+                accent.setName("Accent and Generate bell colour");
+                chassis.setName("Chassis colour");
+                for (auto* child:std::initializer_list<Component*>{&accentLabel,&chassisLabel,&accent,&chassis})
+                    addAndMakeVisible(child);
+                accent.setCurrentColour(initialAccent);
+                chassis.setCurrentColour(initialChassis);
+                setSize(610,292);
+            }
+            void resized() override {
+                auto left=getLocalBounds().removeFromLeft(getWidth()/2).reduced(5);
+                auto right=getLocalBounds().removeFromRight(getWidth()/2).reduced(5);
+                accentLabel.setBounds(left.removeFromTop(24));
+                chassisLabel.setBounds(right.removeFromTop(24));
+                accent.setBounds(left);
+                chassis.setBounds(right);
+            }
+        };
+        const auto id=forgeSkin.getSelectedId();
+        auto* dialog=new AlertWindow("FORGE Skin Maker","Choose colors for your custom skin.",
+                                     MessageBoxIconType::NoIcon,this);
+        dialog->addTextEditor("name",id>5 ? forgeSkin.getText() : String(),"Skin name");
+        auto* pickers=new Pickers(look.accent,forgeChassis.isTransparent() ? Colour(0xff27272a) : forgeChassis);
+        dialog->addCustomComponent(pickers);
+        dialog->addButton("Save Skin",1);
+        dialog->addButton("Cancel",0);
+        dialog->enterModalState(true,ModalCallbackFunction::create(
+            [safe=Component::SafePointer<Editor>(this),dialog,pickers](int choice) {
+                if (safe && choice==1) {
+                    const auto name=dialog->getTextEditorContents("name").trim().substring(0,40);
+                    safe->saveCustomForgeSkin({name,pickers->accent.getCurrentColour().withAlpha(1.f),
+                                                    pickers->chassis.getCurrentColour().withAlpha(1.f)});
+                }
+                dialog->removeCustomComponent(0);
+                delete pickers;
+            }),true);
+    }
+    void saveCustomForgeSkin(const ForgeSkin& skin) {
+        if (skin.name.isEmpty()) {
+            status.setText("Enter a name for the custom skin.",dontSendNotification);
+            return;
+        }
+        auto existing=std::find_if(forgeSkins.begin(),forgeSkins.end(),[&](const auto& item) {
+            return item.name.equalsIgnoreCase(skin.name);
+        });
+        const auto index=size_t(existing-forgeSkins.begin());
+        if (index<5 || (existing==forgeSkins.end() && forgeSkins.size()>=37)) {
+            status.setText(index<5 ? "Choose a name different from the factory skins."
+                                   : "Edit an existing custom skin to save more colors.",dontSendNotification);
+            return;
+        }
+        const bool isNew=existing==forgeSkins.end();
+        const auto previous=isNew ? ForgeSkin{} : *existing;
+        if (isNew) forgeSkins.push_back(skin);
+        else *existing=skin;
+        const int id=int(index)+1;
+        if (!saveForgeSkins(id,true)) {
+            if (isNew) forgeSkins.pop_back();
+            else forgeSkins[index]=previous;
+            status.setText("Could not save the custom skin.",dontSendNotification);
+            return;
+        }
+        if (isNew) forgeSkin.addItem(skin.name,id);
+        else forgeSkin.changeItemText(id,skin.name);
+        forgeSkin.setSelectedId(id,dontSendNotification);
+        applyForgeSkin(id);
+        status.setText("Saved skin: "+skin.name,dontSendNotification);
+    }
+
     void paintFullSynth(Graphics& g) {
         const auto accent=workstationAccent();
-        bgp::StudioLook::workstationPanel(g,{5,5,1590,990},accent);
+        bgp::StudioLook::workstationPanel(g,{5,5,1590,990},accent,forgeChassis);
         bgp::drawWorkstationMasthead(g,{0,0,1600,61},"FORGE",accent);
         panel(g,{13,65,282,720});
         panel(g,{302,65,983,215});
@@ -3836,6 +3995,7 @@ public:
             if (dynamic_cast<ResizableCornerComponent*>(child)==nullptr) child->setBounds({});
         auto put=[this](Component& control,int x,int y,int w,int h) { control.setBounds(scaled({x,y,w,h})); };
         const bool starter=showsStarterPage();
+        put(forgeSkin,1162,14,244,32); put(makeForgeSkin,1417,14,150,32);
         put(synthDesignPage,25,74,91,27); put(synthRollToggle,122,74,160,27);
         put(synthPromptPage,25,676,121,31); put(synthGranularPage,153,676,127,31);
         put(synthFxToggle,27,716,124,25);
@@ -4959,7 +5119,7 @@ private:
         return look.accent;
     }
     void panel(Graphics& g,Rectangle<float> box) const {
-        if (showWorkstationFinish() || studio.workspace==17) bgp::StudioLook::workstationPanel(g,box,workstationAccent());
+        if (showWorkstationFinish() || studio.workspace==17) bgp::StudioLook::workstationPanel(g,box,workstationAccent(),forgeChassis);
         else bgp::StudioLook::metalPanel(g,box,look.accent);
     }
     static void caption(Graphics& g,const String& text,Rectangle<int> box,float height,

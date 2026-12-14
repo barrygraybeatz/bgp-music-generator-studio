@@ -94,16 +94,21 @@ public:
         g.fillRect(box);
     }
 
-    static void workstationPanel(juce::Graphics& g,juce::Rectangle<float> box,juce::Colour accent) {
+    static void workstationPanel(juce::Graphics& g,juce::Rectangle<float> box,juce::Colour accent,
+                                 juce::Colour chassis={}) {
         using namespace juce;
         if (box.getWidth()<8 || box.getHeight()<8) return;
         const auto outline=bevel(box.reduced(.6f),std::min(9.f,box.getHeight()*.14f));
         g.setColour(Colour(0xb0040405));
         g.fillPath(outline,AffineTransform::translation(0,2));
-        ColourGradient finish(Colour(0xff27272a),box.getTopLeft(),
-                              Colour(0xff0a0a0c),box.getBottomRight(),false);
-        finish.addColour(.26,Colour(0xff19191c).interpolatedWith(accent,.09f));
-        finish.addColour(.64,Colour(0xff161619));
+        const auto tint=[chassis](Colour base,float amount) {
+            return base.interpolatedWith(chassis.withBrightness(std::min(.43f,chassis.getBrightness())).withAlpha(1.f),
+                                              amount*chassis.getFloatAlpha());
+        };
+        ColourGradient finish(tint(Colour(0xff27272a),.58f),box.getTopLeft(),
+                              tint(Colour(0xff0a0a0c),.25f),box.getBottomRight(),false);
+        finish.addColour(.26,tint(Colour(0xff19191c).interpolatedWith(accent,.09f),.49f));
+        finish.addColour(.64,tint(Colour(0xff161619),.36f));
         g.setGradientFill(finish);
         g.fillPath(outline);
         texturedMetal(g,outline,box);
