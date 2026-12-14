@@ -14,7 +14,55 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-artifact@v4
         with:
-          name: hitmaker-individual-downloads
-          path: packages/*.zip
+          name: HITMAKER-beat-shift-1.0
+          path: packages/HITMAKER-beat-shift-1.0.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKER-chop-deck-1.0
+          path: packages/HITMAKER-chop-deck-1.0.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKER-hookline-1.0
+          path: packages/HITMAKER-hookline-1.0.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKER-undertone-1.0
+          path: packages/HITMAKER-undertone-1.0.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKER-arp-relay-1.0
+          path: packages/HITMAKER-arp-relay-1.0.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKER-chord-anchor-1.0
+          path: packages/HITMAKER-chord-anchor-1.0.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKER-live-link-1.0
+          path: packages/HITMAKER-live-link-1.0.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKER-forge-1.0
+          path: packages/HITMAKER-forge-1.0.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKER-stomplink-1.0
+          path: packages/HITMAKER-stomplink-1.0.zip
           if-no-files-found: error
           retention-days: 7
