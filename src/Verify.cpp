@@ -308,6 +308,19 @@ int main(int argc, char** argv) {
                 }
         }
         if (contours.size()!=24 || !triplet || !stutter || !rest) return 243;
+        // Generate, as well as Variation, must offer distinct fills and dynamics.
+        std::set<std::vector<std::pair<int,int>>> variedHats;
+        hats.bars=4;
+        for (uint32_t seed=1;seed<=24;++seed) {
+            hats.seed=seed;
+            auto phrase=generateHatPhrase(hats,HatVoice::closed,HatRhythm::trapMix,false);
+            pitchHatPhrase(phrase,hats);
+            std::vector<std::pair<int,int>> hits;
+            for (const auto& hit:phrase) hits.emplace_back(hit.startTick(),hit.hatMidiPitch);
+            if (hits.empty()) return 249;
+            variedHats.insert(std::move(hits));
+        }
+        if (variedHats.size()<20) return 249;
     }
     {
         Settings hats;

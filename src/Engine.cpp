@@ -280,6 +280,11 @@ Pattern generateHatPhrase(const Settings& s,HatVoice voice,HatRhythm rhythm,bool
     };
     constexpr Figure triplets{0,q/3,2*q/3,-1};
     constexpr Figure tripletRun{0,q/3,q/2,2*q/3,5*q/6,-1};
+    constexpr Figure lateTriplet{q/2,2*q/3,5*q/6,-1};
+    constexpr Figure doubleHits[][2]{
+        {{0,q/2,5*q/8,-1},{q/4,q/4+q/16,-1}},
+        {{0,3*q/4,7*q/8,-1},{q/2,9*q/16,-1}}
+    };
     constexpr Figure rolls[][2]{
         {{0,q/2,5*q/8,6*q/8,7*q/8,-1},{0,q/2,2*q/3,5*q/6,-1}},
         {{0,3*q/4,13*q/16,14*q/16,15*q/16,-1},{q/2,5*q/8,6*q/8,7*q/8,-1}}
@@ -300,6 +305,7 @@ Pattern generateHatPhrase(const Settings& s,HatVoice voice,HatRhythm rhythm,bool
         const int fillBeat=bar%4==3 ? 3 : 1+pick(3);
         const int gapBeat=1+(fillBeat+pick(2))%3;
         const int accentBeat=pick(4);
+        const int phraseAccent=pick(3);
         for (int beat=0;beat<4;++beat) {
             const bool fill=beat==fillBeat;
             const bool gap=beat==gapBeat;
@@ -309,13 +315,22 @@ Pattern generateHatPhrase(const Settings& s,HatVoice voice,HatRhythm rhythm,bool
                 case HatRhythm::sixteenths: figure=variation && gap ? &eighths : &sixteenths; break;
                 case HatRhythm::offbeats: figure=variation && gap ? &rest : &offbeat; break;
                 case HatRhythm::syncopated: figure=variation && gap ? &rest : &syncopated[pick(3)][pick(2)]; break;
-                case HatRhythm::rolls: figure=fill ? &rolls[pick(2)][pick(2)] : &eighths; break;
+                case HatRhythm::rolls:
+                    figure=fill ? &rolls[pick(2)][pick(2)] : variation && gap ? &offbeat : &eighths;
+                    break;
                 case HatRhythm::triplets: figure=fill && (variation || pick(3)==0) ? &tripletRun : &triplets; break;
                 case HatRhythm::trapMix:
-                    if (fill) figure=pick(2) ? &rolls[pick(2)][pick(2)] : &tripletRun;
-                    else if (gap) figure=&rest;
-                    else if (variation && beat==6-fillBeat-gapBeat) figure=&stutters[pick(2)][pick(2)];
-                    else figure=pick(3)==0 ? &sixteenths : &eighths;
+                    if (fill) {
+                        const int fillType=pick(4);
+                        if (fillType==0) figure=&tripletRun;
+                        else if (fillType==1) figure=&lateTriplet;
+                        else if (fillType==2) figure=&rolls[pick(2)][pick(2)];
+                        else figure=&doubleHits[pick(2)][pick(2)];
+                    } else if (gap) {
+                        figure=variation || pick(2)==0 ? &rest : &spaceChoices[pick(3)];
+                    } else if (variation || pick(3)==0) {
+                        figure=pick(2) ? &doubleHits[pick(2)][pick(2)] : &stutters[pick(2)][pick(2)];
+                    } else figure=pick(3)==0 ? &sixteenths : &eighths;
                     break;
                 case HatRhythm::stutters: figure=fill || beat==accentBeat ? &stutters[pick(2)][pick(2)] : &eighths; break;
                 case HatRhythm::spaces: figure=gap ? &rest : &spaceChoices[pick(beat==0 ? 3 : 4)]; break;
@@ -332,8 +347,10 @@ Pattern generateHatPhrase(const Settings& s,HatVoice voice,HatRhythm rhythm,bool
                 const int at=offset(hit);
                 const int next=(*figure)[hit+1]<0 ? q : offset(hit+1);
                 const bool fast=hit>0 && (*figure)[hit]-(*figure)[hit-1]<q/4;
-                const int accent=hit==0 ? 91+lift : fast ? 48+hit*5 : 64+lift/2;
-                const int velocity=std::clamp((accent+pick(17)-8)*s.velocity/100,1,127);
+                const int accent=hit==0 ? 88+lift+phraseAccent*4
+                    : fast ? 39+(phraseAccent==1 ? (4-hit)*6 : hit*7) : 59+lift/2+phraseAccent*5;
+                const int ghost=hit>0 && (variation || rhythm==HatRhythm::trapMix) && pick(4)==0 ? 16 : 0;
+                const int velocity=std::clamp((accent+pick(21)-10-ghost)*s.velocity/100,1,127);
                 const int gate=std::clamp((next-at)*3/5,1,ticksPerStep);
                 const int tick=base+at;
                 result.push_back({tick/ticksPerStep,1,pitch,velocity,drums,tick%ticksPerStep,gate});
@@ -349,15 +366,20 @@ void pitchHatPhrase(Pattern& phrase,const Settings& settings) {
     if (intervals.empty()) return;
     const int root=hatRootMidiPitch+settings.hatKey;
     std::mt19937 random(settings.seed ^ 0xbdd8a925u);
-    int currentBeat=-1,previous=-1,degree=0;
+    constexpr int contours[][4]{{0,2,4,1},{0,4,2,5},{0,1,3,5},{0,5,3,1},{0,3,1,4},{0,2,0,4}};
+    const int count=int(intervals.size());
+    int currentBeat=-1,previous=-1,degree=0,figure=0;
     for (auto& hit:phrase) {
         if (hit.role!=drums || hatSoundLane(hit.pitch)<0) continue;
         const int beat=hit.startTick()/ticksPerQuarter;
+        if (beat/4!=currentBeat/4 || currentBeat<0)
+            figure=int(random()%std::size(contours));
         if (beat!=currentBeat) {
             currentBeat=beat;
-            degree=beat%4==0 ? 0 : int(random()%unsigned(intervals.size()));
+            degree=contours[figure][beat%4]%count;
         } else if (hit.startTick()-previous<=ticksPerStep/2) {
-            degree=(degree+1)%int(intervals.size());
+            // Tight doubles and rolls can climb or fall without moving the main beat.
+            degree=(degree+(figure%2==0 ? 1 : count-1))%count;
         }
         hit.hatMidiPitch=root+intervals[size_t(degree)];
         previous=hit.startTick();

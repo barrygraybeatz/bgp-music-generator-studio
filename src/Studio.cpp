@@ -5471,7 +5471,8 @@ private:
             && std::none_of(studio.customSamples.begin(),studio.customSamples.end(),[](const auto& file) {
                 return file!=File{};
             });
-        const int nextFactoryKit=defaultDrumKitForGenre(genre.getSelectedId()-1);
+        const int nextFactoryKit=defaultDrumKitForGenre(genre.getSelectedId()-1,
+            usingAutomaticKit ? studio.kitFolder : File{});
         const bool chooseFactoryDrums=studio.workspace==8 && referenceRole<0 && studio.settings.drumSound==0
             && (!studio.selectedKit || usingAutomaticKit) && nextFactoryKit>0
             && kits[size_t(nextFactoryKit-1)].directory!=studio.kitFolder;
@@ -6763,8 +6764,19 @@ private:
         if (genreIndex==bgp::hyphyGenre) return 0;
         return genreIndex;
     }
-    int defaultDrumKitForGenre(int genreIndex) const {
+    int defaultDrumKitForGenre(int genreIndex,const File& current={}) const {
         const auto prefix=String(kitGenreIndex(genreIndex)+1).paddedLeft('0',2)+" ";
+        if (current!=File{}) {
+            int first=0, currentIndex=0;
+            for (size_t i=0;i<kits.size();++i) {
+                if (!kits[i].name.startsWith(prefix)) continue;
+                const int index=int(i)+1;
+                if (first==0) first=index;
+                if (currentIndex!=0) return index;
+                if (kits[i].directory==current) currentIndex=index;
+            }
+            if (currentIndex!=0) return first;
+        }
         const String preferred=[genreIndex]() -> const char* {
             switch (genreIndex) {
                 case 2: return "Warm Tape";
@@ -6795,7 +6807,7 @@ private:
         if (!isPositiveAndBelow(index,int(bgp::genreNames.size()))) return;
         const auto prefix=String(kitGenreIndex(index)+1).paddedLeft('0',2)+" ";
         const String genreName(bgp::genreNames[size_t(index)]);
-        std::vector<const bgp::LibraryKit*> matches, preferred;
+        std::vector<const bgp::LibraryKit*> matches;
         for (const auto& kit:kits) {
             const auto group=kit.name.upToFirstOccurrenceOf(" / ",false,false);
             const bool electronic=group.startsWith("41 ") || group=="Analog Drum Machines" ||
@@ -6804,7 +6816,6 @@ private:
             if ((style==1 && group.startsWith(prefix)) || (style==2 && electronic) ||
                 (style==3 && live)) {
                 matches.push_back(&kit);
-                if (kit.name.containsIgnoreCase(genreName)) preferred.push_back(&kit);
             }
         }
         if (matches.empty()) {
@@ -6818,12 +6829,11 @@ private:
         bool changed=false;
         const auto* current=studio.settings.drumSound==0 ? studio.selectedKit.get() : nullptr;
         for (int pad=0;pad<int(sources.size());++pad) {
-            const auto& choices=pad<8 && preferred.size()>1 ? preferred : matches;
             Array<File> files;
             auto previous=studio.customSamples[size_t(pad)];
             if (previous==File{} && studio.kitFolder.isDirectory())
                 previous=bgp::Library::padFile(studio.kitFolder,pad);
-            for (const auto* kit:choices) {
+            for (const auto* kit:matches) {
                 const auto file=bgp::Library::padFile(kit->directory,pad);
                 if (file!=File{}) files.addIfNotAlreadyThere(file);
             }
@@ -6838,14 +6848,17 @@ private:
                 const auto pick=Random::getSystemRandom().nextInt(files.size());
                 const auto source=files[pick];
                 files.remove(pick);
-                if (!studio.library.readSample(source,sample,error)) {
-                    libraryStatus.setText(error,dontSendNotification);
-                    return;
-                }
+                bgp::Sample candidate;
+                if (!studio.library.readSample(source,candidate,error)) continue;
+                sample=std::move(candidate);
                 sources[size_t(pad)]=source;
                 different=!current || sample.rate!=current->pads[size_t(pad)].rate ||
                     sample.mono!=current->pads[size_t(pad)].mono;
                 if (different) break;
+            }
+            if (sources[size_t(pad)]==File{}) {
+                libraryStatus.setText("No readable sample for pad "+String(pad+1),dontSendNotification);
+                return;
             }
             changed|=different;
         }
@@ -7141,11 +7154,11 @@ private:
     TextButton addMixerChannel{"Add Channel"};
     ComboBox midiGenerator,arpSource,arpDirection,arpRate,arpRhythm;
     std::unique_ptr<SliderParameterAttachment> mixerMasterAttachment;
-    struct KitEdit { File folder; std::array<File,16> sources; };
+    struct KitEdit { File folder; std::array<File,16> sources; File automatic; };
     struct Edit { bgp::Settings settings; bgp::Pattern pattern; std::optional<KitEdit> kit; };
     std::vector<Edit> history, future;
     std::optional<KitEdit> captureKit(bool capture) const {
-        return capture ? std::optional<KitEdit>{{studio.kitFolder,studio.customSamples}} : std::nullopt;
+        return capture ? std::optional<KitEdit>{{studio.kitFolder,studio.customSamples,automaticKitFolder}} : std::nullopt;
     }
     void checkpoint(bool includeKit=false) {
         if (history.size() == 64) history.erase(history.begin());
@@ -7157,7 +7170,7 @@ private:
         const auto kit=from.back().kit;
         to.push_back({studio.settings,studio.pattern,captureKit(kit.has_value())});
         if (kit) {
-            automaticKitFolder=File{};
+            automaticKitFolder=kit->automatic;
             studio.kitFolder=kit->folder;
             studio.customSamples=kit->sources;
             String error;
@@ -7805,13 +7818,16 @@ private:
         } else if (studio.recordedSources[size_t(s.synthSound)]) {
             varyRecordedSynth(uint32_t(Random::getSystemRandom().nextInt()));
             status.setText("New variation of "+String(bgp::synthPresetNames[size_t(s.synthSound)]),dontSendNotification);
-        } else {
+        } else if (studio.workspace==17) {
             const auto seed=uint32_t(Random::getSystemRandom().nextInt());
             const auto type=bgp::SynthPatch::SoundType(synthDesignType.getSelectedId()-1);
             s.synthPatch=bgp::SynthPatch::generateSound(synthDesignGenre.getSelectedId()-1,type,seed,s.synthPatch);
             s.synthVariation=0;
             synthDesigner.sync(s.synthPatch);
             status.setText("New synthesized variation",dontSendNotification);
+        } else {
+            s.synthVariation=1+s.synthVariation%15;
+            showSynthSound();
         }
     }
     void buildPromptSound() {
