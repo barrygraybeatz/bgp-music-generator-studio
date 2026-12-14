@@ -301,9 +301,10 @@ Pattern generateHatPhrase(const Settings& s,HatVoice voice,HatRhythm rhythm,bool
     Pattern result;
     result.reserve(size_t(s.bars)*stepsPerBar);
     const int pitch=hatVoicePitch(voice);
+    const int take=int(s.seed%4);
     for (int bar=0;bar<s.bars;++bar) {
         const int fillBeat=bar%4==3 ? 3 : 1+pick(3);
-        const int gapBeat=1+(fillBeat+pick(2))%3;
+        const int gapBeat=1+(fillBeat-1+1+pick(2))%3;
         const int accentBeat=pick(4);
         const int phraseAccent=pick(3);
         for (int beat=0;beat<4;++beat) {
@@ -321,13 +322,13 @@ Pattern generateHatPhrase(const Settings& s,HatVoice voice,HatRhythm rhythm,bool
                 case HatRhythm::triplets: figure=fill && (variation || pick(3)==0) ? &tripletRun : &triplets; break;
                 case HatRhythm::trapMix:
                     if (fill) {
-                        const int fillType=pick(4);
+                        const int fillType=(take+bar)%4;
                         if (fillType==0) figure=&tripletRun;
                         else if (fillType==1) figure=&lateTriplet;
                         else if (fillType==2) figure=&rolls[pick(2)][pick(2)];
                         else figure=&doubleHits[pick(2)][pick(2)];
                     } else if (gap) {
-                        figure=variation || pick(2)==0 ? &rest : &spaceChoices[pick(3)];
+                        figure=variation || take==0 || take==2 ? &rest : &spaceChoices[pick(3)];
                     } else if (variation || pick(3)==0) {
                         figure=pick(2) ? &doubleHits[pick(2)][pick(2)] : &stutters[pick(2)][pick(2)];
                     } else figure=pick(3)==0 ? &sixteenths : &eighths;
@@ -350,8 +351,15 @@ Pattern generateHatPhrase(const Settings& s,HatVoice voice,HatRhythm rhythm,bool
                 const int accent=hit==0 ? 88+lift+phraseAccent*4
                     : fast ? 39+(phraseAccent==1 ? (4-hit)*6 : hit*7) : 59+lift/2+phraseAccent*5;
                 const int ghost=hit>0 && (variation || rhythm==HatRhythm::trapMix) && pick(4)==0 ? 16 : 0;
-                const int velocity=std::clamp((accent+pick(21)-10-ghost)*s.velocity/100,1,127);
-                const int gate=std::clamp((next-at)*3/5,1,ticksPerStep);
+                // Alternate accent and gate shapes as well as fill rhythm so adjacent takes
+                // sound different even when the user selects a straight subdivision.
+                const int phrasePush=take==0 ? (hit==0 ? 17 : -12)
+                    : take==1 ? (beat%2==0 ? -9 : 17)
+                    : take==2 ? (fast ? -16 : 8)
+                    : (hit==0 ? -3 : 12);
+                const int velocity=std::clamp((accent+phrasePush+pick(21)-10-ghost)*s.velocity/100,1,127);
+                constexpr int gatePercent[]{45,68,36,80};
+                const int gate=std::clamp((next-at)*gatePercent[take]/100,1,ticksPerStep);
                 const int tick=base+at;
                 result.push_back({tick/ticksPerStep,1,pitch,velocity,drums,tick%ticksPerStep,gate});
             }
@@ -369,6 +377,7 @@ void pitchHatPhrase(Pattern& phrase,const Settings& settings) {
     constexpr int contours[][4]{{0,2,4,1},{0,4,2,5},{0,1,3,5},{0,5,3,1},{0,3,1,4},{0,2,0,4}};
     const int count=int(intervals.size());
     int currentBeat=-1,previous=-1,degree=0,figure=0;
+    const int registerTake=int(settings.seed%4);
     for (auto& hit:phrase) {
         if (hit.role!=drums || hatSoundLane(hit.pitch)<0) continue;
         const int beat=hit.startTick()/ticksPerQuarter;
@@ -376,12 +385,16 @@ void pitchHatPhrase(Pattern& phrase,const Settings& settings) {
             figure=int(random()%std::size(contours));
         if (beat!=currentBeat) {
             currentBeat=beat;
-            degree=contours[figure][beat%4]%count;
+            degree=(contours[figure][beat%4]+(registerTake==3 ? 2 : 0))%count;
         } else if (hit.startTick()-previous<=ticksPerStep/2) {
             // Tight doubles and rolls can climb or fall without moving the main beat.
             degree=(degree+(figure%2==0 ? 1 : count-1))%count;
         }
-        hit.hatMidiPitch=root+intervals[size_t(degree)];
+        const int tuned=root+intervals[size_t(degree)];
+        const bool lift=(registerTake==1 && beat%4==3) ||
+                        (registerTake==2 && previous>=0 && hit.startTick()-previous<=ticksPerStep/2);
+        const int octave=tuned+12<hatRootMidiPitch+hatPianoRollNotes ? 12 : -12;
+        hit.hatMidiPitch=lift ? tuned+octave : tuned;
         previous=hit.startTick();
     }
 }
