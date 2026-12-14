@@ -59,8 +59,8 @@ public:
             engine.generate(amount(2),amount(3),amount(4),amount(5),amount(6),uint32_t(Random::getSystemRandom().nextInt()));
             syncStep(); repaint();
         };
-        play.onClick=[this] { if (audition) audition(render()); };
-        stop.onClick=[this] { if (audition) audition({}); };
+        play.onClick=[this] { playPreview(); };
+        stop.onClick=[this] { stopPreview(); };
         original.onClick=[this] {
             if (!source || !audition) return;
             audition(*source);
@@ -120,6 +120,14 @@ public:
     }
 
     void generate() { if (flip.onClick) flip.onClick(); }
+    void playPreview() {
+        if (!source || source->mono.empty() || !audition) return;
+        audition(render());
+    }
+    void stopPreview() {
+        if (audition) audition({});
+    }
+
 
     void setSource(const Sample& audio,double sourceTempo) {
         if (audition) audition({});

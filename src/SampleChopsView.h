@@ -245,6 +245,13 @@ public:
         autoChop();
         return true;
     }
+    bool playFlipPreview() {
+        if (!flipView.isVisible()) return false;
+        flipView.playPreview();
+        return true;
+    }
+    void stopFlipPreview() { flipView.stopPreview(); }
+
     void setTempo(double tempo,bool fromHost=false) {
         flipView.setTempo(tempo,fromHost);
         if (fromHost) hostGridTempo=tempo;

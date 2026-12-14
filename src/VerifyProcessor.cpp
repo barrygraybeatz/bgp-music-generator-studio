@@ -686,6 +686,60 @@ int main() {
         if (!state || state->getIntAttribute("sliceCount")!=9 ||
             state->getIntAttribute("sliceEdge2")!=split->getIntAttribute("sliceEdge2") ||
             state->getIntAttribute("sliceRequested")!=8) return 302;
+        TemporaryFile flipSource(".wav");
+        std::unique_ptr<OutputStream> flipStream=flipSource.getFile().createOutputStream();
+        WavAudioFormat format;
+        auto flipWriter=format.createWriterFor(flipStream,AudioFormatWriterOptions{}
+            .withSampleRate(48000).withNumChannels(1).withBitsPerSample(16));
+        if (!flipWriter) return 308;
+        AudioBuffer<float> source(1,48000);
+        for (int i=0;i<source.getNumSamples();++i)
+            source.setSample(0,i,.3f*std::sin(i*(i<24000 ? .051f : .077f)));
+        if (!flipWriter->writeFromAudioSampleBuffer(source,0,source.getNumSamples())) return 309;
+        flipWriter.reset();
+        target->filesDropped({flipSource.getFile().getFullPathName()},500,600);
+        const auto find=[](auto&& self,Component& parent,const String& name) -> Button* {
+            for (auto* child:parent.getChildren()) {
+                if (!child->isVisible() || child->getBounds().isEmpty()) continue;
+                if (auto* button=dynamic_cast<Button*>(child); button && button->getButtonText()==name) return button;
+                if (auto* nested=self(self,*child,name)) return nested;
+            }
+            return nullptr;
+        };
+        auto* flipTab=find(find,*slicer,"Loop Flip");
+        auto* deckGenerate=find(find,*window,"GENERATE CHOPS");
+        auto* deckPlay=find(find,*window,"Play");
+        auto* deckStop=find(find,*window,"Stop");
+        if (!flipTab || !deckGenerate || !deckPlay || !deckStop) return 310;
+        flipTab->onClick();
+        auto* playFlip=find(find,*slicer,"Play Flip");
+        if (!playFlip) return 311;
+        sampler->prepareToPlay(48000,512);
+        deckGenerate->onClick();
+        AudioBuffer<float> preview(2,512);
+        MidiBuffer noMidi;
+        sampler->processBlock(preview,noMidi);
+        if (preview.getMagnitude(0,512)>0.f) return 312;
+        const auto playbackPeak=[&] {
+            float peak=0;
+            for (int block=0;block<188;++block) {
+                sampler->processBlock(preview,noMidi);
+                peak=std::max(peak,preview.getMagnitude(0,512));
+            }
+            return peak;
+        };
+        deckPlay->onClick();
+        const auto deckPeak=playbackPeak();
+        playFlip->onClick();
+        const auto flipPeak=playbackPeak();
+        if (deckPeak<.02f || std::abs(deckPeak-flipPeak)>1.e-6f) {
+            std::cerr<<"Loop Flip preview mismatch: deck="<<deckPeak<<" tab="<<flipPeak<<'\n';
+            return 313;
+        }
+        playFlip->onClick();
+        deckStop->onClick();
+        sampler->processBlock(preview,noMidi);
+        if (preview.getMagnitude(0,512)>0.f) return 314;
     }
 
     const auto findButton=[](juce::Component& parent,const juce::String& label) -> juce::Button* {

@@ -92,7 +92,9 @@ public:
         const double available=double(source.mono.size())/source.rate-start;
         const int bars=settings.bars ? settings.bars : std::clamp(int(std::lround(available*sourceBpm/240.)),1,16);
         const int count=std::clamp(settings.slices,1,32);
-        const double sourceSpan=std::min(available,bars*240./sourceBpm);
+        const double expectedSourceSpan=bars*240./sourceBpm;
+        const double sourceSpan=std::min(available,expectedSourceSpan);
+        const bool partialLoop=sourceSpan+1./source.rate<expectedSourceSpan;
         const double outputSpan=bars*240./tempo;
         const auto frames=size_t(std::ceil(outputSpan*source.rate));
         result.mono.resize(frames);
@@ -139,7 +141,8 @@ public:
                 const double gate=part*step.gate;
                 if (t>=gate) continue;
                 const double progress=t/part;
-                double offset=(step.mode==1 || step.mode==2 || settings.tight || tempo!=sourceBpm ? progress*sliceLength : t)*pitch;
+                const bool mapTiming=partialLoop || step.mode==1 || step.mode==2 || settings.tight || tempo!=sourceBpm;
+                double offset=(mapTiming ? progress*sliceLength : t)*pitch;
                 if (step.mode==2) offset=std::fmod(offset,sliceLength);
                 if (step.mode==3) {
                     constexpr double grain=.025;

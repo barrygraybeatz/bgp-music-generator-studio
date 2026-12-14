@@ -3725,6 +3725,7 @@ public:
             else generatePattern(2 + uint32_t(parameters[8].getValue()),-1,false,false,true);
         };
         play.onClick = [this] {
+            if (activeTab==19 && chops.playFlipPreview()) return;
             if (activeTab==granularTab) granularView.preview();
             else if (studio.workspace==17 && roll.editingRiff) {
                 const int bank=studio.synthRiffBank.load();
@@ -5640,6 +5641,7 @@ private:
     }
 
     void stopPlayback() {
+        if (activeTab==19) chops.stopFlipPreview();
         studio.stopAudition(playbackScope());
         hostSync.setToggleState(false,dontSendNotification);
         status.setText("Stopped",dontSendNotification);
