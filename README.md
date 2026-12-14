@@ -1,4 +1,4 @@
-# HITMAKER Plugin Suite 1.0
+# HITMAKER MUSIC SUITE 1.0
 
 The full-window editors keep the familiar HITMAKER controls and add engraved glass Generate bells, graphite panels, and a distinct accent color for each plugin.
 
