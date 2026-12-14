@@ -34,6 +34,7 @@
 namespace {
 using namespace juce;
 constexpr int maxNotes = 2048;
+juce::AudioDeviceManager* (*standaloneAudioDevices)()=nullptr;
 
 class Studio final : public AudioProcessor, private Timer {
 public:
@@ -331,7 +332,42 @@ public:
         ++chopRevision;
     }
 
-    bgp::Sample renderGranularPreset(const bgp::Settings* candidate=nullptr,int pitch=60) {
+    using SynthSource=std::pair<File,std::shared_ptr<const bgp::RecordedInstrument>>;
+    bool setSynthOneShot(const File& file,String& error,const std::function<void()>& beforeCommit={}) {
+        std::shared_ptr<const bgp::RecordedInstrument> next;
+        if (file!=File{}) {
+            auto patch=std::make_shared<bgp::RecordedInstrument>();
+            bgp::Sample sample;
+            if (!library.readSampleWindow(file,sample,error,0.,60.)) return false;
+            patch->zones.push_back({60,std::move(sample)});
+            for (int pitch=0;pitch<128;++pitch)
+                patch->ratios[size_t(pitch)]=std::exp2((pitch-60)/12.);
+            next=std::move(patch);
+        }
+        if (beforeCommit) beforeCommit();
+        publishSynthSource({file,std::move(next)});
+        return true;
+    }
+
+    void publishSynthSource(const SynthSource& source) {
+        const SpinLock::ScopedLockType lock(exchange);
+        synthOneShotFile=source.first;
+        pendingSynthOneShot=source.second;
+        ++synthOneShotRevision;
+    }
+
+    void clearSynthOneShot() {
+        String unused;
+        setSynthOneShot({},unused);
+    }
+
+    auto synthOneShotSnapshot() {
+        const SpinLock::ScopedLockType lock(exchange);
+        return std::make_pair(synthOneShotFile,
+            synthOneShotRevision==appliedSynthOneShot ? activeSynthOneShot : pendingSynthOneShot);
+    }
+
+    bgp::Sample renderGranularPreset(const bgp::Settings* candidate=nullptr,int pitch=60,bool useCustom=true) {
         std::shared_ptr<const bgp::RecordedBank> bank;
         {
             const SpinLock::ScopedLockType guard(exchange);
@@ -343,8 +379,9 @@ public:
                 return nullptr;
             return &(*bank)[size_t(preset)];
         };
+        const auto custom=useCustom ? synthOneShotSnapshot().second : nullptr;
         const auto* source=!patch.synthPatch.enabled && !patch.promptPatch.active() && patch.synthVariation==0
-            ? recorded(patch.synthSound) : nullptr;
+            ? (custom ? custom.get() : recorded(patch.synthSound)) : nullptr;
         const auto* first=patch.promptPatch.active() ? recorded(patch.promptPatch.first) : nullptr;
         const auto* second=patch.promptPatch.active() ? recorded(patch.promptPatch.second) : nullptr;
         bgp::Sample sample;
@@ -374,8 +411,8 @@ public:
 
     struct CheckedPreset { bgp::Sample preview; int gain=0; };
 
-    CheckedPreset checkPresetLevel(const bgp::Settings& candidate,int pitch) {
-        auto sample=renderGranularPreset(&candidate,pitch);
+    CheckedPreset checkPresetLevel(const bgp::Settings& candidate,int pitch,bool useCustom=true) {
+        auto sample=renderGranularPreset(&candidate,pitch,useCustom);
         bgp::SmartPreset::Preview preview;
         bgp::ChannelEffects effects;
         effects.configure(candidate.effects,candidate.drive,candidate.tone,sample.rate);
@@ -581,6 +618,10 @@ public:
                     appliedChops = chopRevision;
                     chopPad = queuedChop = -1;
                 }
+                if (synthOneShotRevision!=appliedSynthOneShot) {
+                    activeSynthOneShot.swap(pendingSynthOneShot);
+                    appliedSynthOneShot=synthOneShotRevision;
+                }
                 if (recordedRevision!=appliedRecorded) {
                     activeRecorded.swap(pendingRecorded);
                     appliedRecorded=recordedRevision;
@@ -680,9 +721,9 @@ public:
             queuedChop=-1;
             startChop(requestedChop,1.f);
         }
-        const auto* recorded=activeRecorded && !activeSettings.synthPatch.enabled
-            && !activeSettings.promptPatch.active() && activeSettings.synthVariation==0
-            ? &(*activeRecorded)[size_t(activeSettings.synthSound)] : nullptr;
+        const auto* recorded=!activeSettings.synthPatch.enabled && !activeSettings.promptPatch.active() &&
+            activeSettings.synthVariation==0 ? (activeSynthOneShot ? activeSynthOneShot.get() :
+                activeRecorded ? &(*activeRecorded)[size_t(activeSettings.synthSound)] : nullptr) : nullptr;
         if (recorded && recorded->zones.empty()) recorded=nullptr;
         const auto& prompt=activeSettings.promptPatch;
         const auto promptSample=[&](int preset) -> const bgp::RecordedInstrument* {
@@ -959,10 +1000,15 @@ public:
                         else if (kind==128 || kind==144) releaseGranularKey(pitch);
                         else if (kind==176 && (pitch==120 || pitch==123)) granularVoices={};
                     }
-                    if (chopMode && kind == 144 && m.data[2])
-                        triggerChop(pitch-36,m.data[2]/127.f,i);
-                    if (kind==144 && m.data[2] && learnControllerFirstPad.exchange(false))
-                        controllerFirstPad.store(jlimit(0,112,pitch));
+                    if (kind==144 && m.data[2]) {
+                        if (learnControllerFirstPad.exchange(false)) controllerFirstPad.store(jlimit(0,112,pitch));
+                        if (chopMode) {
+                            const auto profile=controllerProfile.load();
+                            const auto root=bgp::controllerProfiles[size_t(profile)].chromaticPads
+                                ? controllerFirstPad.load() : 36;
+                            triggerChop(pitch-root,m.data[2]/127.f,i);
+                        }
+                    }
                     if (kind==144 && m.data[2] && !chopMode && !granularKeys) {
                         if (hatVoice>=0) {
                             const int note=bgp::hatRootMidiPitch+pitch%bgp::hatPianoRollNotes;
@@ -1268,7 +1314,7 @@ public:
         bgp::Settings saved;
         bgp::Pattern notes;
         notes.reserve(maxNotes);
-        File root, folder, sampleSource, hatSource;
+        File root, folder, sampleSource, hatSource, synthSource;
         std::array<size_t,17> sliceEdges{};
         unsigned sliceReverse=0;
         std::array<size_t,16> sliceStarts{},sliceEnds{};
@@ -1285,6 +1331,7 @@ public:
             folder = publishedFolder;
             samples = publishedSamples;
             hatSource=hatOneShotFile;
+            synthSource=synthOneShotFile;
             if (workspace==19) {
                 sampleSource=chopFile;
                 const auto& chops=chopRevision==appliedChops ? activeChops : pendingChops;
@@ -1307,6 +1354,7 @@ public:
             notes.assign(pending.begin(), pending.begin() + count);
         }
         XmlElement xml("BGPProject");
+        if (synthSource!=File{}) xml.setAttribute("synthOneShotFile",synthSource.getFullPathName());
         xml.setAttribute("version", 1);
         xml.setAttribute("hostSync", hostSync.load());
         xml.setAttribute("drumSound",saved.drumSound);
@@ -1615,6 +1663,13 @@ public:
             const auto value = xml->getStringAttribute(name);
             return File::isAbsolutePath(value) ? File(value) : File{};
         };
+        if (workspace==17) {
+            const auto file=restoreFile("synthOneShotFile");
+            if (file!=synthOneShotSnapshot().first) {
+                String error;
+                if (!setSynthOneShot(file,error)) clearSynthOneShot();
+            }
+        }
         const auto nextHatFile=restoreFile("hatOneShotFile");
         if (nextHatFile!=hatOneShotFile) {
             auto sample=std::make_shared<bgp::Sample>();
@@ -1798,6 +1853,9 @@ private:
     int chopPad = -1;
     double chopAge = 0, queuedChopBeat=0;
     std::unique_ptr<bgp::Sample> pendingLoopFlip,activeLoopFlip;
+    File synthOneShotFile;
+    std::shared_ptr<const bgp::RecordedInstrument> pendingSynthOneShot,activeSynthOneShot;
+    uint64_t synthOneShotRevision=0,appliedSynthOneShot=0;
     uint64_t loopFlipRevision=0,appliedLoopFlip=0;
     double loopFlipAge=0;
     int queuedChop=-1;
@@ -2147,20 +2205,25 @@ public:
     }
     std::function<void()> beforeEdit;
     void mouseDown(const MouseEvent& event) override {
-        if (readOnly || event.x < grid().getX() || event.y < grid().getY()) return;
-        if (event.y >= grid().getBottom()) {
-            const auto step = tickAt(event.x)/bgp::ticksPerStep;
-            if (notesForEdit().empty()) return;
-            auto difference=[&](auto n) {
-                return (shownRoles & bgp::roleBit(n.role)) ? std::abs(n.step-step) : maxNotes;
-            };
-            auto note=std::min_element(notesForEdit().begin(),notesForEdit().end(),[&](auto a,auto b) {
-                return difference(a)<difference(b);
-            });
-            if (difference(*note)>1) return;
-            if (!editingRiff) beforeEdit();
-            note->velocity = jlimit(1,127,127*(getHeight()-event.y)/std::max(1,getHeight()-grid().getBottom()));
-            publishEdit();
+        velocityNote=-1;
+        if (readOnly || event.x<grid().getX() || event.y<grid().getY()) return;
+        if (event.y>=grid().getBottom()) {
+            const int tick=tickAt(event.x);
+            int distance=bgp::ticksPerStep+1;
+            for (size_t i=0;i<notesForEdit().size();++i) {
+                const auto& note=notesForEdit()[i];
+                if (!(shownRoles & bgp::roleBit(note.role))) continue;
+                const int gap=std::abs(note.startTick()-tick);
+                if (gap<distance || (velocityNote>=0 && gap==distance && int(i)==selected)) {
+                    distance=gap;
+                    velocityNote=int(i);
+                }
+            }
+            if (velocityNote>=0) {
+                selected=velocityNote;
+                velocityEdited=false;
+                changeVelocity(event.y);
+            }
             return;
         }
         originTick=tickAt(event.position.x);
@@ -2202,6 +2265,7 @@ public:
         repaint();
     }
     void mouseDrag(const MouseEvent& event) override {
+        if (velocityNote>=0) { changeVelocity(event.y); return; }
         if (readOnly || selected < 0 || selected >= int(notesForEdit().size())) return;
         const int delta=tickAt(event.position.x)-originTick;
         const int pitchDelta=pitchAt(event.y)-originPitch;
@@ -2230,7 +2294,23 @@ public:
         publishEdit();
         repaint();
     }
+    void mouseUp(const MouseEvent&) override { velocityNote=-1; }
 private:
+    int velocityNote=-1;
+    bool velocityEdited=false;
+    void changeVelocity(int y) {
+        auto& notes=notesForEdit();
+        if (readOnly || !isPositiveAndBelow(velocityNote,int(notes.size()))) return;
+        const int level=jlimit(1,127,127*(getHeight()-y)/std::max(1,getHeight()-grid().getBottom()));
+        auto& note=notes[size_t(velocityNote)];
+        if (note.velocity!=level) {
+            if (!velocityEdited && !editingRiff && beforeEdit) beforeEdit();
+            velocityEdited=true;
+            note.velocity=level;
+            publishEdit();
+        }
+        repaint();
+    }
     bgp::Pattern& notesForEdit() { return editingRiff ? studio.userPhrase(studio.synthRiffBank.load()).notes : studio.pattern; }
     int barsForEdit() const { return editingRiff ? studio.userPhrase(studio.synthRiffBank.load()).bars : studio.settings.bars; }
     void publishEdit() {
@@ -2423,6 +2503,16 @@ public:
             }
         }
         if (hatTimeline) {
+            const auto lane=velocityLane();
+            g.setColour(Colour(0xff4e4e4e));
+            g.drawHorizontalLine(roundToInt(lane.getY()),0.f,float(getWidth()));
+            g.drawText("VEL",Rectangle<float>(0,lane.getY(),view.getX(),lane.getHeight()),Justification::centred);
+            for (const auto& note:studio.pattern) {
+                if (!bgp::matchesHatVoice(note,selectedHat) || note.startTick()<start || note.startTick()>=start+span) continue;
+                const auto height=std::max(1.f,(lane.getHeight()-3)*note.velocity/127.f);
+                g.setColour(Colour(0xffffc078));
+                g.fillRect(xFor(note.startTick()),lane.getBottom()-height-1,3.f,height);
+            }
             for (const int beat : {bgp::ticksPerQuarter,bgp::ticksPerQuarter/2}) {
                 const int third=beat/3;
                 for (int tick=start;tick+beat<=start+span;tick+=beat) {
@@ -2459,9 +2549,25 @@ public:
     void mouseDown(const MouseEvent& event) override {
         hatEditLane=-1;
         hatResizeIndex=-1;
+        velocityNote=-1;
         const auto view=timeline();
+        if (laneBank==2 && velocityLane().contains(event.position) && bar<studio.settings.bars) {
+            const auto tick=bar*bgp::ticksPerBar+(event.position.x-view.getX())*visibleBars()*bgp::ticksPerBar/view.getWidth();
+            float best=std::max(1.f,6.f*visibleBars()*bgp::ticksPerBar/view.getWidth());
+            for (size_t i=0;i<studio.pattern.size();++i) {
+                const auto& note=studio.pattern[i];
+                const float distance=std::abs(note.startTick()-tick);
+                if (bgp::matchesHatVoice(note,selectedHat) && distance<best) {
+                    best=distance;
+                    velocityNote=int(i);
+                }
+            }
+            velocityEdited=false;
+            changeVelocity(event.y);
+            return;
+        }
         if (!view.contains(event.position) || bar>=studio.settings.bars) return;
-        const auto lane=size_t((event.y-header)*int(laneCount())/(getHeight()-header));
+        const auto lane=std::min(laneCount()-1,size_t((event.y-header)*int(laneCount())/view.getHeight()));
         const int pitch=pitchAt(lane);
         const int start=bar*bgp::ticksPerBar;
         const int span=visibleBars()*bgp::ticksPerBar;
@@ -2508,6 +2614,7 @@ public:
         repaint();
     }
     void mouseDrag(const MouseEvent& event) override {
+        if (velocityNote>=0) { changeVelocity(event.y); return; }
         if (laneBank!=2 || hatEditLane<0 || !timeline().contains(event.position)) return;
         const auto view=timeline();
         const int start=bar*bgp::ticksPerBar;
@@ -2533,7 +2640,26 @@ public:
         editHatCells(std::min(hatEditTick,tick),std::max(hatEditTick,tick),where);
         hatEditTick=tick;
     }
+    void mouseUp(const MouseEvent&) override { velocityNote=-1; }
 private:
+    int velocityNote=-1;
+    bool velocityEdited=false;
+    void changeVelocity(int y) {
+        if (!isPositiveAndBelow(velocityNote,int(studio.pattern.size()))) return;
+        const auto lane=velocityLane();
+        auto& note=studio.pattern[size_t(velocityNote)];
+        const int next=jlimit(1,127,roundToInt(127*(lane.getBottom()-y)/std::max(1.f,lane.getHeight())));
+        if (next==note.velocity) return;
+        if (!velocityEdited && beforeEdit) beforeEdit();
+        velocityEdited=true;
+        note.velocity=next;
+        studio.publish();
+        repaint();
+    }
+    Rectangle<float> velocityLane() const {
+        const auto view=timeline();
+        return {view.getX(),view.getBottom(),view.getWidth(),float(getHeight())-view.getBottom()};
+    }
     int hatEditLane=-1,hatEditTick=0,hatResizeIndex=-1;
     float hatResizeOrigin=0.f;
     bgp::Note hatResizeNote{};
@@ -2590,7 +2716,7 @@ private:
     int visibleBars() const { return std::max(1,std::min(rackSteps ? 1 : 4,studio.settings.bars-bar)); }
     Rectangle<float> timeline() const {
         const int gutter=jlimit(66,102,getWidth()/8);
-        return {float(gutter),float(header),float(getWidth()-gutter-(laneBank==2 ? 4 : side)),float(getHeight()-header)};
+        return {float(gutter),float(header),float(getWidth()-gutter-(laneBank==2 ? 4 : side)),float(getHeight()-header-(laneBank==2 ? std::max(18,getHeight()/9) : 0))};
     }
     Studio& studio;
     int laneBank=0, selectedPitch=36;
@@ -2599,12 +2725,16 @@ private:
 
 class PresetWaveform final : public juce::Component {
 public:
-    explicit PresetWaveform(const Studio& owner):studio(owner) {
+    explicit PresetWaveform(Studio& owner):studio(owner) {
+        setName("Synth source waveform");
         setInterceptsMouseClicks(false,false);
     }
     void paint(juce::Graphics& g) override {
         using namespace juce;
         const auto& settings=studio.settings;
+        const auto [sampleFile,userSource]=studio.synthOneShotSnapshot();
+        const auto* oneShot=userSource && !settings.synthPatch.enabled && !settings.promptPatch.active() ?
+            &userSource->zones.front().sample.mono : nullptr;
         const size_t index=size_t(settings.synthSound);
         const bool recorded=studio.recordedSources[index] && !settings.synthPatch.enabled &&
                             !settings.promptPatch.active() && settings.synthVariation==0;
@@ -2613,7 +2743,8 @@ public:
         g.fillRoundedRectangle(area,4);
         g.setColour(Colour(0xffe6bc67));
         g.setFont(FontOptions(11.0f));
-        g.drawText(recorded ? "Source waveform / Sample"
+        g.drawText(oneShot ? "Source waveform / "+sampleFile.getFileName()
+                           : recorded ? "Source waveform / Sample"
                            : settings.synthPatch.enabled && settings.synthPatch.resonator.enabled
                                ? "Source waveform / Resonator" : "Source waveform / Synth",
                    area.removeFromTop(18).reduced(5,0),Justification::centredLeft);
@@ -2625,7 +2756,13 @@ public:
         float peak=.10f;
         for (int bin=0;bin<Studio::waveformBins;++bin) {
             float low=0,high=0;
-            if (recorded) {
+            if (oneShot && !oneShot->empty()) {
+                const auto first=oneShot->size()*size_t(bin)/Studio::waveformBins;
+                const auto last=std::max(first+1,oneShot->size()*size_t(bin+1)/Studio::waveformBins);
+                const auto [lo,hi]=std::minmax_element(oneShot->begin()+first,oneShot->begin()+last);
+                low=*lo;
+                high=*hi;
+            } else if (recorded) {
                 std::tie(low,high)=studio.recordedWaveforms[index][size_t(bin)];
             } else {
                 for (int j=0;j<4;++j) {
@@ -2647,7 +2784,7 @@ public:
         }
     }
 private:
-    const Studio& studio;
+    Studio& studio;
 };
 
 class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, public DragAndDropContainer, private ListBoxModel, private MidiKeyboardStateListener, private Timer {
@@ -2701,6 +2838,10 @@ public:
         }
         addChildComponent(synthPromptPage);
         synthDesignPage.onClick=[this] {
+            if (studio.workspace==17 && showsStarterPage()) {
+                rememberedStarterBank=studio.synthRiffBank.exchange(0);
+                synthRiffMode.setSelectedId(1,dontSendNotification);
+            }
             synthRollToggle.setToggleState(false,dontSendNotification);
             synthFxToggle.setToggleState(false,dontSendNotification);
             roll.showRiff(false);
@@ -2714,6 +2855,7 @@ public:
         promptResult.setColour(Label::textColourId,Colour(0xfff4d697));
         promptResult.setText("Describe a sound, then press Generate Sound.",dontSendNotification);
         addChildComponent(synthRollToggle);
+        synthRollToggle.setClickingTogglesState(studio.workspace!=17);
         addChildComponent(synthFxToggle);
         addChildComponent(synthRackView);
         addChildComponent(synthKeyboard);
@@ -2722,9 +2864,12 @@ public:
         synthKeyboard.setLowestVisibleKey(48);
         synthKeyboard.setWantsKeyboardFocus(true);
         synthRollToggle.onClick = [this] {
-            if (studio.workspace==17 && synthRollToggle.getToggleState()) {
+            if (studio.workspace==17) {
+                if (showsStarterPage()) return;
                 if (activeTab!=17) selectTab(17);
-                if (studio.songStarter.notes.empty()) loadBuiltInStarter(0);
+                if (rememberedStarterBank==Studio::customRiffBank && !studio.userRiff.notes.empty())
+                    openRiffRoll(Studio::customRiffBank);
+                else if (studio.songStarter.notes.empty()) loadBuiltInStarter(0);
                 else openRiffRoll(Studio::songStarterBank);
                 return;
             }
@@ -2742,7 +2887,7 @@ public:
         };
         if (studio.workspace==17) {
             synthDesigner.useFullPanel();
-            synthRollToggle.setButtonText("MIDI / Song Starters");
+            synthRollToggle.setButtonText("Beat Starters");
             synthDesignPage.setButtonText("Synth");
             synthKeyboard.setColour(MidiKeyboardComponent::whiteNoteColourId,Colour(0xffe6d5ad));
             synthKeyboard.setColour(MidiKeyboardComponent::blackNoteColourId,Colour(0xff1a1614));
@@ -2759,6 +2904,13 @@ public:
         };
         chops.trigger = [this](int pad) { studio.chopTrigger.store(pad); };
         chops.auditionFlip=[this](bgp::Sample sample) { studio.previewLoopFlip(std::move(sample)); };
+        if (studio.workspace==19) {
+            chops.useHeaderTabs();
+            addAndMakeVisible(loopFlipTab);
+            loopFlipTab.onClick=[this] { chops.showFlipPage(true); };
+        }
+        chops.pageChanged=[this] { syncChopPage(); };
+
         addChildComponent(arrangementMode);
         arrangementMode.setClickingTogglesState(true);
         arrangementMode.setToggleState(true,dontSendNotification);
@@ -2967,7 +3119,10 @@ public:
             auto& tab = nav[size_t(i)];
             tab.setButtonText(navNames[size_t(i)]);
             addAndMakeVisible(tab);
-            tab.onClick = [this,i] { selectTab(i); };
+            tab.onClick = [this,i] {
+                if (i==19 && studio.workspace==19) chops.showFlipPage(false);
+                else selectTab(i);
+            };
         }
         for (int i = 0; i < int(soundNames.size()); ++i) {
             sound.addItem(soundNames[size_t(i)],i+1);
@@ -3882,9 +4037,29 @@ public:
         changeDrumLaneBank(lastDrumPadBank);
         return true;
     }
+    void loadSynthOneShot(const File& file) {
+        String error;
+        if (!studio.setSynthOneShot(file,error,[this] { checkpoint(); })) {
+            status.setText(error,dontSendNotification);
+            return;
+        }
+        auto& patch=studio.settings;
+        selectedFactory=-1;
+        patch.synthPatch.enabled=false;
+        patch.promptPatch={};
+        patch.synthVariation=0;
+        studio.matchSynthPresetLevel();
+        studio.publish(false);
+        studio.audition.store(bgp::roleBit(bgp::synth));
+        studio.previewSynth.store(true);
+        presetWaveform.repaint();
+        synthDesigner.sync(patch.synthPatch);
+        status.setText("Sample: "+file.getFileName(),dontSendNotification);
+    }
+
     bool isInterestedInFileDrag(const StringArray& files) override {
-        if (studio.workspace==17 && activeTab==granularTab)
-            return files.size()==1 && File::isAbsolutePath(files[0]) && File(files[0]).hasFileExtension("wav;aif;aiff");
+        if (studio.workspace==17 && (activeTab==granularTab || activeTab==17))
+            return files.size()==1 && File::isAbsolutePath(files[0]) && File(files[0]).existsAsFile();
         if (isHiHatMaker())
             return !studio.isDemo() && files.size()==1 && File::isAbsolutePath(files[0])
                 && File(files[0]).hasFileExtension("wav;aif;aiff;mid;midi");
@@ -3917,6 +4092,10 @@ public:
         }
         if (activeTab == granularTab) {
             granularView.load(File(files[0]));
+            return;
+        }
+        if (studio.workspace==17 && activeTab==17) {
+            loadSynthOneShot(File(files[0]));
             return;
         }
         if (activeTab == 19) {
@@ -4266,7 +4445,7 @@ public:
         }
         if (showsStarterPage()) {
             panel(g,{300,293,1284,489});
-            caption(g,"SONG STARTERS",{30,117,234,30},22,Justification::centredLeft);
+            caption(g,"BEAT STARTERS",{30,117,234,30},22,Justification::centredLeft);
             caption(g,"PIANO ROLL",{313,298,181,31},20,Justification::centredLeft);
             const auto& phrase=studio.userPhrase(studio.synthRiffBank.load());
             const auto selection=riffTakeMenu.getSelectedId();
@@ -4283,7 +4462,6 @@ public:
         panel(g,{300,610,1284,71});
         panel(g,{300,685,1284,99});
         caption(g,"ONE-KEY CHORDS",{317,687,365,23},17,Justification::centredLeft);
-        caption(g,"RIFFS AND SONG STARTERS",{895,687,420,23},17,Justification::centredLeft);
         caption(g,"OUTPUT",{1460,690,110,20},14);
     }
 
@@ -4292,6 +4470,10 @@ public:
             if (dynamic_cast<ResizableCornerComponent*>(child)==nullptr) child->setBounds({});
         auto put=[this](Component& control,int x,int y,int w,int h) { control.setBounds(scaled({x,y,w,h})); };
         const bool starter=showsStarterPage();
+        const auto active=workstationAccent().interpolatedWith(Colours::black,.32f);
+        const auto idle=Colour(0xff19191a);
+        synthDesignPage.setColour(TextButton::buttonColourId,activeTab==17 && !starter ? active : idle);
+        synthRollToggle.setColour(TextButton::buttonColourId,starter ? active : idle);
         put(forgeSkin,1162,14,244,32); put(makeForgeSkin,1417,14,150,32);
         put(synthDesignPage,25,74,91,27); put(synthRollToggle,122,74,160,27);
         put(synthPromptPage,25,676,121,31); put(synthGranularPage,153,676,127,31);
@@ -4317,9 +4499,10 @@ public:
         put(search,26,144,253,30); put(synthCategory,26,182,253,30);
         put(genreBrowser,26,220,253,372); put(auditionPreset,26,606,124,30);
         put(installSynthBank,157,606,122,30);
-        put(synthRiffMode,893,718,180,31); put(riffTakeMenu,1080,718,104,31);
-        put(editRiff,1191,718,113,31); put(importRiff,1311,718,133,31);
-        put(loadMelody,893,753,180,25); put(loadSongStarter,1080,753,224,25);
+        if (starter) {
+            put(synthRiffMode,710,199,198,29);
+            put(editRiff,918,199,114,29);
+        }
         put(chordScaleMenu,313,727,137,34); put(chordPlayMenu,456,727,129,34);
         put(learnChord,592,727,133,34); put(resetChord,731,727,143,34);
         if (starter) {
@@ -4798,7 +4981,10 @@ public:
                 put(uploadedBassPatterns,614,906,266,36);
                 put(bassSlideTime,794,251,193,31);
                 for (size_t i=0;i<bassKnobs.size();++i) put(bassKnobs[i],1000+int(i)*73,231,67,70);
-            } else if (!isDedicatedDrumEditor()) putTabs({studio.initialTab()});
+            } else if (!isDedicatedDrumEditor()) {
+                putTabs({studio.initialTab()});
+                if (studio.workspace==19) put(loopFlipTab,204,251,170,31);
+            }
         }
         put(chordMode,370,470,188,28);
         put(chordType,701,470,208,28);
@@ -5363,6 +5549,7 @@ private:
         if (index<builtInPresets) { changeSynth(index); return; }
         const auto& preset=factoryPatches[size_t(index-builtInPresets)];
         checkpoint();
+        studio.clearSynthOneShot();
         selectedFactory=index;
         studio.settings.promptPatch={};
         studio.settings.synthVariation=0;
@@ -5512,11 +5699,13 @@ private:
         learnChord.setButtonText(studio.chordLearning.load() ? "Lock Chord" :
                                  studio.chordVoicing.load() ? "Relearn Chord" : "Learn Chord");
         synthRiffMode.setEnabled(!enabled);
-        editRiff.setVisible(visible && !enabled);
-        importRiff.setVisible(visible && !enabled);
-        riffTakeMenu.setVisible(visible && !enabled);
-        loadMelody.setVisible(studio.workspace==17 && !enabled);
-        loadSongStarter.setVisible(studio.workspace==17 && !enabled);
+        const bool phrases=visible && (studio.workspace!=17 || showsStarterPage());
+        synthRiffMode.setVisible(phrases);
+        editRiff.setVisible(phrases && !enabled);
+        importRiff.setVisible(phrases && !enabled);
+        riffTakeMenu.setVisible(phrases && !enabled);
+        loadMelody.setVisible(showsStarterPage() && !enabled);
+        loadSongStarter.setVisible(showsStarterPage() && !enabled);
     }
 
     void updatePresets() {
@@ -5649,8 +5838,9 @@ private:
 
     void changeSynth(int patch) {
         selectedFactory=-1;
-        if (!isPositiveAndBelow(patch,int(bgp::synthPresetNames.size())) || (patch==studio.settings.synthSound && studio.settings.synthVariation==0 && !studio.settings.synthPatch.enabled && !studio.settings.promptPatch.active())) return;
+        if (!isPositiveAndBelow(patch,int(bgp::synthPresetNames.size())) || (patch==studio.settings.synthSound && !studio.synthOneShotSnapshot().second && studio.settings.synthVariation==0 && !studio.settings.synthPatch.enabled && !studio.settings.promptPatch.active())) return;
         checkpoint();
+        studio.clearSynthOneShot();
         studio.settings.synthSound=patch;
         studio.settings.synthVariation=0;
         studio.settings.promptPatch={};
@@ -5846,14 +6036,29 @@ private:
         if (chopping) {
             chops.setTempo(tempo.getValue());
             chops.toFront(false);
-            generate.setButtonText("GENERATE CHOPS");
-            generate.setTooltip("Slice the loaded sample using the selected chopping mode.");
-            generate.setEnabled(chops.hasSample());
+            syncChopPage();
             regenerate.setEnabled(false);
             variation.setEnabled(false);
-            status.setText("Sample Chops | Load a sample and play its slices from the pads",dontSendNotification);
         }
     }
+
+    void syncChopPage() {
+        if (activeTab!=19) return;
+        const bool flip=chops.isFlipPage();
+        generate.setButtonText(flip ? "GENERATE FLIP" : "GENERATE CHOPS");
+        generate.setEnabled(chops.hasSample());
+        generate.setTooltip(flip ? "Generate a new arrangement of the loop."
+                                 : "Slice the loaded sample using the selected chopping mode.");
+        status.setText(flip ? "Loop Flip | Generate a variation, then press Play."
+                            : "Sample Chops | Load a sample and play its slices from the pads.",dontSendNotification);
+        if (studio.workspace==19) {
+            const auto active=workstationAccent().interpolatedWith(Colours::black,.26f);
+            const auto inactive=look.surface(Colour(0xff141716),.5f);
+            nav[19].setColour(TextButton::buttonColourId,flip ? inactive : active);
+            loopFlipTab.setColour(TextButton::buttonColourId,flip ? active : inactive);
+        }
+    }
+
     unsigned generationMask() const {
         const unsigned masks[]{bgp::midiRoles,1,2,7,8,16,32};
         if (activeTab==4) return studio.producesMidi() ? studio.settings.flexMask & bgp::midiRoles : studio.settings.flexMask;
@@ -7749,20 +7954,23 @@ private:
     ComboBox midiGenerator,arpSource,arpDirection,arpRate,arpRhythm;
     std::unique_ptr<SliderParameterAttachment> mixerMasterAttachment;
     struct KitEdit { File folder; std::array<File,16> sources; File automatic; };
-    struct Edit { bgp::Settings settings; bgp::Pattern pattern; std::optional<KitEdit> kit; };
+    struct Edit { bgp::Settings settings; bgp::Pattern pattern; std::optional<KitEdit> kit; Studio::SynthSource source; };
     std::vector<Edit> history, future;
     std::optional<KitEdit> captureKit(bool capture) const {
         return capture ? std::optional<KitEdit>{{studio.kitFolder,studio.customSamples,automaticKitFolder}} : std::nullopt;
     }
     void checkpoint(bool includeKit=false) {
         if (history.size() == 64) history.erase(history.begin());
-        history.push_back({studio.settings,studio.pattern,captureKit(includeKit)});
+        history.push_back({studio.settings,studio.pattern,captureKit(includeKit),
+                           studio.workspace==17 ? studio.synthOneShotSnapshot() : Studio::SynthSource{}});
         future.clear();
     }
     void restoreHistory(std::vector<Edit>& from, std::vector<Edit>& to) {
         if (from.empty()) return;
         const auto kit=from.back().kit;
-        to.push_back({studio.settings,studio.pattern,captureKit(kit.has_value())});
+        to.push_back({studio.settings,studio.pattern,captureKit(kit.has_value()),
+                      studio.workspace==17 ? studio.synthOneShotSnapshot() : Studio::SynthSource{}});
+        if (studio.workspace==17) studio.publishSynthSource(from.back().source);
         if (kit) {
             automaticKitFolder=kit->automatic;
             studio.kitFolder=kit->folder;
@@ -8110,7 +8318,7 @@ private:
     }
 
     static bool isSynthPresetAttribute(const String& key) {
-        return key=="synthSound" || key=="synthVariation" || key=="synthLevel" || key=="synthEffects"
+        return key=="synthOneShotFile" || key=="synthSound" || key=="synthVariation" || key=="synthLevel" || key=="synthEffects"
             || key=="synthDrive" || key=="synthTone" || key=="polyRandom"
             || key=="strumDirection" || key=="strumMs" || key.startsWith("prompt")
             || key.startsWith("customSynth") || key.startsWith("synthFx")
@@ -8136,6 +8344,7 @@ private:
                 if (reading) {
                     const auto preset=file.getSize()<=65536 ? XmlDocument::parse(file) : nullptr;
                     if (preset && preset->hasTagName("HitmakerSynthPreset") && preset->hasAttribute("synthSound")) {
+                        project->removeAttribute("synthOneShotFile");
                         project->setAttribute("synthLevel",1000);
                         const bgp::SynthRackSettings defaultRack;
                         for (int i=0;i<bgp::SynthRackSettings::size;++i) {
@@ -8297,10 +8506,11 @@ private:
             else
                 candidate.synthRack.wet[bgp::SynthRackSettings::granular]=0;
             const int pitch=category==Smart::bass ? 48 : 60;
-            const auto checked=studio.checkPresetLevel(candidate,pitch);
+            const auto checked=studio.checkPresetLevel(candidate,pitch,false);
             if (checked.gain==0) continue;
             checkpoint();
             candidate.synthLevel=checked.gain;
+            studio.clearSynthOneShot();
             studio.settings=candidate;
             selectedFactory=-1;
             synthDesigner.sync(candidate.synthPatch);
@@ -8329,7 +8539,7 @@ private:
         const auto seed=uint32_t(Random::getSystemRandom().nextInt());
         const auto type=bgp::SynthPatch::SoundType(synthDesignType.getSelectedId()-1);
         const bool sampled=!settings.synthPatch.enabled && !settings.promptPatch.active() &&
-            studio.recordedSources[size_t(settings.synthSound)];
+            (studio.synthOneShotSnapshot().second || studio.recordedSources[size_t(settings.synthSound)]);
         const bool resonance=settings.synthPatch.enabled && settings.synthPatch.resonator.enabled;
         if (resonance) {
             settings.synthPatch=settings.synthPatch.generateResonator(seed);
@@ -8422,7 +8632,7 @@ private:
             patch=patch.contrastingVariation(seed);
             synthDesigner.sync(patch);
             status.setText("New synth variation",dontSendNotification);
-        } else if (studio.recordedSources[size_t(s.synthSound)]) {
+        } else if (studio.synthOneShotSnapshot().second || studio.recordedSources[size_t(s.synthSound)]) {
             varyRecordedSynth(uint32_t(Random::getSystemRandom().nextInt()));
             status.setText("New variation of "+String(bgp::synthPresetNames[size_t(s.synthSound)]),dontSendNotification);
         } else if (studio.workspace==17) {
@@ -8470,7 +8680,9 @@ private:
         if (patch.second>=0) label+=" + "+String(bgp::synthPresetNames[size_t(patch.second)]);
         promptResult.setText(label+"  |  Variation "+String(patch.variation+1)+"  |  Play the keyboard",dontSendNotification);
     }
-    ToggleButton synthRollToggle{"Piano Roll"},synthFxToggle{"FX Rack"};
+    TextButton synthRollToggle{"Piano Roll"};
+    ToggleButton synthFxToggle{"FX Rack"};
+    int rememberedStarterBank=Studio::songStarterBank;
     bgp::SynthRackView synthRackView;
     MidiKeyboardState synthKeys;
     MidiKeyboardComponent synthKeyboard{synthKeys,MidiKeyboardComponent::horizontalKeyboard};
@@ -8501,33 +8713,67 @@ private:
         &bgp::Settings::bassTune,&bgp::Settings::bassDecay,&bgp::Settings::bassDrive,&bgp::Settings::bassLevel};
     Slider bars, tempo, master;
     std::unique_ptr<SliderParameterAttachment> masterAttachment;
-    TextButton controllerProfiles{"Controller Profiles"};
+    TextButton controllerProfiles{"Controller Profiles"},loopFlipTab{"LOOP FLIP"};
+    static bool isKompleteKeyboardPort(const String& name) {
+        const auto label=name.toLowerCase();
+        return (label.contains("komplete kontrol") || label.contains("kontrol s") ||
+                label.contains("kontrol a") || label.contains("kontrol m"))
+            && !label.contains("daw") && !label.contains("ext") && !label.contains("remote");
+    }
+
     void showControllerProfiles() {
-        PopupMenu menu;
+        PopupMenu menu,inputMenu;
         const int active=studio.controllerProfile.load();
+        auto* manager=standaloneAudioDevices ? standaloneAudioDevices() : nullptr;
+        const auto inputs=manager ? MidiInput::getAvailableDevices() : Array<MidiDeviceInfo>{};
+        if (inputs.isEmpty()) inputMenu.addItem(199,"No MIDI inputs detected",false);
+        for (int i=0;i<inputs.size();++i)
+            inputMenu.addItem(200+i,inputs[i].name,true,manager->isMidiInputDeviceEnabled(inputs[i].identifier));
+        menu.addSubMenu("MIDI Inputs",inputMenu);
+        menu.addSeparator();
         menu.addSectionHeader("Built-in MIDI profiles");
         for (size_t i=0;i<bgp::controllerProfiles.size();++i)
             menu.addItem(int(i)+1,bgp::controllerProfiles[i].name,true,int(i)==active);
         const bool canLearn=bgp::controllerProfiles[size_t(active)].chromaticPads;
         menu.addSeparator();
-        menu.addItem(100,"Learn first pad (press one pad)",canLearn);
-        menu.addItem(101,"Reset first pad to MIDI note 36",canLearn);
+        menu.addItem(100,"Learn first pad (press one key or pad)",canLearn);
+        menu.addItem(101,"Reset first pad to profile default",canLearn);
         menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&controllerProfiles),
-                           [safe=Component::SafePointer<Editor>(this)](int choice) {
-            if (!safe || choice==0) return;
-            auto& processor=safe->studio;
-            processor.learnControllerFirstPad.store(choice==100);
-            if (choice==100) {
-                safe->midiActivity.setText("MIDI IN  /  PRESS FIRST PAD",dontSendNotification);
-                return;
-            }
-            if (choice==101) processor.controllerFirstPad.store(36);
-            else {
-                processor.controllerProfile.store(choice-1);
-                processor.controllerFirstPad.store(36);
-            }
-            safe->midiActivity.setText("MIDI PROFILE LOADED",dontSendNotification);
-        });
+            [safe=Component::SafePointer<Editor>(this),inputs](int choice) {
+                if (!safe || choice==0) return;
+                auto& processor=safe->studio;
+                auto* devices=standaloneAudioDevices ? standaloneAudioDevices() : nullptr;
+                const auto useInput=[&](const MidiDeviceInfo& input,bool enabled) {
+                    devices->setMidiInputDeviceEnabled(input.identifier,enabled);
+                    safe->midiActivity.setText(devices->isMidiInputDeviceEnabled(input.identifier) ?
+                        input.name+" • Play a key" : input.name+" • Input off",dontSendNotification);
+                };
+                if (devices && isPositiveAndBelow(choice-200,inputs.size())) {
+                    const auto& input=inputs[choice-200];
+                    useInput(input,!devices->isMidiInputDeviceEnabled(input.identifier));
+                    return;
+                }
+                processor.learnControllerFirstPad.store(choice==100);
+                if (choice==100) {
+                    safe->midiActivity.setText("MIDI IN  /  PRESS FIRST PAD",dontSendNotification);
+                    return;
+                }
+                const int profile=choice==101 ? processor.controllerProfile.load() : choice-1;
+                if (!isPositiveAndBelow(profile,int(bgp::controllerProfiles.size()))) return;
+                processor.controllerProfile.store(profile);
+                processor.controllerFirstPad.store(bgp::defaultFirstControllerPad(profile));
+                if (devices && profile==bgp::kompleteKontrolProfile && choice!=101) {
+                    Array<MidiDeviceInfo> keyboards;
+                    for (const auto& input : MidiInput::getAvailableDevices())
+                        if (isKompleteKeyboardPort(input.name)) keyboards.add(input);
+                    if (keyboards.size()==1) {
+                        useInput(keyboards[0],true);
+                        return;
+                    }
+                }
+                safe->midiActivity.setText(inputs.isEmpty() ? "No MIDI input detected." :
+                                           "Profile selected. Check MIDI Inputs.",dontSendNotification);
+            });
     }
     Label midiActivity;
     unsigned shownMidiRevision=0;
@@ -8586,4 +8832,8 @@ private:
 
 AudioProcessorEditor* Studio::createEditor() { return new Editor(*this); }
 }
+void setHitmakerStandaloneAudioDeviceLookup(juce::AudioDeviceManager* (*lookup)()) {
+    standaloneAudioDevices=lookup;
+}
+
 juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name) { return new Studio(workspace,name); }

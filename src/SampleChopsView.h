@@ -9,7 +9,7 @@ namespace bgp {
 class SampleChopsView : public juce::Component {
 public:
     juce::ComboBox output;
-    std::function<void()> selectedPadChanged;
+    std::function<void()> selectedPadChanged, pageChanged;
     std::function<void(Sample)> auditionFlip;
     int selectedPad() const { return selected; }
     void flashPads(unsigned hits) {
@@ -25,7 +25,8 @@ public:
         addAndMakeVisible(openFlip);
         addChildComponent(flipView);
         flipView.audition=[this](Sample sample) { if (auditionFlip) auditionFlip(std::move(sample)); };
-        flipView.close=[this] { flipView.setVisible(false); };
+        flipView.close=[this] { showFlipPage(false); };
+        flipView.requestSource=[this] { if (browse.onClick) browse.onClick(); };
         flipView.printed=[this](const File& file,double bakedTempo) {
             sourceTempo.setValue(bakedTempo,dontSendNotification);
             if (bank.sourceBpm>0) bank.sourceBpm=int(sourceTempo.getValue());
@@ -33,19 +34,11 @@ public:
             bank.pitchSemitones=0;
             windowSize.setSelectedId(60,dontSendNotification);
             updateGridTempo();
-            return load(file);
+            if (!load(file)) return false;
+            showFlipPage(false);
+            return true;
         };
-        openFlip.onClick=[this] {
-            if (!extendedFlipSource && sourceFile.existsAsFile()) {
-                juce::String error;
-                if (library.readSampleWindow(sourceFile,flipSource,error,bank.sourceOffset,60.)) {
-                    extendedFlipSource=true;
-                    flipView.setSource(flipSource,bank.sourceBpm);
-                }
-            }
-            flipView.setVisible(true);
-            flipView.toFront(false);
-        };
+        openFlip.onClick=[this] { showFlipPage(true); };
         crateSearch.setTextToShowWhenEmpty("Find in crate",Colours::grey);
         crateSearch.onTextChange=[this] { filterCrate(); };
         crateResults.setTextWhenNothingSelected("Choose a sample");
@@ -197,7 +190,6 @@ public:
         }
         pitch.setValue(bank.pitchSemitones,juce::dontSendNotification);
         windowSize.setSelectedId(bank.windowSeconds,juce::dontSendNotification);
-        flipView.setVisible(false);
         matchTempo.setToggleState(bank.sourceBpm>0,juce::dontSendNotification);
         if (bank.sourceBpm>0) sourceTempo.setValue(bank.sourceBpm,juce::dontSendNotification);
         updateGridTempo();
@@ -209,6 +201,7 @@ public:
         if (selectedPadChanged) selectedPadChanged();
         refresh();
         resized();
+        if (pageChanged) pageChanged();
     }
     bool load(const juce::File& file,double offset=0.) {
         juce::String error;
@@ -227,7 +220,7 @@ public:
         bank.windowSeconds=seconds;
         bank.count=0;
         edits.clear();
-        flipView.setVisible(false);
+        if (!headerTabs) showFlipPage(false);
         sourceFile=file;
         bank.sourceOffset=offset;
         bank.stemMask=mask;
@@ -236,7 +229,29 @@ public:
         filename = file.getFileName();
         resetFlipSource();
         autoChop();
+        if (pageChanged) pageChanged();
         return true;
+    }
+    void useHeaderTabs() {
+        headerTabs=true;
+        openFlip.setVisible(false);
+        flipView.useHeaderTabs(true);
+    }
+    bool isFlipPage() const { return flipView.isVisible(); }
+    void showFlipPage(bool enabled) {
+        if (enabled==isFlipPage()) return;
+        if (enabled && !extendedFlipSource && sourceFile.existsAsFile()) {
+            juce::String error;
+            if (library.readSampleWindow(sourceFile,flipSource,error,bank.sourceOffset,60.)) {
+                extendedFlipSource=true;
+                flipView.setSource(flipSource,bank.sourceBpm);
+            }
+        }
+        if (!enabled) flipView.stopPreview();
+        for (auto* child : getChildren())
+            child->setVisible(child==&flipView ? enabled : !enabled && !(headerTabs && child==&openFlip));
+        if (enabled) flipView.toFront(false);
+        if (pageChanged) pageChanged();
     }
     bool hasSample() const { return !bank.source.mono.empty(); }
     bool generateChops() {
@@ -563,7 +578,7 @@ private:
     juce::ToggleButton reverse{"Reverse Pad"};
     juce::Label status;
     int selected = -1, dragging = -1;
-    bool rackLayout=false;
+    bool rackLayout=false,headerTabs=false;
 
     size_t frameAt(int x) const {
         return size_t(std::clamp(x-waveform.getX(),0,waveform.getWidth())) * bank.source.mono.size() / size_t(waveform.getWidth());

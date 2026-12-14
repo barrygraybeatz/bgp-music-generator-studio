@@ -89,7 +89,7 @@ public:
 
     void load(const juce::File& file) {
         juce::String problem;
-        if (!library.readSample(file,texture().source,problem)) {
+        if (!library.readSampleWindow(file,texture().source,problem,0.,60.)) {
             status.setText(problem,juce::dontSendNotification);
             return;
         }

@@ -10,7 +10,7 @@ namespace bgp {
 class LoopFlipView : public juce::Component {
 public:
     std::function<void(Sample)> audition;
-    std::function<void()> close;
+    std::function<void()> close,requestSource;
     std::function<bool(const juce::File&,double)> printed;
     LoopFlipView() {
         using namespace juce;
@@ -46,7 +46,10 @@ public:
         for (auto* s : std::array<Slider*,2>{&sliders[0],&sliders[1]}) s->onValueChange=[this] { repaint(); };
         bars.onChange=[this] { repaint(); };
         slices.onChange=[this] { selected=std::min(selected,slices.getSelectedId()-1); syncStep(); repaint(); };
-        back.onClick=[this] { if (audition) audition({}); if (close) close(); };
+        back.onClick=[this] {
+            if (headerTabs) { if (requestSource) requestSource(); }
+            else { stopPreview(); if (close) close(); }
+        };
         align.onClick=[this] { if (source) { checkpoint(); engine.align(*source); syncSettings(); } repaint(); };
         half.onClick=[this] { sliders[0].setValue(sliders[0].getValue()/2); };
         twice.onClick=[this] { sliders[0].setValue(sliders[0].getValue()*2); };
@@ -119,6 +122,11 @@ public:
         engine.reset();
     }
 
+    void useHeaderTabs(bool enabled) {
+        headerTabs=enabled;
+        back.setButtonText(enabled ? "Load Sample" : "Sampler");
+        flip.setButtonText(enabled ? "Generate Flip" : "Flip Loop");
+    }
     void generate() { if (flip.onClick) flip.onClick(); }
     void playPreview() {
         if (!source || source->mono.empty() || !audition) return;
@@ -232,6 +240,7 @@ private:
     std::vector<LoopFlip> past,future,saved;
     juce::Rectangle<int> input,timeline;
     double hostBpm=120;
+    bool headerTabs=false;
     int selected=0,dragStep=-1;
     juce::TextButton back{"Sampler"},align{"Auto Align"},half{"Half BPM"},twice{"Double BPM"},useSource{"Use Source BPM"},
         sync{"Match Project"},flip{"Flip Loop"},play{"Play Flip"},stop{"Stop"},original{"Play Original"},undo{"Undo"},redo{"Redo"},

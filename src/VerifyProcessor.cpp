@@ -88,7 +88,11 @@ int main() {
         auto* starter=button("Load Song Starter");
         auto* play=button("Play");
         auto* stop=button("Stop");
-        if (!melody || !starter || !play || !stop) return 253;
+        auto* beatStarters=button("Beat Starters");
+        auto* synthPage=button("Synth");
+        if (!melody || !starter || !play || !stop || !beatStarters || !synthPage || melody->isVisible()) return 253;
+        beatStarters->onClick();
+        if (!beatStarters->getToggleState() || !melody->isVisible() || !starter->isVisible()) return 318;
         synth->prepareToPlay(44100,256);
         const auto audition=[&](juce::TextButton& load,const char* tag) {
             load.onClick();
@@ -118,6 +122,38 @@ int main() {
             if (child->getName()=="Master Volume" && dynamic_cast<juce::Slider*>(child)
                 && child->isVisible() && child->getHeight()>=70) output=true;
         if (!output) return 255;
+        synthPage->onClick();
+        if (beatStarters->getToggleState() || melody->isVisible() || starter->isVisible()) return 319;
+        auto* target=dynamic_cast<juce::FileDragAndDropTarget*>(editor.get());
+        juce::Component* waveform=nullptr;
+        for (auto* item:editor->getChildren())
+            if (item->getName()=="Synth source waveform") waveform=item;
+        juce::TemporaryFile source(".flac");
+        juce::FlacAudioFormat format;
+        auto stream=source.getFile().createOutputStream();
+        std::unique_ptr<juce::OutputStream> outputStream=std::move(stream);
+        auto writer=format.createWriterFor(outputStream,juce::AudioFormatWriterOptions{}
+            .withSampleRate(44100).withNumChannels(1).withBitsPerSample(16));
+        if (!target || !waveform || !waveform->isVisible() || !writer) return 320;
+        juce::AudioBuffer<float> signal(1,4096);
+        for (int i=0;i<signal.getNumSamples();++i) signal.setSample(0,i,.4f*std::sin(i*.08f));
+        if (!writer->writeFromAudioSampleBuffer(signal,0,signal.getNumSamples())) return 321;
+        writer.reset();
+        const juce::StringArray paths{source.getFile().getFullPathName()};
+        if (!target->isInterestedInFileDrag(paths)) return 322;
+        target->filesDropped(paths,waveform->getBounds().getCentreX(),waveform->getBounds().getCentreY());
+        juce::MemoryBlock samplePreset;
+        synth->getStateInformation(samplePreset);
+        const auto xml=juce::AudioProcessor::getXmlFromBinary(samplePreset.getData(),int(samplePreset.getSize()));
+        if (!xml || xml->getStringAttribute("synthOneShotFile")!=paths[0]) return 323;
+        std::unique_ptr<juce::AudioProcessor> recalled(createHitmakerStudio(17,"Forge sample source recall"));
+        recalled->setStateInformation(samplePreset.getData(),int(samplePreset.getSize()));
+        recalled->prepareToPlay(44100,512);
+        juce::AudioBuffer<float> rendered(2,512);
+        juce::MidiBuffer key;
+        key.addEvent(juce::MidiMessage::noteOn(1,60,juce::uint8(110)),17);
+        recalled->processBlock(rendered,key);
+        if (rendered.getMagnitude(0,17)>0.f || rendered.getMagnitude(17,495)<.02f) return 324;
     }
 
     {
@@ -167,6 +203,18 @@ int main() {
         const float width=float(roll->getWidth()-std::max(32,roll->getWidth()/12));
         const float stepWidth=width/(4*bgp::stepsPerBar);
         const float startX=float(std::max(32,roll->getWidth()/12));
+        {
+            const auto now=juce::Time::getCurrentTime();
+            const auto mouse=juce::Desktop::getInstance().getMainMouseSource();
+            const juce::Point<float> from{startX+2,float(roll->getHeight()-4)};
+            const juce::Point<float> to{from.x,float(roll->getHeight()-std::max(22,roll->getHeight()/8))};
+            roll->mouseDown(juce::MouseEvent(mouse,from,juce::ModifierKeys::leftButtonModifier,
+                0,0,0,0,0,roll,roll,now,from,now,1,false));
+            roll->mouseDrag(juce::MouseEvent(mouse,to,juce::ModifierKeys::leftButtonModifier,
+                0,0,0,0,0,roll,roll,now,from,now,1,true));
+            if (!state().contains("velocity=\"127\"")) return 325;
+            roll->mouseUp(juce::MouseEvent(mouse,to,juce::ModifierKeys{},0,0,0,0,0,roll,roll,now,from,now,1,true));
+        }
         const auto resize=[&](float from,float to) {
             const auto now=juce::Time::getCurrentTime();
             const juce::Point<float> edge{startX+from*stepWidth-2,point.y};
@@ -221,7 +269,7 @@ int main() {
             return juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()))->toString();
         };
         const auto before=state();
-        const juce::Point<float> point{float(grid->getWidth()-57),float(grid->getHeight()-5)};
+        const juce::Point<float> point{float(grid->getWidth()-57),float(grid->getHeight()-std::max(18,grid->getHeight()/9)-5)};
         auto click=[&](int count) {
             const auto now=juce::Time::getCurrentTime();
             grid->mouseDown(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),point,
@@ -706,12 +754,13 @@ int main() {
             }
             return nullptr;
         };
-        auto* flipTab=find(find,*slicer,"Loop Flip");
+        auto* flipTab=find(find,*window,"LOOP FLIP");
         auto* deckGenerate=find(find,*window,"GENERATE CHOPS");
         auto* deckPlay=find(find,*window,"Play");
         auto* deckStop=find(find,*window,"Stop");
         if (!flipTab || !deckGenerate || !deckPlay || !deckStop) return 310;
         flipTab->onClick();
+        if (deckGenerate->getButtonText()!="GENERATE FLIP" || method->isVisible()) return 315;
         auto* playFlip=find(find,*slicer,"Play Flip");
         if (!playFlip) return 311;
         sampler->prepareToPlay(48000,512);
@@ -740,6 +789,10 @@ int main() {
         deckStop->onClick();
         sampler->processBlock(preview,noMidi);
         if (preview.getMagnitude(0,512)>0.f) return 314;
+        auto* samplerTab=find(find,*window,"SAMPLE CHOPS");
+        if (!samplerTab) return 316;
+        samplerTab->onClick();
+        if (!method->isVisible() || playFlip->isShowing() || deckGenerate->getButtonText()!="GENERATE CHOPS") return 317;
     }
 
     const auto findButton=[](juce::Component& parent,const juce::String& label) -> juce::Button* {
@@ -1896,7 +1949,7 @@ int main() {
             {1,"Chord Anchor","chords-current"}, {11,"Arp Relay","arp"}, {6,"UnderTone","bass"},
             {8,"Beat Shift","drums"}, {8,"Beat Shift","hats","Hi Hat Maker"},
             {19,"Chop Deck","sampler"}, {17,"FORGE","synth-current"},
-            {17,"FORGE","synth-midi","MIDI / Song Starters"}
+            {17,"FORGE","synth-midi","Beat Starters"}
         };
         for (const auto& item : previews) {
             const auto name=juce::String("HITMAKER ")+item.product;

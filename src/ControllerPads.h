@@ -16,8 +16,11 @@ inline constexpr std::array<ControllerProfile,7> controllerProfiles{{
     {"Akai MPD and MPK Series / Chromatic Pads",true},
     {"Novation Launchpad and Launchkey / Drum Rack",true},
     {"Ableton Push / User Mode",true},
-    {"Native Instruments Komplete Kontrol / Keys",false}
+    {"Native Instruments Komplete Kontrol / Keys",true}
 }};
+
+inline constexpr int kompleteKontrolProfile=6;
+inline constexpr int defaultFirstControllerPad(int profile) { return profile==kompleteKontrolProfile ? 60 : 36; }
 
 inline int controllerPadForNote(int note,int profile,int firstPad,const std::array<int,16>& kitNotes) {
     if (profile>0 && profile<int(controllerProfiles.size()) && controllerProfiles[profile].chromaticPads) {

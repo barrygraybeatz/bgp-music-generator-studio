@@ -25,8 +25,9 @@ if(BGP_DESKTOP)
     PRODUCT_NAME "BGP_Music_Generator_Studio" PLUGIN_NAME "HITMAKER Music Generator Suite" IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE
     FORMATS Standalone)
   set_target_properties(BGPStudio_Standalone PROPERTIES EXCLUDE_FROM_ALL TRUE)
+  target_sources(BGPStudio_Standalone PRIVATE src/StandaloneMidi.cpp)
   target_sources(BGPStudio PRIVATE src/Studio.cpp src/StudioEntry.cpp src/Library.cpp)
-  target_compile_definitions(BGPStudio PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_compile_definitions(BGPStudio PRIVATE JUCE_USE_MP3AUDIOFORMAT=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
   juce_add_binary_data(HitmakerArtwork HEADER_NAME HitmakerArtwork.h NAMESPACE HitmakerArtwork
     SOURCES assets/hitmaker-masthead.png assets/hitmaker-glove.png assets/hitmaker-glove-impact.png assets/fx-liquid-chrome.jpg
             assets/fx-enclosure-shell.png assets/fx-metal-knob.png assets/hitmaker-generate-bell.png
@@ -59,6 +60,7 @@ if(BGP_DESKTOP)
     set_property(TARGET ${target} PROPERTY LINK_LIBRARIES "${module_links}")
     set_property(TARGET ${target} PROPERTY INTERFACE_LINK_LIBRARIES "")
     target_sources(${target} PRIVATE src/StudioEntry.cpp)
+    target_sources(${target}_Standalone PRIVATE src/StandaloneMidi.cpp)
     target_include_directories(${target} PRIVATE "$<TARGET_PROPERTY:BGPStudio,INCLUDE_DIRECTORIES>")
     target_compile_definitions(${target} PRIVATE JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 JUCE_MODULE_AVAILABLE_juce_audio_utils=1
       JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
