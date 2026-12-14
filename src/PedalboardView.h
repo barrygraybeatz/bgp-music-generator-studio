@@ -1,5 +1,6 @@
 #pragma once
 #include "Pedalboard.h"
+#include "PedalLoopView.h"
 #include "ContentLocation.h"
 #include "HitmakerBrand.h"
 #include "HitmakerArtwork.h"
@@ -8,7 +9,6 @@ namespace bgp {
 class PedalboardView final : public juce::Component, private juce::Timer, private juce::ListBoxModel {
 public:
     explicit PedalboardView(Pedalboard& board,bool studio) : board(board),inStudio(studio) {
-        look.setAccent(juce::Colour(0xff434344));
         look.setAccent(fxAccent());
         setLookAndFeel(&look);
         if (studio) addAndMakeVisible(back);
@@ -87,6 +87,7 @@ public:
         startTimerHz(8);
     }
     ~PedalboardView() override {
+        if (loopDialog) { loopDialog->setVisible(false); loopDialog->exitModalState(0); }
         presets.setModel(nullptr);
         for (auto& card : cards)
             for (auto* slider : {&card.level,&card.mix,&card.drive}) slider->setLookAndFeel(nullptr);
@@ -94,23 +95,42 @@ public:
     }
 
     juce::TextButton back{"Back to Studio"};
+    void enableLoopTools(PedalLoopView::Preview preview,std::function<double()> tempo) {
+        addAndMakeVisible(loopTools);
+        loopTools.onClick=[this,preview=std::move(preview),tempo=std::move(tempo)] {
+            if (loopDialog) { loopDialog->toFront(true); return; }
+            juce::DialogWindow::LaunchOptions options;
+            options.dialogTitle="StompLink Loop Tools";
+            options.dialogBackgroundColour=juce::Colour(0xff141423);
+            options.componentToCentreAround=this;
+            options.content.setOwned(new PedalLoopView(board,preview,tempo()));
+            options.resizable=false;
+            loopDialog=options.launchAsync();
+        };
+        resized();
+    }
     static juce::Colour fxAccent() { return juce::Colour(0xff536dcc); }
 
     void paint(juce::Graphics& g) override {
         using namespace juce;
         g.fillAll(Colours::black);
         const auto drawPanel=[&](Rectangle<int> area) {
-            StudioLook::metalPanel(g,area.toFloat(),fxAccent());
+            if (compact) StudioLook::metalPanel(g,area.toFloat(),fxAccent());
+            else StudioLook::workstationPanel(g,area.toFloat(),fxAccent());
         };
         if (!compact) {
-            drawPanel({5,5,getWidth()-10,130});
-            drawRingsideMasthead(g,{0,0,float(getWidth()),140},"FX GENERATOR",fxAccent());
+            drawWorkstationMasthead(g,{0,0,float(getWidth()),61},"STOMPLINK",fxAccent());
+            drawPanel({presetPanel().getRight()+8,67,bellPanel().getX()-presetPanel().getRight()-16,72});
+            const auto title=Rectangle<int>(presetPanel().getRight()+23,81,bellPanel().getX()-presetPanel().getRight()-36,30);
+            g.setColour(Colour(0xffe9dcf0));
+            g.setFont(FontOptions(21.f).withStyle("Bold"));
+            g.drawFittedText("PEDAL CHAIN",title,Justification::centredLeft,1);
         } else drawPanel(getLocalBounds().reduced(5));
         g.setColour(fxAccent().withAlpha(.85f));
         g.fillRoundedRectangle(Rectangle<float>(float(getWidth()-13),18,5,float(getHeight()-36)),2.f);
         const auto left=bellPanel();
-        drawPanel(left);
-        drawRingsidePlate(g,left.reduced(8).toFloat());
+        if (compact) { drawPanel(left); drawRingsidePlate(g,left.reduced(8).toFloat()); }
+
         if (compact) {
             g.setColour(Colour(0xff221b15));
             g.fillRect(left.withHeight(70).reduced(4));
@@ -122,18 +142,30 @@ public:
         drawPanel(presetPanel());
         const auto workspace=workspaceBounds();
         drawPanel(compact ? workspace : workspace.withTrimmedBottom(99));
-        if (!compact) drawPanel(workspace.withY(workspace.getBottom()-92).withHeight(92));
+        if (!compact) {
+            drawPanel(workspace.withY(workspace.getBottom()-92).withHeight(92));
+            StudioLook::diagonalHousing(g,left.toFloat(),fxAccent());
+        }
         g.setColour(Colour(0xfff5d991));
         g.setFont(FontOptions(16).withStyle("Bold"));
         g.drawFittedText("FACTORY PRESETS",presetPanel().reduced(10,7).withHeight(28),Justification::centredLeft,1);
         constexpr const char* types[]{"OVERDRIVE","TONE FILTER","BIT CRUSHER","TREMOLO","CHORUS","TAPE MODULATION",
             "STEREO DELAY","REVERB","REVERSE","BUFFER REPEAT","GRANULAR","HALF SPEED"};
         const auto order=board.order();
+        if (!compact) {
+            const auto first=rail(0).toFloat(),last=rail(order.size()-1).toFloat();
+            g.setColour(fxAccent().withAlpha(.48f));
+            g.drawLine(first.getCentreX(),first.getCentreY(),last.getCentreX(),last.getCentreY(),1.5f);
+        }
         g.setFont(FontOptions(11));
         for (size_t slot=0;slot<order.size();++slot) {
             const auto strip=rail(slot);
             g.setColour(int(slot/3)==page ? look.surface(Colour(0xff151516),.44f) : look.surface(Colour(0xff151516),.15f));
             g.fillRoundedRectangle(strip.toFloat(),4);
+            if (!compact && int(slot/3)==page) {
+                g.setColour(fxAccent().withAlpha(.80f));
+                g.drawRoundedRectangle(strip.toFloat().reduced(.5f),4,1.f);
+            }
             g.setColour(Colour(0xfff5d991));
             g.drawFittedText(pedalNames[order[slot]],strip.reduced(3),Justification::centred,1);
         }
@@ -185,7 +217,7 @@ public:
         StudioLook::strokeGold(g,rack.toFloat().reduced(0.5f),8,1);
         g.setColour(Colour(0xfff5d991));
         g.setFont(FontOptions(14).withStyle("Bold"));
-        g.drawFittedText("PEDAL RACK",rack.reduced(8,2).removeFromTop(24),Justification::centred,1);
+        g.drawFittedText("PEDAL TRAY",rack.reduced(8,2).removeFromTop(24),Justification::centred,1);
         for (size_t thumbnail=0;thumbnail<9;++thumbnail) {
             const auto slot=rackSlot(thumbnail);
             drawThumbnail(g,rackCell(thumbnail),order[slot]);
@@ -237,6 +269,7 @@ public:
     }
 
     void resized() override {
+        look.setFullWindowFinish(!compact);
         back.setBounds(21,22,120,29);
         auto browser=presetPanel().reduced(9,8);
         browser.removeFromTop(30);
@@ -251,10 +284,17 @@ public:
         const int buttonWidth=std::min(102,footer.getWidth()/6);
         previous.setBounds(footer.removeFromLeft(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
         next.setBounds(footer.removeFromRight(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
-        auto bell=bellPanel().reduced(5,12).withTrimmedTop(58);
-        const int diameter=bell.getWidth();
-        roll.setBounds(bell.removeFromTop(diameter+8));
-        compare.setBounds(bell.removeFromTop(36).reduced(7,3));
+        if (loopTools.getParentComponent()==this) loopTools.setBounds(footer.withSizeKeepingCentre(140,28));
+        auto bell=bellPanel().reduced(5,8);
+        if (compact) {
+            bell.removeFromTop(58);
+            roll.setBounds(bell.removeFromTop(bell.getWidth()+8));
+            compare.setBounds(bell.removeFromTop(36).reduced(7,3));
+        } else {
+            roll.setBounds(bell.withSizeKeepingCentre(std::min(bell.getWidth(),bell.getHeight()),
+                                                       std::min(bell.getWidth(),bell.getHeight())));
+            compare.setBounds(bellPanel().getX()-164,87,147,29);
+        }
         const auto order=board.order();
         displayedOrder=order;
         for (auto& card:cards) {
@@ -300,19 +340,24 @@ private:
     bool compact=false;
     static constexpr int header=185;
     juce::Rectangle<int> bellPanel() const {
-        const int top=compact ? 12 : 140;
-        const int width=compact ? std::clamp(getWidth()*15/100,126,241) : std::clamp(getWidth()/8,118,194);
-        return {12,top,width,getHeight()-top-12};
+        if (compact) return {12,12,std::clamp(getWidth()*15/100,126,241),getHeight()-24};
+        const int width=std::clamp(getWidth()*19/100,146,286);
+        const int height=std::clamp(getHeight()*30/100,129,251);
+        return {getWidth()-width-12,65,width,height};
     }
     juce::Rectangle<int> presetPanel() const {
-        return {bellPanel().getRight()+8,bellPanel().getY(),std::clamp(getWidth()/8,125,207),bellPanel().getHeight()};
+        const int width=std::clamp(getWidth()/6,124,240);
+        if (compact) return {bellPanel().getRight()+8,12,width,getHeight()-24};
+        return {12,66,width,getHeight()-78};
     }
     juce::Rectangle<int> workspaceBounds() const {
         const int x=presetPanel().getRight()+9;
-        return {x,bellPanel().getY(),getWidth()-x-12,bellPanel().getHeight()};
+        const int y=compact ? 12 : 140;
+        return {x,y,getWidth()-x-12,getHeight()-y-12};
     }
     juce::Rectangle<int> rail(size_t i) const {
-        const auto workspace=workspaceBounds().reduced(8,0);
+        auto workspace=workspaceBounds().reduced(8,0);
+        if (!compact) workspace=workspace.withRight(bellPanel().getX()-6);
         const int width=workspace.getWidth()/12;
         return {workspace.getX()+int(i)*width,compact ? 21 : 148,width-2,27};
     }
@@ -332,8 +377,9 @@ private:
     bool isDisplayed(int slot) const { return slot/3==page; }
     juce::Rectangle<int> rackBounds() const {
         if (compact) return {};
-        const int width=std::clamp(getWidth()*15/100,125,236);
-        return {getWidth()-width-19,header+7,width,getHeight()-header-111};
+        const auto bell=bellPanel();
+        const int x=bell.getX()+5, top=bell.getBottom()+6;
+        return {x,top,bell.getWidth()-10,std::max(54,getHeight()-top-104)};
     }
     size_t rackSlot(size_t thumbnail) const {
         return thumbnail<size_t(page)*3 ? thumbnail : thumbnail+3;
@@ -858,6 +904,8 @@ private:
         showPage(0);
     }
     juce::ListBox presets;
+    juce::TextButton loopTools{"Loop Tools"};
+    juce::Component::SafePointer<juce::DialogWindow> loopDialog;
     juce::TextButton savePreset{"Save Preset"},openPreset{"Load Preset"},randomPreset{"Random Factory"};
     std::unique_ptr<juce::FileChooser> presetChooser;
     HitmakerGenerateButton roll;

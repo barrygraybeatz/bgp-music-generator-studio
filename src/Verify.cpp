@@ -103,6 +103,33 @@ int main(int argc, char** argv) {
         }
     }
     std::cout << std::size(factoryDrumCharts) << " factory drum MIDI options verified\n";
+    {
+        Settings settings;
+        auto& patch=settings.synthPatch;
+        patch=patch.generateResonator(4);
+        const auto initial=patch.resonator;
+        patch.resonator.locks=Resonator::rhythmLock|Resonator::tuningLock;
+        patch=patch.generateResonator(5);
+        const auto& next=patch.resonator.values;
+        if (next[Resonator::material]==initial.values[Resonator::material] ||
+            next[Resonator::rhythm]!=initial.values[Resonator::rhythm] ||
+            next[Resonator::motion]!=initial.values[Resonator::motion] ||
+            next[Resonator::tuning]!=initial.values[Resonator::tuning]) return 242;
+        patch.resonator.values[Resonator::motion]=100;
+        double difference=0.,peak=0.;
+        for (int i=1;i<48000;i+=23) {
+            const auto age=i/48000.;
+            settings.tempo=96;
+            const auto slow=renderVoice(settings,synth,60,age,0,.85,48000);
+            settings.tempo=153;
+            const auto fast=renderVoice(settings,synth,60,age,0,.85,48000);
+            if (!std::isfinite(slow) || !std::isfinite(fast)) return 243;
+            difference+=std::abs(slow-fast);
+            peak=std::max(peak,std::abs(slow));
+        }
+        if (difference<1. || peak<.02 || peak>.5 ||
+            renderVoice(settings,synth,60,3.,patch.tail(),.85,48000)!=0.) return 244;
+    }
     using MusicalPattern=std::set<std::tuple<int,int,int>>;
     for (int genre=0;genre<int(genreNames.size());++genre) {
         Settings s;

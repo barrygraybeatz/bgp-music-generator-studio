@@ -13,7 +13,7 @@ def sort_key(name):
     return [int(part) if part.isdigit() else part.casefold() for part in re.split(r'(\d+)', name)]
 
 
-def members(archive, extension):
+def members(archive, extension, by_folder=False):
     entries = []
     fingerprints = set()
     for member in sorted(archive.namelist(), key=sort_key):
@@ -25,7 +25,7 @@ def members(archive, extension):
             raise ValueError(f'Invalid MIDI file: {path.name}')
         if extension == '.wav' and (data[:4] not in (b'RIFF', b'RF64') or data[8:12] != b'WAVE'):
             raise ValueError(f'Invalid WAV file: {path.name}')
-        digest = hashlib.sha256(data).digest()
+        digest = (path.parent.name if by_folder else "", hashlib.sha256(data).digest())
         if digest not in fingerprints:
             entries.append((path, data))
             fingerprints.add(digest)
@@ -39,59 +39,89 @@ def write(file, data):
     file.write_bytes(data)
 
 
-def install(root, knock, platinum, beryl, bass_midi):
-    if not (root / 'Sounds').is_dir():
-        raise ValueError('Select the installed HITMAKER content root containing Sounds.')
-    with ZipFile(knock) as archive:
-        kicks = members(archive, '.wav')
-    with ZipFile(platinum) as archive:
-        subs = members(archive, '.wav')
-    with ZipFile(beryl) as archive:
-        lofi = members(archive, '.wav')
-    with ZipFile(bass_midi) as archive:
-        patterns = members(archive, '.mid')
+LOFI_KIT = 'Sounds/29 Lo-Fi/Kit 0 - Dusty Lo-Fi'
+ONE_SHOTS = 'Sounds/Instrument Library/Drum One-Shots'
+BASS_MIDI = 'MIDIs/Uploaded MIDI/808 Bass'
+PAD_TYPES = ('Kick', 'Snare', 'Clap', 'Closed Hat', 'Open Hat', 'Cymbal',
+             'Low Tom', 'High Tom', 'Rim', 'Shaker', 'Conga', 'Bongo',
+             'Cowbell', 'Clave', 'Woodblock', 'Sub Kick')
+PAD_CATEGORIES = {0: 'Kicks', 1: 'Snares', 2: 'Claps', 3: 'Hi Hats',
+                  4: 'Open Hats', 9: 'Shakers'}
+SOURCE_CHOICES = {'Kicks': 'Kick - Luxury', 'Snares': 'Snare - Egg',
+                  'Claps': 'Clap - Jokes', 'Hi Hats': 'Hi Hat - Broken'}
+
+
+def bass_midi_entries(path):
+    with ZipFile(path) as archive:
+        for index, (_, data) in enumerate(members(archive, '.mid'), 1):
+            yield f'{BASS_MIDI}/808 Pattern {index:03}.mid', data
+
+
+def drum_sound_entries(kicks_zip, subs_zip, lofi_zip, fallback_pad):
+    for path, folder, kind in ((kicks_zip, 'Punchy Kicks', 'Kick'),
+                               (subs_zip, '808 Sub Bass', '808 Sub Bass')):
+        with ZipFile(path) as archive:
+            for index, (_, data) in enumerate(members(archive, '.wav'), 1):
+                yield f'{ONE_SHOTS}/{folder}/{kind} {index:03}.wav', data
     categories = {}
-    for name, data in lofi:
-        categories.setdefault(name.parent.name, []).append((name, data))
-    mapping = ['Kicks', 'Snares', 'Claps', 'Hi Hats', 'Open Hats', None, None, None,
-               None, 'Shakers', None, None, None, None, None, None]
-    showcase_pads = {
-        'Kicks': 'Kick - Luxury',
-        'Snares': 'Snare - Egg',
-        'Claps': 'Clap - Jokes',
-        'Hi Hats': 'Hi Hat - Broken',
-    }
-    # Sparse kit slots without a matching Beryl source remain unassigned in the
-    # one-shot library. For the playable 16-pad kit use the existing slot sounds.
+    with ZipFile(lofi_zip) as archive:
+        for name, data in members(archive, '.wav', by_folder=True):
+            categories.setdefault(name.parent.name, []).append((name, data))
+    counts = {}
+    for group, samples in sorted(categories.items()):
+        label = next((PAD_TYPES[pad] for pad, category in PAD_CATEGORIES.items() if category == group),
+                     {'Percs': 'Percussion', 'Percussion': 'Percussion', 'Toms': 'Tom',
+                      'Cymbals': 'Cymbal', 'Rims': 'Rim'}.get(group, 'Drum Hit'))
+        for _, data in samples:
+            counts[label] = counts.get(label, 0) + 1
+            yield f'{ONE_SHOTS}/Dusty Lo-Fi/{label} {counts[label]:03}.wav', data
+    for pad, label in enumerate(PAD_TYPES):
+        category = PAD_CATEGORIES.get(pad)
+        options = categories.get(category, [])
+        if category and not options:
+            raise ValueError(f'Missing Lo-Fi pad category: {category}')
+        if options:
+            cue = SOURCE_CHOICES.get(category)
+            data = next((data for name, data in options if cue and name.stem.startswith(cue)),
+                        options[0][1])
+        else:
+            data = fallback_pad(pad + 1)
+        yield f'{LOFI_KIT}/{pad + 1:02} {label}.wav', data
+
+
+def license_entries(*archives, bank="Drum Sounds"):
+    for index, path in enumerate(archives, 1):
+        with ZipFile(path) as archive:
+            documents = [entry for entry in archive.infolist() if not entry.is_dir()
+                         and PurePosixPath(entry.filename).suffix.casefold() in ('.txt', '.pdf', '.md', '.rtf')
+                         and any(word in PurePosixPath(entry.filename).stem.casefold()
+                                 for word in ('license', 'licence', 'credit', 'read me', 'readme', 'terms'))]
+            for number, entry in enumerate(documents, 1):
+                extension = PurePosixPath(entry.filename).suffix.casefold()
+                yield f'Sounds/Instrument Library/Documentation/Source Credits/{bank} {index:02}-{number:02}{extension}', archive.read(entry)
+
+
+def install(root, knock, platinum, beryl, bass_midi):
     parent = root / 'Sounds' / '29 Lo-Fi'
-    old_kits = sorted(p for p in parent.iterdir() if p.is_dir() and not p.name.startswith('Kit 0 - Beryl')) if parent.is_dir() else []
+    old_kits = sorted(p for p in parent.iterdir() if p.is_dir()
+                      and not p.name.startswith('Kit 0 - ')) if parent.is_dir() else []
     if not old_kits:
-        raise ValueError('The installed Lo-Fi factory bank is needed for Beryl’s unfilled pads.')
-    stage_paths = ['Sounds/29 Lo-Fi/Kit 0 - Beryl',
-                   'User/Sounds/Uploaded Drums',
-                   'MIDIs/Uploaded MIDI/808 Bass']
+        raise ValueError('The installed Lo-Fi factory bank is needed for the additional kit pads.')
+
+    def fallback_pad(index):
+        files = sorted(old_kits[0].glob(f'{index:02} *.wav'))
+        if len(files) != 1:
+            raise ValueError(f'Missing factory Lo-Fi pad {index}')
+        return files[0].read_bytes()
+
+    stage_paths = (LOFI_KIT, BASS_MIDI, *(f'{ONE_SHOTS}/{name}' for name in
+                   ('Punchy Kicks', '808 Sub Bass', 'Dusty Lo-Fi')))
     with TemporaryDirectory(prefix='.drum-bank-', dir=root) as temp:
         stage = Path(temp)
-        for label, sounds in [('Knock Kicks', kicks), ('Unique Platinum 808s', subs), ('Beryl Lo-Fi', lofi)]:
-            for index, (name, data) in enumerate(sounds, 1):
-                category = name.parent.name if label == 'Beryl Lo-Fi' and len(name.parts)>2 else ''
-                write(stage / stage_paths[1] / label / category / f'{index:03} {name.stem}.wav',data)
-        for name, data in patterns:
-            write(stage / stage_paths[2] / name.name,data)
-        for index, category in enumerate(mapping,1):
-            if category:
-                entries = categories.get(category)
-                if not entries:
-                    raise ValueError(f'Missing Beryl pad category: {category}')
-                match = showcase_pads.get(category)
-                name,data = next((entry for entry in entries if match and entry[0].stem.startswith(match)), entries[0])
-            else:
-                fallback = sorted(old_kits[0].glob(f'{index:02d} *.wav'))
-                if len(fallback)!=1:
-                    raise ValueError(f'Missing existing Lo-Fi pad {index}')
-                name=fallback[0]
-                data=name.read_bytes()
-            write(stage / stage_paths[0] / f'{index:02d} {name.stem}.wav',data)
+        for name, data in drum_sound_entries(knock, platinum, beryl, fallback_pad):
+            write(stage / name, data)
+        for name, data in bass_midi_entries(bass_midi):
+            write(stage / name, data)
         backup=stage/'previous'
         completed=[]
         try:
@@ -111,7 +141,9 @@ def install(root, knock, platinum, beryl, bass_midi):
                 if previous.exists():
                     previous.rename(destination)
             raise
-    print(f'Installed {len(kicks)} kicks, {len(subs)} 808 sounds, {len(lofi)} Beryl WAVs, and {len(patterns)} bass MIDI patterns.')
+    for name, data in license_entries(knock, platinum, beryl, bass_midi):
+        write(root / name, data)
+    print('Installed drum one-shots, a Lo-Fi kit, and 808 MIDI patterns.')
 
 
 def main():

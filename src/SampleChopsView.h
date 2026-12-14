@@ -3,12 +3,14 @@
 #include "Library.h"
 #include "DrumPad.h"
 #include "SampleChops.h"
+#include "LoopFlipView.h"
 
 namespace bgp {
 class SampleChopsView : public juce::Component {
 public:
     juce::ComboBox output;
     std::function<void()> selectedPadChanged;
+    std::function<void(Sample)> auditionFlip;
     int selectedPad() const { return selected; }
     void flashPads(unsigned hits) {
         for (int i=0;i<bank.count;++i)
@@ -20,6 +22,21 @@ public:
             addAndMakeVisible(*control);
         for (auto* item : std::initializer_list<Component*>{&crateFolder,&crateSearch,&crateResults,&crateNext,&crateShuffle,&nextWindow,&stemFolder,&stemSolo,&reChop,&matchTempo,&sourceTempo})
             addAndMakeVisible(*item);
+        addAndMakeVisible(openFlip);
+        addChildComponent(flipView);
+        flipView.audition=[this](Sample sample) { if (auditionFlip) auditionFlip(std::move(sample)); };
+        flipView.close=[this] { flipView.setVisible(false); };
+        openFlip.onClick=[this] {
+            if (!extendedFlipSource && sourceFile.existsAsFile()) {
+                juce::String error;
+                if (library.readSampleWindow(sourceFile,flipSource,error,bank.sourceOffset,60.)) {
+                    extendedFlipSource=true;
+                    flipView.setSource(flipSource,bank.sourceBpm);
+                }
+            }
+            flipView.setVisible(true);
+            flipView.toFront(false);
+        };
         crateSearch.setTextToShowWhenEmpty("Find in crate",Colours::grey);
         crateSearch.onTextChange=[this] { filterCrate(); };
         crateResults.setTextWhenNothingSelected("Choose a sample");
@@ -124,6 +141,7 @@ public:
         if (bank.sourceBpm>0) sourceTempo.setValue(bank.sourceBpm,juce::dontSendNotification);
         sourceFile=file;
         filename=file.getFileName();
+        resetFlipSource();
         syncStems();
         selected=-1;
         refresh();
@@ -146,16 +164,19 @@ public:
         bank.stemsAvailable=available;
         syncStems();
         filename = file.getFileName();
+        resetFlipSource();
         autoChop();
         return true;
     }
     bool hasSample() const { return !bank.source.mono.empty(); }
     bool generateChops() {
         if (!hasSample()) return false;
+        if (flipView.isVisible()) { flipView.generate(); return true; }
         autoChop();
         return true;
     }
     void setTempo(double tempo,bool fromHost=false) {
+        flipView.setTempo(tempo,fromHost);
         bpm.setEnabled(!fromHost);
         if (fromHost || bank.count==0) bpm.setValue(tempo,juce::dontSendNotification);
     }
@@ -170,6 +191,7 @@ public:
     }
 
     void resized() override {
+        flipView.setBounds(getLocalBounds());
         auto area = getLocalBounds().reduced(16, 9);
         auto crate=area.removeFromTop(38);
         const int slot=crate.getWidth()/13;
@@ -197,6 +219,7 @@ public:
         reChop.setBounds(info.removeFromRight(part*2).reduced(2,0));
         matchTempo.setBounds(info.removeFromRight(part).reduced(2,0));
         sourceTempo.setBounds(info.removeFromRight(part*2).reduced(2,0));
+        openFlip.setBounds(info.removeFromRight(std::min(115,info.getWidth()/2)).reduced(2,0));
         status.setBounds(info);
         if (rackLayout) {
             const int columns=std::max(8,bank.count);
@@ -373,6 +396,15 @@ private:
         return true;
     }
     ChopBank bank;
+    Sample flipSource;
+    bool extendedFlipSource=false;
+    LoopFlipView flipView;
+    void resetFlipSource() {
+        flipView.setSource(bank.source,bank.sourceBpm);
+        extendedFlipSource=false;
+        flipSource={};
+    }
+    juce::TextButton openFlip{"Loop Flip"};
     juce::String filename;
     juce::Rectangle<int> waveform;
     std::unique_ptr<juce::FileChooser> chooser;
@@ -399,6 +431,7 @@ private:
     void refresh() {
         using namespace juce;
         chop.setEnabled(bank.count != 0);
+        openFlip.setEnabled(bank.count!=0);
         reverse.setEnabled(selected >= 0);
         reChop.setEnabled(selected>=0);
         nextWindow.setEnabled(bank.count>0);

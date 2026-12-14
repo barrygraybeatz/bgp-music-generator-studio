@@ -65,22 +65,22 @@ if(BGP_DESKTOP)
     target_link_libraries(${target} PRIVATE HitmakerRuntime)
   endfunction()
   hitmaker_module(HitmakerDemo HmDm 103 "Free Demo")
-  hitmaker_module(HitmakerMidi HmMd 2 "MIDI Generator")
-  hitmaker_module(HitmakerMelody HmMl 102 "Melody Generator")
-  hitmaker_module(HitmakerChords HmCh 1 "Chords")
-  hitmaker_module(HitmakerArp HmAr 11 "Arp")
-  hitmaker_module(HitmakerBass HmBs 6 "Bassline 808")
+  hitmaker_module(HitmakerMidi HmMd 2 "MIDI Generator" "Live Link")
+  hitmaker_module(HitmakerMelody HmMl 102 "Melody Generator" "Hookline")
+  hitmaker_module(HitmakerChords HmCh 1 "Chords" "Chord Anchor")
+  hitmaker_module(HitmakerArp HmAr 11 "Arp" "Arp Relay")
+  hitmaker_module(HitmakerBass HmBs 6 "Bassline 808" "UnderTone")
   hitmaker_module(HitmakerDrums HmDr 8 "Drum Machine" "Beat Shift")
-  hitmaker_module(HitmakerSampler HmSm 19 "Sampler")
+  hitmaker_module(HitmakerSampler HmSm 19 "Sampler" "Chop Deck")
   hitmaker_module(HitmakerSynth HmSy 17 "Synthesizer" "FORGE")
   set(pedal_formats Standalone VST3)
   if(APPLE)
     list(APPEND pedal_formats AU)
   endif()
   juce_add_plugin(HitmakerPedalboard COMPANY_NAME "B-G-P" PLUGIN_MANUFACTURER_CODE BgpS PLUGIN_CODE HmFx
-    PRODUCT_NAME "HITMAKER Pedalboard" IS_SYNTH FALSE VST3_CATEGORIES Fx
+    PRODUCT_NAME "HITMAKER Pedalboard" PLUGIN_NAME "HITMAKER StompLink" IS_SYNTH FALSE VST3_CATEGORIES Fx
     MICROPHONE_PERMISSION_ENABLED TRUE
-    MICROPHONE_PERMISSION_TEXT "HITMAKER Pedalboard uses your audio input to process live sound."
+    MICROPHONE_PERMISSION_TEXT "HITMAKER StompLink uses your audio input to process live sound."
     FORMATS ${pedal_formats})
   target_sources(HitmakerPedalboard PRIVATE src/PedalPlugin.cpp)
   target_compile_definitions(HitmakerPedalboard PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)

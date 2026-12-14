@@ -11,5 +11,6 @@ struct SampleAnalysis {
     std::vector<double> onsets;
 };
 void estimateKey(SampleAnalysis&,const std::array<double,12>& chroma);
+int estimateChordRoot(const Sample&,int fallback);
 SampleAnalysis analyseSample(const Sample&);
 }

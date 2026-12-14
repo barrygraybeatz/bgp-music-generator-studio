@@ -40,6 +40,31 @@ inline void drawRackTitle(juce::Graphics& g,const juce::String& title,juce::Rect
     g.drawFittedText(title,bounds,Justification::centred,lines);
 }
 
+inline void drawWorkstationMasthead(juce::Graphics& g,juce::Rectangle<float> bounds,
+                                   const juce::String& module,juce::Colour accent) {
+    using namespace juce;
+    Graphics::ScopedSaveState state(g);
+    g.addTransform(AffineTransform::scale(bounds.getWidth()/1600.f,bounds.getHeight()/140.f)
+                                      .translated(bounds.getX(),bounds.getY()));
+    StudioLook::workstationPanel(g,{6,8,1588,124},accent);
+    const float baseline=42.f;
+    g.setColour(accent);
+    for (int i=0;i<3;++i) {
+        const float x=24.f+i*13.f;
+        Path mark;
+        mark.addQuadrilateral(x+8,baseline,x+15,baseline,x+7,baseline+29,x,baseline+29);
+        g.fillPath(mark);
+    }
+    g.setColour(Colour(0xffead9bd));
+    g.setFont(FontOptions(32.f).withStyle("Bold").withHorizontalScale(.88f));
+    g.drawFittedText("HITMAKER",{72,28,149,54},Justification::centredLeft,1);
+    g.setColour(accent.brighter(.16f));
+    g.setFont(FontOptions(43.f).withStyle("Bold").withHorizontalScale(.87f));
+    g.drawFittedText(module,{222,24,640,62},Justification::centredLeft,1);
+    g.setColour(accent.withAlpha(.92f));
+    g.drawLine(22.f,102.f,858.f,102.f,1.5f);
+}
+
 inline void drawRingsideMasthead(juce::Graphics& g,juce::Rectangle<float> bounds,
                                  const juce::String& module,juce::Colour accent) {
     using namespace juce;

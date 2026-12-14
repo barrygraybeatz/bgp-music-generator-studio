@@ -106,6 +106,22 @@ std::array<double,12> sampleChroma(const Sample& sample) {
     return chroma;
 }
 }
+int estimateChordRoot(const Sample& sample,int fallback) {
+    if (sample.mono.empty() || sample.rate<8000) return fallback;
+    const auto chroma=sampleChroma(sample);
+    const auto peak=std::max_element(chroma.begin(),chroma.end());
+    if (*peak<=0) return fallback;
+    double best=0;
+    int chosen=int(peak-chroma.begin());
+    for (int root=0;root<12;++root) {
+        const auto third=std::max(chroma[(root+3)%12],chroma[(root+4)%12]);
+        const auto fifth=chroma[(root+7)%12];
+        if (third<*peak*.18 || fifth<*peak*.18) continue;
+        const auto score=chroma[root]*1.3+third+fifth;
+        if (score>best) { best=score; chosen=root; }
+    }
+    return chosen;
+}
 SampleAnalysis analyseSample(const Sample& sample) {
     SampleAnalysis result;
     if (sample.rate < 8000 || sample.mono.empty()) return result;

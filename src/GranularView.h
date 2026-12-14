@@ -1,6 +1,7 @@
 #pragma once
 #include "ContentLocation.h"
 #include "Granular.h"
+#include "SmartPreset.h"
 #include "Library.h"
 #include "StudioLook.h"
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -141,6 +142,36 @@ public:
         }
         syncLayer();
         if (hasSource()) play(stack);
+    }
+
+    bool smartLayerLocked() const { return stack.locked[selected]; }
+
+    bool generateSmart(Sample sample,const juce::String& name,const SmartPreset& character,uint32_t seed) {
+        if (smartLayerLocked() || sample.mono.empty()) return false;
+        GranularTexture layer;
+        layer.source=std::move(sample);
+        const auto& values=character.values;
+        const auto unit=(SynthPatch::randomBipolar(seed,92)+1.)*.5;
+        layer.frame=audibleFrame(layer.source,.12+unit*.52);
+        layer.grain=.055+values[SmartPreset::weight]*.0013+values[SmartPreset::space]*.00085;
+        layer.scatter=std::clamp(values[SmartPreset::texture]*.006+values[SmartPreset::motion]*.003,0.,1.);
+        layer.mode=values[SmartPreset::motion]<20 ? 2 : values[SmartPreset::brightness]>61 ? 1 : 0;
+        layer.seed=seed;
+        SmartPreset::Preview check;
+        for (int i=0;i<12000;++i) {
+            const auto frame=layer.at(i/12000.);
+            check.add(frame[0]/3,frame[1]/3);
+        }
+        const auto gain=check.gain();
+        if (gain==0) return false;
+        for (auto& sample:layer.source.mono)
+            sample=std::clamp(sample*gain*.001f,-1.f,1.f);
+        stop();
+        stack.layers[selected]=std::move(layer);
+        stack.muted[selected]=false;
+        sourceNames[selected]=name;
+        syncLayer();
+        return true;
     }
 
     void preview() { audition(); }

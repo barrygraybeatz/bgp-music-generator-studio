@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include "Resonator.h"
 
 namespace bgp {
 struct SynthPatch {
@@ -15,6 +16,28 @@ struct SynthPatch {
     inline static constexpr std::array<int, size> maximum{shapeCount-1,shapeCount-1,100,50,100,500,1000,100,1000,200,100,1,shapeCount-1,100,50,200,100,1,200,100,1,3,3,3};
     std::array<int, size> values = defaults;
     bool enabled = false;
+    Resonator resonator;
+
+    SynthPatch generateResonator(uint32_t seed) const {
+        auto result=*this;
+        result.enabled=result.resonator.enabled=true;
+        auto& patch=result.resonator;
+        constexpr int lockFor[]{Resonator::toneLock,Resonator::toneLock,Resonator::toneLock,
+                                Resonator::tuningLock,Resonator::rhythmLock,Resonator::rhythmLock};
+        for (int i=0;i<Resonator::size;++i) {
+            if (patch.locks & lockFor[i]) continue;
+            const int low=Resonator::minimum[i], high=Resonator::maximum[i];
+            const auto unit=(randomBipolar(seed,70u+uint32_t(i))+1.)*.5;
+            auto& value=patch.values[i];
+            if (i==Resonator::material || i==Resonator::rhythm) {
+                value=low+(value-low+1+std::min(high-low-1,int(unit*(high-low))))%(high-low+1);
+            } else {
+                const int next=low+int(std::round(unit*(high-low)));
+                value=next==value ? (value<high ? value+1 : value-1) : next;
+            }
+        }
+        return result;
+    }
     inline static constexpr std::array<Control,3> waveControls{waveA,waveB,waveC};
     inline static constexpr std::array<Control,3> rateControls{lfoRate,lfoRate2,lfoRate3};
     inline static constexpr std::array<Control,3> depthControls{lfoDepth,lfoDepth2,lfoDepth3};
@@ -44,6 +67,7 @@ struct SynthPatch {
     }
 
     SynthPatch randomized(uint32_t seed,int amount) const {
+        if (resonator.enabled) return generateResonator(seed);
         auto result=*this;
         const auto depth=std::clamp(amount,0,100)*.01;
         const auto vary=[&](Control control,int span) {
@@ -256,9 +280,10 @@ struct SynthPatch {
         return signal*(shape==triangle ? .81 : .90);
     }
 
-    double tail() const { return values[release] / 1000.0; }
+    double tail() const { return resonator.enabled ? resonator.tail() : values[release] / 1000.0; }
 
-    double render(double hz, double age, double releaseAge, double velocity, double sampleRate,double phaseAge=-1) const {
+    double render(double hz, double age, double releaseAge, double velocity, double sampleRate,double phaseAge=-1,double bpm=120.) const {
+        if (resonator.enabled) return resonator.render(hz,age,releaseAge,velocity,sampleRate,bpm);
         double amp = 1.0, sweep = 0.0;
         for (size_t i=0;i<rateControls.size();++i) {
             const auto depth = values[depthControls[i]] * 0.01;

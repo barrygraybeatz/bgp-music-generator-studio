@@ -24,23 +24,34 @@ inline double dawTempo(const juce::Optional<juce::AudioPlayHead::PositionInfo>& 
 
 class Pedalboard {
 public:
-    explicit Pedalboard(juce::AudioProcessor& owner) {
+    explicit Pedalboard(juce::AudioProcessor& owner) : Pedalboard(&owner) {}
+    Pedalboard() : Pedalboard(nullptr) {}
+
+private:
+    explicit Pedalboard(juce::AudioProcessor* owner) {
+        const auto add=[&](juce::AudioProcessorParameter* parameter) {
+            if (owner) owner->addParameter(parameter);
+            else offlineParameters.emplace_back(parameter);
+        };
         for (size_t i=0;i<pedalNames.size();++i) {
             const auto key="pedal"+juce::String(int(i));
             const juce::String name=pedalNames[i];
-            owner.addParameter(engage[i]=new juce::AudioParameterBool({key+"On",1},name+" Engage",false));
-            owner.addParameter(amount[i]=new juce::AudioParameterFloat({key+"Amount",1},name+" "+pedalControlNames[i],
+            add(engage[i]=new juce::AudioParameterBool({key+"On",1},name+" Engage",false));
+            add(amount[i]=new juce::AudioParameterFloat({key+"Amount",1},name+" "+pedalControlNames[i],
                 juce::NormalisableRange<float>{0,1},0.45f));
-            owner.addParameter(mix[i]=new juce::AudioParameterFloat({key+"Mix",1},name+" Mix",
+            add(mix[i]=new juce::AudioParameterFloat({key+"Mix",1},name+" Mix",
                 juce::NormalisableRange<float>{0,1},0.65f));
         }
         // Append parameters to preserve the original host automation indices.
         for (size_t i=0;i<pedalNames.size();++i)
-            owner.addParameter(level[i]=new juce::AudioParameterFloat(
+            add(level[i]=new juce::AudioParameterFloat(
                 {"pedal"+juce::String(int(i))+"WetLevel",1},juce::String(pedalNames[i])+" Wet Level",
                 juce::NormalisableRange<float>{-12.0f,6.0f,0.1f},0.0f));
     }
 
+    std::vector<std::unique_ptr<juce::AudioProcessorParameter>> offlineParameters;
+
+public:
     void prepare(double sampleRate) {
         rate=sampleRate;
         comparison.reset(rate,0.015);
@@ -127,6 +138,22 @@ public:
         }
         setOrder(updated);
     }
+    void shuffleChain(int slots,juce::Random& random) {
+        slots=std::clamp(slots,1,8);
+        auto updated=order();
+        for (size_t i=updated.size()-1;i>0;--i)
+            std::swap(updated[i],updated[size_t(random.nextInt(int(i+1)))]);
+        if (updated==order()) std::rotate(updated.begin(),updated.begin()+1,updated.end());
+        for (size_t i=0;i<updated.size();++i) {
+            const auto pedal=updated[i];
+            engage[pedal]->setValueNotifyingHost(int(i)<slots ? 1.f : 0.f);
+            if (int(i)>=slots) continue;
+            vary(*amount[pedal],.18f,.72f,random);
+            vary(*mix[pedal],.18f,.58f,random);
+        }
+        setOrder(updated);
+    }
+
     void setDryComparison(bool enabled) { dryComparison.store(enabled); }
     bool isDryComparison() const { return dryComparison.load(); }
 

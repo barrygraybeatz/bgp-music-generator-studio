@@ -578,6 +578,47 @@ int main() {
     plugin->processBlock(audio,midi);
     if (audio.getMagnitude(0,256) != 0) return 156;
     std::cout << "Sample Chops grid, transient detection, AIFF drop, and MIDI-triggered playback verified\n";
+    const auto findButton=[](juce::Component& parent,const juce::String& label) -> juce::Button* {
+        const auto search=[&](auto&& self,juce::Component& component) -> juce::Button* {
+            if (!component.isVisible()) return nullptr;
+            if (auto* button=dynamic_cast<juce::Button*>(&component); button && button->getButtonText()==label)
+                return button;
+            for (auto* child:component.getChildren())
+                if (auto* found=self(self,*child)) return found;
+            return nullptr;
+        };
+        for (auto* child:parent.getChildren())
+            if (auto* found=search(search,*child)) return found;
+        return nullptr;
+    };
+    const auto flipFixture=directory.getChildFile("Loop Flip reference.wav");
+    {
+        std::unique_ptr<juce::OutputStream> stream=flipFixture.createOutputStream();
+        juce::WavAudioFormat format;
+        auto writer=format.createWriterFor(stream,juce::AudioFormatWriterOptions{}
+            .withSampleRate(44100).withNumChannels(1).withBitsPerSample(16));
+        juce::AudioBuffer<float> loop(1,88200);
+        for (int i=0;i<loop.getNumSamples();++i) {
+            const auto decay=std::exp(-4.0*(i%5512)/5512);
+            loop.setSample(0,i,float(.65*decay*std::sin(i*.031)));
+        }
+        if (!writer || !writer->writeFromAudioSampleBuffer(loop,0,loop.getNumSamples())) return 211;
+    }
+    drag->filesDropped({flipFixture.getFullPathName()},500,600);
+    auto* openFlip=findButton(*editor,"Loop Flip");
+    if (!openFlip || !openFlip->isEnabled()) return 211;
+    openFlip->onClick();
+    auto* playFlip=findButton(*editor,"Play Flip");
+    auto* stopFlip=findButton(*editor,"Stop");
+    auto* closeFlip=findButton(*editor,"Sampler");
+    if (!playFlip || !stopFlip || !closeFlip) return 212;
+    playFlip->onClick();
+    plugin->processBlock(audio,midi);
+    if (audio.getMagnitude(0,256)<.001f) return 213;
+    closeFlip->onClick();
+    plugin->processBlock(audio,midi);
+    if (audio.getMagnitude(0,256)!=0) return 214;
+
     if (!click("HOME") || !drag->isInterestedInFileDrag({aiff.getFullPathName()})) return 34;
     drag->filesDropped({aiff.getFullPathName()},115,925);
     juce::Slider* bpm=nullptr;
@@ -606,6 +647,23 @@ int main() {
     const bgp::Pattern referenceNotes{{0,2,55,116,bgp::melody},{3,1,58,51,bgp::melody},{6,1,55,85,bgp::melody}};
     if (!bgp::exportMidi(std::filesystem::u8path(midiReference.getFullPathName().toStdString()),referenceSettings,referenceNotes) ||
         !drag->isInterestedInFileDrag({midiReference.getFullPathName()})) return 228;
+    {
+        auto bass=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(6,"HITMAKER UnderTone"));
+        auto bassEditor=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*bass));
+        auto* dropTarget=dynamic_cast<juce::FileDragAndDropTarget*>(bassEditor.get());
+        juce::ComboBox* referenceMode=nullptr;
+        for (auto* child:bassEditor->getChildren())
+            if (child->getName()=="Bass from reference mode") referenceMode=dynamic_cast<juce::ComboBox*>(child);
+        if (!dropTarget || !referenceMode) return 216;
+        referenceMode->setSelectedId(1,juce::dontSendNotification);
+        dropTarget->filesDropped({midiReference.getFullPathName()},115,925);
+        juce::MemoryBlock bassState;
+        bass->getStateInformation(bassState);
+        const auto patch=juce::AudioProcessor::getXmlFromBinary(bassState.getData(),int(bassState.getSize()));
+        if (!patch || patch->getIntAttribute("tempo")!=132) return 217;
+        auto* first=patch->getFirstChildElement();
+        if (!first || first->getIntAttribute("role")!=bgp::bass || first->getIntAttribute("pitch")!=31) return 218;
+    }
     drag->filesDropped({midiReference.getFullPathName()},115,925);
     if (int(bpm->getValue())!=132) return 229;
     output->setSelectedId(4,juce::dontSendNotification);
@@ -1659,11 +1717,13 @@ int main() {
     if (const auto folder=juce::SystemStats::getEnvironmentVariable("BGP_TINT_PREVIEWS",{}); folder.isNotEmpty()) {
         struct Preview { int workspace; const char* product; const char* file; const char* tab=nullptr; };
         const Preview previews[]{
-            {2,"MIDI Generator","midi"}, {102,"Melody Generator","melody-mode-melody"},
-            {102,"Melody Generator","melody-mode-hybrid","HYBRID"}, {102,"Melody Generator","melody-mode-flex","FLEX"},
-            {102,"Melody Generator","melody-mode-type-beat","TYPE BEAT"},
-            {1,"Chords","chords-current"}, {11,"Arp","arp"}, {6,"Bassline 808","bass"},
-            {8,"Drum Machine","drums"}, {19,"Sampler","sampler"}, {17,"Synthesizer","synth-current"}
+            {2,"Live Link","midi"}, {102,"Hookline","melody-mode-melody"},
+            {102,"Hookline","melody-mode-hybrid","HYBRID"}, {102,"Hookline","melody-mode-flex","FLEX"},
+            {102,"Hookline","melody-mode-type-beat","TYPE BEAT"},
+            {1,"Chord Anchor","chords-current"}, {11,"Arp Relay","arp"}, {6,"UnderTone","bass"},
+            {8,"Beat Shift","drums"}, {8,"Beat Shift","hats","Hi Hat Maker"},
+            {19,"Chop Deck","sampler"}, {17,"FORGE","synth-current"},
+            {17,"FORGE","synth-midi","MIDI / Song Starters"}
         };
         for (const auto& item : previews) {
             const auto name=juce::String("HITMAKER ")+item.product;
@@ -1672,18 +1732,33 @@ int main() {
             if (item.tab) {
                 bool opened=false;
                 for (auto* child : editor->getChildren())
-                    if (auto* button=dynamic_cast<juce::TextButton*>(child); button && button->getButtonText()==item.tab) {
+                    if (auto* button=dynamic_cast<juce::Button*>(child); button && button->getButtonText()==item.tab) {
+                        if (auto* toggle=dynamic_cast<juce::ToggleButton*>(button))
+                            toggle->setToggleState(true,juce::dontSendNotification);
                         button->onClick();
                         opened=true;
                         break;
                     }
                 if (!opened) return 224;
             }
+            if (item.workspace==19) {
+                if (auto* files=dynamic_cast<juce::FileDragAndDropTarget*>(editor.get()))
+                    files->filesDropped({flipFixture.getFullPathName()},500,600);
+            }
             const auto target=juce::File(folder).getChildFile(juce::String(item.file)+".png");
             target.deleteFile();
             auto stream=target.createOutputStream();
             if (!stream || !juce::PNGImageFormat().writeImageToStream(
                 editor->createComponentSnapshot(editor->getLocalBounds()),*stream)) return 224;
+            if (item.workspace==19) {
+                auto* flip=findButton(*editor,"Loop Flip");
+                if (!flip || !flip->isEnabled()) return 215;
+                flip->onClick();
+                if (auto* generate=findButton(*editor,"Flip Loop")) generate->onClick();
+                auto wave=juce::File(folder).getChildFile("sampler-flip.png").createOutputStream();
+                if (!wave || !juce::PNGImageFormat().writeImageToStream(
+                    editor->createComponentSnapshot(editor->getLocalBounds()),*wave)) return 215;
+            }
         }
     }
     {
@@ -1747,7 +1822,7 @@ int main() {
             return nullptr;
         };
         auto* granular=findButton(*editor,"Granular",findButton);
-        if (!granular) { std::cerr<<"Granular mode button missing\n"; return 260; }
+        if (!granular) { std::cerr<<"Granular mode button missing\n"; return 215; }
         granular->onClick();
         auto* usePreset=findButton(*editor,"Use Current Preset",findButton);
         auto* generate=findButton(*editor,"GENERATE TEXTURE",findButton);
@@ -1773,7 +1848,7 @@ int main() {
         if (generated==original || *std::max_element(generated.begin(),generated.end())<.001f) {
             std::cerr<<"Granular generation failed to change factory preset audio\n"; return 263;
         }
-        auto* designer=findButton(*editor,"Designer",findButton);
+        auto* designer=findButton(*editor,"Synth",findButton);
         if (!designer) { std::cerr<<"Designer return missing\n"; return 264; }
         designer->onClick();
         if (findButton(*editor,"Use Current Preset",findButton) || !findButton(*editor,"GENERATE SOUND",findButton)) {
@@ -1874,7 +1949,7 @@ int main() {
             for (auto* item : editor->getChildren())
                 if (auto* button=dynamic_cast<juce::Button*>(item); button && button->isVisible() &&
                     button->getButtonText()==module.tab) mode=button;
-            if (!mode || mode->getBounds().isEmpty()) return 256;
+            if (!mode || mode->getBounds().isEmpty()) return 160;
             mode->onClick();
         }
         juce::Button *generate=nullptr,*play=nullptr;
@@ -1972,6 +2047,50 @@ int main() {
             difference+=std::abs(audio-std::sin(phase));
         }
         if (maximum<.1 || difference<10) return 255;
+    }
+    {
+        std::unique_ptr<juce::AudioProcessor> plugin(createHitmakerStudio(17,"Resonator Test"));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*plugin));
+        const auto findButton=[](auto&& self,juce::Component& parent,const juce::String& text) -> juce::Button* {
+            for (auto* child:parent.getChildren()) {
+                if (auto* button=dynamic_cast<juce::Button*>(child); button && button->getButtonText()==text)
+                    return button;
+                if (auto* found=self(self,*child,text)) return found;
+            }
+            return nullptr;
+        };
+        auto* mode=findButton(findButton,*editor,"Resonator");
+        auto* lock=findButton(findButton,*editor,"Lock Tuning");
+        auto* generate=findButton(findButton,*editor,"GENERATE SOUND");
+        if (!mode || !lock || !generate) {
+            std::cerr << "Resonator controls unavailable\n";
+            return 160;
+        }
+        mode->setToggleState(true,juce::sendNotificationSync);
+        lock->setToggleState(true,juce::sendNotificationSync);
+        generate->onClick();
+        juce::MemoryBlock state;
+        plugin->getStateInformation(state);
+        const auto xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
+        if (!xml || !xml->getBoolAttribute("customSynthResonator") ||
+            xml->getIntAttribute("customSynthResonatorLocks")!=bgp::Resonator::tuningLock ||
+            xml->getIntAttribute("customSynthResonator3")!=bgp::Resonator::defaults[bgp::Resonator::tuning] ||
+            xml->getIntAttribute("customSynthResonator0")==bgp::Resonator::defaults[bgp::Resonator::material]) {
+            std::cerr << "Resonator generation did not honor the tuning lock\n";
+            return 161;
+        }
+        std::unique_ptr<juce::AudioProcessor> restored(createHitmakerStudio(17,"Resonator Reload"));
+        restored->setStateInformation(state.getData(),int(state.getSize()));
+        juce::MemoryBlock reloaded;
+        restored->getStateInformation(reloaded);
+        const auto saved=juce::AudioProcessor::getXmlFromBinary(reloaded.getData(),int(reloaded.getSize()));
+        if (!saved || saved->getStringAttribute("customSynthResonator")!=xml->getStringAttribute("customSynthResonator") ||
+            saved->getIntAttribute("customSynthResonatorLocks")!=bgp::Resonator::tuningLock) return 162;
+        for (int i=0;i<bgp::Resonator::size;++i) {
+            const auto key="customSynthResonator"+juce::String(i);
+            if (saved->getIntAttribute(key)!=xml->getIntAttribute(key)) return 163;
+        }
+        std::cout << "Resonator generation, tuning lock and state reload verified\n";
     }
     const bgp::SynthPatch basePatch;
     std::array<bool,bgp::SynthPatch::size> changed{};

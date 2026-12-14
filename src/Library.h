@@ -31,7 +31,7 @@ public:
                                      juce::String& error);
     std::unique_ptr<RecordedBank> readRecordedBank(const juce::File& root);
     bool readSample(const juce::File&, Sample&, juce::String& error);
-    bool readSampleWindow(const juce::File&,Sample&,juce::String& error,double startSeconds);
+    bool readSampleWindow(const juce::File&,Sample&,juce::String& error,double startSeconds,double windowSeconds=10.);
     bool readStemWindow(const juce::File&,Sample&,juce::String& error,double startSeconds,
                         unsigned mask,unsigned& available);
 

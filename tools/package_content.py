@@ -3,7 +3,10 @@
 import argparse
 from pathlib import Path, PurePosixPath
 from shutil import copyfileobj
+from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
+
+from install_uploaded_drum_banks import bass_midi_entries, drum_sound_entries, license_entries, sort_key
 
 
 def add_archive(target, source, prefix, folder, seen, extra_prefixes=(), skip_prefixes=()):
@@ -30,11 +33,73 @@ def add_archive(target, source, prefix, folder, seen, extra_prefixes=(), skip_pr
                 copyfileobj(incoming, outgoing)
 
 
+def add_entries(target, entries, seen):
+    for name, data in entries:
+        if name.casefold() in seen or any(c in name for c in '\\:*?"<>|'):
+            raise ValueError(f"Invalid or duplicate content path {name}")
+        seen.add(name.casefold())
+        target.writestr(name, data)
+
+
+def drum_midi_entries(archives):
+    counts = {}
+    for source in archives:
+        with ZipFile(source) as archive:
+            for entry in sorted(archive.infolist(), key=lambda item: sort_key(item.filename)):
+                path = PurePosixPath(entry.filename)
+                if path.suffix.casefold() != '.mid':
+                    continue
+                if len(path.parts) == 4 and path.parts[0] in ('Earlier Charts', 'Classic Charts', 'Basic Charts'):
+                    genre = path.parts[1]
+                elif len(path.parts) == 2 and path.stem.endswith((' - Main', ' - Variation', ' - Fill')):
+                    genre = 'Drill'
+                else:
+                    raise ValueError(f"Unexpected drum MIDI entry {entry.filename}")
+                if not genre or not all(ch.isalnum() or ch in ' -&' for ch in genre):
+                    raise ValueError(f"Invalid genre in drum MIDI path {entry.filename}")
+                data = archive.read(entry)
+                if not data.startswith(b'MThd'):
+                    raise ValueError(f"Invalid drum MIDI file {entry.filename}")
+                counts[genre] = counts.get(genre, 0) + 1
+                suffix = next((label for label in ('Main', 'Variation', 'Fill')
+                               if path.stem.endswith(' - ' + label)), '')
+                label = f'{genre} Groove {counts[genre]:03}'
+                if suffix:
+                    label += f' - {suffix}'
+                yield f'MIDIs/Drum Patterns/{genre}/{label}.mid', data
+
+
+def add_drum_sounds(output, sounds, packs, seen):
+    with ZipFile(sounds) as factory:
+        folders = {}
+        for entry in factory.infolist():
+            path = PurePosixPath(entry.filename)
+            if len(path.parts) == 4 and path.parts[:2] == ('Factory Sound Library', '29 Lo-Fi'):
+                folders.setdefault(path.parent, []).append(path)
+        if not folders:
+            raise ValueError("Factory Lo-Fi kit is missing from the installer input")
+        fallback = folders[min(folders)]
+
+        def fallback_pad(index):
+            matches = [path for path in fallback if path.name.startswith(f'{index:02} ')
+                       and path.suffix.casefold() == '.wav']
+            if len(matches) != 1:
+                raise ValueError(f'Missing factory Lo-Fi pad {index}')
+            return factory.read(str(matches[0]))
+
+        add_entries(output, drum_sound_entries(*packs, fallback_pad), seen)
+    add_entries(output, license_entries(*packs), seen)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for argument in ("sounds", "instruments", "midis", "uploads", "presets", "output"):
         parser.add_argument(argument, type=Path)
     parser.add_argument("--curated-bank", type=Path)
+    parser.add_argument("--bass-midi", type=Path)
+    parser.add_argument("--drum-patterns", type=Path, nargs="+", default=[])
+    parser.add_argument("--drum-sound-packs", type=Path, nargs=3,
+                        metavar=("KICKS", "SUB_BASS", "LO_FI"))
     args = parser.parse_args()
     recording_folders = set()
     if args.curated_bank:
@@ -43,36 +108,45 @@ def main():
                 path = PurePosixPath(entry)
                 if path.parts[:2] == ("Sounds", "Recorded Instruments") and len(path.parts) == 4:
                     recording_folders.add(str(path.parent) + "/")
-    seen = set()
-    with ZipFile(args.output, "w", ZIP_DEFLATED, compresslevel=6) as output:
-        add_archive(output, args.sounds, "Factory Sound Library", "Sounds", seen,
-                    skip_prefixes=recording_folders)
-        add_archive(output, args.instruments, "Sampler", "Sounds/Instrument Library", seen,
-                    extra_prefixes=("Documentation", "START HERE.txt"))
-        add_archive(output, args.midis, "HITMAKER Beat Starters", "MIDIs/Beat Starters", seen)
-        add_archive(output, args.uploads, "HITMAKER Uploaded MIDI", "MIDIs/Uploaded MIDI", seen)
-        if args.curated_bank:
-            with ZipFile(args.curated_bank) as archive:
-                for entry in archive.infolist():
-                    path = PurePosixPath(entry.filename)
-                    if entry.filename == "Presets/Factory Synthesis.json":
-                        name = entry.filename
-                    elif str(path.parent) + "/" in recording_folders and path.suffix == ".wav":
-                        name = entry.filename
-                    elif len(path.parts) == 2 and path.parts[0] == "Source credits" and path.suffix == ".txt":
-                        name = f"Sounds/Recorded Instruments/Source credits/{path.name}"
-                    else:
-                        continue
-                    if ".." in path.parts or name.casefold() in seen:
-                        raise ValueError(f"Invalid or duplicate curated content path {name}")
-                    seen.add(name.casefold())
-                    with archive.open(entry) as incoming, output.open(name, "w") as outgoing:
-                        copyfileobj(incoming, outgoing)
-            if "presets/factory synthesis.json" not in seen or len(recording_folders) != 10:
-                raise ValueError("The curated factory bank is incomplete")
-        else:
-            output.write(args.presets, "Presets/Factory Synthesis.json")
-        print(f"{len(output.infolist())} files, {sum(f.file_size for f in output.infolist()):,} bytes unpacked")
+    with TemporaryDirectory(prefix=".hitmaker-content-", dir=args.output.parent) as temporary:
+        staged_output = Path(temporary) / args.output.name
+        seen = set()
+        with ZipFile(staged_output, "w", ZIP_DEFLATED, compresslevel=6) as output:
+            add_archive(output, args.sounds, "Factory Sound Library", "Sounds", seen,
+                        skip_prefixes=recording_folders)
+            add_archive(output, args.instruments, "Sampler", "Sounds/Instrument Library", seen,
+                        extra_prefixes=("Documentation", "START HERE.txt"))
+            add_archive(output, args.midis, "HITMAKER Beat Starters", "MIDIs/Beat Starters", seen)
+            add_archive(output, args.uploads, "HITMAKER Uploaded MIDI", "MIDIs/Uploaded MIDI", seen)
+            if args.bass_midi:
+                add_entries(output, bass_midi_entries(args.bass_midi), seen)
+                add_entries(output, license_entries(args.bass_midi, bank="808 MIDI"), seen)
+            add_entries(output, drum_midi_entries(args.drum_patterns), seen)
+            if args.drum_sound_packs:
+                add_drum_sounds(output, args.sounds, args.drum_sound_packs, seen)
+            if args.curated_bank:
+                with ZipFile(args.curated_bank) as archive:
+                    for entry in archive.infolist():
+                        path = PurePosixPath(entry.filename)
+                        if entry.filename == "Presets/Factory Synthesis.json":
+                            name = entry.filename
+                        elif str(path.parent) + "/" in recording_folders and path.suffix == ".wav":
+                            name = entry.filename
+                        elif len(path.parts) == 2 and path.parts[0] == "Source credits" and path.suffix == ".txt":
+                            name = f"Sounds/Recorded Instruments/Source credits/{path.name}"
+                        else:
+                            continue
+                        if ".." in path.parts or name.casefold() in seen:
+                            raise ValueError(f"Invalid or duplicate curated content path {name}")
+                        seen.add(name.casefold())
+                        with archive.open(entry) as incoming, output.open(name, "w") as outgoing:
+                            copyfileobj(incoming, outgoing)
+                if "presets/factory synthesis.json" not in seen or len(recording_folders) != 10:
+                    raise ValueError("The curated factory bank is incomplete")
+            else:
+                output.write(args.presets, "Presets/Factory Synthesis.json")
+            print(f"{len(output.infolist())} files, {sum(f.file_size for f in output.infolist()):,} bytes unpacked")
+        staged_output.replace(args.output)
     print(f"{args.output.stat().st_size:,} bytes compressed")
 
 

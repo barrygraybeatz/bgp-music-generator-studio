@@ -64,6 +64,7 @@ struct Settings {
     unsigned mask = allRoles, flexMask = midiRoles;
     int primaryStyle=0, secondaryStyle=1, styleBlend=0;
     int synthSound = 0, synthVariation = 0, drive = 35, tone = 58;
+    int synthLevel=1000;
     SynthPatch synthPatch;
     PromptPatch promptPatch;
     SynthRackSettings synthRack;
