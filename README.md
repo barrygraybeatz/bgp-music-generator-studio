@@ -2,6 +2,8 @@
 
 ## Desktop Workstation Edition
 
+The full-window editors keep the familiar HITMAKER controls and add engraved glass Generate bells, graphite panels, and a distinct accent color for each plugin.
+
 HITMAKER includes **FORGE**, **Live Link**, **Hookline**, **Chord Anchor**, **Arp Relay**, **UnderTone**, **Beat Shift**, **Chop Deck**, and **StompLink**. **HatRoll** is the hi-hat editor in Beat Shift.
 
 [See the updated plugin windows](Documentation/Full-Plugin-Gallery.md) · [Read the installation and feature guide](Documentation/QA-START-HERE.txt) · [Read the FORGE guide](Documentation/HITMAKER-Synth-Guide.md)

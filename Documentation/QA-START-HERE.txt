@@ -57,3 +57,10 @@ eight active pedals, chop, transpose, reverse the tail, and export WAV.
 
 The full plugin gallery is available in Documentation/Full-Plugin-Gallery.md
 on GitHub. The release page includes SHA-256 checksums.
+
+HYBRID WORKSTATION EDITORS
+Live Link shows the audio reference above the piano roll. Load or drop a
+reference to see its waveform. Chord Anchor shows pitch names for each bar
+above its piano roll. Chop Deck marks the slices on its green waveform.
+In StompLink, drag a pedal from the two-column tray onto a slot and release
+when the destination is highlighted. Use the tray arrow to see more pedals.
