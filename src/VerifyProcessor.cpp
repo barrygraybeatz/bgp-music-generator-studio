@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <set>
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name);
@@ -1902,6 +1903,38 @@ int main() {
         const auto recalledState=AudioProcessor::getXmlFromBinary(recalled.getData(),int(recalled.getSize()));
         if (!recalledState || recalledState->getIntAttribute("synthFxWet"+slot)!=generatedState->getIntAttribute("synthFxWet"+slot) ||
             recalledState->getIntAttribute("synthFxAmount"+slot)!=generatedState->getIntAttribute("synthFxAmount"+slot)) return 288;
+    }
+    {
+        std::unique_ptr<juce::AudioProcessor> synth(createHitmakerStudio(17,"FORGE skin options"));
+        std::unique_ptr<juce::AudioProcessorEditor> editor(detailedEditor(*synth));
+        juce::ComboBox* skins=nullptr;
+        for (auto* control:editor->getChildren())
+            if (control->getName()=="FORGE skin") skins=dynamic_cast<juce::ComboBox*>(control);
+        if (!skins || !skins->isVisible() || skins->getBounds().isEmpty()) return 289;
+        const int initialSkin=skins->getSelectedId();
+        juce::MemoryBlock originalSound;
+        synth->getStateInformation(originalSound);
+        std::set<uint64_t> renderedSkins;
+        for (const auto* name:{"Ice Alloy","Copper Oxide","Cherry Smoke","After Hours","Signal Lime","Desert Radio"}) {
+            int skinId=0;
+            for (int item=0;item<skins->getNumItems();++item)
+                if (skins->getItemText(item)==name) skinId=skins->getItemId(item);
+            if (skinId==0) {
+                std::cerr<<"Missing FORGE skin "<<name<<'\n';
+                return 290;
+            }
+            skins->setSelectedId(skinId,juce::sendNotificationSync);
+            const auto image=editor->createComponentSnapshot(editor->getLocalBounds(),true,.25f);
+            uint64_t checksum=0;
+            for (int y=15;y<image.getHeight();y+=4)
+                for (int x=0;x<image.getWidth();x+=4)
+                    checksum=checksum*31u+image.getPixelAt(x,y).getARGB();
+            renderedSkins.insert(checksum);
+        }
+        skins->setSelectedId(initialSkin,juce::sendNotificationSync);
+        juce::MemoryBlock currentSound;
+        synth->getStateInformation(currentSound);
+        if (renderedSkins.size()!=6 || currentSound!=originalSound) return 291;
     }
     for (const int workspace : {8,17,19}) {
         const auto module=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(workspace,"Header test"));

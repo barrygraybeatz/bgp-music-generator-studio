@@ -94,8 +94,10 @@ public:
         g.fillRect(box);
     }
 
+    enum class PanelFinish { original, satin, brushed, carbon };
+
     static void workstationPanel(juce::Graphics& g,juce::Rectangle<float> box,juce::Colour accent,
-                                 juce::Colour chassis={}) {
+                                 juce::Colour chassis={},PanelFinish material=PanelFinish::original) {
         using namespace juce;
         if (box.getWidth()<8 || box.getHeight()<8) return;
         const auto outline=bevel(box.reduced(.6f),std::min(9.f,box.getHeight()*.14f));
@@ -111,7 +113,34 @@ public:
         finish.addColour(.64,tint(Colour(0xff161619),.36f));
         g.setGradientFill(finish);
         g.fillPath(outline);
-        texturedMetal(g,outline,box);
+        if (material==PanelFinish::original) {
+            texturedMetal(g,outline,box);
+        } else if (material!=PanelFinish::satin) {
+            Graphics::ScopedSaveState clip(g);
+            g.reduceClipRegion(outline);
+            static const auto brushing=[] {
+                Image texture(Image::ARGB,32,32,true);
+                for (int y=0;y<32;++y) {
+                    const auto tone=(y*17+3)%11;
+                    const auto shade=(tone%2 ? Colours::white : Colours::black).withAlpha(.015f+tone*.004f);
+                    for (int x=0;x<32;++x) texture.setPixelAt(x,y,shade);
+                }
+                return texture;
+            }();
+            static const auto weave=[] {
+                Image texture(Image::ARGB,16,16,true);
+                for (int y=0;y<16;++y)
+                    for (int x=0;x<16;++x) {
+                        const bool warp=((x/4+y/4)&1)==0;
+                        const int strand=(warp ? x : y)%4;
+                        const auto shade=(strand<2 ? Colours::white : Colours::black).withAlpha(.025f+strand*.017f);
+                        texture.setPixelAt(x,y,shade);
+                    }
+                return texture;
+            }();
+            g.setTiledImageFill(material==PanelFinish::brushed ? brushing : weave,0,0,1.f);
+            g.fillRect(box);
+        }
         g.setColour(Colour(0xc90a0806));
         g.strokePath(bevel(box.reduced(2.8f),std::min(8.f,box.getHeight()*.12f)),PathStrokeType(2.f));
         ColourGradient edgeLight(accent.interpolatedWith(Colour(0xffbfbfc2),.38f).withAlpha(.65f),box.getTopLeft(),
