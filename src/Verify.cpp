@@ -205,12 +205,17 @@ int main(int argc, char** argv) {
             rack.reset();
             rack.configure(settings);
             std::vector<int> signature;
+            double difference=0;
             for (int i=0;i<12000;++i) {
                 const double dry=.35*std::sin(i*.12)+.2*std::sin(i*.29);
                 const auto wet=rack.process({dry,dry});
-                if (!std::isfinite(wet[0]) || !std::isfinite(wet[1])) return 256;
-                if (i>=7500 && i%31==0) signature.push_back(int(wet[0]*10000));
+                if (!std::isfinite(wet[0]) || !std::isfinite(wet[1])) return 259;
+                if (i>=7500 && i%31==0) {
+                    signature.push_back(int(wet[0]*10000));
+                    difference+=std::abs(wet[0]-dry);
+                }
             }
+            if (difference<1.) return 259;
             rendered.insert(std::move(signature));
         }
         if (rendered.size()!=6) return 257;

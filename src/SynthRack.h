@@ -70,13 +70,16 @@ public:
                         const double cycle=sampleRate*(.028+.09*amount);
                         const double travel=(1-speeds[style])*cycle;
                         const double base=sampleRate*.008+std::max(0.,-travel);
-                        if (slot.valid<=base+std::max(0.,travel)+2) break;
+                        const double ready=base+std::max(0.,travel)+2;
+                        if (slot.valid<=ready) break;
                         y=0;
                         for (int grain=0;grain<3;++grain) {
                             const double t=slot.phase+grain/3.+c*.041*amount;
                             const double phase=t-std::floor(t);
                             y+=read(slot,base+phase*travel,c)*(1-std::cos(tau*phase))/3.;
                         }
+                        const double fade=std::min(1.,(slot.valid-ready)/(sampleRate*.012));
+                        y=x+(y-x)*fade;
                         break;
                     }
                     case S::distortion: y=std::tanh(x*(1+12*amount)); break;
