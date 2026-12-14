@@ -1,376 +1,59 @@
 HITMAKER MUSIC GENERATOR SUITE
+Desktop Workstation Edition
 
-INSTALL SHARED CONTENT
-Run the Windows or Mac installer, then open Synthesizer and select
-Content Location. Choose an existing folder or copy the library to another drive.
-HITMAKER creates Sounds, Presets, MIDIs and User inside HITMAKER Content. Sampler opens Sounds/Instrument
-Library for the included 2,434 additional instrument WAVs.
-Use Library > Locate to reconnect an existing content folder or move it
-to another drive. User/Presets holds saved synth and FX presets.
-User/MIDIs is the starting folder for MIDI export.
+INSTALL THE SUITE
+Open the Windows or macOS ZIP and extract its files before running the installer.
 
-ONE-KEY CHORDS
-In One-Key Chords, choose C Major or C Minor. Play one key to trigger
-a scale chord. Notes outside the selected scale snap down. Choose Block
-for simultaneous notes, Strum for staggered notes, or Arp for repeating
-sixteenth notes. Arp follows host tempo when Host Sync is enabled.
-Choose Learn Chord, play up to eight notes, then choose Lock Chord.
-The lowest learned note maps to the trigger note. Select Triad to reset.
-Select Chords Off to return to normal keyboard or riff playback.
-Save a synth preset to keep your chord voicing and playback mode.
-The preset browser marks sampled sources as Sampled and patches as Synth.
-Source waveform shows the selected sample or the dry synthesized signal.
+Windows x64: run the Setup EXE. Install the VST3 suite, and select the
+optional standalone apps if you want to use HITMAKER outside a DAW.
+Choose a content folder during setup and allow the library copy to finish.
+Rescan VST3 plugins in your DAW.
 
-MIDI LIBRARY
-In MIDI Generator, open the audio or MIDI reference picker and select a
-file from MIDIs/Beat Starters or MIDIs/Uploaded MIDI. Generate from
-the reference for a new pattern. Drum Machine also lists the installed
-468 complete House grooves in its House MIDI menu. The eight header-only
-House uploads are under MIDIs/Uploaded MIDI/Incomplete Uploads. In Synthesizer, choose Beat Starters
-or import a MIDI riff for one-key playback.
+macOS Intel or Apple Silicon: run the universal installer PKG. The installer
+provides the VST3 and Audio Unit versions. In Customize, choose whether
+to install standalone apps. Rescan VST3 in your DAW or Audio Units in Logic.
+These test installers are unsigned. On macOS, allow the installer in
+System Settings > Privacy & Security if macOS blocks it.
 
+SHARED SOUNDS, PRESETS AND MIDI
+Open FORGE and use Content Location to choose the installed HITMAKER Content
+folder or copy it to another drive. The library uses Sounds, Presets, MIDIs
+and User. User/Presets and User/MIDIs hold your own work.
+Use Library > Locate to reconnect the content after moving it.
+Factory kits, sampled instruments, presets, and MIDI are included.
 
-The suite installer adds separate DAW plugins for MIDI Generator,
-Melody Generator,
-Chords, Arp, Bassline 808, Drum Machine, Sampler, Synthesizer and
-Pedalboard (Effect Generator).
+CHORD AUTO-LINK
+Open Chord Anchor first. Generate a progression or drop in a chord MIDI.
+Open Hookline, Arp Relay, UnderTone or Live Link in the same DAW session.
+These plugins follow the chord context automatically. DAW MIDI routing is
+separate. Route a MIDI generator's output to an instrument to hear it.
 
-MIDI Generator, Melody, and Chords send MIDI
-and produce no audio. Set up
-your DAW's MIDI routing from a generator to HITMAKER Synthesizer. In FL
-Studio, match the generator's MIDI output port to the synth's MIDI input
-port in the plugin wrappers. Arp, Bassline 808, Drum Machine, Sampler and
-Synthesizer play audio. Insert Pedalboard on an audio mixer track.
+PLUGIN WORKFLOWS
+FORGE: Browse presets and inspect the source waveform. Use Generate to
+create a patch. Smart Presets changes the sound character, Granular uses
+the selected preset as a source, and the Designer exposes oscillators,
+filter, envelopes and LFOs. Save new sounds to User Presets.
+Open MIDI / Song Starters to search and audition the built-in starters.
+Edit notes in the piano roll. Use Import MIDI or Drag MIDI to move a phrase
+between FORGE and your DAW. Use One-Key Chords for Block, Strum or Arp,
+or select Learn Chord and play your own voicing.
 
-Open Melody Generator and click Generate Melody for the melody lane.
-In Melody Generator, select Hybrid, Flex, or Type Beat. Hybrid generates
-chords, melody and counter-melody. Flex generates the selected MIDI lanes.
-Type Beat blends two style presets. Use
-Drag MIDI or Export MIDI to bring the pattern into your project.
+Live Link: Drop in an audio or MIDI reference, review key and tempo, then
+generate a melody, chords, an arpeggio or a bassline. Drag MIDI to the DAW.
+Hookline: Choose Melody, Hybrid, Flex or Type Beat, then generate and edit.
+Chord Anchor: Generate or import the progression you want the suite to follow.
+Arp Relay: Set the direction, rate and rhythm, then generate from the chords.
+UnderTone: Drop in an audio or MIDI reference and choose Root Notes, Genre
+Pattern or Sustained Sub. Audition the 808 and drag MIDI or WAV out.
+Beat Shift: Select a genre, generate a groove, and load a kit onto 16 pads.
+Drop a WAV or AIFF onto a pad to replace its sound. Open HatRoll to generate
+and edit a single pitched hi-hat track, load a one-shot, and drag MIDI or WAV.
+Chop Deck: Drop in audio, chop it to pads, or open Loop Flip. Align to tempo,
+shuffle or reverse slices, lock slices, and set effects and mix separately.
+Keep variations for the current editor session and save or drag out a WAV.
+StompLink: Insert on an audio track. Select a preset, toggle pedals or drag
+from the tray onto the chain. Loop Tools can load a loop, shuffle up to
+eight active pedals, chop, transpose, reverse the tail, and export WAV.
 
-To share the key, scale, genre, BPM, pattern length and chords, choose
-the same Link letter in two suite plugins. Click Send context on the
-source and Receive context on the destination. Then generate from
-chords in Arp or generate a new pattern in Bassline 808. This is a local
-snapshot. DAW MIDI connections and host transport remain separate.
-
-GENERATE AND LOCK KEY
-
-Fresh Generate commands for MIDI, Chords and other melodic generators
-move to a different key with Lock Key off. Turn on Lock Key to keep
-the selected key and still get new progressions. Variation and Regen
-MIDI keep the current key. Arp From Chords follows the progression,
-and Bassline 808 uses the received Suite Link harmony when available.
-
-Each Synth Designer oscillator offers Sine, Saw, Triangle, Square,
-Supersaw, FM, and Morph Wavetable. Enable the custom patch to play
-those oscillators with the envelope and three LFOs.
-
-In Synthesizer, Generate Synth and Regenerate Sound change the timbre
-of the current sound. Each press of Generate Sound with the same
-sound prompt creates a new variation of the requested instruments.
-
-HITMAKER MUSIC GENERATOR SUITE
-Windows + macOS + Factory Sound Library
-QA tester bundle
-
-1. Extract HITMAKER-Complete-Download.zip to a folder you can find again.
-   Open the inner desktop ZIP for your operating system and extract it too.
-
-2. WINDOWS 10/11 (64-bit)
-   Run BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe.
-   Restart your DAW. In FL Studio, open Options > Manage plugins and click
-   Find installed plugins. Add the specific HITMAKER plugin you want from the scanned list.
-   Outside a DAW, open the installed standalone app or the included
-   your chosen HITMAKER standalone app. Pick an audio output if prompted.
-
-3. macOS (Intel and Apple Silicon)
-   Open BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg and follow Installer.
-   Restart the DAW. Use VST3 in FL Studio or Audio Unit in Logic Pro.
-   For standalone use, open the installed app or the app in the Standalone
-   folder inside the Mac ZIP. Pick an audio output if prompted.
-
-   These are unsigned QA builds. If the operating system or your organization
-   blocks installation, report the exact message to the person who sent you
-   the bundle. Code signing, notarization and hands-on DAW validation are
-   pending for commercial distribution.
-
-4. FACTORY DRUM KITS AND RECORDED SYNTH PRESETS
-   If you see "Install factory sounds?" on Home, click it, or open
-   Library > Install Factory Sounds also opens the bundled content installer.
-   Choose a writable drive or folder. HITMAKER verifies the archive while
-   extracting it and records the selected location for the suite.
-   To reconnect an existing library, select its HITMAKER Content folder
-   with Library > Locate / Change.
-
-   Once the library appears in Library, choose a kit and click Load Kit.
-   Select a pad and click Preview Pad, or open Drum Machine and tap a pad.
-   After moving the library, use Locate / Change to point to the new folder.
-
-5. FIRST SOUND AND FIRST BEAT
-   You can hear the built-in instruments and drum sounds before installing
-   the optional kit library. For synth variations, open Synth, choose a
-   preset, and click Regenerate Sound. The variation stays based on that
-   preset. Choose from ten each of Pianos, Keys, Strings, Brass, Guitars,
-   Basses, 808s, Woodwinds and Flutes, and Synth Leads, plus pads, motion
-   presets, an Init Sine patch, and other sounds. For an arpeggio or motion
-   sequence, select its preset and click Generate Synth to write the notes.
-   In the separate Synthesizer, choose a sound generation genre and type,
-   then click Generate Sound to audition a new editable patch.
-   Save it with Save New Unique Preset. The installed library also supplies
-   recorded acoustic, Unitra organ, and rendered wavetable presets.
-   On Home, choose a patch in Sound, click
-   Generate MIDI, and click Play. To hear all tracks, open Light Beat,
-   click Generate Full Beat, then open All Together and click Play All.
-   For the controls and workflow, see HITMAKER-Instruction-Sheet.pdf.
-
-   Generate MIDI and Variation create different progressions, voicings and
-   rhythmic phrases within your selected key and scale. Regen MIDI rearranges
-   the existing notes. Use it when you want to keep their pitches.
-
-   On Drum Gen, choose a genre and click Generate Drums again for another
-   groove. Tap the nine-lane sequencer to toggle steps, browse up to four bars at a time with
-   the Bar control, and click Play to hear the loop. Use Drum Sound to switch
-   between the loaded kit and three built-in tones. Load Kit switches back
-   to the selected factory kit. Export or drag MIDI into your DAW.
-
-   In Drum Machine or Drum Gen, select a Kit genre and style, then click
-   Generate Drum Kit to build 16 pads from the installed library. The
-   sequencer pattern stays in place. Generate Drums changes the pattern.
-   Undo and Redo restore the previous and next generated kits.
-
-   Drum Machine and Drum Gen open the same pad bank and step sequencer.
-   The dedicated Drum Machine plugin opens directly to its drum controls.
-   Use Factory Library to manage sounds and Back to Drums to return.
-   Click a pad to preview it and reveal its lane. Drop a WAV or AIFF on
-   that pad so its sequencer notes play the new sample. Use the bank
-   selector on the Drum Pads tab to see Pads 01-08 or Pads 09-16. Open the
-   Hi Hat Maker tab, choose Closed, Open, or Pedal Hats, then
-   pick a rhythm and click Generate Hi-Hats. This replaces only the chosen
-   hat lane across the beat and preserves the other hi-hat lanes.
-   Optional Hi-Hat Presets set the rhythm and sound controls for the
-   selected lane. Tune, Reverb, Delay, and Level apply to that lane in
-   playback and audio exports. The MIDI export keeps the original notes
-   and timing.
-   Use the Bar selector and grid to edit individual steps.
-
-   In Drum Gen or Light Beat, turn on Triplet Hats before generating for
-   three evenly spaced hits per beat above the genre's kick and snare.
-   In Drum Machine, choose Eighth-note Triplets to regenerate only the
-   selected hi-hat lanes. Hat rows marked with a 3 use three cells per beat.
-   MIDI and WAV export preserve the off-grid timings. Click GEN beside
-   any drum lane to replace only that lane across the beat. Rolls and
-   Fills adds short sixteenth-note triplet bursts to the hat pattern.
-
-6. PEDALBOARD
-   Pick one of the 30 factory presets in the left sidebar. Use Random
-   Factory to audition another preset, or Save Preset and Load Preset
-   for your own effects chains.
-   Open the HITMAKER Pedalboard plugin. Engage pedals
-   individually. Effect Strength adjusts the wet signal level in dB.
-   Wet / Dry blends the original and processed signals. The third slider
-   changes the pedal’s own parameter, such as drive, rate or delay time.
-   Generate Unique Effect creates a three-pedal chain and changes all
-   twelve pedals’ slider settings. Use Previous 3 or Next 3
-   to browse. Drag a pedal by its title, or use the chain strip, to reorder
-   the effects. Choose Effect presets to load a combination.
-   To process external audio, insert HITMAKER Pedalboard on a DAW audio
-   track or mixer channel. It appears separately from the HITMAKER
-   instrument in the DAW. The Windows installer installs its VST3 and the
-   Mac installer installs VST3 and Audio Unit. To process live audio
-   without a DAW, open the HITMAKER Pedalboard standalone app, select
-   your audio input and output in Options, and unmute the input when
-   your monitoring setup is ready.
-
-7. GENRE KITS, BASSLINE AND 808
-   Select a genre in Drum Machine. When the factory library is
-   installed and no custom kit is active, the first kit for that genre is
-   selected. In Library, choose another kit and click Load Kit. Hip-Hop
-   includes East Coast, West Coast and Down South kit variants. Trap
-   includes Urban Trap and Trap Dubstep. Studio's Percussion workspace
-   generates its own genre-specific lanes. Press Play there to hear only
-   percussion. The matching workspace in Drum Machine works the same way.
-
-   In HITMAKER Bassline 808, open BASSLINE for played or plucked bass,
-   or 808 for sustained low-end. Select your genre and leave Sound on
-   Auto to use that genre's patch. You can also choose a sound manually.
-   The same 40 Bassline and 40 808 patches are available in Synthesizer's
-   preset list. Use the Sound selector or search by patch name.
-
-   For a Drill slide, choose Drill > 808, leave Glide on Auto (Drill),
-   then click Generate 808. The piano roll draws connections for slide
-   notes. Use Glide On to request slides in another genre, Glide Off to
-   remove them, or set the slide time in milliseconds. Drag Audio
-   preserves the exact glide. MIDI exports the notes and timing. Set
-   slides in the destination instrument if you need editable glide there.
-
-8. GENERATE FROM AUDIO OR MIDI
-   1. Open a supported generator and choose an available output.
-   2. Drop one WAV, AIFF or standard MIDI file onto the bottom reference
-      bar. Click that bar to browse for a file instead.
-   3. Choose your target genre, confirm or adjust the sample BPM, then
-      select Melody, Bassline, Drum pattern or Percussion. Turn on Lock
-      Key first if you want a specific key for melodic output.
-   4. Click Generate from sample. HITMAKER uses timing cues from the
-      reference to generate a new pattern in the selected genre. Audio
-      BPM and pitch detection are estimates. Use a clear loop and adjust
-      BPM manually when needed.
-   5. Press Play in the target workspace. Drop a WAV or AIFF onto an
-      individual drum pad if you want to replace that pad's sound instead.
-
-9. DRAG YOUR PATTERN INTO A DAW
-   Hold DRAG MIDI at the bottom and drag it onto a compatible instrument
-   track or piano roll. Hold DRAG AUDIO and drag it onto an audio track.
-   If a DAW rejects a drop, click the bar to save a file and import it
-   from the DAW. MIDI-only generators export MIDI. The Sampler's audio
-   export renders its ordered chops. Use audio to preserve built-in drums,
-   instrument tone or slide transitions from the 808 plugin.
-
-   Silent walkthrough with real plugin screens:
-   https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/media/HITMAKER-Genre-Workflow-Guide.mp4
-
-10. TEST FEEDBACK
-   Include the operating system, DAW and version (or standalone), and the
-   steps that led to the issue. Include the plugin format and any error text.
-
-SHA256SUMS.txt covers the three inner archives and the walkthrough video.
-
-
-SOUND BANKS AND STRUMMING
-
-The current factory sound library includes 211 drum kits. Synthesizer's
-209 presets are built in. Browse the full lists and hear a demo for
-each bank in the GitHub documentation.
-
-For a strummed chord, choose Strum Low to High or Strum High to Low,
-set the spacing, then generate. The MIDI export keeps the staggered
-note starts. In Synthesizer, turn on strum to spread simultaneous
-incoming MIDI notes in the chosen direction. Strum is off by default.
-
-Synthesizer pitch motion
-Open Synthesizer, select Designer, and enable Portamento. S&H Range sets
-the independent random pitch movement of each note during glide from
-0 to 100 cents. Env Range controls the second envelope after the glide.
-
-Launch standalone suite apps from the Windows desktop or Start menu, or
-from Applications on macOS. The Mac installer also adds desktop shortcuts
-for the signed-in user when their Desktop folder is available.
-
-Factory Synthesis expansion
-If the archive contains HITMAKER-Factory-Synthesis.json, open Synthesizer,
-click Install Bank, and choose that file. Select an Expansion bank and
-use Preview Preset. The Designer Poly Randomizer adds per-note variation.
-
-One-Key Riffs and Beat Starters
-------------------------------
-Choose One-key riff bank in the Synthesizer. Each of the 40 genre banks has 15 riffs. Riffs 5 and 8 swing, riffs 10 and 13 strum, and riff 15 combines both. Play or hold a key to trigger a phrase, and release and retrigger to advance through the bank. Triggering a different key transposes the notes while retaining the tempo and timing.
-
-Choose a riff number and Edit Riff to open the piano roll, or drag in a MIDI file. Imported pitched MIDI can contain chords and supports up to 16 bars. The synth follows the host BPM when available. Standalone playback uses the phrase BPM.
-
-Choose Beat Starters for 20 Melody + Bass pairs. Edit Starter opens the piano roll. The shared installer supplies the additional MIDI library automatically. Browse the Major, Minor, or Trap folders from the Beat Starters menu. Custom riffs and starters are saved separately with the project.
-
-HI HAT MAKER
-Open Drum Machine and select Hi Hat Maker. Choose a sound, key, scale,
-rhythm, and edit grid. Drop a WAV or AIFF to replace the preview sound,
-or drop a MIDI file to import notes into the currently selected lane.
-Click to add notes, double-click to delete, and drag a right edge to
-resize. Use Drag MIDI or Drag WAV to move the current lane into a DAW.
-Press Escape to return to Drum Machine.
-
-DAW TEMPO AND CONTROLLERS
-Hosted plugins follow the DAW BPM. Use Host Sync to follow the DAW
-transport and playhead. Standalone mode uses its project BPM.
-For a standalone controller, enable the device under Options > Audio/MIDI
-Settings and select a preset in Controller Profiles. Those presets use
-standard MIDI input and pad-note mappings.
-
-MIDI SUGGESTIONS FROM A SAMPLE
-In MIDI Generator, drop a WAV, AIFF, or MIDI file onto the sample area.
-The status line shows the estimated Major or Minor key and BPM when
-there is enough evidence. Review the key, scale, and Sample BPM and
-adjust them if needed. Choose Melody, Bassline, Chords, or Arpeggio
-in Sample Output, then click Generate from sample. The suggestion
-uses the selected key and follows accents from the reference rhythm.
-Generate Chords first if you want a following Bassline to use their
-roots. Melody and Arpeggio share the melody lane. Drag MIDI to your DAW.
-
-RHYTHM, SAMPLING AND MIDI EDITORS
-Bassline 808 puts the Bassline and 808 modes above the piano roll, with glide
-controls for 808 mode. Drum Machine puts its 16 pads beside a one-bar step
-grid. Use the bar selector to edit the other bars. Hi Hat Maker has a pitched
-roll with sound selection, one-shot loading and MIDI and WAV drag controls.
-Sampler puts the playable slices below the waveform and starts with eight.
-The MIDI tools keep generation on the left and put grid and snap above the
-roll. In MIDI Generator, sample analysis remains available below the roll.
-
-PAD ACTIVITY
-Drum Machine and Sampler pads flash amber on playback. They also flash on
-a direct click or when triggered by MIDI input.
-
-SYNTHESIZER FRONT PANEL
-The orange Synthesizer puts the three oscillators, cutoff, amp envelope and
-all three LFOs on the Designer panel. Each LFO has an independent shape,
-rate, depth and destination. Enable the custom patch to hear these changes
-on new notes. Saved projects and presets with no LFO shape use Sine.
-
-GENERATE A NEW PATCH
-In Designer, click Generate to change all 24 synthesis values from the
-previous patch. The new values still use the chosen genre and sound type.
-This includes oscillator shapes, blend, detune, cutoff, ADSR, and the shape,
-rate, depth and destination of each LFO. Save the result with Save New
-Unique Preset. Chord, riff, and performance settings keep their values.
-
-GRANULAR SYNTHESIZER
-Open Granular to hear the selected factory preset through the grain engine.
-Choose another factory preset or click Use Current Preset to refresh the
-source. You can also load a WAV or AIFF. Shape the grains with the layer
-controls or click Generate, then play the result from the keyboard.
-Designer Generate alternates brighter and mellower patch voicings.
-
-FACTORY CONTENT AND MIDI EXPORT
-Factory Sounds, Presets, and MIDIs install with the individual plugins.
-Standalone apps are selected by default. Uncheck Standalone HITMAKER
-apps in the installer for a plug-in-only setup.
-Windows Setup asks for the content drive and folder. On macOS, the package
-installs factory content under /Library/Application Support/HITMAKER.
-In Synthesizer, open Content Location to select an existing content folder
-or copy the factory content to a different drive. User files are kept
-separately. Studio is no longer included in the installer.
-Generate a MIDI pattern, then hold and drag DRAG MIDI onto your DAW track.
-You can also click the same control and save a standard .mid file.
-
-OPEN A DRUM KIT OR SAMPLE
-Use Open Kit / Sample to select a folder containing one drum kit.
-Numbered files 01–16 load into their numbered pads. Recognized drum
-names load into matching pads. Select a single WAV or AIFF to load it
-onto the active pad. You can also drop the kit folder into Drum Machine.
-
-SYNTH MELODY AND SONG STARTER
-Click Load Melody or Load Song Starter to open a playable MIDI phrase
-in the Synthesizer's piano roll. Click again to load another phrase.
-Press Play to audition with the selected synth sound, or hold a MIDI
-key to transpose it. Adjust the labelled Output knob for level.
-
-
-LIVE LINK WITH CHORDS
-Choose the same Live A–H group in Chords and in MIDI Generator, Melody
-Generator, Arp, Bassline 808 or Drum Machine. Use a different group for a
-different open project. Use one Chords leader per group. Editing or
-generating a progression updates the connected generators automatically.
-Drum Machine follows tempo, genre and length without replacing its kit.
-Switch to a regular Link A–H group to stop following and retain the last
-part. Route or export the generated MIDI separately in your DAW.
-
-SAMPLER CRATE
-Click Crate Folder to select a local folder of WAV or AIFF records and loops.
-Search by file or folder name. Next Sample and Surprise Me can start with the
-installed instrument library. A playable crate item opens as seven chops and
-auditions its first pad. Next 10 sec advances through a longer record. Select
-a pad and use New Chop for Pad to grab a different region from the loaded window.
-Match BPM uses the provided source tempo, retimes playback by changing speed
-and pitch, and snaps live pad triggers to the next beat while the host plays.
-Use the WAV or MIDI drag/export controls to send the pad sequence to the DAW.
-Open Stem Folder accepts aligned WAV or AIFF files with matching sample rates
-and lengths named vocals, drums, bass and music (or other/instrumental for
-the music stem). Toggle individual parts or use Solo. The mix feeds the
-current pad bank, and the project remembers the folder and mix.
+The full plugin gallery is available in Documentation/Full-Plugin-Gallery.md
+on GitHub. The release page includes SHA-256 checksums.

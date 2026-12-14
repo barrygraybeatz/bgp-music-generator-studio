@@ -145,7 +145,7 @@ jobs:
             BGP_Windows_SHA256SUMS.txt
           if-no-files-found: error
   publish-qa:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_qa && (github.ref_name == 'qa-hitmaker-independent-playback' || github.ref_name == 'main')
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_qa && (github.ref_name == 'qa-hitmaker-independent-playback' || github.ref_name == 'hitmaker-desktop-refresh' || github.ref_name == 'main')
     needs: desktop
     runs-on: ubuntu-latest
     permissions:
@@ -192,17 +192,11 @@ jobs:
           cat > QA-RELEASE.md <<'EOF'
           Download **HITMAKER-Complete-Download.zip** and open **START-HERE.txt** for Windows and Mac installation, DAW scanning, standalone use, and choosing where to install the sounds.
 
-          The ZIP includes nine separate suite plugins and optional standalone apps, Windows x64 VST3, macOS universal VST3 and Audio Unit, 211 factory, electronic, and live drum kits, recorded instrument sources including the new sampled guitars, 2,434 Sampler WAVs, an instruction PDF, the Synthesizer instruction video and written guide, the 510-preset factory collection across 21 categories, including ten distinct recorded guitar tones, and checksums. Factory sounds, presets, and MIDI are installed with the plugins. Choose the content folder in Windows Setup, or open Synthesizer → Content Location to choose or copy the content on either platform.
+          Windows x64 VST3 and universal macOS VST3/AU installers include optional standalone apps and shared Sounds, Presets, MIDIs and User folders. See START-HERE.txt and the updated instruction PDF for installation and content-folder selection.
 
-          Browse the [Factory Drum Kits](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Drum-Kits.md) and [Synth Preset Banks](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Synth-Presets.md). The factory sound ZIP includes both the drum kits and the new recorded synth bank. Install it from Library or extract it and select the Factory Sound Library folder.
+          The release includes the full-window workstation layouts, FORGE MIDI / Song Starters, Chord Anchor auto-link, UnderTone reference-to-808 modes, Chop Deck Loop Flip with per-slice effects, and StompLink Loop Tools with a swappable pedal tray.
 
-          [See screenshots of all nine plugins](https://github.com/barrygraybeatz/bgp-music-generator-studio/blob/main/Documentation/Plugin-Gallery.md).
-
-          This update adds one-key C major and C minor chords, learnable voicings, Block, Strum and Arp playback, and a shared content installer with Beat Starters and uploaded MIDI references.
-          Studio and the nine suite plugins use a black and brushed champagne theme. The Generate controls use an illuminated bell, and MIDI Generator shows the reference audio waveform under the piano roll.
-          Each masthead shows the plugin name in its accent color. Sampler devotes the full width to the waveform and chops.
-          Drum Machine identifies its dedicated hat workflow as Hi Hat Maker in the tab and masthead.
-          The all-in-one Studio pairs black panels with a ruby Generate bell. Synthesizer has a wider source waveform, and FX Generator pairs muted enamel pedals with its preset browser.
+          [Plugin screenshots and feature guide](https://github.com/${{ github.repository }}/blob/${{ github.sha }}/Documentation/Full-Plugin-Gallery.md).
 
           These unsigned desktop installers passed automated CI. Commercial signing, notarization, and hands-on DAW validation are pending.
           EOF

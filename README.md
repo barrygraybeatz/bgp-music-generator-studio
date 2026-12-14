@@ -1,5 +1,16 @@
 [View all HITMAKER plugins at full size](Documentation/Full-Plugin-Gallery.md)
 
+## Desktop Workstation Edition
+
+HITMAKER includes **FORGE**, **Live Link**, **Hookline**, **Chord Anchor**, **Arp Relay**, **UnderTone**, **Beat Shift**, **Chop Deck**, and **StompLink**. **HatRoll** is the hi-hat editor in Beat Shift.
+
+[See the updated plugin windows](Documentation/Full-Plugin-Gallery.md) · [Read the installation and feature guide](Documentation/QA-START-HERE.txt) · [Read the FORGE guide](Documentation/HITMAKER-Synth-Guide.md)
+
+![The HITMAKER FORGE, Live Link, Hookline and Chord Anchor editors](Documentation/images/workstation/HITMAKER-Renamed-Plugins-1.jpg)
+
+The newest workflow uses Chord Anchor as the automatic chord leader, with Hookline, Arp Relay, UnderTone and Live Link following it. FORGE has a dedicated Song Starters editor. Chop Deck adds Loop Flip and per-slice effects. StompLink adds swappable pedals and Loop Tools.
+
+
 [Watch the silent HITMAKER suite promo](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Live-Promo-Impact-Silent.mp4)
 
 # HITMAKER Music Generator Suite

@@ -1,67 +1,25 @@
-# HITMAKER full plugin editors
+# HITMAKER plugin gallery
 
-Screenshots from the running plugin editors in Full Controls. Click any screenshot for its original size.
+These screenshots were captured from the working full-window plugin editors.
 
-## Studio
+## FORGE, Live Link, Hookline and Chord Anchor
 
-[![Studio full editor](images/full-editors/studio.jpg)](images/full-editors/studio.jpg)
+![FORGE, Live Link, Hookline and Chord Anchor](images/workstation/HITMAKER-Renamed-Plugins-1.jpg)
 
-## MIDI Generator
+## Arp Relay, UnderTone, Beat Shift and HatRoll
 
-[![MIDI Generator full editor](images/full-editors/midi-generator.jpg)](images/full-editors/midi-generator.jpg)
+![Arp Relay, UnderTone, Beat Shift and HatRoll](images/workstation/HITMAKER-Renamed-Plugins-2.jpg)
 
-## Melody Generator
+## Chop Deck and StompLink
 
-[![Melody Generator full editor](images/full-editors/melody-generator.jpg)](images/full-editors/melody-generator.jpg)
+![Chop Deck and StompLink](images/workstation/HITMAKER-Renamed-Plugins-3.jpg)
 
-## Chords
+## FORGE MIDI / Song Starters
 
-[![Chords full editor](images/full-editors/chords.jpg)](images/full-editors/chords.jpg)
+![FORGE Song Starters browser, editable piano roll and keyboard](images/workstation/HITMAKER-FORGE-MIDI-Song-Starters.jpg)
 
-## Arp
+## Chop Deck Loop Flip
 
-[![Arp full editor](images/full-editors/arp.jpg)](images/full-editors/arp.jpg)
+![Chop Deck Loop Flip timeline and individual slice controls](images/workstation/HITMAKER-Chop-Deck-Loop-Flip.jpg)
 
-## Bassline 808
-
-[![Bassline 808 full editor](images/full-editors/bassline-808.jpg)](images/full-editors/bassline-808.jpg)
-
-## Drum Machine
-
-[![Drum Machine full editor](images/full-editors/drum-machine.jpg)](images/full-editors/drum-machine.jpg)
-
-## Hi Hat Maker
-
-[![Hi Hat Maker full editor](images/full-editors/hi-hat-maker.jpg)](images/full-editors/hi-hat-maker.jpg)
-
-## Sampler
-
-[![Sampler full editor](images/full-editors/sampler.jpg)](images/full-editors/sampler.jpg)
-
-## Synthesizer
-
-[![Synthesizer full editor](images/full-editors/synthesizer.jpg)](images/full-editors/synthesizer.jpg)
-
-## FX Generator
-
-[![FX Generator full editor](images/full-editors/fx-generator.jpg)](images/full-editors/fx-generator.jpg)
-
-## Synthesizer Granular
-
-[![Synthesizer Granular full editor](images/full-editors/synthesizer-granular.jpg)](images/full-editors/synthesizer-granular.jpg)
-
-## Hybrid
-
-[![Hybrid full editor](images/full-editors/hybrid.jpg)](images/full-editors/hybrid.jpg)
-
-## Flex
-
-[![Flex full editor](images/full-editors/flex.jpg)](images/full-editors/flex.jpg)
-
-## Type Beat
-
-[![Type Beat full editor](images/full-editors/type-beat.jpg)](images/full-editors/type-beat.jpg)
-
-## Synthesizer Generate
-
-[Listen to two successive voicings on the same phrase](audio/round-vs-edged.wav)
+[Installation and feature guide](QA-START-HERE.txt)

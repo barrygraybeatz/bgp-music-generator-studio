@@ -1,8 +1,21 @@
-# HITMAKER Synthesizer guide
+# HITMAKER FORGE
+
+## Current desktop layout
+
+Open **Synth** to browse presets, shape oscillators and modulation, use Smart Presets, or open Granular or Sound Prompt. Press the orange Generate bell to create a patch and use **Save New Unique Preset** to save it.
+
+Open **MIDI / Song Starters** to search the starter bank. Select a phrase and press Play, or hold a keyboard note for one-key triggering. The piano roll exposes Draw, Select, Erase, Snap and Quantize. Use **Import MIDI** for your own phrase, or hold and drag **Drag MIDI** into your DAW. The editable pattern keeps its tempo when triggered from another pitch.
+
+![FORGE MIDI / Song Starters](images/workstation/HITMAKER-FORGE-MIDI-Song-Starters.jpg)
+
+[See all plugin windows](Full-Plugin-Gallery.md) · [Installation and feature guide](QA-START-HERE.txt)
+
+## Detailed synthesis controls
+
 
 ## Start here
 
-1. Run the Windows or macOS suite installer. In your DAW, rescan plugins and open **HITMAKER Synthesizer** on an instrument track. You can also open the standalone Synthesizer.
+1. Run the Windows or macOS suite installer. In your DAW, rescan plugins and open **HITMAKER FORGE** on an instrument track. You can also open the standalone Synthesizer.
 2. In Synthesizer, click **Install Content** and choose a writable folder or an external drive. The suite remembers the folder. In Studio or Drum Machine, **Library → Locate / Change** reconnects the suite to an existing **HITMAKER Content** folder.
 3. Browse categories or type a sound name in the left sidebar. Select a preset and click **Preview Preset**, or play your keyboard.
 
