@@ -195,6 +195,29 @@ int main(int argc, char** argv) {
         }
         if (!longLead || !strummed || chordSteps.size()!=24 || pluckSteps==leadSteps) return 255;
     }
+    {
+        SynthRack rack;
+        rack.prepare(24000);
+        SynthRackSettings settings;
+        std::set<std::vector<int>> rendered;
+        for (unsigned seed=0;seed<6;++seed) {
+            settings.varyGranular(seed,65,true);
+            rack.reset();
+            rack.configure(settings);
+            std::vector<int> signature;
+            for (int i=0;i<12000;++i) {
+                const double dry=.35*std::sin(i*.12)+.2*std::sin(i*.29);
+                const auto wet=rack.process({dry,dry});
+                if (!std::isfinite(wet[0]) || !std::isfinite(wet[1])) return 256;
+                if (i>=7500 && i%31==0) signature.push_back(int(wet[0]*10000));
+            }
+            rendered.insert(std::move(signature));
+        }
+        if (rendered.size()!=6) return 257;
+        settings.wet[SynthRackSettings::granular]=0;
+        rack.configure(settings);
+        if (rack.process({.31,-.42})!=SynthRack::Stereo{.31,-.42}) return 258;
+    }
     using MusicalPattern=std::set<std::tuple<int,int,int>>;
     for (int genre=0;genre<int(genreNames.size());++genre) {
         Settings s;

@@ -2790,7 +2790,7 @@ public:
                 smartCategory.addItem(label,smartCategory.getNumItems()+1);
             smartCategory.setSelectedId(bgp::SmartPreset::keys+1,dontSendNotification);
             smartSource.setName("Smart preset source");
-            smartSource.addItemList({"Synth","Recorded","Resonator","Granular"},1);
+            smartSource.addItemList({"Synth","Recorded","Resonator","Synth + Granular FX"},1);
             smartSource.setSelectedId(1,dontSendNotification);
             const bgp::SmartPreset defaults;
             for (size_t i=0;i<smartDials.size();++i) {
@@ -5252,7 +5252,8 @@ private:
                     if (!entry.hasProperty(property)) return true;
                     const auto array=entry.getProperty(property,{});
                     const auto* values=array.getArray();
-                    if (!values || values->size()!=int(destination.size())) return false;
+                    if (!values || (values->size()!=int(destination.size()) &&
+                                    values->size()!=bgp::SynthRackSettings::granular)) return false;
                     for (int i=0;i<values->size();++i) {
                         const auto item=values->getReference(i);
                         if (!item.isInt() || int(item)<0 || int(item)>max) return false;
@@ -5610,6 +5611,8 @@ private:
         studio.settings.synthLevel=1000;
         studio.settings.synthPatch.enabled=false;
         studio.settings.synthPatch.resonator.enabled=false;
+        studio.settings.synthRack.wet[bgp::SynthRackSettings::granular]=0;
+        synthRackView.sync(studio.settings.synthRack);
         studio.matchSynthPresetLevel();
         synthDesigner.sync(studio.settings.synthPatch);
         studio.publish(false);
@@ -8088,6 +8091,12 @@ private:
                     const auto preset=file.getSize()<=65536 ? XmlDocument::parse(file) : nullptr;
                     if (preset && preset->hasTagName("HitmakerSynthPreset") && preset->hasAttribute("synthSound")) {
                         project->setAttribute("synthLevel",1000);
+                        const bgp::SynthRackSettings defaultRack;
+                        for (int i=0;i<bgp::SynthRackSettings::size;++i) {
+                            project->setAttribute("synthFxWet"+String(i),defaultRack.wet[i]);
+                            project->setAttribute("synthFxAmount"+String(i),defaultRack.amount[i]);
+                            project->setAttribute("synthFxOrder"+String(i),defaultRack.order[i]);
+                        }
                         project->setAttribute("customSynthResonator",false);
                         project->setAttribute("customSynthResonatorLocks",0);
                         for (int i=0;i<bgp::Resonator::size;++i)
@@ -8213,10 +8222,6 @@ private:
         for (size_t i=0;i<smartDials.size();++i) character.values[i]=int(smartDials[i].getValue());
         const auto category=Smart::Category(jlimit(0,int(Smart::count)-1,smartCategory.getSelectedId()-1));
         const int source=smartSource.getSelectedId();
-        if (source==4 && granularView.smartLayerLocked()) {
-            status.setText("Unlock the selected granular layer to generate",dontSendNotification);
-            return;
-        }
         const uint32_t seed=uint32_t(Random::getSystemRandom().nextInt());
         auto candidate=studio.settings;
         candidate.promptPatch={};
@@ -8224,7 +8229,7 @@ private:
         candidate.synthLevel=1000;
         candidate.effects=false;
         candidate.synthRack={};
-        if (source!=4) character.shapeRack(candidate.synthRack);
+        character.shapeRack(candidate.synthRack);
         for (uint32_t attempt=0;attempt<3;++attempt) {
             const auto take=seed+attempt*131u;
             if (source==2) {
@@ -8241,17 +8246,13 @@ private:
                 candidate.synthPatch=character.buildSynth(category,synthDesignGenre.getSelectedId()-1,
                                                           take,studio.settings.synthPatch);
             }
-            const int pitch=category==Smart::bass && source!=4 ? 48 : 60;
-            auto checked=studio.checkPresetLevel(candidate,pitch);
+            if (source==4 || (take%4==0 && character.values[Smart::texture]>=35))
+                candidate.synthRack.varyGranular(take,25+character.values[Smart::texture]/2,source==4);
+            else
+                candidate.synthRack.wet[bgp::SynthRackSettings::granular]=0;
+            const int pitch=category==Smart::bass ? 48 : 60;
+            const auto checked=studio.checkPresetLevel(candidate,pitch);
             if (checked.gain==0) continue;
-            if (source==4) {
-                if (!granularView.generateSmart(std::move(checked.preview),smartCategory.getText()+" Texture",
-                                                 character,take)) continue;
-                selectTab(granularTab);
-                granularView.preview();
-                generate.hit();
-                return;
-            }
             checkpoint();
             candidate.synthLevel=checked.gain;
             studio.settings=candidate;
@@ -8296,6 +8297,7 @@ private:
         }
         settings.promptPatch={};
         settings.synthVariation=0;
+        varyGranularRack(seed);
         studio.matchSynthPresetLevel();
         synthDesigner.sync(settings.synthPatch);
         refreshBrowserSelection();
@@ -8351,8 +8353,19 @@ private:
         synthRackView.sync(rack);
     }
 
+    void varyGranularRack(uint32_t seed) {
+        if (studio.workspace!=17) return;
+        auto& rack=studio.settings.synthRack;
+        const auto wet=rack.wet[bgp::SynthRackSettings::granular];
+        if (wet>0 || seed%3==0) {
+            rack.varyGranular(seed,wet>0 ? std::clamp(wet+int(seed%19)-9,15,85) : 20+int(seed%24));
+            synthRackView.sync(rack);
+        }
+    }
+
     void varySynthSound() {
         auto& s=studio.settings;
+        varyGranularRack(uint32_t(Random::getSystemRandom().nextInt()));
         if (s.promptPatch.active()) {
             auto& variation=s.promptPatch.variation;
             variation=(variation+1)%16;

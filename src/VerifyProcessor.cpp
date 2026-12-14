@@ -1872,6 +1872,36 @@ int main() {
         if (findButton(*editor,"Use Current Preset",findButton) || !findButton(*editor,"GENERATE SOUND",findButton)) {
             std::cerr<<"Granular mode did not return to Designer\n"; return 265;
         }
+        juce::ComboBox* source=nullptr;
+        juce::ToggleButton* smart=nullptr;
+        for (auto* control:editor->getChildren()) {
+            if (control->getName()=="Smart preset source") source=dynamic_cast<juce::ComboBox*>(control);
+            if (auto* toggle=dynamic_cast<juce::ToggleButton*>(control);
+                toggle && toggle->getButtonText()=="Smart Presets") smart=toggle;
+        }
+        if (!smart || !source) return 285;
+        smart->setToggleState(true,juce::sendNotificationSync);
+        source->setSelectedId(4,juce::sendNotificationSync);
+        auto* generatePreset=findButton(*editor,"GENERATE SOUND",findButton);
+        if (!generatePreset) return 286;
+        generatePreset->onClick();
+        MemoryBlock preset;
+        synth->getStateInformation(preset);
+        auto generatedState=AudioProcessor::getXmlFromBinary(preset.getData(),int(preset.getSize()));
+        const auto slot=String(bgp::SynthRackSettings::granular);
+        if (!generatedState || generatedState->getIntAttribute("synthFxWet"+slot)<=0 ||
+            !generatedState->getBoolAttribute("customSynthEnabled") ||
+            !findButton(*editor,"GENERATE SOUND",findButton) || findButton(*editor,"Use Current Preset",findButton)) {
+            std::cerr<<"Granular Smart Preset did not stay in the synth rack\n";
+            return 287;
+        }
+        const auto restoredSynth=std::unique_ptr<AudioProcessor>(createHitmakerStudio(17,"Granular rack recall"));
+        restoredSynth->setStateInformation(preset.getData(),int(preset.getSize()));
+        MemoryBlock recalled;
+        restoredSynth->getStateInformation(recalled);
+        const auto recalledState=AudioProcessor::getXmlFromBinary(recalled.getData(),int(recalled.getSize()));
+        if (!recalledState || recalledState->getIntAttribute("synthFxWet"+slot)!=generatedState->getIntAttribute("synthFxWet"+slot) ||
+            recalledState->getIntAttribute("synthFxAmount"+slot)!=generatedState->getIntAttribute("synthFxAmount"+slot)) return 288;
     }
     for (const int workspace : {8,17,19}) {
         const auto module=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(workspace,"Header test"));

@@ -42,6 +42,7 @@ public:
                                 settings.wet[fx] ? 0xff554013 : 0xff1d1916));
         }
         selectedLabel.setText(SynthRackSettings::names[selected],dontSendNotification);
+        amountLabel.setText(selected==SynthRackSettings::granular ? "Grain Character" : "Amount",dontSendNotification);
         amount.setValue(settings.amount[selected],dontSendNotification);
         mix.setValue(settings.wet[selected],dontSendNotification);
     }
