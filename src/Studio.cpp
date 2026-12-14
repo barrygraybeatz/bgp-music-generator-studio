@@ -1393,6 +1393,7 @@ public:
             xml.setAttribute(prefix+"Level",shape.level);
         }
         xml.setAttribute("controllerProfile",controllerProfile.load());
+        xml.setAttribute("controllerMappingVersion",1);
         xml.setAttribute("controllerFirstPad",controllerFirstPad.load());
         xml.setAttribute("hatOneShotFile",hatSource.getFullPathName());
         xml.setAttribute("hatVoice",int(saved.hatVoice));
@@ -1775,7 +1776,11 @@ public:
         chordVoicing.store(static_cast<uint64_t>(xml->getStringAttribute("chordVoicing").getHexValue64()));
         chordLearning.store(false);
         controllerProfile.store(jlimit(0,int(bgp::controllerProfiles.size())-1,xml->getIntAttribute("controllerProfile",0)));
-        controllerFirstPad.store(jlimit(0,112,xml->getIntAttribute("controllerFirstPad",36)));
+        const auto profile=controllerProfile.load();
+        const auto initialPad=bgp::defaultFirstControllerPad(profile);
+        const auto pad=xml->getIntAttribute("controllerFirstPad",initialPad);
+        controllerFirstPad.store(jlimit(0,112,profile==bgp::kompleteKontrolProfile && pad==36 &&
+            !xml->hasAttribute("controllerMappingVersion") ? initialPad : pad));
         learnControllerFirstPad.store(false);
         settings = restored;
         pattern = std::move(notes);

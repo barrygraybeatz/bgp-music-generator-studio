@@ -4,6 +4,7 @@
 #include "Engine.h"
 #include "SoundPrompt.h"
 #include "SampleChops.h"
+#include "ControllerPads.h"
 #include "Granular.h"
 #include <cmath>
 #include <cstdlib>
@@ -793,6 +794,16 @@ int main() {
         if (!samplerTab) return 316;
         samplerTab->onClick();
         if (!method->isVisible() || playFlip->isShowing() || deckGenerate->getButtonText()!="GENERATE CHOPS") return 317;
+        const auto controllerState=snapshot();
+        controllerState->setAttribute("controllerProfile",bgp::kompleteKontrolProfile);
+        controllerState->setAttribute("controllerFirstPad",60);
+        MemoryBlock controllerData;
+        AudioProcessor::copyXmlToBinary(*controllerState,controllerData);
+        sampler->setStateInformation(controllerData.getData(),int(controllerData.getSize()));
+        noMidi.addEvent(MidiMessage::noteOn(1,60,uint8(110)),23);
+        sampler->processBlock(preview,noMidi);
+        if (preview.getMagnitude(0,23)>0.f || preview.getMagnitude(23,489)<.02f) return 326;
+
     }
 
     const auto findButton=[](juce::Component& parent,const juce::String& label) -> juce::Button* {
