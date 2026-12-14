@@ -15,9 +15,9 @@ for slug, name in items.items():
     base='HITMAKER '+name
     root=Path('staging')/slug
     for label,folder,ext in [('Windows VST3','windows','vst3'),('macOS VST3','macos','vst3'),('macOS Audio Unit','macos','component')]:
-        matches=list(Path(folder).rglob(base+'.'+ext))
+        matches=[path for path in Path(folder).rglob(base+'.'+ext) if path.is_dir()]
         if not matches and slug=='stomplink' and folder=='macos':
-            matches=list(Path('mac-pkg').rglob(base+'.'+ext))
+            matches=[path for path in Path('mac-pkg').rglob(base+'.'+ext) if path.is_dir()]
         assert len(matches)==1, (label,matches)
         shutil.copytree(matches[0], root/label/matches[0].name, symlinks=True)
     (root/'START-HERE.txt').write_text(f'''HITMAKER 1.0 — {slug}
