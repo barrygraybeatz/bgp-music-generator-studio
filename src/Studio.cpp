@@ -1853,6 +1853,25 @@ void resizeMidiGate(bgp::Note& note,int duration,int endTick) {
     note.gateTicks=duration%bgp::ticksPerStep==0 ? 0 : duration;
 }
 
+void trimMidiLoop(bgp::Pattern& notes,int bars) {
+    const int limit=bars*bgp::ticksPerBar;
+    std::erase_if(notes,[limit](const auto& note) { return note.startTick()>=limit; });
+    for (auto& note : notes)
+        if (note.endTick()>limit) resizeMidiGate(note,limit-note.startTick(),limit);
+}
+
+void fitMidiLoop(bgp::Pattern& notes,int sourceBars,int targetBars) {
+    const size_t original=notes.size();
+    for (int offset=sourceBars;offset<targetBars;offset+=sourceBars) {
+        for (size_t index=0;index<original && notes.size()<size_t(maxNotes);++index) {
+            auto note=notes[index];
+            note.step+=offset*bgp::stepsPerBar;
+            notes.push_back(note);
+        }
+    }
+    trimMidiLoop(notes,targetBars);
+}
+
 class Roll final : public Component, private Timer {
 public:
     explicit Roll(Studio& p) : studio(p), highest(p.workspace==6 ? 59 : 81) {
@@ -3234,6 +3253,19 @@ public:
         key.setName("Key");
         scale.setName("Scale");
         bars.setName("Bars");
+        addChildComponent(midiLoopLength);
+        midiLoopLength.setName("MIDI loop length");
+        midiLoopLength.addItem("4 Bars",4);
+        midiLoopLength.addItem("8 Bars",8);
+        midiLoopLength.addSeparator();
+        for (int count=4;count<=32;++count)
+            if (count!=4 && count!=8) midiLoopLength.addItem(String(count)+" Bars",count);
+        midiLoopLength.setSelectedId(4,dontSendNotification);
+        midiLoopLength.setTooltip("Choose the length of the next generated MIDI loop.");
+        midiLoopLength.onChange=[this] {
+            bars.setValue(midiLoopLength.getSelectedId(),dontSendNotification);
+            repaint();
+        };
         key.addItemList({"C","C# / Db","D","D# / Eb","E","F",
                          "F# / Gb","G","G# / Ab","A","A# / Bb","B / Cb"},1);
         for (auto* name : bgp::scaleNames) scale.addItem(name, scale.getNumItems() + 1);
@@ -4169,7 +4201,7 @@ public:
         }
         put(undo,{984,12,63,32}); put(redo,{1053,12,65,32});
         put(grid,{1125,12,123,32}); put(snap,{1254,12,87,32}); put(quantize,{1347,12,109,32});
-        put(bars,{1462,12,113,32});
+        put(bars,{1462,12,113,32}); put(midiLoopLength,{1462,12,113,32});
         put(roll,{360,54,1215,showsReferenceWaveform() ? 281 : 324});
         put(sampleDrop,{363,389,233,33});
         put(key,{604,389,83,33}); put(scale,{694,389,143,33});
@@ -4198,6 +4230,7 @@ public:
             put(rollPitch,{909,381,95,42}); put(rollOctave,{1011,381,98,42});
             put(applyRollPitch,{1116,381,129,42});
             put(dragMidi,{1378,381,198,42});
+            put(midiLoopLength,{425,70,135,37});
             put(roll,{425,122,1150,250});
         } else if (studio.workspace==19) {
             put(chops,{424,53,1154,372});
@@ -4530,7 +4563,7 @@ public:
             put(midiActivity,1225,56,245,26);
         }
         put(genre,24,169,194,31); put(sound,250,169,194,31); put(bassVoice,250,169,194,31); put(key,476,169,194,31);
-        put(scale,702,169,194,31); put(bars,928,169,194,31);
+        put(scale,702,169,194,31); put(bars,928,169,194,31); put(midiLoopLength,928,169,194,31);
         put(keyLock,563,146,110,23);
         put(scaleLock,789,146,110,23);
 
@@ -5185,7 +5218,7 @@ private:
         playTop{"Play"}, stopTop{"Stop"}, loopTop{"Loop"}, draw{"Draw"}, select{"Select"}, erase{"Erase"},
         quantize{"Quantize"}, sampleDrop{"Drop audio or MIDI here"}, sampleGenerate{"Generate from sample"};
     ToggleButton keyLock{"Lock Key"}, scaleLock{"Lock Scale"}, soundLock{"Sound Lock"}, snap{"Snap"}, monitorMidi{"Monitor Sound"};
-    ComboBox sound, octaveMenu, grid, sampleTarget;
+    ComboBox sound, octaveMenu, grid, sampleTarget, midiLoopLength;
     Slider sampleTempo;
     bgp::SampleAnalysis analysis;
     std::vector<std::pair<float,float>> referencePeaks;
@@ -5710,6 +5743,8 @@ private:
         const bool fresh=!linked && (arpSource.getSelectedId()==2 ||
             std::none_of(chords.begin(),chords.end(),[](const auto& note) { return note.role==bgp::chords; }));
         auto settings=studio.settings;
+        if (linked) linked->applyContext(settings);
+        else settings.bars=int(bars.getValue());
         if (fresh) {
             settings.key=key.getSelectedId()-1;
             settings.scale=scale.getSelectedId()-1;
@@ -5722,11 +5757,15 @@ private:
             settings.mask=bgp::roleBit(bgp::chords);
             if (newKey) randomizeTonality(settings);
             chords=bgp::generate(settings,variationTake);
+        } else if (!linked) {
+            std::erase_if(chords,[](const auto& note) { return note.role!=bgp::chords; });
+            fitMidiLoop(chords,studio.settings.bars,settings.bars);
         }
         auto arpeggio=buildArp(settings,chords,hasArp || variationTake);
         if (arpeggio.empty()) return;
         checkpoint();
         studio.settings.seed=settings.seed;
+        studio.settings.bars=settings.bars;
         if (fresh) {
             studio.settings.key=settings.key;
             studio.settings.scale=settings.scale;
@@ -5735,7 +5774,8 @@ private:
             updateTheory();
         }
         auto& pattern=studio.pattern;
-        pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[](const auto& note) { return note.role==bgp::melody; }),pattern.end());
+        std::erase_if(pattern,[](const auto& note) { return note.role==bgp::melody; });
+        trimMidiLoop(pattern,settings.bars);
         if (pattern.size()<size_t(maxNotes))
             pattern.insert(pattern.end(),arpeggio.begin(),arpeggio.begin()+std::min(arpeggio.size(),size_t(maxNotes)-pattern.size()));
         studio.publish();
@@ -5789,7 +5829,7 @@ private:
             return (s.mask & bgp::roleBit(n.role))==0;
         });
         if (hasOtherParts) {
-            s.bars=previousBars;
+            if (!studio.producesMidi() && studio.workspace!=6) s.bars=previousBars;
             if (referenceRole<0) s.tempo=previousTempo;
         }
         if (!(s.mask & bgp::midiRoles)) {
@@ -5885,12 +5925,9 @@ private:
             if (!linked) bgp::fitBassToChords(generated,studio.pattern);
             bgp::addBassSlides(s,generated);
         }
-        const int duration=s.bars*bgp::stepsPerBar;
         auto& fullPattern=studio.pattern;
-        fullPattern.erase(std::remove_if(fullPattern.begin(),fullPattern.end(),[&](auto n) {
-            return (s.mask & bgp::roleBit(n.role)) || n.step>=duration;
-        }),fullPattern.end());
-        for (auto& n : fullPattern) n.length=std::min(n.length,duration-n.step);
+        std::erase_if(fullPattern,[&](auto n) { return (s.mask & bgp::roleBit(n.role))!=0; });
+        trimMidiLoop(fullPattern,s.bars);
         const auto available=size_t(maxNotes)-fullPattern.size();
         fullPattern.insert(fullPattern.end(),generated.begin(),generated.begin()+std::min(available,generated.size()));
         if (chooseFactoryDrums && (s.mask & bgp::roleBit(bgp::drums))) {
@@ -6729,7 +6766,10 @@ private:
             control->setVisible(showHeader);
         sound.setVisible((showHeader && studio.workspace!=6) || studio.producesMidi());
         monitorMidi.setVisible(studio.producesMidi() && !JUCEApplicationBase::isStandaloneApp());
-        bars.setVisible(isHiHatMaker() || showHeader || (studio.workspace==8 && (activeTab==8 || activeTab==9 || activeTab==10)));
+        const bool hasMidiLength=studio.producesMidi() || studio.workspace==6 || studio.workspace==11;
+        midiLoopLength.setVisible(hasMidiLength);
+        bars.setVisible(!hasMidiLength && (isHiHatMaker() || showHeader ||
+                        (studio.workspace==8 && (activeTab==8 || activeTab==9 || activeTab==10))));
     }
 
     void updateDrumPatternTabs() {
@@ -7553,16 +7593,22 @@ private:
             }
         }
         if (notes.empty()) { reject(); return; }
+        const auto& linked=studio.currentLiveHarmony();
+        const int targetBars=linked ? linked->settings.bars : int(bars.getValue());
+        fitMidiLoop(notes,(endTick+bgp::ticksPerBar-1)/bgp::ticksPerBar,targetBars);
+        if (notes.empty()) { reject(); return; }
         auto& pattern=studio.pattern;
         const auto remaining=std::count_if(pattern.begin(),pattern.end(),[](const auto& note) { return note.role!=bgp::bass; });
         if (size_t(remaining)+notes.size()>size_t(maxNotes)) { reject(); return; }
         checkpoint();
         auto& settings=studio.settings;
         settings.seed+=seedChange;
-        settings.bars=std::max(settings.bars,(endTick+bgp::ticksPerBar-1)/bgp::ticksPerBar);
+        settings.bars=targetBars;
         if (sourceBpm>0 && studio.hostTempo.load()<=0) settings.tempo=sourceBpm;
         pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[](const auto& note) { return note.role==bgp::bass; }),
                       pattern.end());
+        trimMidiLoop(pattern,settings.bars);
+        if (linked) linked->fitPattern(notes);
         pattern.insert(pattern.end(),notes.begin(),notes.end());
         studio.publish();
         syncSettings();
@@ -7670,6 +7716,11 @@ private:
         for (int i=0;i<10;++i) parameters[size_t(i)].setValue(values[i],dontSendNotification);
         updatePresets();
         bars.setValue(studio.settings.bars,dontSendNotification);
+        midiLoopLength.setSelectedId(studio.settings.bars,dontSendNotification);
+        const bool followsChordLength=studio.currentLiveHarmony().has_value();
+        midiLoopLength.setEnabled(!followsChordLength);
+        midiLoopLength.setTooltip(followsChordLength ? "Loop length follows the linked Chord Anchor."
+                                                    : "Choose the length of the next generated MIDI loop.");
         updateTempoDisplay();
         for (int i=0;i<Studio::mixerTracks;++i) {
             auto& strip=mixer[i];

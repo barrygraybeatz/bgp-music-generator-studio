@@ -1961,7 +1961,23 @@ int main() {
             }
         }
         if (!generator->producesMidi() || !generate || !generate->isEnabled() || !play) return 234;
-        generate->onClick();
+        juce::ComboBox* loopLength=nullptr;
+        for (auto* item : editor->getChildren())
+            if (auto* menu=dynamic_cast<juce::ComboBox*>(item); menu && menu->getName()=="MIDI loop length" &&
+                menu->isVisible() && !menu->getBounds().isEmpty()) loopLength=menu;
+        if (!loopLength || !loopLength->isEnabled()) return 275;
+        for (int length : {8,4}) {
+            loopLength->setSelectedId(length,juce::sendNotificationSync);
+            generate->onClick();
+            juce::MemoryBlock loopState;
+            generator->getStateInformation(loopState);
+            const auto loop=juce::AudioProcessor::getXmlFromBinary(loopState.getData(),int(loopState.getSize()));
+            if (!loop || loop->getIntAttribute("bars")!=length) return 276;
+            int finalStep=0;
+            for (auto* note=loop->getFirstChildElement();note!=nullptr;note=note->getNextElement())
+                if (note->hasTagName("Note")) finalStep=std::max(finalStep,note->getIntAttribute("step"));
+            if (finalStep<(length-1)*bgp::stepsPerBar || finalStep>=length*bgp::stepsPerBar) return 277;
+        }
         juce::MemoryBlock state;
         generator->getStateInformation(state);
         auto xml=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
