@@ -81,7 +81,12 @@ static int verifyPedals() {
     fill(0);
     const float dry=audio.getSample(0,27);
     plugin->processBlock(audio,midi);
-    if (audio.getSample(0,27)!=dry) return 25;
+    // Compare the output in float precision after the unity master-gain stage.
+    const float dryOutput=audio.getSample(0,27);
+    if (std::abs(dryOutput-dry)>1.e-6f || !std::isfinite(dryOutput)) {
+        std::cerr<<"Dry bypass expected "<<dry<<", received "<<dryOutput<<'\n';
+        return 25;
+    }
     parameters[0]->setValueNotifyingHost(0);
     parameters[2]->setValueNotifyingHost(parameters[2]->getDefaultValue());
     parameters[36]->setValueNotifyingHost(parameters[36]->getDefaultValue());
