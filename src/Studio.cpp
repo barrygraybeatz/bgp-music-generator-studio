@@ -75,6 +75,7 @@ public:
                 libraryRoot=File(saved);
                 publishKit();
             }
+            matchSynthPresetLevel();
         }
         publish();
         if (workspace==1) {
@@ -370,6 +371,31 @@ public:
         return sample;
     }
 
+    struct CheckedPreset { bgp::Sample preview; int gain=0; };
+
+    CheckedPreset checkPresetLevel(const bgp::Settings& candidate,int pitch) {
+        auto sample=renderGranularPreset(&candidate,pitch);
+        bgp::SmartPreset::Preview preview;
+        bgp::ChannelEffects effects;
+        effects.configure(candidate.effects,candidate.drive,candidate.tone,sample.rate);
+        bgp::SynthRack rack;
+        rack.prepare(sample.rate);
+        rack.configure(candidate.synthRack);
+        for (const float frame:sample.mono) {
+            const auto wet=rack.process(effects.process({frame,frame}));
+            preview.add(wet[0],wet[1]);
+        }
+        return {std::move(sample),preview.gain()};
+    }
+
+    void matchSynthPresetLevel() {
+        if (workspace!=17) return;
+        const int category=bgp::synthPresetCategory(settings.synthSound);
+        const int pitch=(category==5 || category==6) ? 48 : 60;
+        const auto checked=checkPresetLevel(settings,pitch);
+        settings.synthLevel=checked.gain>0 ? checked.gain : 1000;
+    }
+
     static constexpr int waveformBins=96;
     using Waveform=std::array<std::pair<float,float>,waveformBins>;
     std::array<bool,bgp::synthPresetNames.size()> recordedSources{};
@@ -505,7 +531,8 @@ public:
         rate = sampleRate;
         if (producesMidi()) { generatedMidi.ensureSize(maxNotes*48); midiGates.fill(0); }
         if (pedalboard) pedalboard->prepare(sampleRate);
-        (void) bgp::voice(bgp::melody, 60, 0, 0, 0);
+        (void) bgp::midiPreviewTrim(0);
+        if (workspace==6 || workspace<0) (void) bgp::bassPresetTrim(bgp::bassPresetFor(settings));
         resetPlayback();
         keys = {};
         synthPreviewAge=-1;
@@ -519,6 +546,8 @@ public:
         for (auto& aux : auxDrumEffects) aux.reset();
         smoothedMaster.reset(rate,0.02);
         smoothedMaster.setCurrentAndTargetValue(masterGain());
+        smoothedSynthLevel.reset(rate,.02);
+        smoothedSynthLevel.setCurrentAndTargetValue(settings.synthLevel*.001);
     }
     void releaseResources() override {}
     bool hasEditor() const override { return true; }
@@ -871,6 +900,7 @@ public:
         auto event = midi.begin();
         const auto finish = midi.end();
         smoothedMaster.setTargetValue(masterGain());
+        if (workspace==17) smoothedSynthLevel.setTargetValue(activeSettings.synthLevel*.001);
         if (pedalboard) pedalboard->beginBlock(dawBpm);
         const bool granularKeys = granularKeyboardEnabled.load();
         if (!granularKeys || granularStop!=stopped) granularVoices={};
@@ -1183,8 +1213,10 @@ public:
             if (scope & bgp::roleBit(bgp::synth)) {
                 auto& synth=roles[bgp::synth];
                 synth=synthRack.process(synthEffects.process(synth));
-                if (workspace==17)
-                    for (auto& channel:synth) channel=std::tanh(channel*1.7*(activeSettings.synthLevel*.001));
+                if (workspace==17) {
+                    const auto presetLevel=smoothedSynthLevel.getNextValue();
+                    for (auto& channel:synth) channel=std::tanh(channel*1.7*presetLevel);
+                }
             }
             roles[bgp::drums]=drumEffects.process(roles[bgp::drums]);
             const auto master = smoothedMaster.getNextValue();
@@ -1784,6 +1816,7 @@ private:
     unsigned lastScope=bgp::midiRoles, lastStop=0;
     int lastHatVoice=-1;
     SmoothedValue<float> smoothedMaster{1.0f};
+    SmoothedValue<double> smoothedSynthLevel{1.};
     int64_t frame = 0;
     double rate = 44100;
     int first = 0;
@@ -3494,10 +3527,11 @@ public:
         masterStrip.meter=&studio.mixerPeaks[bgp::masterChannel];
         mixerMasterAttachment=std::make_unique<SliderParameterAttachment>(*studio.masterVolume,masterStrip.gain);
         master.setSliderStyle(Slider::RotaryHorizontalVerticalDrag);
-        master.setTextBoxStyle(studio.workspace==17 ? Slider::TextBoxBelow : Slider::NoTextBox,false,57,15);
+        master.setTextBoxStyle(Slider::TextBoxBelow,false,57,15);
         master.setTextValueSuffix(" dB");
         master.setName("Master Volume");
-        master.setTooltip("Master Volume");
+        master.setTooltip("Master Volume in dB. Controls the plugin's audio output.");
+        master.setDoubleClickReturnValue(true,0.0);
         masterAttachment = std::make_unique<SliderParameterAttachment>(*studio.masterVolume,master);
         bars.setRange(4,32,1); bars.setTextValueSuffix(" bars");
         tempo.setRange(40,240,1); tempo.setTextValueSuffix(" BPM");
@@ -3928,6 +3962,7 @@ public:
                 studio.workspace==Studio::melodyWorkspace ? "MELODY\nGENERATOR" :
                 studio.workspace==1 ? "CHORDS" : "ARP\nGENERATOR";
             bgp::drawRackTitle(g,title,{29,54,270,88},47,2);
+            caption(g,"OUT",{309,402,36,20},10);
             if (showsReferenceWaveform()) {
                 Graphics::ScopedSaveState strip(g);
                 g.addTransform(AffineTransform::translation(-240,-837).scaled(1215.f/1338,39.f/45).translated(360,339));
@@ -3949,6 +3984,7 @@ public:
             const String title=studio.workspace==6 ? "BASSLINE 808" : studio.workspace==19 ? "SAMPLER"
                 : isHiHatMaker() ? "HI HAT\nMAKER" : "BEAT\nSHIFT";
             bgp::drawRackTitle(g,title,{22,67,181,146},40,2);
+            caption(g,"OUTPUT",{309,392,68,20},11);
             panel(g,{414,49,1168,380});
             if (studio.workspace==6) {
                 panel(g,{1165,10,413,109});
@@ -3990,6 +4026,7 @@ public:
         put(rackView,{44,391,181,36});
         rackView.toFront(false);
         put(bars,{1314,12,123,28}); put(tempo,{1444,12,130,28});
+        put(master,{234,375,59,54});
         auto area=rackBounds({293,300,1292,130});
         masterStrip.setCompact(true);
         masterStrip.setBounds(area.removeFromRight(area.getWidth()/8).reduced(2,0));
@@ -4178,7 +4215,10 @@ public:
             bgp::StudioLook::diagonalHousing(g,{1290,64,294,224},accent);
         }
         if (!showsStarterPage()) caption(g,"FACTORY PRESETS",{27,107,248,29},19,Justification::centredLeft);
-        if (activeTab==granularTab) return;
+        if (activeTab==granularTab) {
+            caption(g,"OUTPUT",{1450,112,94,17},12);
+            return;
+        }
         if (showsStarterPage()) {
             panel(g,{300,293,1284,489});
             caption(g,"SONG STARTERS",{30,117,234,30},22,Justification::centredLeft);
@@ -4295,8 +4335,8 @@ public:
         auto put=[this](Component& control,Rectangle<int> box) { control.setBounds(rackBounds(box)); };
         put(generate,{45,106,240,233});
         put(play,{37,341,71,42}); put(stop,{115,341,71,42}); put(loop,{193,341,86,42});
-        put(rackView,{53,391,204,38});
-        put(sound,{24,13,171,34}); put(monitorMidi,{200,13,130,34});
+        put(rackView,{44,391,184,38}); put(master,{246,385,68,51});
+        put(sound,{364,49,170,31}); put(monitorMidi,{542,49,129,31});
         rackView.toFront(false);
         if (studio.workspace==Studio::melodyWorkspace) {
             for (int i=2;i<=5;++i) put(nav[size_t(i)],{360+(i-2)*141,12,133,32});
@@ -4305,15 +4345,10 @@ public:
         put(grid,{1125,12,123,32}); put(snap,{1254,12,87,32}); put(quantize,{1347,12,109,32});
         put(bars,{1462,12,113,32});
         put(midiFourBars,{1462,12,54,32}); put(midiEightBars,{1521,12,54,32});
-        put(midiDownOctave,{24,52,66,33}); put(midiUpOctave,{94,52,67,33});
-        if (midiFullChords.isVisible() && midiLead.isVisible()) {
-            put(midiFullChords,{166,50,74,21}); put(midiRhythmChords,{244,50,89,21});
-            put(midiLead,{166,74,74,21}); put(midiPluck,{244,74,89,21});
-        } else {
-            put(midiFullChords,{166,52,74,33}); put(midiRhythmChords,{244,52,89,33});
-            put(midiLead,{166,52,74,33}); put(midiPluck,{244,52,89,33});
-        }
-        put(roll,{360,54,1215,showsReferenceWaveform() ? 281 : 324});
+        put(midiDownOctave,{679,49,94,31}); put(midiUpOctave,{780,49,94,31});
+        put(midiFullChords,{891,49,100,31}); put(midiRhythmChords,{999,49,122,31});
+        put(midiLead,{1130,49,78,31}); put(midiPluck,{1216,49,78,31});
+        put(roll,{360,86,1215,showsReferenceWaveform() ? 249 : 292});
         put(sampleDrop,{363,389,233,33});
         put(key,{604,389,83,33}); put(scale,{694,389,143,33});
         put(tempo,{844,389,103,33}); put(sampleTarget,{954,389,144,33}); put(sampleGenerate,{1105,389,150,33});
@@ -4328,7 +4363,7 @@ public:
         put(play,{26,314,61,53});
         put(stop,{94,314,61,53});
         put(loop,{162,314,67,53});
-        put(rackView,{26,383,203,40});
+        put(rackView,{26,383,203,40}); put(master,{241,373,68,58});
         rackView.toFront(false);
         if (studio.workspace==6) {
             put(basslineTab,{425,13,135,42}); put(eightOhEightTab,{567,13,114,42});
@@ -5289,6 +5324,7 @@ private:
         studio.settings.synthLevel=1000;
         studio.settings.synthPatch=preset.patch;
         studio.settings.synthRack=preset.rack;
+        studio.matchSynthPresetLevel();
         synthRackView.sync(studio.settings.synthRack);
         synthDesigner.sync(studio.settings.synthPatch);
         studio.publish(false);
@@ -5574,6 +5610,7 @@ private:
         studio.settings.synthLevel=1000;
         studio.settings.synthPatch.enabled=false;
         studio.settings.synthPatch.resonator.enabled=false;
+        studio.matchSynthPresetLevel();
         synthDesigner.sync(studio.settings.synthPatch);
         studio.publish(false);
         synthPatch.setSelectedId(patch+1,dontSendNotification);
@@ -5977,7 +6014,10 @@ private:
         if (linked) linked->applyContext(s);
         if (!linked && newKey && referenceRole<0 && ((s.mask & keyChangingRoles) || unaccompaniedBass))
             randomizeTonality(s);
-        if (studio.workspace==17 && activeTab==17 && newKey) varySynthSound();
+        if (studio.workspace==17 && activeTab==17 && newKey) {
+            varySynthSound();
+            studio.matchSynthPresetLevel();
+        }
         const bool variedMidi=variationTake && (studio.workspace==1 || studio.workspace==2 ||
             studio.workspace==Studio::melodyWorkspace || studio.workspace==6);
         auto generated=bgp::generate(s,variedMidi);
@@ -8059,6 +8099,8 @@ private:
                         AudioProcessor::copyXmlToBinary(*project,data);
                         success=safe->studio.restore(data.getData(),int(data.getSize()));
                         if (success) {
+                            safe->studio.matchSynthPresetLevel();
+                            safe->studio.publish(false);
                             safe->history.clear();
                             safe->future.clear();
                             safe->syncSettings();
@@ -8148,21 +8190,6 @@ private:
                                                    : "Create an editable synth patch for the selected genre and sound type.");
     }
 
-    struct CheckedPreset { bgp::Sample preview; int gain=0; };
-
-    CheckedPreset checkSmartPreset(const bgp::Settings& candidate,int pitch) {
-        auto sample=studio.renderGranularPreset(&candidate,pitch);
-        bgp::SmartPreset::Preview preview;
-        bgp::SynthRack rack;
-        rack.prepare(sample.rate);
-        rack.configure(candidate.synthRack);
-        for (const float frame:sample.mono) {
-            const auto wet=rack.process({frame,frame});
-            preview.add(wet[0],wet[1]);
-        }
-        return {std::move(sample),preview.gain()};
-    }
-
     int chooseSmartRecording(bgp::SmartPreset::Category category,uint32_t seed) const {
         constexpr std::array<int,bgp::SmartPreset::count> groups{5,9,9,1,8,10,2,3};
         std::vector<int> matches;
@@ -8215,7 +8242,7 @@ private:
                                                           take,studio.settings.synthPatch);
             }
             const int pitch=category==Smart::bass && source!=4 ? 48 : 60;
-            auto checked=checkSmartPreset(candidate,pitch);
+            auto checked=studio.checkPresetLevel(candidate,pitch);
             if (checked.gain==0) continue;
             if (source==4) {
                 if (!granularView.generateSmart(std::move(checked.preview),smartCategory.getText()+" Texture",
@@ -8269,6 +8296,7 @@ private:
         }
         settings.promptPatch={};
         settings.synthVariation=0;
+        studio.matchSynthPresetLevel();
         synthDesigner.sync(settings.synthPatch);
         refreshBrowserSelection();
         studio.publish(false);
@@ -8294,6 +8322,7 @@ private:
         if (smartPresets.getToggleState()) { generateSmartSound(); return; }
         checkpoint();
         varySynthSound();
+        studio.matchSynthPresetLevel();
         studio.publish(false);
         if (!studio.playing.load() && !studio.hostSync.load()) {
             studio.audition.store(bgp::roleBit(bgp::synth));
@@ -8363,6 +8392,7 @@ private:
         studio.settings.synthLevel=1000;
         studio.settings.synthPatch.enabled=false;
         studio.settings.synthPatch.resonator.enabled=false;
+        studio.matchSynthPresetLevel();
         synthDesigner.sync(studio.settings.synthPatch);
         studio.publish(false);
         studio.audition.store(bgp::roleBit(bgp::synth));

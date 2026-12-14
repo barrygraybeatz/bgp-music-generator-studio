@@ -47,6 +47,8 @@ private:
             add(level[i]=new juce::AudioParameterFloat(
                 {"pedal"+juce::String(int(i))+"WetLevel",1},juce::String(pedalNames[i])+" Wet Level",
                 juce::NormalisableRange<float>{-12.0f,6.0f,0.1f},0.0f));
+        add(outputLevel=new juce::AudioParameterFloat({"fxOutput",1},"Master Volume",
+            juce::NormalisableRange<float>{-60.f,6.f,.1f},0.f));
     }
 
     std::vector<std::unique_ptr<juce::AudioProcessorParameter>> offlineParameters;
@@ -56,6 +58,10 @@ public:
         rate=sampleRate;
         comparison.reset(rate,0.015);
         comparison.setCurrentAndTargetValue(dryComparison.load() ? 0.0 : 1.0);
+        outputGain.reset(rate,.015);
+        outputGain.setCurrentAndTargetValue(juce::Decibels::decibelsToGain(double(outputLevel->get())));
+        presetGain.reset(rate,.015);
+        presetGain.setCurrentAndTargetValue(presetTrim.load());
         for (size_t i=0;i<state.size();++i) {
             auto& slot=state[i];
             slot={};
@@ -116,6 +122,7 @@ public:
             mix[i]->setValueNotifyingHost(included ? float(32+6*((i+size_t(index))%5))/100.0f : 0.65f);
         }
         setOrder(updated);
+        matchPresetLevel();
     }
 
     void rollChain(juce::Random& random) {
@@ -137,6 +144,7 @@ public:
             vary(*level[pedal],0.17f,0.78f,random);
         }
         setOrder(updated);
+        matchPresetLevel();
     }
     void shuffleChain(int slots,juce::Random& random) {
         slots=std::clamp(slots,1,8);
@@ -152,6 +160,39 @@ public:
             vary(*mix[pedal],.18f,.58f,random);
         }
         setOrder(updated);
+        matchPresetLevel();
+    }
+
+    // Measure each chain against a reference with bass, sustained midrange,
+    // and short transients. Match the wet chain before the independent output knob.
+    void matchPresetLevel() {
+        Pedalboard reference;
+        juce::XmlElement state("Measurement");
+        save(state,false);
+        state.removeAttribute("fxPresetTrim");
+        reference.restore(state,false);
+        constexpr int probeRate=24000;
+        reference.prepare(probeRate);
+        reference.beginBlock(120);
+        double dryPower=0,wetPower=0,peak=0;
+        for (int frame=0;frame<probeRate*2;++frame) {
+            const double t=double(frame)/probeRate;
+            const double hit=std::fmod(t,.25);
+            const auto probe=[&](double offset) {
+                constexpr double tau=6.283185307179586;
+                return .16*std::sin(tau*73*t)*std::exp(-6*hit)
+                    +.055*std::sin(tau*330*t+offset)+.039*std::sin(tau*599*t-offset)
+                    +.09*std::sin(tau*2303*t+offset)*std::exp(-90*hit);
+            };
+            const std::array<double,2> dry{probe(.1),probe(.9)};
+            const auto wet=reference.process(dry);
+            dryPower+=dry[0]*dry[0]+dry[1]*dry[1];
+            wetPower+=wet[0]*wet[0]+wet[1]*wet[1];
+            peak=std::max({peak,std::abs(wet[0]),std::abs(wet[1])});
+        }
+        const double gain=wetPower>.0001 ? std::min(.8/std::max(.001,peak),
+                                  std::clamp(std::sqrt(dryPower/wetPower),.5,2.)) : 1.;
+        presetTrim.store(gain);
     }
 
     void setDryComparison(bool enabled) { dryComparison.store(enabled); }
@@ -167,12 +208,15 @@ public:
         };
         processingOrder=order();
         comparison.setTargetValue(dryComparison.load() ? 0.0 : 1.0);
+        outputGain.setTargetValue(juce::Decibels::decibelsToGain(double(outputLevel->get())));
+        hasWetSignal=false;
         for (size_t i=0;i<state.size();++i) {
             auto& slot=state[i];
             slot.active=engage[i]->get();
             slot.amount=amount[i]->get();
             slot.wetGain=juce::Decibels::decibelsToGain(double(level[i]->get()));
             slot.mix=slot.active ? mix[i]->get() : 0.0;
+            hasWetSignal|=slot.mix>0.;
             const double interval=beat>0 ? syncedSeconds(slot.amount,1e9) : 0.0;
             const double hz=interval>0 ? 1.0/interval : 0.15+slot.amount*(i==3 ? 11.0 : 1.8);
             slot.step=6.283185307179586*hz/rate;
@@ -181,6 +225,7 @@ public:
             slot.window=std::max(1u,unsigned(rate*(beat>0 ? syncedSeconds(slot.amount,0.64) : 0.075+0.36*slot.amount)));
             slot.filter=1-std::exp(-6.283185307179586*(120+slot.amount*9500)/rate);
         }
+        presetGain.setTargetValue(hasWetSignal ? presetTrim.load() : 1.);
     }
 
     std::array<double,2> process(std::array<double,2> signal) {
@@ -250,19 +295,31 @@ public:
             for (size_t c=0;c<2;++c) signal[c]=dry[c]+slot.mix*(slot.wetGain*signal[c]-dry[c]);
         }
         const auto wet=comparison.getNextValue();
+        const auto trim=presetGain.getNextValue();
         for (size_t channel=0;channel<signal.size();++channel)
-            signal[channel]=input[channel]+wet*(signal[channel]-input[channel]);
+            signal[channel]=input[channel]+wet*(signal[channel]*(hasWetSignal ? trim : 1.)-input[channel]);
         return signal;
     }
 
-    void save(juce::XmlElement& xml) const {
+    double nextOutputGain() { return outputGain.getNextValue(); }
+
+    void save(juce::XmlElement& xml,bool includeOutput=true) const {
+        xml.setAttribute("fxPresetTrim",presetTrim.load());
+        if (includeOutput) xml.setAttribute("fxOutput",double(outputLevel->get()));
         xml.setAttribute("pedalOrder",juce::String(juce::int64(packedOrder.load())));
         for (size_t i=0;i<state.size();++i) {
             for (const auto* parameter : std::array<const juce::RangedAudioParameter*,4>{engage[i],amount[i],mix[i],level[i]})
                 xml.setAttribute(parameter->getParameterID(),double(parameter->getValue()));
         }
     }
-    void restore(const juce::XmlElement& xml) {
+    void restore(const juce::XmlElement& xml,bool includeOutput=true) {
+        const auto trim=xml.getDoubleAttribute("fxPresetTrim",1.);
+        presetTrim.store(std::isfinite(trim) ? std::clamp(trim,.01,2.) : 1.);
+        if (includeOutput) {
+            const auto db=xml.getDoubleAttribute("fxOutput",0.);
+            outputLevel->setValueNotifyingHost(outputLevel->convertTo0to1(
+                std::isfinite(db) ? float(std::clamp(db,-60.,6.)) : 0.f));
+        }
         constexpr auto defaultOrder=uint64_t{0xba9876543210};
         const auto bits=uint64_t(xml.getStringAttribute("pedalOrder",juce::String(juce::int64(defaultOrder))).getLargeIntValue());
         unsigned seen=0;
@@ -279,6 +336,7 @@ public:
         }
     }
 
+    juce::AudioParameterFloat* outputLevel=nullptr;
     std::array<juce::AudioParameterBool*,12> engage{};
     std::array<juce::AudioParameterFloat*,12> amount{}, mix{}, level{};
 private:
@@ -309,6 +367,8 @@ private:
     std::array<Slot,12> state;
     double rate=44100;
     std::atomic<bool> dryComparison{false};
-    juce::SmoothedValue<double> comparison{1.0};
+    std::atomic<double> presetTrim{1.};
+    bool hasWetSignal=false;
+    juce::SmoothedValue<double> comparison{1.0},outputGain{1.0},presetGain{1.0};
 };
 }

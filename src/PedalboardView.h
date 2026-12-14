@@ -22,6 +22,15 @@ public:
         addAndMakeVisible(savePreset);
         addAndMakeVisible(openPreset);
         addAndMakeVisible(randomPreset);
+        if (!compact) addAndMakeVisible(outputVolume);
+        outputVolume.setName("Master Volume");
+        outputVolume.setTooltip("Master Volume in dB. Adjusts the plugin output after the pedals.");
+        outputVolume.setLookAndFeel(&sliderHardware);
+        outputVolume.setSliderStyle(juce::Slider::RotaryVerticalDrag);
+        outputVolume.setTextBoxStyle(juce::Slider::TextBoxBelow,false,55,16);
+        outputVolume.setDoubleClickReturnValue(true,0.0);
+        outputAttachment=std::make_unique<juce::SliderParameterAttachment>(*board.outputLevel,outputVolume);
+        outputVolume.setTextValueSuffix(" dB");
         savePreset.onClick=[this] { choosePresetFile(true); };
         openPreset.onClick=[this] { choosePresetFile(false); };
         randomPreset.onClick=[this] {
@@ -89,6 +98,7 @@ public:
     ~PedalboardView() override {
         if (loopDialog) { loopDialog->setVisible(false); loopDialog->exitModalState(0); }
         presets.setModel(nullptr);
+        outputVolume.setLookAndFeel(nullptr);
         for (auto& card : cards)
             for (auto* slider : {&card.level,&card.mix,&card.drive}) slider->setLookAndFeel(nullptr);
         setLookAndFeel(nullptr);
@@ -237,6 +247,12 @@ public:
             g.setColour(violet.brighter(.45f));
             g.fillPath(dashes);
         }
+        if (!compact) {
+            const auto label=outputVolume.getBounds().translated(0,-14).withHeight(15);
+            g.setColour(juce::Colour(0xfff0e4d4));
+            g.setFont(juce::FontOptions(12).withStyle("Bold"));
+            g.drawText("OUTPUT",label,juce::Justification::centred);
+        }
         if (dragging && dragSlot>=0) {
             const auto image=Rectangle<int>(88,112).withCentre(dragPoint+Point<int>(20,18));
             Graphics::ScopedSaveState state(g);
@@ -301,6 +317,11 @@ public:
         previous.setBounds(footer.removeFromLeft(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
         next.setBounds(footer.removeFromRight(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
         if (loopTools.getParentComponent()==this) loopTools.setBounds(footer.withSizeKeepingCentre(140,28));
+        if (!compact) {
+            auto volume=footer.withSizeKeepingCentre(72,65);
+            volume.setCentre(footer.getRight()-48,footer.getCentreY());
+            outputVolume.setBounds(volume);
+        }
         auto bell=bellPanel().reduced(5,8);
         if (compact) {
             bell.removeFromTop(58);
@@ -880,6 +901,8 @@ private:
     Pedalboard& board;
     bool inStudio;
     juce::TextButton previous{"Previous 3"}, next{"Next 3"};
+    juce::Slider outputVolume;
+    std::unique_ptr<juce::SliderParameterAttachment> outputAttachment;
     void choosePresetFile(bool saving) {
         using namespace juce;
         presetChooser.reset();
@@ -899,11 +922,12 @@ private:
                         return;
                     }
                     XmlElement xml("HitmakerFxPreset");
-                    safe->board.save(xml);
+                    safe->board.save(xml,false);
                     if (!xml.writeTo(target))
                         AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"FX Generator","Could not save the preset.");
                 } else if (auto xml=XmlDocument::parse(file); xml && xml->hasTagName("HitmakerFxPreset")) {
-                    safe->board.restore(*xml);
+                    safe->board.restore(*xml,false);
+                    if (!xml->hasAttribute("fxPresetTrim")) safe->board.matchPresetLevel();
                     safe->presets.deselectAllRows();
                     safe->showPage(0);
                 } else {

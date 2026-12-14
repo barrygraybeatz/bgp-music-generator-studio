@@ -265,6 +265,24 @@ File Library::padFile(const File& directory,int pad) {
     return matches.size()==1 ? matches[0] : File{};
 }
 
+// Match the same pad role across factory kits while keeping the kit's accent balance.
+static void levelFactoryPad(Sample& sample,size_t pad) {
+    if (sample.mono.empty()) return;
+    constexpr std::array<double,16> targets{
+        .22,.17,.145,.075,.085,.10,.15,.14,.095,.075,.10,.10,.10,.09,.085,.19};
+    const auto count=std::min(sample.mono.size(),size_t(sample.rate*.25));
+    if (count==0) return;
+    double peak=0,power=0;
+    for (size_t i=0;i<sample.mono.size();++i) {
+        const double value=sample.mono[i];
+        peak=std::max(peak,std::abs(value));
+        if (i<count) power+=value*value;
+    }
+    if (peak<.001 || power==0) return;
+    const double gain=std::min(.88/peak,std::clamp(targets[pad]/std::sqrt(power/count),.25,4.));
+    for (auto& frame : sample.mono) frame=float(frame*gain);
+}
+
 std::unique_ptr<Kit> Library::readKit(const File& directory, String& error) {
     auto kit = std::make_unique<Kit>();
     for (size_t i = 0; i < kit->pads.size(); ++i) {
@@ -274,6 +292,7 @@ std::unique_ptr<Kit> Library::readKit(const File& directory, String& error) {
             return {};
         }
         if (!readSample(source, kit->pads[i], error)) return {};
+        levelFactoryPad(kit->pads[i],i);
     }
     return kit;
 }

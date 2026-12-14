@@ -56,8 +56,10 @@ public:
                 previewRight=sample(source.getNumChannels()-1);
                 previewPosition+=activePreview->rate/sampleRate;
             }
-            left[i]=float(std::clamp(right ? signal[0]+previewLeft : (signal[0]+signal[1]+previewLeft+previewRight)*0.5,-1.,1.));
-            if (right) right[i]=float(std::clamp(signal[1]+previewRight,-1.,1.));
+            const auto gain=board.nextOutputGain();
+            const auto leftSignal=right ? signal[0]+previewLeft : (signal[0]+signal[1]+previewLeft+previewRight)*.5;
+            left[i]=float(std::clamp(leftSignal*gain,-1.,1.));
+            if (right) right[i]=float(std::clamp((signal[1]+previewRight)*gain,-1.,1.));
         }
     }
     bool hasEditor() const override { return true; }

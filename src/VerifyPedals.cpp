@@ -173,7 +173,16 @@ int main() {
             button->onClick();
     if (presets->getSelectedRow()<0 || presets->getSelectedRow()==previousPreset) return 27;
     std::array<float,36> before{};
-    if (parameters.size()!=48) return 22;
+    if (parameters.size()!=49 || parameters.getLast()->getName(32)!="Master Volume") return 22;
+    juce::Slider* volume=nullptr;
+    for (auto* control : view->getChildren())
+        if (control->getName()=="Master Volume") volume=dynamic_cast<juce::Slider*>(control);
+    if (!volume || !volume->isVisible() || volume->getBounds().isEmpty()) return 28;
+    volume->setValue(-12,juce::sendNotificationSync);
+    plugin->getStateInformation(restored);
+    const auto levelState=juce::AudioProcessor::getXmlFromBinary(restored.getData(),int(restored.getSize()));
+    if (!levelState || std::abs(levelState->getDoubleAttribute("fxOutput")+12)>.11 ||
+        !levelState->hasAttribute("fxPresetTrim")) return 29;
     for (int pedal=0;pedal<12;++pedal) {
         before[pedal*3]=parameters[pedal*3+1]->getValue();
         before[pedal*3+1]=parameters[pedal*3+2]->getValue();
@@ -202,7 +211,9 @@ int main() {
     dryButton->onClick();
     for (int i=0;i<3;++i) { fill(i); plugin->processBlock(audio,midi); }
     const auto dryExpected=float(0.38*std::sin((2*512+27)*0.038));
-    if (std::abs(audio.getSample(0,27)-dryExpected)>0.00001) return 20;
+    const auto atMinusTwelve=dryExpected*juce::Decibels::decibelsToGain(-12.f);
+    if (std::abs(audio.getSample(0,27)-atMinusTwelve)>.00003) return 20;
+    volume->setValue(0,juce::sendNotificationSync);
     dryButton->setToggleState(false,juce::dontSendNotification);
     dryButton->onClick();
     for (int i=0;i<3;++i) { fill(i); plugin->processBlock(audio,midi); }

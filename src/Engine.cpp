@@ -1347,6 +1347,42 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
     return result;
 }
 
+namespace {
+double matchBuiltInVoice(int role,int preset,int pitch,double target) {
+    constexpr double rate=12000.;
+    constexpr int frames=2400;
+    double power=0,peak=0;
+    for (int i=0;i<frames;++i) {
+        const double sample=voice(role,pitch,i/rate,0,1,0,preset,0,nullptr,rate);
+        power+=sample*sample;
+        peak=std::max(peak,std::abs(sample));
+    }
+    if (peak<.001 || power==0.) return 1.;
+    return std::min(.22/peak,std::clamp(target/std::sqrt(power/frames),.4,2.5));
+}
+}
+
+double midiPreviewTrim(int preset) {
+    static const auto trim=[] {
+        std::array<double,4> gain{};
+        for (size_t i=0;i<gain.size();++i) gain[i]=matchBuiltInVoice(melody,int(i),60,.062);
+        return gain;
+    }();
+    return trim[size_t(std::clamp(preset,0,int(trim.size())-1))];
+}
+
+double bassPresetTrim(int preset) {
+    static const auto trim=[] {
+        std::array<double,tapePresetStart> gain{};
+        gain.fill(1.);
+        for (const int index : {60,61,66,68}) gain[size_t(index)]=matchBuiltInVoice(synth,index,36,.058);
+        for (int index=genreBassStart;index<tapePresetStart;++index)
+            gain[size_t(index)]=matchBuiltInVoice(synth,index,36,.058);
+        return gain;
+    }();
+    return preset>=0 && preset<int(trim.size()) ? trim[size_t(preset)] : 1.;
+}
+
 double renderVoice(const Settings& s,int role,int pitch,double age,double release,double velocity,double rate,int slideFrom,double phaseAge,const SynthPatch* perNotePatch) {
     const auto& patch=s.promptPatch;
     if (role==synth && patch.active()) {
@@ -1366,7 +1402,8 @@ double renderVoice(const Settings& s,int role,int pitch,double age,double releas
             phaseAge+=duration*integrated*(std::exp2((slideFrom-pitch)/12.0)-1.0);
         }
         if (s.bassTune!=0) phaseAge*=std::exp2(s.bassTune/1200.0);
-        auto value=voice(synth,pitch,age,release,velocity,s.genre,bassPresetFor(s),0,nullptr,rate,phaseAge);
+        const int preset=bassPresetFor(s);
+        auto value=voice(synth,pitch,age,release,velocity,s.genre,preset,0,nullptr,rate,phaseAge)*bassPresetTrim(preset);
         if (s.bassDecay!=100) value*=std::exp(-age*(100-s.bassDecay)*.12);
         if (s.bassDrive>0) value=std::tanh(value*(1.0+s.bassDrive*.05));
         return value*(s.bassLevel/100.0);
@@ -1375,7 +1412,10 @@ double renderVoice(const Settings& s,int role,int pitch,double age,double releas
     if (role==synth && designer.enabled && designer.resonator.enabled)
         return designer.render(440.*std::exp2((pitch-69)/12.),age,release,velocity,rate,phaseAge,s.tempo);
     const int preset=role==synth ? s.synthSound : role==drums ? s.drumSound : s.sound;
-    return voice(role,pitch,age,release,velocity,s.genre,preset,s.synthVariation,perNotePatch ? perNotePatch : &s.synthPatch,rate,phaseAge);
+    const bool previewInstrument=role==chords || role==melody || role==counter;
+    const double gain=previewInstrument ? midiPreviewTrim(preset>=0 ? preset : genreSound(s.genre)) : 1.;
+    return gain*voice(role,pitch,age,release,velocity,s.genre,preset,s.synthVariation,
+                      perNotePatch ? perNotePatch : &s.synthPatch,rate,phaseAge);
 }
 
 double renderVoiceTail(const Settings& s,int role,double fallback) {

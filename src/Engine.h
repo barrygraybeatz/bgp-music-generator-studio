@@ -183,6 +183,8 @@ inline constexpr std::array<const char*,16> synthCategoryNames{
 int synthPresetCategory(int preset);
 int genreSynthPreset(int genre);
 int bassPresetFor(const Settings&);
+double midiPreviewTrim(int preset);
+double bassPresetTrim(int preset);
 bool valid(const Settings&);
 bool valid(const Settings&, const Note&);
 enum class HatRhythm { eighths, sixteenths, offbeats, syncopated, rolls, triplets, trapMix, stutters, spaces };

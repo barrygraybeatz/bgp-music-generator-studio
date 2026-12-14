@@ -384,7 +384,11 @@ int main() {
     bgp::Library library;
     juce::String error;
     auto decoded = library.readKit(kit,error);
-    if (!decoded || std::abs(decoded->pads[0].at(0) - 0.11f) > 0.001f) return 13;
+    bgp::Sample originalPad;
+    if (!decoded || !library.readSample(kit.getChildFile("01 Test.wav"),originalPad,error) ||
+        std::abs(originalPad.at(0)-.11f)>.001f ||
+        !std::isfinite(decoded->pads[0].at(0)) || decoded->pads[0].at(0)<=originalPad.at(0))
+        return 13;
     auto invalid = kit.getChildFile("16 Test.wav");
     if (!invalid.deleteFile() || library.readKit(kit,error)) return 14;
     // Restore the 16th pad from a valid WAV before testing processor playback.
