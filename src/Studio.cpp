@@ -1911,7 +1911,8 @@ void resizeMidiGate(bgp::Note& note,int duration,int endTick) {
 
 void trimMidiLoop(bgp::Pattern& notes,int bars) {
     const int limit=bars*bgp::ticksPerBar;
-    std::erase_if(notes,[limit](const auto& note) { return note.startTick()>=limit; });
+    notes.erase(std::remove_if(notes.begin(),notes.end(),
+            [limit](const auto& note) { return note.startTick()>=limit; }),notes.end());
     for (auto& note : notes)
         if (note.endTick()>limit) resizeMidiGate(note,limit-note.startTick(),limit);
 }
@@ -5849,7 +5850,8 @@ private:
             if (newKey) randomizeTonality(settings);
             chords=bgp::generate(settings,variationTake);
         } else if (!linked) {
-            std::erase_if(chords,[](const auto& note) { return note.role!=bgp::chords; });
+            chords.erase(std::remove_if(chords.begin(),chords.end(),
+            [](const auto& note) { return note.role!=bgp::chords; }),chords.end());
             fitMidiLoop(chords,studio.settings.bars,settings.bars);
         }
         auto arpeggio=buildArp(settings,chords,hasArp || variationTake);
@@ -5865,7 +5867,8 @@ private:
             updateTheory();
         }
         auto& pattern=studio.pattern;
-        std::erase_if(pattern,[](const auto& note) { return note.role==bgp::melody; });
+        pattern.erase(std::remove_if(pattern.begin(),pattern.end(),
+            [](const auto& note) { return note.role==bgp::melody; }),pattern.end());
         trimMidiLoop(pattern,settings.bars);
         if (pattern.size()<size_t(maxNotes))
             pattern.insert(pattern.end(),arpeggio.begin(),arpeggio.begin()+std::min(arpeggio.size(),size_t(maxNotes)-pattern.size()));
@@ -6017,7 +6020,8 @@ private:
             bgp::addBassSlides(s,generated);
         }
         auto& fullPattern=studio.pattern;
-        std::erase_if(fullPattern,[&](auto n) { return (s.mask & bgp::roleBit(n.role))!=0; });
+        fullPattern.erase(std::remove_if(fullPattern.begin(),fullPattern.end(),
+            [&](auto n) { return (s.mask & bgp::roleBit(n.role))!=0; }),fullPattern.end());
         trimMidiLoop(fullPattern,s.bars);
         const auto available=size_t(maxNotes)-fullPattern.size();
         fullPattern.insert(fullPattern.end(),generated.begin(),generated.begin()+std::min(available,generated.size()));

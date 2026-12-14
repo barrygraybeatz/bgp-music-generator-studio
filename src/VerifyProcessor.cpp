@@ -1973,10 +1973,27 @@ int main() {
             generator->getStateInformation(loopState);
             const auto loop=juce::AudioProcessor::getXmlFromBinary(loopState.getData(),int(loopState.getSize()));
             if (!loop || loop->getIntAttribute("bars")!=length) return 276;
+            bgp::Pattern generated;
             int finalStep=0;
-            for (auto* note=loop->getFirstChildElement();note!=nullptr;note=note->getNextElement())
-                if (note->hasTagName("Note")) finalStep=std::max(finalStep,note->getIntAttribute("step"));
+            for (auto* note=loop->getFirstChildElement();note!=nullptr;note=note->getNextElement()) {
+                if (!note->hasTagName("Note")) continue;
+                const int step=note->getIntAttribute("step");
+                finalStep=std::max(finalStep,step);
+                generated.push_back({step,note->getIntAttribute("length"),note->getIntAttribute("pitch"),
+                    note->getIntAttribute("velocity"),note->getIntAttribute("role"),
+                    note->getIntAttribute("tickOffset"),note->getIntAttribute("gateTicks")});
+            }
             if (finalStep<(length-1)*bgp::stepsPerBar || finalStep>=length*bgp::stepsPerBar) return 277;
+            bgp::Settings settings;
+            settings.bars=length;
+            settings.tempo=loop->getIntAttribute("tempo");
+            juce::TemporaryFile output(".mid");
+            const auto path=std::filesystem::u8path(output.getFile().getFullPathName().toStdString());
+            if (!bgp::exportMidi(path,settings,generated)) return 279;
+            auto input=output.getFile().createInputStream();
+            juce::MidiFile midiLoop;
+            if (!input || !midiLoop.readFrom(*input) || midiLoop.getLastTimestamp()!=length*bgp::ticksPerBar)
+                return 280;
         }
         juce::MemoryBlock state;
         generator->getStateInformation(state);
