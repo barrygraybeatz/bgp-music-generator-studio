@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "HitmakerArtwork.h"
 
 namespace bgp {
 class StudioLook final : public juce::LookAndFeel_V4 {
@@ -53,6 +54,46 @@ public:
     const juce::Colour ink{0xfff1eee9}, edge{0xff9b732c};
     void setFullWindowFinish(bool enabled) { fullWindowFinish=enabled; }
 
+    static void railArtwork(juce::Graphics& g,juce::Rectangle<float> bounds,juce::Colour accent) {
+        using namespace juce;
+        static const auto rail=ImageCache::getFromMemory(HitmakerArtwork::hitmakerworkstationrail_jpg,
+                                                         HitmakerArtwork::hitmakerworkstationrail_jpgSize);
+        if (bounds.isEmpty() || !rail.isValid()) return;
+        static std::vector<std::pair<Colour,Image>> variants;
+        const auto match=std::find_if(variants.begin(),variants.end(),
+            [accent](const auto& entry) { return entry.first==accent; });
+        const auto index=size_t(match-variants.begin());
+        if (index==variants.size()) {
+            auto coloured=rail.createCopy();
+            Image::BitmapData pixels(coloured,Image::BitmapData::readWrite);
+            for (int y=0;y<pixels.height;++y)
+                for (int x=0;x<pixels.width;++x) {
+                    const auto pixel=pixels.getPixelColour(x,y);
+                    if (pixel.getSaturation()<.31f || pixel.getBrightness()<.26f) continue;
+                    pixels.setPixelColour(x,y,Colour::fromHSV(accent.getHue(),
+                        pixel.getSaturation()*.75f+accent.getSaturation()*.25f,pixel.getBrightness(),1.f));
+                }
+            variants.emplace_back(accent,std::move(coloured));
+        }
+        const auto& art=variants[index].second;
+        g.setOpacity(.84f);
+        g.drawImage(art,bounds);
+        g.setOpacity(1.f);
+        g.setColour(accent.withAlpha(.35f));
+        g.drawHorizontalLine(roundToInt(bounds.getBottom()-2),bounds.getX()+6,bounds.getRight()-6);
+    }
+
+    static void texturedMetal(juce::Graphics& g,const juce::Path& outline,juce::Rectangle<float> box) {
+        using namespace juce;
+        static const auto grain=ImageCache::getFromMemory(HitmakerArtwork::hitmakerworkstationgrain_jpg,
+                                                          HitmakerArtwork::hitmakerworkstationgrain_jpgSize);
+        if (!grain.isValid()) return;
+        Graphics::ScopedSaveState saved(g);
+        g.reduceClipRegion(outline);
+        g.setTiledImageFill(grain,0,0,.23f);
+        g.fillRect(box);
+    }
+
     static void workstationPanel(juce::Graphics& g,juce::Rectangle<float> box,juce::Colour accent) {
         using namespace juce;
         if (box.getWidth()<8 || box.getHeight()<8) return;
@@ -65,13 +106,9 @@ public:
         finish.addColour(.64,Colour(0xff161619));
         g.setGradientFill(finish);
         g.fillPath(outline);
-        {
-            Graphics::ScopedSaveState clip(g);
-            g.reduceClipRegion(outline);
-            g.setColour(Colour(0x097b7b82));
-            for (int y=roundToInt(box.getY());y<box.getBottom();y+=3)
-                g.drawHorizontalLine(y,box.getX(),box.getRight());
-        }
+        texturedMetal(g,outline,box);
+        g.setColour(Colour(0xc90a0806));
+        g.strokePath(bevel(box.reduced(2.8f),std::min(8.f,box.getHeight()*.12f)),PathStrokeType(2.f));
         ColourGradient edgeLight(accent.interpolatedWith(Colour(0xffbfbfc2),.38f).withAlpha(.65f),box.getTopLeft(),
                                   Colour(0xff29292d),box.getBottomRight(),false);
         edgeLight.addColour(.42,Colour(0xff45454b));
@@ -93,18 +130,20 @@ public:
         graphite.addColour(.48,Colour(0xff19191c));
         graphite.addColour(.77,Colour(0xff25232b));
         g.setGradientFill(graphite); g.fillPath(shape);
+        texturedMetal(g,shape,box);
         {
             Graphics::ScopedSaveState clip(g);
             g.reduceClipRegion(shape);
             ColourGradient bounce(accent.withAlpha(.33f),x+cut,y,accent.withAlpha(0.f),r,b,true);
             g.setGradientFill(bounce); g.fillRect(box);
-            g.setColour(Colour(0x0ffffffa));
-            for (int line=roundToInt(y);line<b;line+=3) g.drawHorizontalLine(line,x,r);
+
         }
         g.setColour(Colour(0xff46444a)); g.strokePath(shape,PathStrokeType(1.5f));
         const Point<float> knee(x+cut,y+9);
-        g.setColour(accent.withAlpha(.21f));
-        g.drawLine(x+3,b-3,knee.x,knee.y,8);
+        for (float width : {16.f,10.f,5.f}) {
+            g.setColour(accent.withAlpha(.09f+(.16f/width)));
+            g.drawLine(x+3,b-3,knee.x,knee.y,width);
+        }
         g.setColour(accent.withAlpha(.89f));
         g.drawLine(x+2,b-2,knee.x,knee.y,2.3f);
         g.drawLine(x+2,b-2,r-14,b-2,1.4f);
@@ -199,9 +238,10 @@ public:
         g.setColour(Colour(0xd8060504));
         g.fillPath(path,AffineTransform::translation(0,1.5f));
         const auto high=fullWindowFinish
-            ? Colour(hover ? 0xff333338 : 0xff25252a).interpolatedWith(accent,active ? .20f : save ? .12f : .035f)
+            ? (active ? accent.darker(hover ? .15f : .40f)
+                      : Colour(hover ? 0xff393531 : 0xff252321).interpolatedWith(accent,save ? .14f : .05f))
             : Colour(active ? 0xff473022 : save ? 0xff4a3726 : hover ? 0xff33302a : 0xff25231f);
-        const auto low=Colour(down ? 0xff1d130e : 0xff0a0908);
+        const auto low=fullWindowFinish && active ? accent.darker(1.8f) : Colour(down ? 0xff1d130e : 0xff0a0908);
         ColourGradient skin(down ? high.darker(.45f) : high,face.getCentreX(),face.getY(),
                             low,face.getCentreX(),face.getBottom(),false);
         skin.addColour(.38,high.darker(.50f));
@@ -379,8 +419,13 @@ public:
             return image;
         }();
         g.setOpacity(1.f);
-        g.drawImage(brass,face);
         if (fullWindowFinish) {
+            ColourGradient cap(Colour(0xff424345),face.getTopLeft(),Colour(0xff060606),face.getBottomRight(),false);
+            cap.addColour(.49,Colour(0xff19191a));
+            g.setGradientFill(cap);
+            g.fillEllipse(face);
+            g.setColour(Colour(0xff6d6661));
+            g.drawEllipse(face.reduced(1.f),std::max(1.f,size*.022f));
             const auto radius=size*.37f;
             Path ring;
             ring.addCentredArc(centre.x,centre.y,radius,radius,0,start,end,true);
@@ -392,7 +437,7 @@ public:
                 g.setColour(accent.brighter(.18f));
                 g.strokePath(level,PathStrokeType(std::max(1.4f,size*.031f)));
             }
-        }
+        } else g.drawImage(brass,face);
         g.setColour(fullWindowFinish ? accent.brighter(.63f) : Colour(0xfff9ddb9));
         g.drawLine(Line<float>(centre.getPointOnCircumference(size*.20f,angle),
                                centre.getPointOnCircumference(size*.32f,angle)),std::max(1.2f,size*.024f));

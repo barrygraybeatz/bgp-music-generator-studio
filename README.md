@@ -8,6 +8,8 @@ HITMAKER includes **FORGE**, **Live Link**, **Hookline**, **Chord Anchor**, **Ar
 
 ![The HITMAKER FORGE, Live Link, Hookline and Chord Anchor editors](Documentation/images/workstation/HITMAKER-Renamed-Plugins-1.jpg)
 
+The full-window editors combine the familiar control layout with engraved glass Generate buttons, graphite panels, and individual plugin colors. Live Link puts the audio reference above the piano roll. Chord Anchor shows the pitches in each bar. Chop Deck uses a green waveform, and StompLink has a two-column pedal tray with a highlighted replacement target.
+
 The newest workflow uses Chord Anchor as the automatic chord leader, with Hookline, Arp Relay, UnderTone and Live Link following it. FORGE has a dedicated Song Starters editor. Chop Deck adds Loop Flip and per-slice effects. StompLink adds swappable pedals and Loop Tools.
 
 

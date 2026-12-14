@@ -69,21 +69,25 @@ public:
 private:
     const juce::Image& bellArtwork() const {
         using namespace juce;
-        static const auto original=ImageCache::getFromMemory(HitmakerArtwork::hitmakergeneratebell_png,
-                                                             HitmakerArtwork::hitmakergeneratebell_pngSize);
-        if (!original.isValid() || accent.getHue()<.035f || accent.getHue()>.98f) return original;
+        static const auto original=ImageCache::getFromMemory(HitmakerArtwork::hitmakerworkstationbell_png,
+                                                             HitmakerArtwork::hitmakerworkstationbell_pngSize);
+        if (!original.isValid() || accent==Colour(0xffff7828)) return original;
         if (tintedArtwork.isValid()) return tintedArtwork;
 
-        // The glass is saturated red in the source. Keep the neutral reflections and brass intact.
         tintedArtwork=original.createCopy();
         Image::BitmapData pixels(tintedArtwork,Image::BitmapData::readWrite);
         for (int y=0;y<pixels.height;++y)
             for (int x=0;x<pixels.width;++x) {
                 const auto pixel=pixels.getPixelColour(x,y);
-                const auto hue=pixel.getHue();
-                if (pixel.getSaturation()>.50f && (hue<.04f || hue>.91f))
-                    pixels.setPixelColour(x,y,pixel.withRotatedHue(accent.getHue()).withMultipliedSaturation(
-                        juce::jlimit(.35f,1.f,accent.getSaturation()*1.65f)));
+                const float dx=float(x)/float(pixels.width)-.515f;
+                const float dy=float(y)/float(pixels.height)-.51f;
+                const auto radius=std::sqrt(dx*dx+dy*dy);
+                if (pixel.getSaturation()<.24f || radius<.17f || radius>.455f) continue;
+                const float weight=juce::jlimit(0.f,1.f,(pixel.getSaturation()-.24f)*2.4f);
+                const auto recoloured=Colour::fromHSV(std::fmod(accent.getHue()+pixel.getHue()+.92f,1.f),
+                    pixel.getSaturation()*juce::jlimit(.42f,1.f,accent.getSaturation()+.12f),
+                    pixel.getBrightness(),pixel.getFloatAlpha());
+                pixels.setPixelColour(x,y,pixel.interpolatedWith(recoloured,weight));
             }
         return tintedArtwork;
     }
@@ -110,18 +114,6 @@ private:
                                 centre.translated(0,-diameter*.34f),true);
             g.setGradientFill(glow);
             g.fillEllipse(glass);
-        }
-        const String title("GENERATE");
-        const float radius=diameter*.32f;
-        const float size=jlimit(10.f,31.f,diameter*.155f);
-        g.setFont(FontOptions(size).withStyle("Bold").withHorizontalScale(.70f));
-        g.setColour(Colour(0xffffe6b5));
-        for (int i=0;i<title.length();++i) {
-            const float theta=(float(i)-3.5f)*.222f;
-            const auto where=centre.translated(std::sin(theta)*radius,diameter*.17f-std::cos(theta)*radius);
-            Graphics::ScopedSaveState transform(g);
-            g.addTransform(AffineTransform::rotation(theta,where.x,where.y));
-            g.drawText(title.substring(i,i+1),Rectangle<float>(size,size*1.2f).withCentre(where),Justification::centred);
         }
         return true;
     }

@@ -1929,9 +1929,9 @@ public:
             Rectangle<float> note(x+1,area.getY()+(highest-n.pitch)*row,
                 std::max(1.0f,n.durationTicks()*step/bgp::ticksPerStep-2),std::max(2.0f,row-1));
             g.setGradientFill(ColourGradient(c.brighter(0.35f),0,note.getY(),c.darker(0.4f),0,note.getBottom(),false));
-            g.fillRect(note);
-            g.setColour(int(i)==selected ? Colours::white : c.brighter(0.7f));
-            g.drawRect(note,0.7f);
+            g.fillRoundedRectangle(note,2.f);
+            g.setColour(int(i)==selected ? Colours::white : c.brighter(.95f));
+            g.drawRoundedRectangle(note.reduced(.4f),1.7f,.8f);
             if (n.slideFrom>=0 && studio.settings.bass808) {
                 const auto from=std::clamp(n.slideFrom,highest-pitches+1,highest);
                 const auto sourceY=area.getY()+(highest-from)*row+row*.5f;
@@ -2459,10 +2459,10 @@ public:
             case 2: look.setAccent(Colour(0xff36b6d3)); break;
             case Studio::melodyWorkspace: look.setAccent(Colour(0xff79adff)); break;
             case 6: look.setAccent(Colour(0xffe53359)); break;
-            case 8: look.setAccent(Colour(0xffdfb94f)); break;
+            case 8: look.setAccent(Colour(0xffffaa24)); break;
             case 11: look.setAccent(Colour(0xff27bf9b)); break;
             case 17: look.setAccent(Colour(0xffff7828)); break;
-            case 19: look.setAccent(Colour(0xff83ba63)); break;
+            case 19: look.setAccent(Colour(0xff78eb27)); break;
             default: look.setAccent(look.accent); break;
         }
         setLookAndFeel(&look);
@@ -3801,7 +3801,10 @@ public:
         panel(g,{13,65,282,720});
         panel(g,{302,65,983,215});
         panel(g,{302,788,1282,198});
-        if (activeTab!=granularTab) bgp::StudioLook::diagonalHousing(g,{1290,64,294,224},accent);
+        if (activeTab!=granularTab) {
+            bgp::StudioLook::railArtwork(g,{305,267,1002,24},accent);
+            bgp::StudioLook::diagonalHousing(g,{1290,64,294,224},accent);
+        }
         if (!showsStarterPage()) caption(g,"FACTORY PRESETS",{27,107,248,29},19,Justification::centredLeft);
         if (activeTab==granularTab) return;
         if (showsStarterPage()) {
@@ -4015,12 +4018,13 @@ public:
     }
 
     void drawReferenceWaveform(Graphics& g) const {
-        const Rectangle<float> strip(240,837,1338,45);
+        const float y=showWorkstationFinish() ? 502.f : 837.f;
+        const Rectangle<float> strip(240,y,1338,43);
         g.setColour(Colour(0xff11100e));
         g.fillRect(strip);
         g.setColour(Colour(0xff574737));
         g.drawRect(strip,.8f);
-        caption(g,"REFERENCE",{246,837,101,45},12);
+        caption(g,"REFERENCE",{246,int(y),101,43},12);
         const auto timeline=strip.withTrimmedLeft(111);
         for (int bar=0;bar<int(bars.getValue());++bar) {
             g.setColour(Colour(0xff40352b));
@@ -4083,6 +4087,7 @@ public:
         panel(g,{workspaceX,302,showWorkstationFinish() ? 1282.f-workspaceX : workspaceWidth,157});
         if (showWorkstationFinish()) {
             const float top=dedicatedDrums ? 295.f : 210.f;
+            bgp::StudioLook::railArtwork(g,{workspaceX+1,437,1284.f-workspaceX,20},workstationAccent());
             bgp::StudioLook::diagonalHousing(g,{1285,top,296,459.f-top},workstationAccent());
         } else {
             if (usesRingsideControls() && studio.workspace!=2 && !showsStudioArrangement())
@@ -4101,7 +4106,10 @@ public:
             caption(g,captions[i],{25+i*226,147,190,22},16,Justification::centredLeft);
         }
         if (!dedicatedSampler && !hats)
-            caption(g,isSynthWorkspace() ? "SYNTH PRESETS" : "GENRE BROWSER",
+            caption(g,isSynthWorkspace() ? "SYNTH PRESETS" : studio.workspace==1 ? "PROGRESSIONS" :
+                studio.workspace==11 ? "ARP MODES" : studio.workspace==6 ? "808 PRESETS" :
+                studio.workspace==Studio::melodyWorkspace ? "PHRASE BROWSER" :
+                studio.workspace==2 ? "MIDI GENERATORS" : dedicatedDrums ? "DRUM KITS" : "GENRE BROWSER",
                 {23,(studio.workspace==2 && !showWorkstationFinish()) || showsStudioArrangement() || studio.workspace==17 ? 454 : dedicatedDrums ? 307 : 217,188,30},20);
         if (!dedicatedDrums)
             caption(g,studio.workspace<0 ? String("WORKSPACES") : studio.productName.fromFirstOccurrenceOf(" ",false,false).toUpperCase(),{dedicatedSampler ? 24 : 244,216,365,20},15,Justification::centredLeft);
@@ -4110,6 +4118,25 @@ public:
         if (usesChordOptions(activeTab)) {
             caption(g,"CHORD MODE",{248,466,126,36},15,Justification::centredLeft);
             caption(g,"CHORD TYPE",{579,466,126,36},15,Justification::centredLeft);
+        }
+        if (studio.workspace==1 && showWorkstationFinish()) {
+            const auto page=std::clamp(studio.settings.bars,1,4);
+            for (int bar=0;bar<page;++bar) {
+                const int tick=bar*bgp::ticksPerBar;
+                std::array<bool,12> pitches{};
+                for (const auto& note : studio.pattern)
+                    if (note.role==bgp::chords && note.startTick()<tick+bgp::ticksPerBar && note.endTick()>tick)
+                        pitches[size_t(note.pitch%12)]=true;
+                static constexpr const char* names[]{"C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"};
+                StringArray notes;
+                for (size_t pitch=0;pitch<pitches.size();++pitch)
+                    if (pitches[pitch]) notes.add(names[pitch]);
+                const int width=1320/page;
+                const Rectangle<int> card{248+bar*width,546,width-8,56};
+                panel(g,card.toFloat());
+                caption(g,"BAR "+String(bar+1),card.reduced(12,0).withHeight(21),12,Justification::centredLeft);
+                caption(g,notes.isEmpty() ? String("—") : notes.joinIntoString("   "),card.withTrimmedTop(19),18);
+            }
         }
         if (!dedicatedSampler && !isSynthWorkspace() && !hats) caption(g,"SOUNDS",{23,678,188,29},17);
         if (showsStudioArrangement()) {
@@ -4164,7 +4191,7 @@ public:
                 caption(g,triads.joinIntoString("    |    "),{260,776,1290,58},20);
             }
         } else if (workspace == 0 && !showsStudioArrangement()) {
-            caption(g,activeTab==allTogetherTab ? "ALL TOGETHER" : activeTab==7 ? "ARRANGEMENT" : "PIANO ROLL",{242,503,161,34},17);
+            caption(g,activeTab==allTogetherTab ? "ALL TOGETHER" : activeTab==7 ? "ARRANGEMENT" : "PIANO ROLL",{242,showsReferenceWaveform() && showWorkstationFinish() ? 546 : 503,161,34},17);
         } else if (workspace == 3) {
             caption(g,"MIX CONSOLE",{246,503,245,35},22,Justification::centredLeft);
             caption(g,"3 inserts per channel",{493,503,566,35},15,Justification::centredLeft);
@@ -4431,6 +4458,12 @@ public:
         }
         put(installPrompt,1343,906,229,36);
         if (showWorkstationFinish()) {
+            if (studio.workspace==1) put(roll,240,607,1338,274);
+            if (showsReferenceWaveform()) {
+                put(draw,411,550,107,32); put(select,528,550,107,32); put(erase,645,550,107,32);
+                put(quantize,762,550,128,32); put(snap,900,550,110,32); put(grid,1382,550,194,32);
+                put(roll,240,588,1338,293);
+            }
             put(generate,isDedicatedDrumEditor() ? 1352 : 1314,
                 isDedicatedDrumEditor() ? 288 : 212,isDedicatedDrumEditor() ? 183 : 247,isDedicatedDrumEditor() ? 177 : 239);
             put(undo,831,314,73,37); put(redo,911,314,73,37);
@@ -4565,7 +4598,8 @@ private:
     void paintListBoxItem(int row,Graphics& g,int width,int height,bool selected) override {
         if (!isPositiveAndBelow(row,getNumRows())) return;
         if (selected) {
-            g.setColour(look.surface(Colour(0xff24252a),.40f));
+            const auto fill=workstationAccent().darker(.50f);
+            g.setGradientFill(ColourGradient(fill.brighter(.25f),0,0,fill.darker(.70f),float(width),float(height),false));
             g.fillRoundedRectangle(Rectangle<float>(1,1,float(width-2),float(height-2)),4);
             g.setColour(look.accent);
             g.fillRoundedRectangle(Rectangle<float>(2,3,2,float(height-6)),1);
@@ -4920,7 +4954,7 @@ private:
         return studio.workspace>=0 && studio.workspace!=17 && !studio.isDemo() && !rackLayoutActive();
     }
     Colour workstationAccent() const {
-        if (studio.workspace==8) return isHiHatMaker() ? Colour(0xff9cb8d5) : Colour(0xffdfb94f);
+        if (studio.workspace==8) return isHiHatMaker() ? Colour(0xff25c7ff) : Colour(0xffffaa24);
         return look.accent;
     }
     void panel(Graphics& g,Rectangle<float> box) const {

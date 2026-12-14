@@ -247,7 +247,8 @@ public:
     void paint(juce::Graphics& g) override {
         using namespace juce;
         g.fillAll(StudioLook::surfaceFor(*this,Colour(0xff141416),.13f));
-        g.setColour(Colour(0xffd4af37));
+        const auto waveAccent=Colour(0xff98ee4d);
+        g.setColour(waveAccent.darker(.55f));
         g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1), 7, 1);
         g.setColour(Colour(0xff080808));
         g.fillRect(waveform);
@@ -257,7 +258,7 @@ public:
         const float y = float(waveform.getCentreY());
         if (selected >= 0) {
             const auto i = selected;
-            g.setColour(Colour(0xff47100e));
+            g.setColour(Colour(0xff213820));
             g.fillRect(xAt(bank.start(i)), float(waveform.getY()), xAt(bank.end(i))-xAt(bank.start(i)), float(waveform.getHeight()));
         }
         for (int x = 0; x < waveform.getWidth(); ++x) {
@@ -265,12 +266,12 @@ public:
             const auto end = std::max(begin + 1, size_t(x + 1) * data.size() / size_t(waveform.getWidth()));
             const auto peak = std::minmax_element(data.begin() + begin, data.begin() + end);
             const auto height = float(waveform.getHeight()) * 0.46f;
-            g.setColour(Colour(0xffe8b850));
+            g.setColour(waveAccent);
             g.drawVerticalLine(waveform.getX()+x, y - std::clamp(*peak.second,-1.0f,1.0f) * height,
                                y - std::clamp(*peak.first,-1.0f,1.0f) * height);
         }
         for (int i = 1; i <= bank.count; ++i) {
-            g.setColour(rackLayout && i%2==0 ? Colour(0xff9cd749) : Colour(0xffef9f35));
+            g.setColour(waveAccent.brighter(.5f));
             g.drawLine(xAt(bank.edges[size_t(i)]), float(waveform.getY()),
                        xAt(bank.edges[size_t(i)]), float(waveform.getBottom()));
         }

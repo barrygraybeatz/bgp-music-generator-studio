@@ -44,25 +44,32 @@ inline void drawWorkstationMasthead(juce::Graphics& g,juce::Rectangle<float> bou
                                    const juce::String& module,juce::Colour accent) {
     using namespace juce;
     Graphics::ScopedSaveState state(g);
-    g.addTransform(AffineTransform::scale(bounds.getWidth()/1600.f,bounds.getHeight()/140.f)
-                                      .translated(bounds.getX(),bounds.getY()));
-    StudioLook::workstationPanel(g,{6,8,1588,124},accent);
-    const float baseline=42.f;
+    const float scale=bounds.getWidth()/1600.f;
+    if (scale<=0 || bounds.getHeight()<4) return;
+    const float height=bounds.getHeight()/scale;
+    const float titleHeight=std::clamp(height*.65f,26.f,54.f);
+    const float y=std::max(4.f,(height-titleHeight)*.38f);
+    g.addTransform(AffineTransform::scale(scale).translated(bounds.getX(),bounds.getY()));
+    StudioLook::workstationPanel(g,{6,5,1588,height-10},accent);
+    const float marker=y+titleHeight*.22f;
+    g.setColour(accent.withAlpha(.30f));
+    g.fillRoundedRectangle({19,marker-4,50,titleHeight*.7f+8},5.f);
     g.setColour(accent);
     for (int i=0;i<3;++i) {
         const float x=24.f+i*13.f;
+        const float h=titleHeight*.67f;
         Path mark;
-        mark.addQuadrilateral(x+8,baseline,x+15,baseline,x+7,baseline+29,x,baseline+29);
+        mark.addQuadrilateral(x+8,marker,x+15,marker,x+7,marker+h,x,marker+h);
         g.fillPath(mark);
     }
     g.setColour(Colour(0xffead9bd));
-    g.setFont(FontOptions(32.f).withStyle("Bold").withHorizontalScale(.88f));
-    g.drawFittedText("HITMAKER",{72,28,149,54},Justification::centredLeft,1);
-    g.setColour(accent.brighter(.16f));
-    g.setFont(FontOptions(43.f).withStyle("Bold").withHorizontalScale(.87f));
-    g.drawFittedText(module,{222,24,640,62},Justification::centredLeft,1);
-    g.setColour(accent.withAlpha(.92f));
-    g.drawLine(22.f,102.f,858.f,102.f,1.5f);
+    g.setFont(FontOptions(titleHeight*.74f).withStyle("Bold").withHorizontalScale(.88f));
+    g.drawFittedText("HITMAKER",{78,roundToInt(y),154,roundToInt(titleHeight)},Justification::centredLeft,1);
+    g.setColour(accent.brighter(.12f));
+    g.setFont(FontOptions(titleHeight*.84f).withStyle("Bold").withHorizontalScale(.91f));
+    g.drawFittedText(module,{232,roundToInt(y),620,roundToInt(titleHeight)},Justification::centredLeft,1);
+    g.setColour(accent.withAlpha(.8f));
+    g.drawLine(23.f,height-10.f,858.f,height-10.f,1.5f);
 }
 
 inline void drawRingsideMasthead(juce::Graphics& g,juce::Rectangle<float> bounds,

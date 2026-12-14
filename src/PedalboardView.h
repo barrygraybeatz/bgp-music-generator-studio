@@ -109,7 +109,7 @@ public:
         };
         resized();
     }
-    static juce::Colour fxAccent() { return juce::Colour(0xff536dcc); }
+    static juce::Colour fxAccent() { return juce::Colour(0xff8360f4); }
 
     void paint(juce::Graphics& g) override {
         using namespace juce;
@@ -144,6 +144,8 @@ public:
         drawPanel(compact ? workspace : workspace.withTrimmedBottom(99));
         if (!compact) {
             drawPanel(workspace.withY(workspace.getBottom()-92).withHeight(92));
+            StudioLook::railArtwork(g,{float(workspace.getX()+4),float(header-7),
+                float(left.getX()-workspace.getX()-5),18.f},fxAccent());
             StudioLook::diagonalHousing(g,left.toFloat(),fxAccent());
         }
         g.setColour(Colour(0xfff5d991));
@@ -218,14 +220,22 @@ public:
         g.setColour(Colour(0xfff5d991));
         g.setFont(FontOptions(14).withStyle("Bold"));
         g.drawFittedText("PEDAL TRAY",rack.reduced(8,2).removeFromTop(24),Justification::centred,1);
-        for (size_t thumbnail=0;thumbnail<9;++thumbnail) {
-            const auto slot=rackSlot(thumbnail);
+        g.drawFittedText(trayOffset == 0 ? "›" : "‹",rack.withWidth(24).withX(rack.getRight()-26).withHeight(28),Justification::centred,1);
+        for (size_t thumbnail=0;thumbnail<6;++thumbnail) {
+            const auto slot=rackSlot(thumbnail+size_t(trayOffset));
             drawThumbnail(g,rackCell(thumbnail),order[slot]);
         }
         if (dragging && targetSlot>=0) {
             const auto target=isDisplayed(targetSlot) ? box(size_t(targetSlot%3)) : rail(size_t(targetSlot));
-            g.setColour(Colour(0xffffdf99));
-            g.drawRoundedRectangle(target.toFloat().expanded(3),6,2);
+            const auto violet=Colour(0xff9874ff);
+            g.setColour(violet.withAlpha(.28f));
+            g.drawRoundedRectangle(target.toFloat().expanded(4),7,6);
+            juce::Path edge, dashes;
+            edge.addRoundedRectangle(target.toFloat().expanded(3),7);
+            const float lengths[]{8,5};
+            juce::PathStrokeType(2).createDashedStroke(dashes,edge,lengths,2);
+            g.setColour(violet.brighter(.45f));
+            g.fillPath(dashes);
         }
         if (dragging && dragSlot>=0) {
             const auto image=Rectangle<int>(88,112).withCentre(dragPoint+Point<int>(20,18));
@@ -237,6 +247,12 @@ public:
     }
 
     void mouseDown(const juce::MouseEvent& event) override {
+        const auto tray=rackBounds();
+        if (tray.withTrimmedLeft(std::max(0,tray.getWidth()-30)).withHeight(28).contains(event.getPosition())) {
+            trayOffset=trayOffset == 0 ? 3 : 0;
+            repaint(tray);
+            return;
+        }
         dragSlot=slotAt(event.getPosition());
         targetSlot=dragSlot;
         dragFromRack=rackBounds().contains(event.getPosition());
@@ -386,12 +402,12 @@ private:
     }
     juce::Rectangle<int> rackCell(size_t thumbnail) const {
         const auto area=rackBounds().withTrimmedTop(29).reduced(6);
-        const int w=area.getWidth()/3,h=area.getHeight()/3;
-        return {area.getX()+int(thumbnail%3)*w,area.getY()+int(thumbnail/3)*h,w,h};
+        const int w=area.getWidth()/2,h=area.getHeight()/3;
+        return {area.getX()+int(thumbnail%2)*w,area.getY()+int(thumbnail/2)*h,w,h};
     }
     int slotAt(juce::Point<int> point) const {
-        for (size_t i=0;i<9;++i)
-            if (rackCell(i).contains(point)) return int(rackSlot(i));
+        for (size_t i=0;i<6;++i)
+            if (rackCell(i).contains(point)) return int(rackSlot(i+size_t(trayOffset)));
         for (size_t i=0;i<cards.size();++i)
             if (rail(i).contains(point)) return int(i);
         for (size_t i=0;i<3;++i)
@@ -476,7 +492,7 @@ private:
     static juce::Rectangle<float> insetFace(juce::Rectangle<float> face) {
         return face.reduced(face.getWidth()*.027f,face.getHeight()*.027f);
     }
-    static void paintEnamel(juce::Graphics& g,juce::Rectangle<float> face,size_t pedal) {
+    void paintEnamel(juce::Graphics& g,juce::Rectangle<float> face,size_t pedal) const {
         using namespace juce;
         face=insetFace(face);
         Graphics::ScopedSaveState state(g);
@@ -484,6 +500,16 @@ private:
         Path outline;
         outline.addRoundedRectangle(face,radius);
         g.reduceClipRegion(outline);
+        if (!compact) {
+            const auto enamel=Colour(colors[pedal]).interpolatedWith(Colour(0xffc4b29e),.46f);
+            ColourGradient matte(enamel.brighter(.28f),face.getTopLeft(),
+                                 enamel.darker(.53f),face.getBottomRight(),false);
+            g.setGradientFill(matte);
+            g.fillRect(face);
+            g.setColour(Colour(0x80fff4df));
+            g.drawRoundedRectangle(face.reduced(1),radius,1);
+            return;
+        }
         g.setColour(Colour(colors[pedal]).darker(.65f));
         g.fillRect(face);
         const auto& finish=liquidChrome(pedal);
@@ -911,7 +937,7 @@ private:
     HitmakerGenerateButton roll;
     juce::ToggleButton compare;
     juce::Random random;
-    int page=0, dragSlot=-1, targetSlot=-1;
+    int page=0, trayOffset=0, dragSlot=-1, targetSlot=-1;
     bool dragFromRack=false, dragging=false;
     juce::Point<int> dragPoint;
     StudioLook look;
