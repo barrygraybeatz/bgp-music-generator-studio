@@ -1,4 +1,4 @@
-HITMAKER Plugin Suite 1.0
+HITMAKER MUSIC SUITE 1.0
 
 INSTALL THE SUITE
 Open the Windows or macOS ZIP and extract its files before running the installer.
