@@ -1,5 +1,25 @@
 [View all HITMAKER plugins at full size](Documentation/Full-Plugin-Gallery.md)
 
+## Desktop Workstation Edition
+
+HITMAKER includes **FORGE**, **Live Link**, **Hookline**, **Chord Anchor**, **Arp Relay**, **UnderTone**, **Beat Shift**, **Chop Deck**, and **StompLink**. **HatRoll** is the hi-hat editor in Beat Shift.
+
+[See the updated plugin windows](Documentation/Full-Plugin-Gallery.md) · [Read the installation and feature guide](Documentation/QA-START-HERE.txt) · [Read the FORGE guide](Documentation/HITMAKER-Synth-Guide.md)
+
+![The HITMAKER FORGE, Live Link, Hookline and Chord Anchor editors](Documentation/images/workstation/HITMAKER-Renamed-Plugins-1.jpg)
+
+The newest workflow uses Chord Anchor as the automatic chord leader, with Hookline, Arp Relay, UnderTone and Live Link following it. FORGE has a dedicated Song Starters editor. Chop Deck adds Loop Flip and per-slice effects. StompLink adds swappable pedals and Loop Tools.
+
+
+[Watch the silent HITMAKER suite promo](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Live-Promo-Impact-Silent.mp4)
+
+# HITMAKER Music Generator Suite
+
+HITMAKER Studio is the all-in-one app for the generators, instruments, sampler, mixer, and effects. The suite also installs nine separate DAW plugins and their standalone editions. The Ringside redesign pairs black panels with brushed champagne metal and illuminated Generate bells. MIDI Generator places the reference waveform directly below the piano roll. [See the Studio app and all nine plugins](Documentation/Plugin-Gallery.md).
+
+[Watch the suite promo reel](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Suite-Promo-Reel.mp4).
+
+
 [Watch the silent HITMAKER suite promo](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/900f5d95517fd423a34fdb981a5c868eb9f0834f/media/HITMAKER-Live-Promo-Impact-Silent.mp4)
 
 # HITMAKER Music Generator Suite
