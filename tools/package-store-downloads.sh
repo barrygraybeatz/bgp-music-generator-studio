@@ -1,16 +1,44 @@
 set -euo pipefail
 r=barrygraybeatz/bgp-music-generator-studio
 gh release download hitmaker-complete-6e69f6c -R "$r" -p HITMAKER-Plugin-Suite-1.0.zip -p HITMAKER-Plugin-Suite-1.0.sha256
-shasum -a 256 -c HITMAKER-Plugin-Suite-1.0.sha256
+sha256sum -c HITMAKER-Plugin-Suite-1.0.sha256
 mkdir -p windows macos packages
 unzip -oq HITMAKER-Plugin-Suite-1.0.zip 'HITMAKER-Plugin-Suite-1.0-Windows.zip' 'HITMAKER-Plugin-Suite-1.0-macOS.zip'
 unzip -oq HITMAKER-Plugin-Suite-1.0-Windows.zip -d windows
 unzip -oq HITMAKER-Plugin-Suite-1.0-macOS.zip -d macos
-pkgutil --expand-full macos/BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg mac-pkg
+command -v cpio >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y cpio; }
+python3 - <<'PAYLOAD'
+import gzip, io, shutil, struct, subprocess, tempfile, xml.etree.ElementTree as ET, zlib
+from pathlib import Path
+pkg=Path('macos/BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg')
+with pkg.open('rb') as f:
+    _, header, _, compressed, _, _=struct.unpack('>4sHHQQI',f.read(28))
+    f.seek(header)
+    toc=ET.fromstring(zlib.decompress(f.read(compressed)))
+    payloads=[node.find('data') for node in toc.findall('.//file') if node.findtext('name')=='Payload']
+    assert payloads
+    for index, payload in enumerate(payloads):
+        f.seek(header+compressed+int(payload.findtext('offset')))
+        length=int(payload.findtext('length'))
+        with tempfile.TemporaryFile() as packed:
+            while length:
+                block=f.read(min(length,8<<20))
+                assert block
+                length-=len(block)
+                packed.write(block)
+            packed.seek(0)
+            dest=Path('mac-pkg')/str(index)
+            dest.mkdir(parents=True)
+            with gzip.GzipFile(fileobj=packed) as source:
+                tool=subprocess.Popen(['cpio','-id','--quiet','--no-absolute-filenames'],cwd=dest,stdin=subprocess.PIPE)
+                shutil.copyfileobj(source,tool.stdin,8<<20)
+                tool.stdin.close()
+                assert tool.wait()==0
+PAYLOAD
 python3 - <<'PY'
 from pathlib import Path
 import shutil, subprocess
-items={'beat-shift':'Drum Machine','chop-deck':'Sampler','hookline':'Melody Generator','undertone':'Bassline 808','arp-relay':'Arp','chord-anchor':'Chords','live-link':'MIDI Generator','forge':'Synthesizer','stomplink':'Pedalboard'}
+items={'stomplink':'Pedalboard'}
 for slug, name in items.items():
     base='HITMAKER '+name
     root=Path('staging')/slug
