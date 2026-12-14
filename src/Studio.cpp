@@ -8,6 +8,7 @@
 #include "Engine.h"
 #include "AiDrums.h"
 #include "AiSynth.h"
+#include "ForgeLayersView.h"
 #include "ControllerPads.h"
 #include "PedalboardView.h"
 #include "SuiteLink.h"
@@ -368,6 +369,17 @@ public:
             synthOneShotRevision==appliedSynthOneShot ? activeSynthOneShot : pendingSynthOneShot);
     }
 
+    std::shared_ptr<const bgp::ForgeLayers> forgeLayerSnapshot() {
+        const SpinLock::ScopedLockType guard(exchange);
+        return forgeLayerRevision==appliedForgeLayers ? activeForgeLayers : pendingForgeLayers;
+    }
+
+    void publishForgeLayers(std::shared_ptr<const bgp::ForgeLayers> bank) {
+        const SpinLock::ScopedLockType guard(exchange);
+        pendingForgeLayers.swap(bank);
+        ++forgeLayerRevision;
+    }
+
     bgp::Sample renderGranularPreset(const bgp::Settings* candidate=nullptr,int pitch=60,bool useCustom=true) {
         std::shared_ptr<const bgp::RecordedBank> bank;
         {
@@ -375,6 +387,8 @@ public:
             bank=recordedRevision==appliedRecorded ? activeRecorded : pendingRecorded;
         }
         const auto patch=candidate ? *candidate : settings;
+        const auto layers=candidate ? nullptr : forgeLayerSnapshot();
+        const bool layered=layers && layers->enabled();
         const auto recorded=[&](int preset) -> const bgp::RecordedInstrument* {
             if (!bank || !isPositiveAndBelow(preset,int(bank->size())) || (*bank)[size_t(preset)].zones.empty())
                 return nullptr;
@@ -394,7 +408,10 @@ public:
             const double age=double(i)/renderRate;
             const double release=std::max(0.0,age-(candidate ? .85 : 1.5));
             double value;
-            if (source) value=source->play(pitch,age,release,.85);
+            if (layered) {
+                const auto output=layers->render(pitch,age,release,.85,-1,renderRate,patch.tempo);
+                value=(output[0]+output[1])*.5;
+            } else if (source) value=source->play(pitch,age,release,.85);
             else if (first || second) {
                 const auto& prompt=patch.promptPatch;
                 const auto layer=[&](int program,const bgp::RecordedInstrument* instrument) {
@@ -624,6 +641,10 @@ public:
                     activeSynthOneShot.swap(pendingSynthOneShot);
                     appliedSynthOneShot=synthOneShotRevision;
                 }
+                if (forgeLayerRevision!=appliedForgeLayers) {
+                    activeForgeLayers.swap(pendingForgeLayers);
+                    appliedForgeLayers=forgeLayerRevision;
+                }
                 if (recordedRevision!=appliedRecorded) {
                     activeRecorded.swap(pendingRecorded);
                     appliedRecorded=recordedRevision;
@@ -754,7 +775,9 @@ public:
             if (prompt.second<0) return first;
             return first+(layer(prompt.second,secondPrompt)-first)*prompt.blend*.01;
         };
-        const auto voiceTail = [this,recorded,usePromptSamples](int role, double fallback) {
+        const bool layeredSynth=activeForgeLayers && activeForgeLayers->enabled();
+        const auto voiceTail = [this,recorded,usePromptSamples,layeredSynth](int role, double fallback) {
+            if (layeredSynth && role==bgp::synth) return activeForgeLayers->tail();
             if (recorded && role==bgp::synth) return .14;
             if (usePromptSamples && role==bgp::synth) fallback=std::max(fallback,.14);
             return bgp::renderVoiceTail(activeSettings,role,fallback);
@@ -953,7 +976,7 @@ public:
         auto event = midi.begin();
         const auto finish = midi.end();
         smoothedMaster.setTargetValue(masterGain());
-        if (workspace==17) smoothedSynthLevel.setTargetValue(activeSettings.synthLevel*.001);
+        if (workspace==17) smoothedSynthLevel.setTargetValue(layeredSynth ? 1. : activeSettings.synthLevel*.001);
         if (pedalboard) pedalboard->beginBlock(dawBpm);
         const bool granularKeys = granularKeyboardEnabled.load();
         if (!granularKeys || granularStop!=stopped) granularVoices={};
@@ -1122,6 +1145,11 @@ public:
                     if (sounding && (mix[n.role][0] || mix[n.role][1])) {
                         if (n.role==bgp::drums && age==0)
                             drumHits|=drumPadMask[n.pitch];
+                        if (layeredSynth && n.role==bgp::synth) {
+                            const auto stereo=activeForgeLayers->render(n.pitch,age,released,n.velocity/127.,-1,rate,tempo);
+                            for (size_t c=0;c<2;++c) roles[bgp::synth][c]+=stereo[c]*mix[bgp::synth][c];
+                            continue;
+                        }
                         auto sample = shapedHat ? bgp::renderDrumNote(drumPlaybackSettings,n,pad,age,held,rate)
                                           : pad ? 0.25 * pad->at(age) * n.velocity / 127.0
                                           : recorded && n.role==bgp::synth ? recorded->play(n.pitch,age,released,n.velocity/127.0)
@@ -1178,29 +1206,33 @@ public:
                 const auto* patch=keyboardRole==bgp::synth && key.patch.enabled ? &key.patch : nullptr;
                 const bool modulated=motion || (keyboardRole==bgp::synth && (key.pitchRatio!=1 || key.motionStart>0));
                 const bool playRecording=recorded && keyboardRole==bgp::synth && !patch;
-                auto sample = playRecording ? recorded->play(pitch,modulated ? key.phaseAge : key.age,key.release,key.velocity)
+                const bool voiceIsLayered=layeredSynth && keyboardRole==bgp::synth;
+                const auto stereo=voiceIsLayered
+                    ? activeForgeLayers->render(pitch,key.age,key.release,key.velocity,modulated ? key.phaseAge : -1,rate,tempo)
+                    : std::array<double,2>{};
+                const auto sample = voiceIsLayered ? 0 : playRecording ? recorded->play(pitch,modulated ? key.phaseAge : key.age,key.release,key.velocity)
                     : usePromptSamples && keyboardRole==bgp::synth && !patch ? renderPrompt(pitch,key.age,key.release,key.velocity,modulated ? key.phaseAge : -1)
                     : bgp::renderVoice(syncedSettings,keyboardRole,pitch,key.age,key.release,key.velocity,rate,-1,
                                                 modulated ? key.phaseAge : -1,patch);
                 if (modulated)
                     key.phaseAge+=key.pitchRatio*(motion ?
                         std::exp2(key.motion.offset(pitch,key.from,key.seed,key.age-key.motionStart,key.release)/12.0) : 1)/rate;
-                if (keyboardRole==bgp::synth) sample*=key.level;
+                const auto keyGain=keyboardRole==bgp::synth ? key.level : 1.;
                 auto& bus=roles[keyboardRole];
-                bus[0] += sample * mix[keyboardRole][0];
-                bus[1] += sample * mix[keyboardRole][1];
+                for (size_t c=0;c<2;++c) bus[c]+=(sample+stereo[c])*keyGain*mix[keyboardRole][c];
                 key.age += 1 / rate;
-                if (!key.held && (key.release += 1 / rate) >= (patch ? patch->tail() : voiceTail(keyboardRole,0.0625))) key.velocity = 0;
+                if (!key.held && (key.release += 1 / rate) >= (patch && !voiceIsLayered ? patch->tail() : voiceTail(keyboardRole,0.0625))) key.velocity = 0;
             }
             if (synthPreviewAge>=0) {
                 const int pitch=synthPreviewPitch.load(std::memory_order_relaxed);
                 constexpr double gate=.65;
                 const auto released=std::max(0.0,synthPreviewAge-gate);
-                const auto sample=recorded ? recorded->play(pitch,synthPreviewAge,released,.72)
+                const auto stereo=layeredSynth ? activeForgeLayers->render(pitch,synthPreviewAge,released,.72,-1,rate,tempo)
+                                               : std::array<double,2>{};
+                const auto sample=layeredSynth ? 0 : recorded ? recorded->play(pitch,synthPreviewAge,released,.72)
                     : usePromptSamples ? renderPrompt(pitch,synthPreviewAge,released,.72)
                     : bgp::renderVoice(syncedSettings,bgp::synth,pitch,synthPreviewAge,released,.72,rate);
-                roles[bgp::synth][0]+=sample*mix[bgp::synth][0];
-                roles[bgp::synth][1]+=sample*mix[bgp::synth][1];
+                for (size_t c=0;c<2;++c) roles[bgp::synth][c]+=(sample+stereo[c])*mix[bgp::synth][c];
                 synthPreviewAge+=1/rate;
                 if (released>=voiceTail(bgp::synth,.0625)) synthPreviewAge=-1;
             }
@@ -1424,6 +1456,7 @@ public:
         xml.setAttribute("swing", saved.swing);
         xml.setAttribute("sound", saved.sound);
         xml.setAttribute("synthSound",saved.synthSound);
+        if (const auto layers=forgeLayerSnapshot()) bgp::saveForgeLayers(xml,*layers);
         xml.setAttribute("promptFirst",saved.promptPatch.first);
         xml.setAttribute("promptSecond",saved.promptPatch.second);
         xml.setAttribute("promptBlend",saved.promptPatch.blend);
@@ -1673,6 +1706,9 @@ public:
             return File::isAbsolutePath(value) ? File(value) : File{};
         };
         if (workspace==17) {
+            const auto priorLayers=forgeLayerSnapshot();
+            publishForgeLayers(xml->hasAttribute("forgeLayer0")
+                ? std::make_shared<bgp::ForgeLayers>(bgp::restoreForgeLayers(*xml,library,priorLayers.get())) : nullptr);
             const auto file=restoreFile("synthOneShotFile");
             if (file!=synthOneShotSnapshot().first) {
                 String error;
@@ -1832,6 +1868,8 @@ private:
     size_t riffNote=0;
     double riffTick=0;
     SpinLock exchange;
+    std::shared_ptr<const bgp::ForgeLayers> pendingForgeLayers,activeForgeLayers;
+    uint64_t forgeLayerRevision=0,appliedForgeLayers=0;
     File recordedRoot;
     std::shared_ptr<const bgp::RecordedBank> pendingRecorded,activeRecorded;
     uint64_t recordedRevision=0,appliedRecorded=0;
@@ -2841,6 +2879,27 @@ public:
             studio.granularUiKeys[size_t(note)].store(velocity);
         };
         addChildComponent(synthDesigner);
+        if (studio.workspace==17) {
+            addAndMakeVisible(forgeLayerPage);
+            addChildComponent(forgeLayers);
+            forgeLayerPage.onClick=[this] {
+                if (activeTab!=17 || showsStarterPage()) synthDesignPage.onClick();
+                forgeLayerPage.setToggleState(!forgeLayerPage.getToggleState(),dontSendNotification);
+                if (forgeLayerPage.getToggleState()) {
+                    synthFxToggle.setToggleState(false,dontSendNotification);
+                    setWorkspace(5);
+                    showForgeLayers();
+                } else setWorkspace(5);
+            };
+            forgeLayers.beforeEdit=[this] { checkpoint(); };
+            forgeLayers.changed=[this](int index,const bgp::ForgeLayer& layer) {
+                publishForgeLayer(index,layer);
+            };
+            forgeLayers.browse=[this](int index) { chooseForgeLayerFile(index,false); };
+            forgeLayers.exportTable=[this](int index) { chooseForgeLayerFile(index,true); };
+            forgeLayers.dropped=[this](int index,const File& file) { loadForgeLayerFile(index,file); };
+        }
+
         addChildComponent(soundDescription);
         addChildComponent(synthDesignPage);
         if (studio.workspace==17) {
@@ -2851,6 +2910,7 @@ public:
         }
         addChildComponent(synthPromptPage);
         synthDesignPage.onClick=[this] {
+            forgeLayerPage.setToggleState(false,dontSendNotification);
             if (studio.workspace==17 && showsStarterPage()) {
                 rememberedStarterBank=studio.synthRiffBank.exchange(0);
                 synthRiffMode.setSelectedId(1,dontSendNotification);
@@ -2914,6 +2974,7 @@ public:
             setWorkspace(5);
         };
         synthFxToggle.onClick = [this] {
+            forgeLayerPage.setToggleState(false,dontSendNotification);
             synthRollToggle.setToggleState(false,dontSendNotification);
             setWorkspace(5);
         };
@@ -3869,6 +3930,7 @@ public:
             if (isHiHatMaker()) { generateHatLanes(); return; }
             if (activeTab==13) return;
             if (showsStarterPage()) { generateStarterVariation(); return; }
+            if (showsForgeLayers()) { forgeLayers.generateFrame(); return; }
             if (activeTab==17 && studio.workspace==17) { generateSynthSound(); return; }
             if (activeTab == 11 && midiGenerator.getSelectedId() == 1) {
                 generateMidiArp();
@@ -4090,6 +4152,7 @@ public:
         }
         auto& patch=studio.settings;
         selectedFactory=-1;
+        studio.publishForgeLayers(nullptr);
         patch.synthPatch.enabled=false;
         patch.promptPatch={};
         patch.synthVariation=0;
@@ -4103,6 +4166,7 @@ public:
     }
 
     bool isInterestedInFileDrag(const StringArray& files) override {
+        if (showsForgeLayers()) return forgeLayers.isInterestedInFileDrag(files);
         if (showsStarterPage())
             return !studio.isDemo() && files.size()==1 && File::isAbsolutePath(files[0]) &&
                    File(files[0]).hasFileExtension("mid;midi");
@@ -4128,6 +4192,10 @@ public:
         if (studio.isDemo()) return;
         fileDragExit(files);
         if (!isInterestedInFileDrag(files)) return;
+        if (showsForgeLayers()) {
+            forgeLayers.filesDropped(files,x,y);
+            return;
+        }
         if (isHiHatMaker()) {
             const File input(files[0]);
             if (input.hasFileExtension("mid;midi")) importHatMidi(input);
@@ -4491,6 +4559,11 @@ public:
             caption(g,"OUTPUT",{1450,112,94,17},12);
             return;
         }
+        if (showsForgeLayers()) {
+            panel(g,{300,280,1284,501});
+            caption(g,"OUTPUT",{1174,181,112,20},14);
+            return;
+        }
         if (showsStarterPage()) {
             panel(g,{300,293,1284,489});
             caption(g,"BEAT STARTERS",{30,117,234,30},22,Justification::centredLeft);
@@ -4525,7 +4598,7 @@ public:
         put(forgeSkin,1162,14,244,32); put(makeForgeSkin,1417,14,150,32);
         put(synthDesignPage,25,74,91,27); put(synthRollToggle,122,74,160,27);
         put(synthPromptPage,25,676,121,31); put(synthGranularPage,153,676,127,31);
-        put(synthFxToggle,27,716,124,25);
+        put(synthFxToggle,27,716,124,25); put(forgeLayerPage,155,716,125,25);
         put(saveSynthPreset,26,748,253,30);
         put(status,26,799,250,50);
         put(generate,1330,57,239,231);
@@ -4594,6 +4667,14 @@ public:
             }
             put(soundDescription,312,300,858,46); put(aiSound,1180,300,200,46);
             put(promptResult,312,356,858,90);
+        }
+        if (showsForgeLayers()) {
+            for (auto* control:std::initializer_list<Component*>{&presetWaveform,&synthPatch,&synthRegen,
+                 &chordScaleMenu,&chordPlayMenu,&learnChord,&resetChord,&synthDesigner,&smartPresets,
+                 &smartCategory,&smartSource,&strumDirection,&master}) control->setBounds({});
+            put(master,1190,200,79,71);
+            put(forgeLayers,307,278,1267,512);
+            forgeLayers.toFront(false);
         }
         put(synthKeyboard,310,starter ? 825 : 800,1263,starter ? 149 : 174);
         if (starter) synthKeyboard.setVisible(true);
@@ -5594,6 +5675,7 @@ private:
         studio.settings.synthLevel=1000;
         studio.settings.synthPatch=preset.patch;
         studio.settings.synthRack=preset.rack;
+        studio.publishForgeLayers(nullptr);
         bypassSynthExtras();
         studio.matchSynthPresetLevel();
         synthRackView.sync(studio.settings.synthRack);
@@ -5741,7 +5823,7 @@ private:
         starterLength.setVisible(starter);
         starterTranspose.setVisible(starter);
         if (studio.workspace==17 && activeTab==17) {
-            generate.setButtonText(starter ? "GENERATE MIDI" : "GENERATE SOUND");
+            generate.setButtonText(starter ? "GENERATE MIDI" : showsForgeLayers() ? "GENERATE FRAME" : "GENERATE SOUND");
             generate.setTooltip(starter ? "Create a new MIDI variation of the starter on the piano roll."
                                         : "Generate an editable synth sound.");
         }
@@ -5889,7 +5971,7 @@ private:
 
     void changeSynth(int patch) {
         selectedFactory=-1;
-        if (!isPositiveAndBelow(patch,int(bgp::synthPresetNames.size())) || (patch==studio.settings.synthSound && !studio.synthOneShotSnapshot().second && studio.settings.synthVariation==0 && !studio.settings.synthPatch.enabled && !studio.settings.promptPatch.active() && !studio.settings.synthRack.enabled() && !studio.settings.effects)) return;
+        if (!isPositiveAndBelow(patch,int(bgp::synthPresetNames.size())) || (patch==studio.settings.synthSound && !studio.synthOneShotSnapshot().second && studio.settings.synthVariation==0 && !studio.settings.synthPatch.enabled && !studio.settings.promptPatch.active() && !studio.settings.synthRack.enabled() && !studio.settings.effects && !studio.forgeLayerSnapshot())) return;
         checkpoint();
         studio.clearSynthOneShot();
         studio.settings.synthSound=patch;
@@ -5899,6 +5981,7 @@ private:
         studio.settings.synthPatch.enabled=false;
         studio.settings.synthPatch.resonator.enabled=false;
         studio.settings.synthRack={};
+        if (studio.workspace==17) studio.publishForgeLayers(nullptr);
         bypassSynthExtras();
         synthRackView.sync(studio.settings.synthRack);
         studio.matchSynthPresetLevel();
@@ -7216,7 +7299,9 @@ private:
         for (auto* control : std::initializer_list<Component*>{&draw,&select,&erase,&quantize,&snap,&grid})
             control->setVisible(!arrangement && ((page==0 && activeTab!=allTogetherTab) ||
                                                  (page==5 && synthRollToggle.getToggleState())));
-        synthDesigner.setVisible(page==5 && !synthRollToggle.getToggleState() && !synthFxToggle.getToggleState());
+        const bool layers=showsForgeLayers();
+        forgeLayers.setVisible(layers);
+        synthDesigner.setVisible(page==5 && !synthRollToggle.getToggleState() && !synthFxToggle.getToggleState() && !layers);
         portamento.setVisible(synthDesigner.isVisible());
         for (auto& button : synthVoiceModes) button.setVisible(studio.workspace==17 && synthDesigner.isVisible());
         polyRandom.setVisible(synthDesigner.isVisible());
@@ -7235,7 +7320,7 @@ private:
         soundDescription.setVisible(page==8);
         promptResult.setVisible(page==8);
         aiSound.setVisible(page==8);
-        synthKeyboard.setVisible(page==8 || synthDesigner.isVisible() || synthRackView.isVisible());
+        synthKeyboard.setVisible(page==8 || synthDesigner.isVisible() || synthRackView.isVisible() || layers);
         if (!synthKeyboard.isVisible()) synthKeys.allNotesOff(0);
         for (auto* component : std::initializer_list<Component*>{&mixerViewport,&masterStrip,&groupStrip})
             component->setVisible(page==3 || arrangement);
@@ -8099,7 +8184,8 @@ private:
     ComboBox midiGenerator,arpSource,arpDirection,arpRate,arpRhythm;
     std::unique_ptr<SliderParameterAttachment> mixerMasterAttachment;
     struct KitEdit { File folder; std::array<File,16> sources; File automatic; };
-    struct Edit { bgp::Settings settings; bgp::Pattern pattern; std::optional<KitEdit> kit; Studio::SynthSource source; std::optional<Studio::UserPhrase> phrase; int phraseBank=0; };
+    struct Edit { bgp::Settings settings; bgp::Pattern pattern; std::optional<KitEdit> kit; Studio::SynthSource source; std::optional<Studio::UserPhrase> phrase; int phraseBank=0;
+                  std::shared_ptr<const bgp::ForgeLayers> soundLayers; };
     std::vector<Edit> history, future;
     std::optional<KitEdit> captureKit(bool capture) const {
         return capture ? std::optional<KitEdit>{{studio.kitFolder,studio.customSamples,automaticKitFolder}} : std::nullopt;
@@ -8114,7 +8200,7 @@ private:
         const int bank=showsStarterPage() ? studio.synthRiffBank.load() : 0;
         history.push_back({studio.settings,studio.pattern,captureKit(includeKit),
                            studio.workspace==17 ? studio.synthOneShotSnapshot() : Studio::SynthSource{},
-                           captureStarter(bank),bank});
+                           captureStarter(bank),bank,studio.forgeLayerSnapshot()});
         future.clear();
     }
     void restoreHistory(std::vector<Edit>& from, std::vector<Edit>& to) {
@@ -8124,12 +8210,15 @@ private:
         const int bank=from.back().phraseBank;
         to.push_back({studio.settings,studio.pattern,captureKit(kit.has_value()),
                       studio.workspace==17 ? studio.synthOneShotSnapshot() : Studio::SynthSource{},
-                      captureStarter(bank),bank});
+                      captureStarter(bank),bank,studio.forgeLayerSnapshot()});
         if (from.back().phrase) {
             studio.userPhrase(bank)=std::move(*from.back().phrase);
             if (bank==studio.synthRiffBank.load()) refreshStarterPhrase("Starter restored");
         }
-        if (studio.workspace==17) studio.publishSynthSource(from.back().source);
+        if (studio.workspace==17) {
+            studio.publishSynthSource(from.back().source);
+            studio.publishForgeLayers(from.back().soundLayers);
+        }
         if (kit) {
             automaticKitFolder=kit->automatic;
             studio.kitFolder=kit->folder;
@@ -8480,7 +8569,7 @@ private:
         return key=="synthOneShotFile" || key=="synthSound" || key=="synthVariation" || key=="synthLevel" || key=="synthEffects"
             || key=="synthDrive" || key=="synthTone" || key=="polyRandom"
             || key=="strumDirection" || key=="strumMs" || key.startsWith("prompt")
-            || key.startsWith("customSynth") || key.startsWith("synthFx")
+            || key.startsWith("customSynth") || key.startsWith("synthFx") || key.startsWith("forgeLayer")
             || key.startsWith("pitchMotion") || key=="chordScale" || key=="chordPlay" || key=="chordVoicing";
     }
 
@@ -8504,6 +8593,10 @@ private:
                     const auto preset=file.getSize()<=65536 ? XmlDocument::parse(file) : nullptr;
                     if (preset && preset->hasTagName("HitmakerSynthPreset") && preset->hasAttribute("synthSound")) {
                         project->removeAttribute("synthOneShotFile");
+                        for (int layer=0;layer<6;++layer) {
+                            project->removeAttribute("forgeLayer"+String(layer));
+                            project->removeAttribute("forgeLayerFile"+String(layer));
+                        }
                         project->setAttribute("synthLevel",1000);
                         const bgp::SynthRackSettings defaultRack;
                         for (int i=0;i<bgp::SynthRackSettings::size;++i) {
@@ -8605,6 +8698,85 @@ private:
         granularView.loadPresetSource(studio.renderGranularPreset(),"Preset: "+name);
     }
 
+    bool showsForgeLayers() const {
+        return studio.workspace==17 && activeTab==17 && !showsStarterPage() && forgeLayerPage.getToggleState();
+    }
+
+    void showForgeLayers() {
+        auto bank=studio.forgeLayerSnapshot();
+        if (forgeLayersShown && bank==shownForgeLayers) return;
+        forgeLayersShown=true;
+        shownForgeLayers=std::move(bank);
+        if (shownForgeLayers) forgeLayers.sync(*shownForgeLayers);
+        else forgeLayers.sync(bgp::ForgeLayers{});
+    }
+
+    void publishForgeLayer(int index,const bgp::ForgeLayer& layer) {
+        const auto previous=studio.forgeLayerSnapshot();
+        auto bank=previous ? std::make_shared<bgp::ForgeLayers>(*previous) : std::make_shared<bgp::ForgeLayers>();
+        bank->layers[size_t(index)]=layer;
+        shownForgeLayers=bank;
+        studio.publishForgeLayers(std::move(bank));
+        ++soundEditVersion;
+    }
+
+    void chooseForgeLayerFile(int index,bool saveTable) {
+        const auto file=saveTable ? File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("Forge Wavetable.wav") : File{};
+        chooser=std::make_unique<FileChooser>(saveTable ? "Export wavetable" : "Load layer source",file,
+            saveTable ? "*.wav" : "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+        const Component::SafePointer<Editor> safe(this);
+        chooser->launchAsync(FileBrowserComponent::canSelectFiles | (saveTable ? FileBrowserComponent::saveMode |
+            FileBrowserComponent::warnAboutOverwriting : FileBrowserComponent::openMode),
+            [safe,index,saveTable](const FileChooser& browser) {
+                if (!safe || safe->closingEditor || browser.getResult()==File{}) return;
+                const auto target=browser.getResult();
+                if (saveTable) safe->exportForgeTable(index,target.withFileExtension(".wav"));
+                else safe->loadForgeLayerFile(index,target);
+            });
+    }
+
+    void loadForgeLayerFile(int index,const File& file) {
+        auto layer=forgeLayers.current(index);
+        const bool table=layer.source==bgp::ForgeLayer::wavetable;
+        String error;
+        if (!bgp::loadForgeSource(layer,file,studio.library,error)) {
+            status.setText(error.isNotEmpty() ? error : "Could not read layer audio",dontSendNotification);
+            return;
+        }
+        if (table) {
+            if (!layer.importFrames(layer.sample->mono)) {
+                status.setText("Use a WAV with at least 32 samples per frame.",dontSendNotification);
+                return;
+            }
+            layer.sample.reset();
+            layer.file=File{};
+        }
+        checkpoint();
+        layer.enabled=true;
+        publishForgeLayer(index,layer);
+        forgeLayers.sync(*shownForgeLayers);
+        status.setText(table ? "Imported four harmonic frames" : file.getFileName(),dontSendNotification);
+    }
+
+    void exportForgeTable(int index,const File& file) {
+        const auto& layer=forgeLayers.current(index);
+        TemporaryFile temporary(file);
+        std::unique_ptr<OutputStream> stream=temporary.getFile().createOutputStream();
+        WavAudioFormat wav;
+        auto writer=stream ? wav.createWriterFor(stream,AudioFormatWriterOptions{}
+            .withSampleRate(44100).withNumChannels(1).withBitsPerSample(24)) : nullptr;
+        if (!writer) { status.setText("Could not create wavetable WAV",dontSendNotification); return; }
+        constexpr int frameSize=bgp::ForgeLayer::tableSize;
+        AudioBuffer<float> audio(1,bgp::ForgeLayer::frameCount*frameSize);
+        for (int frame=0;frame<bgp::ForgeLayer::frameCount;++frame)
+            for (int sample=0;sample<frameSize;++sample)
+                audio.setSample(0,frame*frameSize+sample,float(layer.cycle(double(sample)/frameSize,frame,bgp::ForgeLayer::partials)));
+        const bool written=writer->writeFromAudioSampleBuffer(audio,0,audio.getNumSamples());
+        writer.reset();
+        status.setText(written && temporary.overwriteTargetFileWithTemporary() ? "Wavetable WAV saved"
+                                                                              : "Could not save wavetable WAV",dontSendNotification);
+    }
+
     void showSmartPresets() {
         if (studio.workspace!=17) return;
         const bool designer=activeTab==17;
@@ -8678,6 +8850,7 @@ private:
             candidate.synthLevel=checked.gain;
             studio.clearSynthOneShot();
             studio.settings=candidate;
+            studio.publishForgeLayers(nullptr);
             selectedFactory=-1;
             synthDesigner.sync(candidate.synthPatch);
             synthRackView.sync(candidate.synthRack);
@@ -8700,6 +8873,7 @@ private:
     void generateSynthSound() {
         if (smartPresets.getToggleState()) { generateSmartSound(); return; }
         checkpoint();
+        studio.publishForgeLayers(nullptr);
         auto& settings=studio.settings;
         settings.synthLevel=1000;
         const auto seed=uint32_t(Random::getSystemRandom().nextInt());
@@ -8852,6 +9026,7 @@ private:
         auto& settings=studio.settings;
         settings.promptPatch={};
         settings.synthPatch=result.patch;
+        studio.publishForgeLayers(nullptr);
         settings.synthRack=result.rack;
         settings.synthVariation=0;
         bypassSynthExtras();
@@ -8899,7 +9074,10 @@ private:
         promptResult.setText(label+"  |  Variation "+String(patch.variation+1)+"  |  Play the keyboard",dontSendNotification);
     }
     ComboBox starterLength,starterTranspose;
-    TextButton synthRollToggle{"Piano Roll"};
+    TextButton synthRollToggle{"Piano Roll"},forgeLayerPage{"Sound Layers"};
+    bgp::ForgeLayersView forgeLayers;
+    std::shared_ptr<const bgp::ForgeLayers> shownForgeLayers;
+    bool forgeLayersShown=false;
     ToggleButton synthFxToggle{"FX Rack"};
     int rememberedStarterBank=Studio::songStarterBank;
     bgp::SynthRackView synthRackView;
@@ -9020,6 +9198,7 @@ private:
                 chops.restoreBank(bank,file);
             }
         }
+        if (showsForgeLayers()) showForgeLayers();
         finishAiDrums();
         finishPromptPatch();
         finishFactoryOperation();

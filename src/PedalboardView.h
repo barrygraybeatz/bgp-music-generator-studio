@@ -15,6 +15,25 @@ public:
         addAndMakeVisible(previous);
         addAndMakeVisible(next);
         addAndMakeVisible(presets);
+        addAndMakeVisible(factoryTab);
+        addAndMakeVisible(vocalTab);
+        factoryTab.setToggleState(true,juce::dontSendNotification);
+        factoryTab.onClick=[this] { setVocalTab(false); };
+        vocalTab.onClick=[this] { setVocalTab(true); };
+        for (size_t i=0;i<vocalDials.size();++i) {
+            auto& dial=vocalDials[i];
+            constexpr const char* names[]{"Compression","De-ess","Gate","Low Cut"};
+            const char* name=names[i];
+            dial.setName(name);
+            dial.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+            dial.setTextBoxStyle(juce::Slider::TextBoxBelow,false,53,17);
+            vocalLabels[i].setText(name,juce::dontSendNotification);
+            vocalLabels[i].setJustificationType(juce::Justification::centred);
+            addChildComponent(dial);
+            addChildComponent(vocalLabels[i]);
+            vocalAttachments[i]=std::make_unique<juce::SliderParameterAttachment>(
+                *board.vocalParameters()[i],dial);
+        }
         presets.setName("Factory FX presets");
         presets.setModel(this);
         presets.setRowHeight(29);
@@ -45,7 +64,16 @@ public:
         addAndMakeVisible(compare);
         roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff790c09));
         roll.setTooltip("Generate a new effect chain and vary every pedal’s controls.");
-        roll.onClick=[this] { this->board.rollChain(random); presets.deselectAllRows(); showPage(0); roll.hit(); };
+        roll.onClick=[this] {
+            if (vocalMode) randomPreset.onClick();
+            else {
+                this->board.clearVocalControls();
+                this->board.rollChain(random);
+                presets.deselectAllRows();
+            }
+            showPage(0);
+            roll.hit();
+        };
         compare.setToggleState(board.isDryComparison(),juce::dontSendNotification);
         compare.onClick=[this] {
             this->board.setDryComparison(compare.getToggleState());
@@ -162,7 +190,7 @@ public:
         }
         g.setColour(Colour(0xfff5d991));
         g.setFont(FontOptions(16).withStyle("Bold"));
-        g.drawFittedText("FACTORY PRESETS",presetPanel().reduced(10,7).withHeight(28),Justification::centredLeft,1);
+        g.drawFittedText(vocalMode ? "VOCAL PRESETS" : "FACTORY PRESETS",presetPanel().reduced(10,7).withHeight(28),Justification::centredLeft,1);
         constexpr const char* types[]{"OVERDRIVE","TONE FILTER","BIT CRUSHER","TREMOLO","CHORUS","TAPE MODULATION",
             "STEREO DELAY","REVERB","REVERSE","BUFFER REPEAT","GRANULAR","HALF SPEED"};
         const auto order=board.order();
@@ -307,11 +335,25 @@ public:
         back.setBounds(21,22,120,29);
         auto browser=presetPanel().reduced(9,8);
         browser.removeFromTop(30);
+        auto tabs=browser.removeFromTop(27);
+        factoryTab.setBounds(tabs.removeFromLeft(tabs.getWidth()/2).reduced(2));
+        vocalTab.setBounds(tabs.reduced(2));
         auto actions=browser.removeFromBottom(63);
         randomPreset.setBounds(actions.removeFromTop(27));
         actions.removeFromTop(5);
         savePreset.setBounds(actions.removeFromLeft((actions.getWidth()-6)/2));
         openPreset.setBounds(actions.withTrimmedLeft(6));
+        if (vocalMode) {
+            auto strip=browser.removeFromBottom(std::min(142,browser.getHeight()/2));
+            for (size_t i=0;i<vocalDials.size();i+=2) {
+                auto row=strip.removeFromTop(strip.getHeight()/int((vocalDials.size()-i)/2));
+                for (size_t j=i;j<i+2;++j) {
+                    auto cell=row.removeFromLeft(row.getWidth()/int(i+2-j));
+                    vocalLabels[j].setBounds(cell.removeFromTop(17));
+                    vocalDials[j].setBounds(cell.reduced(3,0));
+                }
+            }
+        }
         presets.setBounds(browser.withTrimmedBottom(7));
         auto footer=compact ? workspaceBounds().withY(getHeight()-48).withHeight(36).reduced(9,2)
                            : workspaceBounds().withY(getHeight()-104).withHeight(92).reduced(9,4);
@@ -938,7 +980,23 @@ private:
             });
     }
 
-    int getNumRows() override { return int(Pedalboard::presetNames.size()); }
+    void setVocalTab(bool on) {
+        if (vocalMode==on) return;
+        presets.deselectAllRows();
+        vocalMode=on;
+        factoryTab.setToggleState(!on,juce::dontSendNotification);
+        vocalTab.setToggleState(on,juce::dontSendNotification);
+        randomPreset.setButtonText(on ? "Random Vocal" : "Random Factory");
+        presets.setName(on ? "Vocal FX presets" : "Factory FX presets");
+        for (size_t i=0;i<vocalDials.size();++i) {
+            vocalDials[i].setVisible(on);
+            vocalLabels[i].setVisible(on);
+        }
+        presets.updateContent();
+        resized();
+        repaint();
+    }
+    int getNumRows() override { return int(vocalMode ? Pedalboard::vocalNames.size() : Pedalboard::presetNames.size()); }
     void paintListBoxItem(int row,juce::Graphics& g,int width,int height,bool selected) override {
         if (!juce::isPositiveAndBelow(row,getNumRows())) return;
         const auto bounds=juce::Rectangle<float>(0,1,float(width),float(height-2));
@@ -947,15 +1005,21 @@ private:
         if (selected) StudioLook::strokeGold(g,bounds.reduced(.5f),4,1);
         g.setColour(juce::Colour(selected ? 0xffffe5b0 : 0xffe3d3bc));
         g.setFont(juce::FontOptions(13).withStyle(selected ? "Bold" : "Regular"));
-        g.drawFittedText(Pedalboard::presetNames[size_t(row)],{8,1,width-13,height-2},
+        g.drawFittedText(vocalMode ? Pedalboard::vocalNames[size_t(row)] : Pedalboard::presetNames[size_t(row)],{8,1,width-13,height-2},
                          juce::Justification::centredLeft,1);
     }
     void selectedRowsChanged(int row) override {
         if (!juce::isPositiveAndBelow(row,getNumRows())) return;
-        board.loadPreset(row);
+        if (vocalMode) board.loadVocalPreset(row);
+        else board.loadPreset(row);
         showPage(0);
     }
     juce::ListBox presets;
+    juce::TextButton factoryTab{"Factory"},vocalTab{"Vocals"};
+    bool vocalMode=false;
+    std::array<juce::Slider,4> vocalDials;
+    std::array<juce::Label,4> vocalLabels;
+    std::array<std::unique_ptr<juce::SliderParameterAttachment>,4> vocalAttachments;
     juce::TextButton loopTools{"Loop Tools"};
     juce::Component::SafePointer<juce::DialogWindow> loopDialog;
     juce::TextButton savePreset{"Save Preset"},openPreset{"Load Preset"},randomPreset{"Random Factory"};

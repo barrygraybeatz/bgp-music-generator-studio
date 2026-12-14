@@ -24,8 +24,9 @@ public:
         keyState.addListener(this);
         browse.onClick = [this] {
             chooser = std::make_unique<FileChooser>("Load a granular source",bgp::installedInstrumentFolder(),"*.wav;*.aif;*.aiff");
+            const Component::SafePointer<GranularView> safe(this);
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-                [safe=Component::SafePointer<GranularView>(this)](const FileChooser& dialog) {
+                [safe](const FileChooser& dialog) {
                     if (safe && dialog.getResult().existsAsFile()) safe->load(dialog.getResult());
                 });
         };

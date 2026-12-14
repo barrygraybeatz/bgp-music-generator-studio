@@ -79,8 +79,9 @@ static int verifyPedals() {
     if (std::abs(audio.getSample(0,27))<=std::abs(quiet)*3) return 24;
     parameters[2]->setValueNotifyingHost(0);
     fill(0);
+    const float dry=audio.getSample(0,27);
     plugin->processBlock(audio,midi);
-    if (audio.getSample(0,27)!=first) return 25;
+    if (audio.getSample(0,27)!=dry) return 25;
     parameters[0]->setValueNotifyingHost(0);
     parameters[2]->setValueNotifyingHost(parameters[2]->getDefaultValue());
     parameters[36]->setValueNotifyingHost(parameters[36]->getDefaultValue());
@@ -100,6 +101,36 @@ static int verifyPedals() {
         if (child->isVisible() && dynamic_cast<juce::Slider*>(child)) ++visibleSliders;
     }
     if (!presets || !presets->getListBoxModel() || presets->getListBoxModel()->getNumRows()!=30 || presets->getX()>view->getWidth()/3 || visibleSliders!=10) return 8;
+    const auto tab=[&](const char* label) -> juce::TextButton* {
+        for (auto* child:view->getChildren())
+            if (auto* button=dynamic_cast<juce::TextButton*>(child); button && button->getButtonText()==label)
+                return button;
+        return nullptr;
+    };
+    if (!tab("Vocals") || !tab("Factory")) return 38;
+    tab("Vocals")->onClick();
+    if (presets->getListBoxModel()->getNumRows()!=9) return 39;
+    presets->selectRow(6);
+    if (parameters.size()!=53 || parameters[49]->getValue()<=0 || parameters[50]->getValue()<=0 ||
+        parameters[51]->getValue()<=0 || parameters[52]->getValue()<=0 || parameters[0]->getValue()!=1) return 40;
+    juce::MemoryBlock vocalState;
+    plugin->getStateInformation(vocalState);
+    prepare();
+    double difference=0;
+    for (int block=0;block<10;++block) {
+        fill(block);
+        const auto before=audio.getSample(0,99);
+        plugin->processBlock(audio,midi);
+        difference+=std::abs(audio.getSample(0,99)-before);
+    }
+    if (difference<.01) return 41;
+    tab("Factory")->onClick();
+    if (presets->getListBoxModel()->getNumRows()!=30) return 42;
+    presets->selectRow(1);
+    if (parameters[49]->getValue()!=0) return 43;
+    plugin->setStateInformation(vocalState.getData(),int(vocalState.getSize()));
+    if (parameters[49]->getValue()<=0 || parameters[50]->getValue()<=0) return 44;
+
     presets->selectRow(3);
     if (parameters[5*3]->getValue()!=1 || parameters[6*3]->getValue()!=1
         || parameters[8*3]->getValue()!=1 || parameters[11*3]->getValue()!=1
@@ -173,7 +204,7 @@ static int verifyPedals() {
             button->onClick();
     if (presets->getSelectedRow()<0 || presets->getSelectedRow()==previousPreset) return 27;
     std::array<float,36> before{};
-    if (parameters.size()!=49 || parameters.getLast()->getName(32)!="Master Volume") return 22;
+    if (parameters.size()!=53 || parameters[48]->getName(32)!="Master Volume") return 22;
     juce::Slider* volume=nullptr;
     for (auto* control : view->getChildren())
         if (control->getName()=="Master Volume") volume=dynamic_cast<juce::Slider*>(control);

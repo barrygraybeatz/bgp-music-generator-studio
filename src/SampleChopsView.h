@@ -151,8 +151,9 @@ public:
         };
         browse.onClick = [this] {
             chooser = std::make_unique<FileChooser>("Load a sample to chop", bgp::installedInstrumentFolder(), "*.wav;*.aif;*.aiff");
+            const Component::SafePointer<SampleChopsView> safe(this);
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
-                [safe=Component::SafePointer<SampleChopsView>(this)](const FileChooser& browser) {
+                [safe](const FileChooser& browser) {
                     if (safe && browser.getResult().existsAsFile()) safe->load(browser.getResult());
                 });
         };

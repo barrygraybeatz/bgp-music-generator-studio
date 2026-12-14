@@ -4,6 +4,7 @@
 #include "Engine.h"
 #include "SoundPrompt.h"
 #include "AiSynth.h"
+#include "ForgeLayersView.h"
 #include "SampleChops.h"
 #include "ControllerPads.h"
 #include "Granular.h"
@@ -46,6 +47,72 @@ int main() {
         if (bgp::parseAiSynth(recipe).error.isEmpty()) return 327;
     }
 
+    {
+        std::unique_ptr<juce::AudioProcessor> synth(createHitmakerStudio(17,"Forge layers"));
+        auto editor=std::unique_ptr<juce::AudioProcessorEditor>(synth->createEditorIfNeeded());
+        const auto layerState=[&] {
+            juce::MemoryBlock state;
+            synth->getStateInformation(state);
+            return state;
+        };
+        juce::TextButton* layersButton=nullptr;
+        bgp::ForgeLayersView* layersView=nullptr;
+        for (auto* child:editor->getChildren()) {
+            if (auto* button=dynamic_cast<juce::TextButton*>(child); button && button->getButtonText()=="Sound Layers")
+                layersButton=button;
+            if (auto* view=dynamic_cast<bgp::ForgeLayersView*>(child)) layersView=view;
+        }
+        if (!layersButton || !layersView) return 332;
+        layersButton->onClick();
+        if (!layersView->isVisible() || layersView->getBounds().isEmpty()) return 333;
+        bgp::ForgeLayers bank;
+        juce::TemporaryFile source(".wav");
+        {
+            juce::WavAudioFormat wav;
+            std::unique_ptr<juce::OutputStream> stream=source.getFile().createOutputStream();
+            if (!stream) return 334;
+            auto writer=wav.createWriterFor(stream,juce::AudioFormatWriterOptions{}
+                .withSampleRate(44100).withNumChannels(1).withBitsPerSample(16));
+            if (!writer) return 335;
+            juce::AudioBuffer<float> block(1,2048);
+            for (int i=0;i<2048;++i) block.setSample(0,i,float(.4*std::sin(2.*3.14159265*i/128)));
+            if (!writer->writeFromAudioSampleBuffer(block,0,2048)) return 336;
+        }
+        bgp::Library library;
+        for (size_t i=0;i<bank.layers.size();++i) {
+            auto& layer=bank.layers[i];
+            layer.enabled=true;
+            layer.source=int(i%3);
+            layer.pan=-100;
+            layer.transpose=int(i)*2;
+            if (layer.source!=bgp::ForgeLayer::wavetable) {
+                juce::String error;
+                if (!bgp::loadForgeSource(layer,source.getFile(),library,error)) return 337;
+            }
+        }
+        const auto before=layerState();
+        auto xml=juce::AudioProcessor::getXmlFromBinary(before.getData(),int(before.getSize()));
+        bgp::saveForgeLayers(*xml,bank);
+        juce::MemoryBlock saved;
+        juce::AudioProcessor::copyXmlToBinary(*xml,saved);
+        synth->setStateInformation(saved.getData(),int(saved.getSize()));
+        synth->prepareToPlay(44100,256);
+        juce::AudioBuffer<float> output(2,256);
+        juce::MidiBuffer notes;
+        notes.addEvent(juce::MidiMessage::noteOn(1,60,juce::uint8(100)),0);
+        synth->processBlock(output,notes);
+        if (output.getMagnitude(0,0,256)<.01f || output.getMagnitude(1,0,256)>1.e-6f) return 338;
+        const auto after=layerState();
+        const auto recalled=juce::AudioProcessor::getXmlFromBinary(after.getData(),int(after.getSize()));
+        for (int i=0;i<6;++i)
+            if (xml->getStringAttribute("forgeLayer"+juce::String(i))!=recalled->getStringAttribute("forgeLayer"+juce::String(i)))
+                return 339;
+        auto wave=bank.layers[0];
+        std::vector<float> table(512);
+        for (size_t i=0;i<table.size();++i)
+            table[i]=float(std::sin(2.*3.14159265*i/128));
+        if (!wave.importFrames(table) || wave.frames.front()[0]<99 || wave.frames.front()[1]!=0) return 340;
+    }
     for (int repeat=0;repeat<3;++repeat) {
         for (const int module : {1,2,8,17,19}) {
             std::unique_ptr<juce::AudioProcessor> plugin(createHitmakerStudio(module,"Removal regression"));

@@ -49,6 +49,14 @@ private:
                 juce::NormalisableRange<float>{-12.0f,6.0f,0.1f},0.0f));
         add(outputLevel=new juce::AudioParameterFloat({"fxOutput",1},"Master Volume",
             juce::NormalisableRange<float>{-60.f,6.f,.1f},0.f));
+        add(vocalComp=new juce::AudioParameterFloat({"vocalCompress",1},"Vocal Compression",
+            juce::NormalisableRange<float>{0,1},0.f));
+        add(vocalDeEss=new juce::AudioParameterFloat({"vocalDeEss",1},"Vocal De-ess",
+            juce::NormalisableRange<float>{0,1},0.f));
+        add(vocalGate=new juce::AudioParameterFloat({"vocalGate",1},"Vocal Gate",
+            juce::NormalisableRange<float>{0,1},0.f));
+        add(vocalCut=new juce::AudioParameterFloat({"vocalCut",1},"Vocal Low Cut",
+            juce::NormalisableRange<float>{0,1},0.f));
     }
 
     std::vector<std::unique_ptr<juce::AudioProcessorParameter>> offlineParameters;
@@ -56,6 +64,13 @@ private:
 public:
     void prepare(double sampleRate) {
         rate=sampleRate;
+        vocalLow={};
+        vocalCutLow={};
+        vocalDetector={};
+        gateGain=1.;
+        vocalSplit=1.-std::exp(-6.283185307179586*5800/rate);
+        vocalAttack=1.-std::exp(-1./(.004*rate));
+        vocalRelease=1.-std::exp(-1./(.075*rate));
         comparison.reset(rate,0.015);
         comparison.setCurrentAndTargetValue(dryComparison.load() ? 0.0 : 1.0);
         outputGain.reset(rate,.015);
@@ -108,6 +123,7 @@ public:
             {{0,1,8,7}}, {{6,3,9,-1}}, {{1,4,6,10}}, {{5,11,8,-1}}, {{10,7,6,-1}}
         }};
         if (index<0 || index>=int(combinations.size())) return;
+        clearVocalControls();
         Order updated{};
         size_t cursor=0;
         for (const int pedal:combinations[size_t(index)])
@@ -120,6 +136,58 @@ public:
             amount[i]->setValueNotifyingHost(included ? float(34+7*((i+size_t(index))%5))/100.0f : 0.45f);
             level[i]->setValueNotifyingHost(level[i]->convertTo0to1(0.0f));
             mix[i]->setValueNotifyingHost(included ? float(32+6*((i+size_t(index))%5))/100.0f : 0.65f);
+        }
+        setOrder(updated);
+        matchPresetLevel();
+    }
+
+    inline static constexpr std::array<const char*,9> vocalNames{
+        "Clean Lead","Silky R&B","Rap Presence","Wide Hooks","Short Slap","Airy Ad-libs",
+        "Low Growl","Cutting Scream","Wide Shout"};
+
+    std::array<juce::AudioParameterFloat*,4> vocalParameters() const {
+        return {vocalComp,vocalDeEss,vocalGate,vocalCut};
+    }
+    void clearVocalControls() {
+        for (auto* parameter:vocalParameters()) parameter->setValueNotifyingHost(0);
+    }
+
+    void loadVocalPreset(int index) {
+        struct Recipe {
+            float comp,ess,gate,cut;
+            std::array<int,3> pedals;
+            std::array<float,3> amount,mix;
+        };
+        constexpr std::array<Recipe,vocalNames.size()> recipes{{
+            {.38f,.36f,.12f,.29f,{7,-1,-1},{.18f,0,0},{.09f,0,0}},
+            {.48f,.46f,.14f,.36f,{4,7,6},{.16f,.32f,.55f},{.12f,.22f,.12f}},
+            {.62f,.42f,.23f,.47f,{0,6,-1},{.13f,.27f,0},{.16f,.09f,0}},
+            {.32f,.24f,.16f,.42f,{4,7,-1},{.46f,.39f,0},{.35f,.2f,0}},
+            {.44f,.26f,.22f,.36f,{6,7,-1},{.07f,.14f,0},{.29f,.10f,0}},
+            {.26f,.32f,.13f,.56f,{5,6,7},{.20f,.68f,.63f},{.16f,.23f,.36f}},
+            {.66f,.42f,.50f,.22f,{0,4,7},{.55f,.25f,.24f},{.39f,.22f,.11f}},
+            {.73f,.57f,.42f,.48f,{0,6,7},{.64f,.16f,.27f},{.46f,.12f,.15f}},
+            {.58f,.38f,.39f,.36f,{0,4,7},{.34f,.59f,.35f},{.31f,.39f,.20f}}
+        }};
+        if (!juce::isPositiveAndBelow(index,int(recipes.size()))) return;
+        const auto& recipe=recipes[size_t(index)];
+        vocalComp->setValueNotifyingHost(recipe.comp);
+        vocalDeEss->setValueNotifyingHost(recipe.ess);
+        vocalGate->setValueNotifyingHost(recipe.gate);
+        vocalCut->setValueNotifyingHost(recipe.cut);
+        Order updated{};
+        size_t next=0;
+        for (int pedal:recipe.pedals)
+            if (pedal>=0) updated[next++]=size_t(pedal);
+        for (size_t i=0;i<engage.size();++i) {
+            const auto found=std::find(recipe.pedals.begin(),recipe.pedals.end(),int(i));
+            const bool enabled=found!=recipe.pedals.end();
+            if (!enabled) updated[next++]=i;
+            const auto slot=size_t(found-recipe.pedals.begin());
+            engage[i]->setValueNotifyingHost(enabled ? 1.f : 0.f);
+            amount[i]->setValueNotifyingHost(enabled ? recipe.amount[slot] : .45f);
+            mix[i]->setValueNotifyingHost(enabled ? recipe.mix[slot] : .65f);
+            level[i]->setValueNotifyingHost(level[i]->convertTo0to1(0.f));
         }
         setOrder(updated);
         matchPresetLevel();
@@ -209,7 +277,13 @@ public:
         processingOrder=order();
         comparison.setTargetValue(dryComparison.load() ? 0.0 : 1.0);
         outputGain.setTargetValue(juce::Decibels::decibelsToGain(double(outputLevel->get())));
-        hasWetSignal=false;
+        compression=vocalComp->get();
+        deEss=vocalDeEss->get();
+        gate=vocalGate->get();
+        lowCut=vocalCut->get();
+        cutCoefficient=1.-std::exp(-6.283185307179586*(35.+220.*lowCut)/rate);
+        vocalActive=compression>0 || deEss>0 || gate>0 || lowCut>0;
+        hasWetSignal=vocalActive;
         for (size_t i=0;i<state.size();++i) {
             auto& slot=state[i];
             slot.active=engage[i]->get();
@@ -230,6 +304,27 @@ public:
 
     std::array<double,2> process(std::array<double,2> signal) {
         const auto input=signal;
+        if (vocalActive) {
+            std::array<double,2> highs{};
+            for (size_t c=0;c<2;++c) {
+                vocalCutLow[c]+=cutCoefficient*(signal[c]-vocalCutLow[c]);
+                if (lowCut>0) signal[c]-=vocalCutLow[c]*std::min(1.,lowCut*8.);
+                vocalLow[c]+=vocalSplit*(signal[c]-vocalLow[c]);
+                highs[c]=signal[c]-vocalLow[c];
+            }
+            const auto peak=std::max(std::abs(signal[0]),std::abs(signal[1]));
+            const auto sibilance=std::max(std::abs(highs[0]),std::abs(highs[1]));
+            const std::array<double,2> targets{peak,sibilance};
+            for (size_t q=0;q<targets.size();++q) {
+                const auto coefficient=targets[q]>vocalDetector[q] ? vocalAttack : vocalRelease;
+                vocalDetector[q]+=coefficient*(targets[q]-vocalDetector[q]);
+            }
+            const double gain=1./(1.+compression*4.*std::max(0.,vocalDetector[0]-.12));
+            const double reduction=deEss*std::clamp((vocalDetector[1]-.025)*7.,0.,.9);
+            const auto gateTarget=gate>0 && vocalDetector[0]<(0.003+.048*gate) ? 1.-.96*gate : 1.;
+            gateGain+=(gateTarget>gateGain ? vocalAttack : vocalRelease)*(gateTarget-gateGain);
+            for (size_t c=0;c<2;++c) signal[c]=(signal[c]-highs[c]*reduction)*gain*gateGain;
+        }
         constexpr double tau=6.283185307179586;
         for (const auto i:processingOrder) {
             auto& slot=state[i];
@@ -305,6 +400,8 @@ public:
 
     void save(juce::XmlElement& xml,bool includeOutput=true) const {
         xml.setAttribute("fxPresetTrim",presetTrim.load());
+        for (auto* parameter:vocalParameters())
+            xml.setAttribute(parameter->getParameterID(),double(parameter->get()));
         if (includeOutput) xml.setAttribute("fxOutput",double(outputLevel->get()));
         xml.setAttribute("pedalOrder",juce::String(juce::int64(packedOrder.load())));
         for (size_t i=0;i<state.size();++i) {
@@ -313,6 +410,10 @@ public:
         }
     }
     void restore(const juce::XmlElement& xml,bool includeOutput=true) {
+        for (auto* parameter:vocalParameters()) {
+            const auto value=xml.getDoubleAttribute(parameter->getParameterID(),0.);
+            parameter->setValueNotifyingHost(std::isfinite(value) ? float(std::clamp(value,0.,1.)) : 0.f);
+        }
         const auto trim=xml.getDoubleAttribute("fxPresetTrim",1.);
         presetTrim.store(std::isfinite(trim) ? std::clamp(trim,.01,2.) : 1.);
         if (includeOutput) {
@@ -337,6 +438,7 @@ public:
     }
 
     juce::AudioParameterFloat* outputLevel=nullptr;
+    juce::AudioParameterFloat *vocalComp=nullptr,*vocalDeEss=nullptr,*vocalGate=nullptr,*vocalCut=nullptr;
     std::array<juce::AudioParameterBool*,12> engage{};
     std::array<juce::AudioParameterFloat*,12> amount{}, mix{}, level{};
 private:
@@ -368,7 +470,10 @@ private:
     double rate=44100;
     std::atomic<bool> dryComparison{false};
     std::atomic<double> presetTrim{1.};
-    bool hasWetSignal=false;
+    bool hasWetSignal=false,vocalActive=false;
+    std::array<double,2> vocalLow{},vocalCutLow{},vocalDetector{};
+    double vocalSplit=0,vocalAttack=0,vocalRelease=0,compression=0,deEss=0;
+    double gate=0,gateGain=1.,lowCut=0,cutCoefficient=0;
     juce::SmoothedValue<double> comparison{1.0},outputGain{1.0},presetGain{1.0};
 };
 }
