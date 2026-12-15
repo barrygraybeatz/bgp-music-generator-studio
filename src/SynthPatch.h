@@ -226,6 +226,13 @@ struct SynthPatch {
             v[detune]=1;
             v[sustain]=type==pluckSound ? 25 : std::clamp(v[sustain]+22,64,94);
         }
+        // Some bright takes use a stronger asymmetric oscillator blend for audible bite.
+        if (brightPatch && unit(detuneC)>.48) {
+            v[waveB]=type==bassSound ? square : phaseDistortion;
+            v[blend]=35+int(unit(blend)*20);
+            v[detune]=type==bassSound ? 4 : 16+int(unit(detune)*16);
+            v[cutoff]=90+int(unit(cutoff)*10);
+        }
         // Keep coincident secondary shapes in the same harmonic family.
         if (v[waveB]==previous.values[waveB]) v[waveB]=brightPatch ? fm : triangle;
         if (v[waveC]==previous.values[waveC]) v[waveC]=brightPatch ? saw : sine;
