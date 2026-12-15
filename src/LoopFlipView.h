@@ -25,7 +25,9 @@ public:
         mode.setSelectedId(1);
         takes.setTextWhenNothingSelected("Saved Variations");
         effect.addItemList({"Effect Off","Drive","Bit Crush","Echo","Room"},1);
-        effect.setSelectedId(1);
+        effect.setSelectedId(1, dontSendNotification);
+        effect.setName("Selected chop effect");
+        sliders[16].setEnabled(false);
         for (size_t i=0;i<sliders.size();++i) {
             auto& s=sliders[i];
             s.setName(names[i]);
@@ -34,7 +36,7 @@ public:
             addAndMakeVisible(s);
         }
         setSlider(0,40,240,120,.01); setSlider(1,40,240,120,.01);
-        setSlider(2,0,100,55); setSlider(3,0,100,25); setSlider(4,0,100,30);
+        setSlider(2,0,100,55); setSlider(3,0,100,25); setSlider(4,0,100,0);
         setSlider(5,0,100,25); setSlider(6,0,100,40);
         setSlider(7,-24,24,0); setSlider(8,-45,45,0); setSlider(9,5,100,100);
         setSlider(10,1,8,1); setSlider(11,0,100,0); setSlider(12,0,100,0);
@@ -366,6 +368,7 @@ private:
         mode.setSelectedId(s.mode+1,dontSendNotification);
         effect.setSelectedId(s.effect+1,dontSendNotification);
         sliders[16].setValue(s.effectMix*100,dontSendNotification);
+        sliders[16].setEnabled(s.effect!=0);
         for (auto [button,on]:std::array{std::pair{&reverse,s.reverse},std::pair{&rest,s.rest},std::pair{&lock,s.locked}})
             button->setToggleState(on,dontSendNotification);
         const std::array values{s.pitch,s.nudge*1000,s.gate*100,float(s.repeat),s.filter*100,s.tape*100};
@@ -375,7 +378,11 @@ private:
         checkpoint();
         auto& s=engine.pattern[size_t(selected)];
         s.mode=mode.getSelectedId()-1; s.pitch=value(7); s.nudge=value(8)*.001f; s.gate=amount(9);
-        s.repeat=int(value(10)); s.filter=amount(11); s.tape=amount(12); s.effect=effect.getSelectedId()-1; s.effectMix=amount(16);
+        s.repeat=int(value(10)); s.filter=amount(11); s.tape=amount(12);
+        s.effect=std::max(0,effect.getSelectedId()-1);
+        s.effectMix=amount(16);
+        sliders[16].setEnabled(s.effect!=0);
+        repaint();
     }
     juce::TextButton print{"Print & Re-Chop"};
     Sample render() {
