@@ -303,7 +303,23 @@ int main() {
         if (shifted->getFirstChildElement()->getIntAttribute("pitch")!=
             initial->getFirstChildElement()->getIntAttribute("pitch")+12) return 323;
         variation->onClick();
-        if (savedStarter()->toString()==shifted->toString()) return 324;
+        const auto generated=savedStarter();
+        if (!generated || generated->toString()==shifted->toString()) return 324;
+        int onset=-1,groupEnd=0;
+        for (const auto* note:generated->getChildIterator()) {
+            const int tick=note->getIntAttribute("tick"), gate=note->getIntAttribute("gate");
+            if (tick%bgp::ticksPerStep!=0 || gate<1 || (onset!=tick && groupEnd>tick)) return 348;
+            onset=tick;
+            groupEnd=std::max(groupEnd,tick+gate);
+        }
+        juce::MemoryBlock session;
+        synth->getStateInformation(session);
+        auto reopened=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"Forge restored session"));
+        reopened->setStateInformation(session.getData(),int(session.getSize()));
+        auto reopenedEditor=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*reopened));
+        for (auto* child:reopenedEditor->getChildren())
+            if (auto* button=dynamic_cast<juce::TextButton*>(child);
+                button && button->getButtonText()=="Beat Starters" && button->getToggleState()) return 349;
 
         bool output=false;
         for (auto* child:editor->getChildren())
