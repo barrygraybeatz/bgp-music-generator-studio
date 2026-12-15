@@ -8,6 +8,12 @@ In Beat Starters, choose **Generate MIDI** to create a grid-aligned variation. R
 
 The latest Windows test build passed installer and plugin checks. The macOS job is queued. The published 1.0 bundle is an earlier build. [Build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213)
 
+## FORGE Spectrum
+
+Spectrum adds 46 original synthesized presets to the 1,600-patch factory bank. It explores tape-colored keys, digitized sounds, vintage polys and strings, modular bass, chiptune leads, organ and zither-style plucks, and cinematic pads. Reference families include Black Keys 3, VSS-30, Trap Monsters, and Ambient Dream Pads. [LFO Audio catalog](https://lfoaudio.com/collections/all)
+
+Download the combined JSON. In FORGE choose **Content Location → Install a synth preset bank**, or **Install Bank** if that button is shown. Import the JSON and select **FORGE Spectrum** in the preset browser. This restores the supplied factory patches alongside Spectrum. Back up an existing custom imported bank before replacing it. [Download the FORGE Spectrum and factory bank](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/c744cb4db93472739ed4353e64ea39bb6ca6c411/assets/synth/HITMAKER-FORGE-Spectrum-and-Factory.json)
+
 ## Earlier desktop layout
 
 Open **Synth** to browse presets, shape oscillators and modulation, use Smart Presets, or open Granular or Sound Prompt. Press the orange Generate bell to create a patch and use **Save New Unique Preset** to save it.
