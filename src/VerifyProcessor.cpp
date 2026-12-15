@@ -30,7 +30,7 @@ static juce::AudioProcessorEditor* detailedEditor(juce::AudioProcessor& processo
     return editor;
 }
 
-int main() {
+static int verifyProcessor() {
     juce::ScopedJuceInitialiser_GUI init;
     {
         auto plugin=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"Forge MIDI display"));
@@ -2797,4 +2797,11 @@ int main() {
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";
+    return 0;
+}
+
+int main() {
+    const int result=verifyProcessor();
+    if (result!=0) std::cerr << "Processor verification failed at check " << result << '\n';
+    return result;
 }
