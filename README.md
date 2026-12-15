@@ -27,9 +27,11 @@ The latest Windows test build passed installer and plugin checks. The macOS job 
 
 ## Update plugins only
 
-Close the DAW and any HITMAKER standalone apps. Download the [verified Windows test build](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213/artifacts/16839377967) and extract both ZIP layers. Copy the eight bundles in `SuiteVST3` and the separate `HITMAKER Pedalboard.vst3` from the ZIP. Replace the matching HITMAKER bundles in `C:\Program Files\Common Files\VST3`. Reopen the DAW and rescan its VST3 plugins. Leave your existing factory content and user folders in place. You can use this method without running Setup.
+[Download the verified Windows plugins-only ZIP](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49457628883/artifacts/16841072531)
 
-When the matching macOS build is verified, its `SuiteVST3` and `SuiteAU` folders can be copied to `/Library/Audio/Plug-Ins/VST3` and `/Library/Audio/Plug-Ins/Components`, respectively. [Desktop build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213)
+Close your DAW and any HITMAKER standalone apps. Extract the ZIP, then copy the nine bundles in `SuiteVST3` over the matching HITMAKER bundles in `C:\Program Files\Common Files\VST3`. Reopen your DAW and rescan VST3. This ZIP contains plugin binaries only. Your installed sounds, presets, MIDI, and standalone apps remain in place.
+
+The macOS plugins-only update will include VST3 and Audio Unit bundles. macOS verification is in progress. [Desktop build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/pull/14)
 
 ## Download the latest verified desktop bundle
 
