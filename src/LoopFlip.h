@@ -82,23 +82,25 @@ public:
         }
     }
 
-    Sample render(const Sample& source) const {
-        Sample result;
-        result.rate=source.rate;
-        if (source.mono.empty() || source.rate<=0) return result;
+    struct ChopLayout {
+        double start=0;
+        double expectedSpan=0;
+        double sourceSpan=0;
+        int bars=0;
+        int count=0;
+        std::array<double,33> edges{};
+    };
+
+    ChopLayout chopLayout(const Sample& source) const {
+        if (source.mono.empty() || source.rate<=0) return {};
         const double sourceBpm=std::clamp(settings.sourceBpm,40.,240.);
-        const double tempo=std::clamp(settings.targetBpm,40.,240.);
         const double start=std::clamp(settings.downbeat,0.,double(source.mono.size()-1)/source.rate);
         const double available=double(source.mono.size())/source.rate-start;
         const int bars=settings.bars ? settings.bars : std::clamp(int(std::lround(available*sourceBpm/240.)),1,16);
         const int count=std::clamp(settings.slices,1,32);
         const double expectedSourceSpan=bars*240./sourceBpm;
         const double sourceSpan=std::min(available,expectedSourceSpan);
-        const bool partialLoop=sourceSpan+1./source.rate<expectedSourceSpan;
-        const double outputSpan=bars*240./tempo;
-        const auto frames=size_t(std::ceil(outputSpan*source.rate));
-        result.mono.resize(frames);
-        const double duration=outputSpan/count, sliceDuration=sourceSpan/count;
+        const double sliceDuration=sourceSpan/count;
         std::array<double,33> edges{};
         for (int i=1;i<=count;++i) edges[size_t(i)]=i*sliceDuration;
         if (settings.tight) {
@@ -119,6 +121,21 @@ public:
                 }
             }
         }
+        return {start,expectedSourceSpan,sourceSpan,bars,count,edges};
+    }
+
+    Sample render(const Sample& source) const {
+        Sample result;
+        result.rate=source.rate;
+        const auto [start,expectedSourceSpan,sourceSpan,bars,count,edges]=chopLayout(source);
+        if (count==0) return result;
+        const double sourceBpm=std::clamp(settings.sourceBpm,40.,240.);
+        const double tempo=std::clamp(settings.targetBpm,40.,240.);
+        const bool partialLoop=sourceSpan+1./source.rate<expectedSourceSpan;
+        const double outputSpan=bars*240./tempo;
+        const auto frames=size_t(std::ceil(outputSpan*source.rate));
+        result.mono.resize(frames);
+        const double duration=outputSpan/count;
         const float gain=std::pow(10.f,settings.level/20.f);
         for (int i=0;i<count;++i) {
             const auto& step=pattern[size_t(i)];
