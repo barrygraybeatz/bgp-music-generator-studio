@@ -38,6 +38,10 @@
 namespace {
 using namespace juce;
 constexpr int maxNotes = 2048;
+using MidiBars=std::array<bool,32>;
+void snapGeneratedMidi(bgp::Pattern&,int,int,unsigned);
+void trimMidiLoop(bgp::Pattern&,int);
+bgp::Pattern replaceMidiBars(const bgp::Pattern&,const bgp::Pattern&,int,unsigned,const MidiBars&);
 juce::AudioDeviceManager* (*standaloneAudioDevices)()=nullptr;
 
 class Studio final : public AudioProcessor, private Timer {
@@ -51,6 +55,8 @@ public:
         return workspace==2 ? 11 : std::max(0,workspace);
     }
     static constexpr int padOutputs=16;
+    std::array<std::atomic<int>,32> barHarmony{};
+    std::atomic<int> generatedGrid{bgp::ticksPerStep};
     static constexpr int mixerTracks=bgp::tracks+padOutputs;
     std::array<std::atomic<float>,bgp::masterChannel+1> mixerPeaks{};
     static BusesProperties outputs(int workspace) {
@@ -74,6 +80,8 @@ public:
         if (workspace==19) { settings.mask=0; chopWorkspace.store(true); }
         audition.store(workspace<0 ? bgp::midiRoles : settings.mask);
         pattern = bgp::generate(settings);
+        if (producesMidi() || workspace==6 || workspace==11)
+            snapGeneratedMidi(pattern,settings.bars,generatedGrid.load(),bgp::midiRoles);
         if (workspace==17) {
             const auto saved=defaultSoundPath();
             if (File::isAbsolutePath(saved) && File(saved).isDirectory()) {
@@ -552,6 +560,7 @@ private:
                 [this](const auto& note) { return !bgp::valid(settings,note); }),pattern.end());
         } else {
             auto follower=settings;
+            const auto previousPattern=pattern;
             follower.mask &= ~bgp::roleBit(bgp::chords);
             if (workspace==11)
                 pattern=bgp::makeArpeggio(follower,followedHarmony->chords,bgp::ArpDirection::up,
@@ -560,6 +569,19 @@ private:
                 pattern=bgp::generate(follower);
                 followedHarmony->fitPattern(pattern);
                 if (workspace==6) bgp::addBassSlides(follower,pattern);
+            }
+            snapGeneratedMidi(pattern,settings.bars,generatedGrid.load(),follower.mask & bgp::midiRoles);
+            MidiBars unlocked{};
+            bool hasLocks=false;
+            for (int bar=0;bar<settings.bars;++bar) {
+                unlocked[size_t(bar)]=!(barHarmony[size_t(bar)].load()&1);
+                hasLocks|=!unlocked[size_t(bar)];
+            }
+            if (hasLocks) {
+                auto restored=replaceMidiBars(previousPattern,pattern,settings.bars,follower.mask & bgp::midiRoles,unlocked);
+                if (restored.size()<=size_t(maxNotes)) pattern=std::move(restored);
+                else pattern=previousPattern;
+                trimMidiLoop(pattern,settings.bars);
             }
             if (workspace==2 || workspace==6 || workspace==11) {
                 const auto remaining=std::max(0,maxNotes-int(pattern.size()));
@@ -1468,6 +1490,9 @@ public:
         xml.setAttribute("keyLocked",saved.keyLocked);
         xml.setAttribute("scaleLocked",saved.scaleLocked);
         xml.setAttribute("key", saved.key); xml.setAttribute("scale", saved.scale);
+        for (size_t bar=0;bar<barHarmony.size();++bar)
+            if (const int value=barHarmony[bar].load();value!=0) xml.setAttribute("barHarmony"+String(int(bar)),value);
+        xml.setAttribute("generatedGrid",generatedGrid.load());
         xml.setAttribute("bars", saved.bars); xml.setAttribute("tempo", saved.tempo);
         xml.setAttribute("density", saved.density);
         xml.setAttribute("randomness", saved.randomness);
@@ -1848,6 +1873,9 @@ public:
         controllerFirstPad.store(jlimit(0,112,profile==bgp::kompleteKontrolProfile && pad==36 &&
             !xml->hasAttribute("controllerMappingVersion") ? initialPad : pad));
         learnControllerFirstPad.store(false);
+        for (size_t bar=0;bar<barHarmony.size();++bar)
+            barHarmony[bar].store(xml->getIntAttribute("barHarmony"+String(int(bar)),0));
+        generatedGrid.store(jlimit(1,bgp::ticksPerBar,xml->getIntAttribute("generatedGrid",bgp::ticksPerStep)));
         settings = restored;
         pattern = std::move(notes);
         publishKit();
@@ -2117,6 +2145,10 @@ void snapGeneratedMidi(bgp::Pattern& notes,int bars,int grid,unsigned roles) {
         const int duration=note.durationTicks();
         midiGrid::setStart(note,jlimit(0,latest,midiGrid::snap(note.startTick(),grid)));
         resizeMidiGate(note,duration,limit);
+        const int beatOffset=note.startTick()%bgp::ticksPerQuarter;
+        if (note.startTick()%bgp::ticksPerBar==0) note.velocity=std::max(note.velocity,90);
+        else if (beatOffset==0) note.velocity=std::max(note.velocity,81);
+        else if (beatOffset!=bgp::ticksPerQuarter/2) note.velocity=std::min(note.velocity,87);
     }
     std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b) {
         return std::tuple(a.role,a.pitch,a.startTick())<std::tuple(b.role,b.pitch,b.startTick());
@@ -2155,6 +2187,56 @@ void fitMidiLoop(bgp::Pattern& notes,int sourceBars,int targetBars) {
     trimMidiLoop(notes,targetBars);
 }
 
+constexpr std::array<const char*,12> barPitchNames{"C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"};
+int fittedScalePitch(int pitch,int key,int scale,int direction=0) {
+    const auto& degrees=bgp::scales[size_t(jlimit(0,int(bgp::scales.size())-1,scale))];
+    const auto inScale=[&](int candidate) {
+        const int degree=(candidate-key+120)%12;
+        return std::find(degrees.begin(),degrees.end(),degree)!=degrees.end();
+    };
+    for (int distance=direction==0 ? 0 : 1;distance<=12;++distance) {
+        for (int sign : {1,-1}) {
+            if (direction!=0 && direction!=sign) continue;
+            const int candidate=pitch+sign*distance;
+            if (isPositiveAndBelow(candidate,128) && inScale(candidate)) return candidate;
+        }
+    }
+    return pitch;
+}
+
+bgp::Pattern replaceMidiBars(const bgp::Pattern& current,const bgp::Pattern& replacement,
+                            int bars,unsigned roles,const MidiBars& replace) {
+    bgp::Pattern merged;
+    const int limit=bars*bgp::ticksPerBar;
+    const auto append=[&](const bgp::Pattern& source,bool newNotes) {
+        for (auto note:source) {
+            if (!(roles & bgp::roleBit(note.role))) {
+                if (!newNotes) merged.push_back(note);
+                continue;
+            }
+            const int end=std::min(limit,note.endTick());
+            for (int start=std::max(0,note.startTick());start<end;) {
+                int bar=start/bgp::ticksPerBar;
+                const bool useNew=replace[size_t(bar)];
+                while (++bar<bars && replace[size_t(bar)]==useNew) {}
+                const int next=std::min(end,bar*bgp::ticksPerBar);
+                if (newNotes==useNew) {
+                    auto part=note;
+                    midiGrid::setStart(part,start);
+                    resizeMidiGate(part,next-start,limit);
+                    if (start!=note.startTick()) part.slideFrom=-1;
+                    merged.push_back(part);
+                }
+                start=next;
+            }
+        }
+    };
+    append(current,false);
+    append(replacement,true);
+    std::stable_sort(merged.begin(),merged.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
+    return merged;
+}
+
 class Roll final : public Component, private Timer {
 public:
     explicit Roll(Studio& p) : studio(p), highest(p.workspace==6 ? 59 : 81) {
@@ -2169,6 +2251,30 @@ public:
 private:
     bgp::MidiVisualKeys incomingKeys{};
 public:
+    std::function<void()> regenerateBars;
+    void clearBarSelection() { selectedBar=-1; firstBar=-1; allNotesSelected=false; repaint(); }
+    bool hasBarConstraints() const {
+        if (selectedBar>=0) return true;
+        for (int bar=0;bar<barsForEdit();++bar)
+            if (barState(bar)!=0) return true;
+        return false;
+    }
+    MidiBars barsToGenerate() const {
+        MidiBars result{};
+        for (int i=0;i<barsForEdit();++i)
+            result[size_t(i)]=!(barState(i)&1) && (selectedBar<0 || inSelectedBars(i));
+        return result;
+    }
+    void applyBarScales(bgp::Pattern& notes) const {
+        for (auto& note:notes) {
+            const auto bar=note.startTick()/bgp::ticksPerBar;
+            if (bar>=0 && bar<barsForEdit() && (barState(bar)>>1)!=0) {
+                const int delta=(barKey(bar)-studio.settings.key+18)%12-6;
+                note.pitch=fittedScalePitch(jlimit(0,127,note.pitch+delta),barKey(bar),barScale(bar));
+                if (note.slideFrom>=0) note.slideFrom=fittedScalePitch(jlimit(0,127,note.slideFrom+delta),barKey(bar),barScale(bar));
+            }
+        }
+    }
     int viewPitch() const { return highest-pitches/2; }
     void showIncomingKeys(const bgp::MidiVisualKeys& keys,int newestAttack) {
         if (isVisible() && newestAttack>=0 && (newestAttack>highest || newestAttack<=highest-pitches) &&
@@ -2285,11 +2391,27 @@ public:
             const bool barLine=tick%bgp::ticksPerBar==0;
             g.setColour(Colour(barLine ? 0xff777777 : tick%bgp::ticksPerQuarter==0 ? 0xff3d3d3d : 0xff242424));
             g.drawVerticalLine(x,float(area.getY()),float(getHeight()));
-            if (barLine) {
-                g.setColour(Colour(0xfff1eee9));
-                g.setFont(FontOptions(float(std::max(9,area.getY()-6))).withStyle("Bold"));
-                g.drawText(String(tick/bgp::ticksPerBar+1),x+3,0,25,area.getY(),Justification::centredLeft);
+        }
+        for (int bar=0;bar<barsForEdit();++bar) {
+            const int x=area.getX()+roundToInt(bar*16*step);
+            const int right=area.getX()+roundToInt((bar+1)*16*step);
+            const auto header=Rectangle<int>(x+1,0,std::max(1,right-x-2),area.getY());
+            const bool locked=(barState(bar)&1)!=0;
+            const bool marked=inSelectedBars(bar);
+            g.setColour(playhead.withAlpha(marked ? .26f : .12f));
+            g.fillRect(header);
+            if (marked || locked) {
+                g.setColour(playhead.withAlpha(marked ? .10f : .06f));
+                g.fillRect(x,area.getY(),right-x,area.getHeight());
             }
+            g.setColour(Colours::white);
+            const int numberHeight=std::max(11,header.getHeight()/2);
+            g.setFont(FontOptions(float(numberHeight-1)).withStyle("Bold"));
+            g.drawFittedText(String(bar+1)+(locked ? "  LOCK" : ""),header.withHeight(numberHeight).reduced(2,0),
+                             Justification::centred,1);
+            g.setFont(FontOptions(float(numberHeight-2)));
+            g.drawFittedText(harmonyLabel(bar),header.withTrimmedTop(numberHeight).reduced(2,0),
+                             Justification::centred,1);
         }
         g.setColour(Colour(0xff4e4e4e));
         g.drawHorizontalLine(area.getBottom(),0,float(getWidth()));
@@ -2308,7 +2430,7 @@ public:
                 std::max(1.0f,n.durationTicks()*step/bgp::ticksPerStep-2),std::max(2.0f,row-1));
             g.setGradientFill(ColourGradient(c.brighter(0.35f),0,note.getY(),c.darker(0.4f),0,note.getBottom(),false));
             g.fillRoundedRectangle(note,2.f);
-            g.setColour(int(i)==selected ? Colours::white : c.brighter(.95f));
+            g.setColour(int(i)==selected || batchSelected(n) ? Colours::white : c.brighter(.95f));
             g.drawRoundedRectangle(note.reduced(.4f),1.7f,.8f);
             if (n.slideFrom>=0 && studio.settings.bass808) {
                 const auto from=std::clamp(n.slideFrom,highest-pitches+1,highest);
@@ -2332,7 +2454,15 @@ public:
     std::function<void()> beforeEdit;
     void mouseDown(const MouseEvent& event) override {
         velocityNote=-1;
-        if (readOnly || event.x<grid().getX() || event.y<grid().getY()) return;
+        dragNote=false;
+        const auto areaForClick=grid();
+        if (readOnly || event.x<areaForClick.getX() || areaForClick.isEmpty()) return;
+        const int bar=jlimit(0,barsForEdit()-1,(event.x-areaForClick.getX())*barsForEdit()/areaForClick.getWidth());
+        if (event.mods.isPopupMenu()) { showRollMenu(bar); return; }
+        if (event.y<areaForClick.getY()) {
+            selectBar(bar,event.mods.isShiftDown());
+            return;
+        }
         if (event.y>=grid().getBottom()) {
             const auto area=grid();
             const float pixelsPerTick=float(area.getWidth())/(barsForEdit()*bgp::ticksPerBar);
@@ -2369,7 +2499,7 @@ public:
             return (shownRoles & bgp::roleBit(n.role)) && n.pitch==originPitch
                 && tick>=n.startTick() && tick<n.endTick();
         });
-        if (event.getNumberOfClicks()>1 || event.mods.isRightButtonDown() || tool == erase) {
+        if (event.getNumberOfClicks()>1 || tool == erase) {
             if (found != notes.end()) {
                 if (!editingRiff) beforeEdit();
                 notes.erase(found);
@@ -2377,6 +2507,8 @@ public:
             }
         } else if (found != notes.end()) {
             selected = int(found - notes.begin());
+            dragNote=true;
+            allNotesSelected=false;
             original = *found;
             const double ticksPerPixel=double(barsForEdit()*bgp::ticksPerBar)/area.getWidth();
             const double edge=std::min(original.durationTicks()*0.45,6.0*ticksPerPixel);
@@ -2398,7 +2530,7 @@ public:
     }
     void mouseDrag(const MouseEvent& event) override {
         if (velocityNote>=0) { changeVelocity(event.y); return; }
-        if (readOnly || selected < 0 || selected >= int(notesForEdit().size())) return;
+        if (readOnly || !dragNote || selected < 0 || selected >= int(notesForEdit().size())) return;
         const int delta=tickAt(event.position.x)-originTick;
         const int pitchDelta=pitchAt(event.y)-originPitch;
         const int endTick=barsForEdit()*bgp::ticksPerBar;
@@ -2426,8 +2558,135 @@ public:
         publishEdit();
         repaint();
     }
-    void mouseUp(const MouseEvent&) override { velocityNote=-1; }
+    void mouseUp(const MouseEvent&) override { velocityNote=-1; dragNote=false; }
 private:
+    bool dragNote=false,allNotesSelected=false;
+    int selectedBar=-1,firstBar=-1;
+    int barState(int bar) const { return studio.barHarmony[size_t(bar)].load(); }
+    int barKey(int bar) const {
+        const int key=(barState(bar)>>1)&15;
+        return key>0 && key<=12 ? key-1 : studio.settings.key;
+    }
+    int barScale(int bar) const {
+        const int scale=barState(bar)>>5;
+        return scale>0 && scale<=int(bgp::scales.size()) ? scale-1 : studio.settings.scale;
+    }
+    bool inSelectedBars(int bar) const {
+        return selectedBar>=0 && bar>=std::min(firstBar,selectedBar) && bar<=std::max(firstBar,selectedBar);
+    }
+    bool batchSelected(const bgp::Note& note) const {
+        return (shownRoles & bgp::roleBit(note.role)) && (allNotesSelected || inSelectedBars(note.startTick()/bgp::ticksPerBar));
+    }
+    void selectBar(int bar,bool extend) {
+        if (!extend || firstBar<0) firstBar=bar;
+        selectedBar=bar;
+        allNotesSelected=false;
+        repaint();
+    }
+    void transposeSelection(int amount,bool degrees) {
+        auto& notes=notesForEdit();
+        auto adjusted=notes;
+        for (auto& note:adjusted) {
+            if (!batchSelected(note)) continue;
+            const int bar=jlimit(0,barsForEdit()-1,note.startTick()/bgp::ticksPerBar);
+            const auto move=[&](int pitch) {
+                return degrees ? fittedScalePitch(pitch,barKey(bar),barScale(bar),amount) : pitch+amount;
+            };
+            const int pitch=move(note.pitch);
+            const int slide=note.slideFrom<0 ? -1 : move(note.slideFrom);
+            if (!isPositiveAndBelow(pitch,128) || slide>=128 || (note.slideFrom>=0 && slide<0)) return;
+            note.pitch=pitch;
+            note.slideFrom=slide;
+        }
+        if (beforeEdit) beforeEdit();
+        notes=std::move(adjusted);
+        publishEdit();
+        repaint();
+    }
+    void changeBarHarmony(int bar,int key,int scale) {
+        if (beforeEdit) beforeEdit();
+        const int oldKey=barKey(bar);
+        studio.barHarmony[size_t(bar)].store((barState(bar)&1) | ((key+1)<<1) | ((scale+1)<<5));
+        for (auto& note:notesForEdit()) {
+            if (note.startTick()/bgp::ticksPerBar!=bar || !(shownRoles & bgp::roleBit(note.role))) continue;
+            const auto move=[&](int pitch) {
+                return fittedScalePitch(jlimit(0,127,pitch+(key-oldKey+18)%12-6),key,scale);
+            };
+            note.pitch=move(note.pitch);
+            if (note.slideFrom>=0) note.slideFrom=move(note.slideFrom);
+        }
+        publishEdit();
+        repaint();
+    }
+    String harmonyLabel(int bar) {
+        const int start=bar*bgp::ticksPerBar, end=start+bgp::ticksPerBar;
+        int onset=end;
+        for (const auto& note:notesForEdit())
+            if (note.role==bgp::chords && note.endTick()>start && note.startTick()<end)
+                onset=std::min(onset,std::max(start,note.startTick()));
+        std::array<bool,12> tones{};
+        int lowest=128;
+        for (const auto& note:notesForEdit()) {
+            if (note.role!=bgp::chords || note.startTick()>onset || note.endTick()<=onset) continue;
+            tones[size_t(note.pitch%12)]=true;
+            lowest=std::min(lowest,note.pitch);
+        }
+        String chord;
+        if (lowest<128) {
+            for (int offset=0;offset<12;++offset) {
+                const int root=(lowest+offset)%12;
+                if (!tones[size_t(root)] || !tones[size_t((root+7)%12)]) continue;
+                const bool minor=tones[size_t((root+3)%12)] && !tones[size_t((root+4)%12)];
+                if (!minor && !tones[size_t((root+4)%12)]) continue;
+                chord=String(barPitchNames[size_t(root)])+(minor ? "m" : "");
+                if (tones[size_t((root+11)%12)]) chord+="maj7";
+                else if (tones[size_t((root+10)%12)]) chord+="7";
+                else if (tones[size_t((root+2)%12)]) chord+="add9";
+                break;
+            }
+        }
+        const auto scale=String(barPitchNames[size_t(barKey(bar))])+" "+String(bgp::scaleNames[size_t(barScale(bar))]);
+        return chord.isNotEmpty() ? chord+" / "+scale : scale;
+    }
+    void showRollMenu(int bar) {
+        PopupMenu menu,keys,scales;
+        menu.addItem(1,"Select all notes");
+        menu.addItem(2,"Select bar "+String(bar+1));
+        menu.addItem(3,"Extend selection to bar "+String(bar+1),firstBar>=0);
+        menu.addItem(4,"Clear selection",allNotesSelected || selectedBar>=0);
+        menu.addSeparator();
+        const bool selectedNotes=allNotesSelected || selectedBar>=0;
+        menu.addItem(5,"Move up one octave",selectedNotes);
+        menu.addItem(6,"Move down one octave",selectedNotes);
+        menu.addItem(7,"Move up one scale degree",selectedNotes);
+        menu.addItem(8,"Move down one scale degree",selectedNotes);
+        menu.addSeparator();
+        menu.addItem(9,(barState(bar)&1) ? "Unlock this bar" : "Lock this bar");
+        menu.addItem(10,selectedBar>=0 ? "Generate selected bars" : "Generate this bar",bool(regenerateBars));
+        for (int i=0;i<12;++i) keys.addItem(100+i,barPitchNames[size_t(i)],true,i==barKey(bar));
+        for (int i=0;i<int(bgp::scaleNames.size());++i)
+            scales.addItem(200+i,String(bgp::scaleNames[size_t(i)]),true,i==barScale(bar));
+        menu.addSubMenu("Bar key",keys);
+        menu.addSubMenu("Bar scale",scales);
+        const SafePointer<Roll> safe(this);
+        menu.showMenuAsync(PopupMenu::Options{},[safe,bar](int result) {
+            if (!safe || !result || safe->readOnly || bar>=safe->barsForEdit()) return;
+            if (result>=200) safe->changeBarHarmony(bar,safe->barKey(bar),result-200);
+            else if (result>=100) safe->changeBarHarmony(bar,result-100,safe->barScale(bar));
+            else if (result==1) { safe->clearBarSelection(); safe->allNotesSelected=true; }
+            else if (result==2 || result==3) safe->selectBar(bar,result==3);
+            else if (result==4) safe->clearBarSelection();
+            else if (result<=8) safe->transposeSelection(result==5 ? 12 : result==6 ? -12 : result==7 ? 1 : -1,result>=7);
+            else if (result==9) {
+                if (safe->beforeEdit) safe->beforeEdit();
+                safe->studio.barHarmony[size_t(bar)].fetch_xor(1);
+            } else if (safe->regenerateBars) {
+                if (safe->selectedBar<0) safe->selectBar(bar,false);
+                safe->regenerateBars();
+            }
+            safe->repaint();
+        });
+    }
     int velocityNote=-1;
     bool velocityEdited=false;
     void changeVelocity(int y) {
@@ -2467,7 +2726,7 @@ private:
     }
     Rectangle<int> grid() const {
         return getLocalBounds().withTrimmedLeft(std::max(32,getWidth()/12))
-            .withTrimmedTop(std::max(17,getHeight()/14)).withTrimmedBottom(std::max(22,getHeight()/8));
+            .withTrimmedTop(std::max(27,getHeight()/10)).withTrimmedBottom(std::max(22,getHeight()/8));
     }
     int pitchAt(int y) const {
         return jlimit(0,127,highest-(y-grid().getY())*pitches/std::max(1,grid().getHeight()));
@@ -3508,7 +3767,14 @@ public:
         snap.onClick = [this] { roll.snapping = snap.getToggleState(); };
         grid.setName("MIDI Grid Size");
         midiGrid::populate(grid,1);
-        grid.onChange=[this] { roll.gridTicks=midiGrid::selection(grid); roll.repaint(); };
+        for (size_t i=0;i<midiGrid::ticks.size();++i)
+            if (midiGrid::ticks[i]==studio.generatedGrid.load()) grid.setSelectedId(int(i)+1,dontSendNotification);
+        roll.gridTicks=midiGrid::selection(grid);
+        grid.onChange=[this] {
+            roll.gridTicks=midiGrid::selection(grid);
+            studio.generatedGrid.store(roll.gridTicks);
+            roll.repaint();
+        };
         addChildComponent(drumGridSize);
         drumGridSize.setName("Drum Grid Size");
         midiGrid::populate(drumGridSize,1);
@@ -4051,11 +4317,13 @@ public:
         dragAudio.onClick=[this] { selectFile(&wave); };
         generate.setColour(TextButton::buttonColourId,Colour(0xffb61f13));
         roll.beforeEdit = [this] { checkpoint(); };
+        roll.regenerateBars = [this] { generateSelectedBars(); };
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
         generate.onClick = [this] {
             if (isHiHatMaker()) { generateHatLanes(); return; }
             if (activeTab==13) return;
+            if (shouldGenerateSelectedBars()) { generateSelectedBars(); return; }
             if (showsStarterPage()) { generateStarterVariation(); return; }
             if (showsForgeLayers()) { forgeLayers.generateFrame(); return; }
             if (activeTab==17 && studio.workspace==17) { generateSynthSound(); return; }
@@ -4081,6 +4349,7 @@ public:
         };
         regenerate.onClick = [this] {
             if (activeTab==19) return;
+            if (shouldGenerateSelectedBars()) { generateSelectedBars(); return; }
             if (isHiHatMaker()) { generateHatLanes(); return; }
             if (studio.workspace==6 && referenceSample!=File{}) { generateReferenceBass(); return; }
             if (activeTab==17) { regenerateSynth(); return; }
@@ -4106,6 +4375,7 @@ public:
                 if (chops.varyChops()) generate.hit();
                 return;
             }
+            if (shouldGenerateSelectedBars()) { generateSelectedBars(); return; }
             if (isHiHatMaker()) { generateHatLanes(true); return; }
             if (activeTab==17) { regenerateSynth(); return; }
             if (studio.workspace==6 && referenceSample!=File{}) { generateReferenceBass(true); return; }
@@ -6363,6 +6633,7 @@ private:
             return;
         }
         const bool changed=tab!=activeTab;
+        if (changed) roll.clearBarSelection();
         const bool wasGrouped=usesDrumGenreMenu();
         activeTab=tab;
         if (wasGrouped!=usesDrumGenreMenu()) {
@@ -7089,7 +7360,50 @@ private:
         refreshStarterPhrase("Starter transposed "+String(shift)+" semitones");
     }
 
-    void generateStarterVariation() {
+    bool shouldGenerateSelectedBars() const {
+        return roll.isVisible() && roll.hasBarConstraints()
+            && (showsStarterPage() || studio.producesMidi() || studio.workspace==6 || studio.workspace==11);
+    }
+    void generateSelectedBars() {
+        if (!shouldGenerateSelectedBars()) return;
+        const auto replace=roll.barsToGenerate();
+        if (std::none_of(replace.begin(),replace.end(),[](bool value) { return value; })) {
+            status.setText("The selected bars are locked.",dontSendNotification);
+            return;
+        }
+        if (showsStarterPage()) { generateStarterVariation(&replace); return; }
+        auto settings=studio.settings;
+        settings.mask=generationMask() & bgp::midiRoles;
+        if (!settings.mask) return;
+        ++settings.seed;
+        bgp::Pattern generated;
+        const auto& linked=studio.currentLiveHarmony();
+        const auto& chords=linked ? linked->chords : studio.pattern;
+        const bool arp=activeTab==11 && midiGenerator.getSelectedId()==1;
+        if (arp) {
+            settings.mask=bgp::roleBit(bgp::melody);
+            generated=buildArp(settings,chords,true);
+        } else {
+            generated=bgp::generate(settings,true);
+            if (linked) linked->fitPattern(generated);
+            else if (studio.workspace==6) bgp::fitBassToChords(generated,chords);
+        }
+        if (generated.empty()) return;
+        roll.applyBarScales(generated);
+        snapGeneratedMidi(generated,settings.bars,arp ? selectedArpSpacing() : roll.gridTicks,settings.mask);
+        if (studio.workspace==6) bgp::addBassSlides(settings,generated);
+        auto merged=replaceMidiBars(studio.pattern,generated,settings.bars,settings.mask,replace);
+        if (merged.size()>size_t(maxNotes)) return;
+        checkpoint();
+        studio.settings.seed=settings.seed;
+        studio.pattern=std::move(merged);
+        studio.publish();
+        roll.repaint();
+        generate.hit();
+        status.setText("Regenerated unlocked bars in range.",dontSendNotification);
+    }
+
+    void generateStarterVariation(const MidiBars* replace=nullptr) {
         auto& phrase=studio.userPhrase(studio.synthRiffBank.load());
         if (phrase.notes.empty()) return;
         checkpoint();
@@ -7100,7 +7414,7 @@ private:
         const auto cell=[&](const bgp::Note& note) {
             return jlimit(0,lastCell,(note.startTick()+grid/2)/grid);
         };
-        auto& notes=phrase.notes;
+        auto notes=phrase.notes;
         std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
         int priorCell=-1;
         for (size_t first=0;first<notes.size();) {
@@ -7111,7 +7425,7 @@ private:
             const int low=std::max(priorCell+1,original-1);
             const int high=std::min(lastCell,std::min(nextCell-1,original+1));
             int target=original;
-            if (original*grid%bgp::ticksPerBar!=0 && low<=high)
+            if (original*grid%bgp::ticksPerQuarter!=0 && low<=high)
                 target=jlimit(low,high,original+random.nextInt(3)-1);
             priorCell=target;
             const int onset=target*grid;
@@ -7145,6 +7459,12 @@ private:
             notes.erase(kept,notes.begin()+end);
             i=next;
         }
+        if (replace) {
+            roll.applyBarScales(notes);
+            notes=replaceMidiBars(phrase.notes,notes,phrase.bars,bgp::roleBit(bgp::melody),*replace);
+        }
+        if (notes.size()>size_t(maxNotes)) return;
+        phrase.notes=std::move(notes);
         refreshStarterPhrase("New MIDI variation • snapped to grid");
         generate.hit();
     }
@@ -8585,7 +8905,7 @@ private:
     std::unique_ptr<SliderParameterAttachment> mixerMasterAttachment;
     struct KitEdit { File folder; std::array<File,16> sources; File automatic; };
     struct Edit { bgp::Settings settings; bgp::Pattern pattern; std::optional<KitEdit> kit; Studio::SynthSource source; std::optional<Studio::UserPhrase> phrase; int phraseBank=0;
-                  std::shared_ptr<const bgp::ForgeLayers> soundLayers; };
+                  std::shared_ptr<const bgp::ForgeLayers> soundLayers; std::array<int,32> harmony; };
     std::vector<Edit> history, future;
     std::optional<KitEdit> captureKit(bool capture) const {
         return capture ? std::optional<KitEdit>{{studio.kitFolder,studio.customSamples,automaticKitFolder}} : std::nullopt;
@@ -8594,13 +8914,18 @@ private:
         if (bank<Studio::customRiffBank) return {};
         return studio.userPhrase(bank);
     }
+    std::array<int,32> captureBarHarmony() const {
+        std::array<int,32> snapshot{};
+        for (size_t i=0;i<snapshot.size();++i) snapshot[i]=studio.barHarmony[i].load();
+        return snapshot;
+    }
     void checkpoint(bool includeKit=false) {
         ++soundEditVersion;
         if (history.size() == 64) history.erase(history.begin());
         const int bank=showsStarterPage() ? studio.synthRiffBank.load() : 0;
         history.push_back({studio.settings,studio.pattern,captureKit(includeKit),
                            studio.workspace==17 ? studio.synthOneShotSnapshot() : Studio::SynthSource{},
-                           captureStarter(bank),bank,studio.forgeLayerSnapshot()});
+                           captureStarter(bank),bank,studio.forgeLayerSnapshot(),captureBarHarmony()});
         future.clear();
     }
     void restoreHistory(std::vector<Edit>& from, std::vector<Edit>& to) {
@@ -8610,7 +8935,8 @@ private:
         const int bank=from.back().phraseBank;
         to.push_back({studio.settings,studio.pattern,captureKit(kit.has_value()),
                       studio.workspace==17 ? studio.synthOneShotSnapshot() : Studio::SynthSource{},
-                      captureStarter(bank),bank,studio.forgeLayerSnapshot()});
+                      captureStarter(bank),bank,studio.forgeLayerSnapshot(),captureBarHarmony()});
+        for (size_t i=0;i<studio.barHarmony.size();++i) studio.barHarmony[i].store(from.back().harmony[i]);
         if (from.back().phrase) {
             studio.userPhrase(bank)=std::move(*from.back().phrase);
             if (bank==studio.synthRiffBank.load()) refreshStarterPhrase("Starter restored");
