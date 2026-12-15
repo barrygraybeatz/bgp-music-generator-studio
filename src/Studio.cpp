@@ -2631,7 +2631,7 @@ private:
         std::array<bool,12> tones{};
         int lowest=128;
         for (const auto& note:notesForEdit()) {
-            if (note.role!=bgp::chords || note.startTick()>onset || note.endTick()<=onset) continue;
+            if (onset==end || note.role!=bgp::chords || note.startTick()>onset || note.endTick()<=onset) continue;
             tones[size_t(note.pitch%12)]=true;
             lowest=std::min(lowest,note.pitch);
         }
@@ -7387,7 +7387,11 @@ private:
         const bool arp=activeTab==11 && midiGenerator.getSelectedId()==1;
         if (arp) {
             settings.mask=bgp::roleBit(bgp::melody);
-            generated=buildArp(settings,chords,true);
+            if (std::none_of(chords.begin(),chords.end(),[](const auto& note) { return note.role==bgp::chords; })) {
+                auto harmony=settings;
+                harmony.mask=bgp::roleBit(bgp::chords);
+                generated=buildArp(settings,bgp::generate(harmony),true);
+            } else generated=buildArp(settings,chords,true);
         } else {
             generated=bgp::generate(settings,true);
             if (linked) linked->fitPattern(generated);
