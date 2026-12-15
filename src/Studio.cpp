@@ -159,6 +159,7 @@ public:
     std::atomic<int> previewMidiSound{-1};
     std::atomic<int> synthPreviewPitch{60};
     std::atomic<int> synthRiffBank{0}, previewRiffRoot{-1}, riffCursorTick{-1};
+    std::atomic<int> rememberedForgeStarter{0};
     std::atomic<int> chordScale{0}, chordPlay{0};
     std::atomic<bool> chordLearning{false};
     std::atomic<uint64_t> chordVoicing{0}, chordCapture{0};
@@ -1542,7 +1543,7 @@ public:
         }
         if (pedalboard) pedalboard->save(xml);
         xml.setAttribute("suiteLinkGroup",linkGroup.load());
-        xml.setAttribute("synthRiffBank",synthRiffBank.load());
+        xml.setAttribute("synthRiffBank",workspace==17 ? rememberedForgeStarter.load() : synthRiffBank.load());
         xml.setAttribute("chordScale",chordScale.load());
         xml.setAttribute("chordPlay",chordPlay.load());
         xml.setAttribute("chordVoicing",String::toHexString(static_cast<int64>(chordVoicing.load())));
@@ -1832,7 +1833,9 @@ public:
         }
         if (bank>0 && bank<customRiffBank) synthRiffs();
         if (bank>=customRiffBank) publishCustomRiff(bank);
-        synthRiffBank.store(bank);
+        if (workspace==17) rememberedForgeStarter.store(bank);
+        synthRiffBank.store(workspace==17 ? 0 : bank);
+        previewRiffRoot.store(-1);
         chordScale.store(jlimit(0,2,xml->getIntAttribute("chordScale")));
         chordPlay.store(jlimit(0,2,xml->getIntAttribute("chordPlay")));
         chordVoicing.store(static_cast<uint64_t>(xml->getStringAttribute("chordVoicing").getHexValue64()));
@@ -2960,7 +2963,9 @@ public:
         synthDesignPage.onClick=[this] {
             forgeLayerPage.setToggleState(false,dontSendNotification);
             if (studio.workspace==17 && showsStarterPage()) {
-                rememberedStarterBank=studio.synthRiffBank.exchange(0);
+                const int bank=studio.synthRiffBank.exchange(0);
+                if (bank>=Studio::customRiffBank) studio.rememberedForgeStarter.store(bank);
+                studio.previewRiffRoot.store(-1);
                 synthRiffMode.setSelectedId(1,dontSendNotification);
             }
             synthRollToggle.setToggleState(false,dontSendNotification);
@@ -3023,7 +3028,7 @@ public:
             if (studio.workspace==17) {
                 if (showsStarterPage()) return;
                 if (activeTab!=17) selectTab(17);
-                if (rememberedStarterBank==Studio::customRiffBank && !studio.userRiff.notes.empty())
+                if (studio.rememberedForgeStarter.load()==Studio::customRiffBank && !studio.userRiff.notes.empty())
                     openRiffRoll(Studio::customRiffBank);
                 else if (studio.songStarter.notes.empty()) loadBuiltInStarter(0);
                 else openRiffRoll(Studio::songStarterBank);
@@ -6245,6 +6250,13 @@ private:
     static bool usesReferenceSample(int tab) { return tab==0 || tab==1 || tab==2 || tab==3 || tab==4 || tab==6 || tab==8 || tab==9 || tab==10 || tab==11; }
 
     void selectTab(int tab,bool stopOnChange=true) {
+        if (tab!=17 && showsStarterPage()) {
+            const int bank=studio.synthRiffBank.exchange(0);
+            if (bank>=Studio::customRiffBank) studio.rememberedForgeStarter.store(bank);
+            studio.previewRiffRoot.store(-1);
+            synthRollToggle.setToggleState(false,dontSendNotification);
+            roll.showRiff(false);
+        }
         if (studio.workspace>=0 && tab!=studio.initialTab() &&
             !(studio.workspace==Studio::melodyWorkspace && (tab==3 || tab==4 || tab==5)) &&
             !(studio.workspace==8 && (tab==9 || tab==10 || tab==12)) &&
@@ -6918,6 +6930,7 @@ private:
         roll.showRiff(false);
         studio.publishCustomRiff(bank);
         studio.synthRiffBank.store(bank);
+        if (studio.workspace==17) studio.rememberedForgeStarter.store(bank);
         synthRiffMode.setSelectedId(bank+1,dontSendNotification);
         updatePhraseControls();
         synthFxToggle.setToggleState(false,dontSendNotification);
@@ -6981,26 +6994,58 @@ private:
         if (phrase.notes.empty()) return;
         checkpoint();
         Random random{int64(Random::getSystemRandom().nextInt64())};
-        std::stable_sort(phrase.notes.begin(),phrase.notes.end(),[](auto a,auto b) { return a.startTick()<b.startTick(); });
-        int original=-1,next=0,previous=-1;
+        const int grid=std::max(1,roll.gridTicks);
         const int limit=phrase.bars*bgp::ticksPerBar;
-        for (auto& note:phrase.notes) {
-            const int start=note.startTick();
-            if (start!=original) {
-                original=start;
-                // Move chord tones together and keep the original order and pitches.
-                const int push=(random.nextInt(2)==0 ? -1 : 1)*(1+random.nextInt(2))*bgp::ticksPerStep;
-                next=jlimit(std::max(0,previous),limit-1,start+push);
-                previous=next;
+        const int lastCell=(limit-1)/grid;
+        const auto cell=[&](const bgp::Note& note) {
+            return jlimit(0,lastCell,(note.startTick()+grid/2)/grid);
+        };
+        auto& notes=phrase.notes;
+        std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
+        int priorCell=-1;
+        for (size_t first=0;first<notes.size();) {
+            size_t end=first+1;
+            const int original=cell(notes[first]);
+            while (end<notes.size() && cell(notes[end])==original) ++end;
+            const int nextCell=end<notes.size() ? cell(notes[end]) : lastCell+1;
+            const int low=std::max(priorCell+1,original-1);
+            const int high=std::min(lastCell,std::min(nextCell-1,original+1));
+            int target=original;
+            if (original*grid%bgp::ticksPerBar!=0 && low<=high)
+                target=jlimit(low,high,original+random.nextInt(3)-1);
+            priorCell=target;
+            const int onset=target*grid;
+            for (auto index=first;index<end;++index) {
+                auto& note=notes[index];
+                const int duration=note.durationTicks();
+                note.step=onset/bgp::ticksPerStep;
+                note.tickOffset=onset%bgp::ticksPerStep;
+                const int shaped=duration*(72+random.nextInt(38))/100;
+                note.gateTicks=std::max(grid,((shaped+grid/2)/grid)*grid);
+                const int change=3+random.nextInt(14);
+                note.velocity=note.velocity>=100 ? note.velocity-change : std::min(127,note.velocity+change);
             }
-            note.step=next/bgp::ticksPerStep;
-            note.tickOffset=next%bgp::ticksPerStep;
-            note.gateTicks=jlimit(1,limit-next,note.durationTicks()*(80+random.nextInt(31))/100);
-            note.length=(note.gateTicks+bgp::ticksPerStep-1)/bgp::ticksPerStep;
-            const int accent=4+random.nextInt(17);
-            note.velocity=note.velocity>110 ? note.velocity-accent : std::min(127,note.velocity+accent);
+            first=end;
         }
-        refreshStarterPhrase("New MIDI variation");
+        // Keep chord tones simultaneous, discard duplicate pitches at an onset,
+        // and stop each group at the next group so new notes never pile up.
+        for (size_t i=0;i<notes.size();) {
+            const int onset=notes[i].startTick();
+            size_t end=i+1;
+            while (end<notes.size() && notes[end].startTick()==onset) ++end;
+            const int boundary=end<notes.size() ? notes[end].startTick() : limit;
+            std::array<bool,128> seen{};
+            auto kept=std::remove_if(notes.begin()+i,notes.begin()+end,[&](auto& note) {
+                if (std::exchange(seen[size_t(note.pitch)],true)) return true;
+                note.gateTicks=jlimit(1,boundary-onset,note.gateTicks);
+                note.length=(note.gateTicks+bgp::ticksPerStep-1)/bgp::ticksPerStep;
+                return false;
+            });
+            const auto next=size_t(kept-notes.begin());
+            notes.erase(kept,notes.begin()+end);
+            i=next;
+        }
+        refreshStarterPhrase("New MIDI variation • snapped to grid");
         generate.hit();
     }
 
@@ -9332,7 +9377,6 @@ private:
     std::shared_ptr<const bgp::ForgeLayers> shownForgeLayers;
     bool forgeLayersShown=false;
     ToggleButton synthFxToggle{"FX Rack"};
-    int rememberedStarterBank=Studio::songStarterBank;
     bgp::SynthRackView synthRackView;
     MidiKeyboardState synthKeys;
     bgp::MidiFeedbackKeyboard synthKeyboard{synthKeys};
@@ -9510,6 +9554,7 @@ private:
             status.setText(studio.currentLiveHarmony() ? "Following Chords" : "Chords disconnected",
                            dontSendNotification);
         }
+        if (showsStarterPage() && studio.synthRiffBank.load()==0) synthDesignPage.onClick();
         updateMidiKeyDisplay();
         const auto drumHits=studio.drumPadHits.exchange(0,std::memory_order_relaxed);
         const auto chopHits=studio.chopPadHits.exchange(0,std::memory_order_relaxed);
