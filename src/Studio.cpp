@@ -5273,7 +5273,7 @@ public:
                 caption(g,"Scale-degree triads",{245,738,1310,35},21);
                 caption(g,triads.joinIntoString("    |    "),{260,776,1290,58},20);
             }
-        } else if (workspace == 0 && !showsStudioArrangement()) {
+        } else if (workspace == 0 && activeTab!=19 && !showsStudioArrangement()) {
             caption(g,activeTab==allTogetherTab ? "ALL TOGETHER" : activeTab==7 ? "ARRANGEMENT" : "PIANO ROLL",{242,showsReferenceWaveform() && showWorkstationFinish() ? 546 : 503,161,34},17);
         } else if (workspace == 3) {
             caption(g,"MIX CONSOLE",{246,503,245,35},22,Justification::centredLeft);
@@ -7631,6 +7631,7 @@ private:
     }
     void setWorkspace(int page) {
         workspace = page;
+        const bool midiEditor=page==0 && activeTab!=19 && activeTab!=allTogetherTab;
         if (page!=5) roll.showRiff(false);
         for (size_t role=0;role<flexParts.size();++role)
             flexParts[role].setVisible(activeTab==4 && (!studio.producesMidi() || (bgp::midiRoles & bgp::roleBit(int(role)))!=0));
@@ -7638,12 +7639,12 @@ private:
             component->setVisible(activeTab==5);
         for (auto& note : theoryKeys) note.setVisible(page==7);
         for (auto* component : std::initializer_list<Component*>{&roll,&draw,&select,&erase,&quantize,&snap,&grid})
-            component->setVisible((page==0 && activeTab!=allTogetherTab) || (page==5 && synthRollToggle.getToggleState()));
+            component->setVisible(midiEditor || (page==5 && synthRollToggle.getToggleState()));
 
         const bool arrangement=showsStudioArrangement();
         arrangementMode.setVisible(studio.workspace<0 && activeTab==0);
         arrangementMode.setButtonText(arrangement ? "Piano Roll" : "Arrangement");
-        roll.setVisible((page==0 && !arrangement) || (page==5 && synthRollToggle.getToggleState()));
+        roll.setVisible((midiEditor && !arrangement) || (page==5 && synthRollToggle.getToggleState()));
         const bool pitchControlsVisible=roll.isVisible() && activeTab!=allTogetherTab &&
                                          (studio.producesMidi() || studio.workspace==6 || studio.workspace==11 || studio.workspace==17);
         rollPitch.setVisible(pitchControlsVisible);
@@ -7651,7 +7652,7 @@ private:
         applyRollPitch.setVisible(pitchControlsVisible);
 
         for (auto* control : std::initializer_list<Component*>{&draw,&select,&erase,&quantize,&snap,&grid})
-            control->setVisible(!arrangement && ((page==0 && activeTab!=allTogetherTab) ||
+            control->setVisible(!arrangement && (midiEditor ||
                                                  (page==5 && synthRollToggle.getToggleState())));
         const bool layers=showsForgeLayers();
         forgeLayers.setVisible(layers);
@@ -7833,7 +7834,7 @@ private:
         }
         updateGenerationHeader();
         for (auto* control : std::initializer_list<Component*>{&linkGroup,&sendLink,&receiveLink})
-            control->setVisible(control->getParentComponent()==this && !hatsSelected);
+            control->setVisible(control->getParentComponent()==this && !hatsSelected && activeTab!=19);
         for (size_t i=0;i<parameters.size();++i)
             parameters[i].setVisible(hatsSelected ? i==2 || i==5 : usesGenerationOptions(activeTab));
         if (drumPage) {
