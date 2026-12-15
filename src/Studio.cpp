@@ -2107,6 +2107,41 @@ void trimMidiLoop(bgp::Pattern& notes,int bars) {
         if (note.endTick()>limit) resizeMidiGate(note,limit-note.startTick(),limit);
 }
 
+void snapGeneratedMidi(bgp::Pattern& notes,int bars,int grid,unsigned roles) {
+    const int limit=bars*bgp::ticksPerBar;
+    if (limit<=0 || grid<=0 || roles==0) return;
+    const int latest=(limit-1)/grid*grid;
+    for (auto& note:notes) {
+        if (!(roles & bgp::roleBit(note.role))) continue;
+        const int duration=note.durationTicks();
+        midiGrid::setStart(note,jlimit(0,latest,midiGrid::snap(note.startTick(),grid)));
+        resizeMidiGate(note,duration,limit);
+    }
+    std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b) {
+        return std::tuple(a.role,a.pitch,a.startTick())<std::tuple(b.role,b.pitch,b.startTick());
+    });
+    size_t count=0;
+    for (auto note:notes) {
+        if (count>0 && (roles & bgp::roleBit(note.role))) {
+            auto& previous=notes[count-1];
+            if (previous.role==note.role && previous.pitch==note.pitch) {
+                const int space=note.startTick()-previous.startTick();
+                if (space==0) {
+                    previous.velocity=std::max(previous.velocity,note.velocity);
+                    resizeMidiGate(previous,std::max(previous.durationTicks(),note.durationTicks()),limit);
+                    continue;
+                }
+                if (space<previous.durationTicks()) resizeMidiGate(previous,space,limit);
+            }
+        }
+        notes[count++]=note;
+    }
+    notes.resize(count);
+    std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b) {
+        return a.startTick()<b.startTick();
+    });
+}
+
 void fitMidiLoop(bgp::Pattern& notes,int sourceBars,int targetBars) {
     const size_t original=notes.size();
     for (int offset=sourceBars;offset<targetBars;offset+=sourceBars) {
@@ -2265,7 +2300,7 @@ public:
             const auto c = palette[size_t(n.role)];
             const int lane = getHeight()-area.getBottom()-3;
             const int velocity = std::max(1,n.velocity*lane/127);
-            g.setColour(c);
+            g.setColour(int(i)==selected ? Colours::white : c);
             g.fillRect(x,float(getHeight()-velocity-2),std::max(1.0f,std::min(7.0f,step-1)),float(velocity));
             if (n.pitch > highest || n.pitch <= highest-pitches) continue;
             Rectangle<float> note(x+1,area.getY()+(highest-n.pitch)*row,
@@ -2298,21 +2333,27 @@ public:
         velocityNote=-1;
         if (readOnly || event.x<grid().getX() || event.y<grid().getY()) return;
         if (event.y>=grid().getBottom()) {
-            const int tick=tickAt(event.x);
-            int distance=bgp::ticksPerStep+1;
+            const auto area=grid();
+            const float pixelsPerTick=float(area.getWidth())/(barsForEdit()*bgp::ticksPerBar);
+            const int laneHeight=std::max(1,getHeight()-area.getBottom()-3);
+            float best=1000.f;
             for (size_t i=0;i<notesForEdit().size();++i) {
                 const auto& note=notesForEdit()[i];
                 if (!(shownRoles & bgp::roleBit(note.role))) continue;
-                const int gap=std::abs(note.startTick()-tick);
-                if (gap<distance || (velocityNote>=0 && gap==distance && int(i)==selected)) {
-                    distance=gap;
+                const float x=area.getX()+note.startTick()*pixelsPerTick;
+                const float dx=std::abs(event.position.x-x);
+                if (dx>8.f) continue;
+                const float y=getHeight()-2-note.velocity*laneHeight/127.f;
+                const float score=dx+std::abs(event.position.y-y)*.12f-(int(i)==selected ? 2.f : 0.f);
+                if (score<best) {
+                    best=score;
                     velocityNote=int(i);
                 }
             }
             if (velocityNote>=0) {
                 selected=velocityNote;
                 velocityEdited=false;
-                changeVelocity(event.y);
+                repaint();
             }
             return;
         }
@@ -2391,7 +2432,7 @@ private:
     void changeVelocity(int y) {
         auto& notes=notesForEdit();
         if (readOnly || !isPositiveAndBelow(velocityNote,int(notes.size()))) return;
-        const int level=jlimit(1,127,127*(getHeight()-y)/std::max(1,getHeight()-grid().getBottom()));
+        const int level=jlimit(1,127,roundToInt(127.f*(getHeight()-2-y)/std::max(1,getHeight()-grid().getBottom()-3)));
         auto& note=notes[size_t(velocityNote)];
         if (note.velocity!=level) {
             if (!velocityEdited && !editingRiff && beforeEdit) beforeEdit();
@@ -2654,18 +2695,24 @@ public:
         velocityNote=-1;
         const auto view=timeline();
         if (laneBank==2 && velocityLane().contains(event.position) && bar<studio.settings.bars) {
-            const auto tick=bar*bgp::ticksPerBar+(event.position.x-view.getX())*visibleBars()*bgp::ticksPerBar/view.getWidth();
-            float best=std::max(1.f,6.f*visibleBars()*bgp::ticksPerBar/view.getWidth());
+            const auto lane=velocityLane();
+            const int start=bar*bgp::ticksPerBar;
+            const int span=visibleBars()*bgp::ticksPerBar;
+            float best=1000.f;
             for (size_t i=0;i<studio.pattern.size();++i) {
                 const auto& note=studio.pattern[i];
-                const float distance=std::abs(note.startTick()-tick);
-                if (bgp::matchesHatVoice(note,selectedHat) && distance<best) {
-                    best=distance;
+                if (!bgp::matchesHatVoice(note,selectedHat) || note.startTick()<start || note.startTick()>=start+span) continue;
+                const auto x=view.getX()+float(note.startTick()-start)*view.getWidth()/span;
+                const auto dx=std::abs(event.position.x-x);
+                if (dx>8.f) continue;
+                const auto y=lane.getBottom()-1-note.velocity*std::max(1.f,lane.getHeight()-3)/127.f;
+                const auto score=dx+std::abs(event.position.y-y)*.12f;
+                if (score<best) {
+                    best=score;
                     velocityNote=int(i);
                 }
             }
             velocityEdited=false;
-            changeVelocity(event.y);
             return;
         }
         if (!view.contains(event.position) || bar>=studio.settings.bars) return;
@@ -2750,7 +2797,7 @@ private:
         if (!isPositiveAndBelow(velocityNote,int(studio.pattern.size()))) return;
         const auto lane=velocityLane();
         auto& note=studio.pattern[size_t(velocityNote)];
-        const int next=jlimit(1,127,roundToInt(127*(lane.getBottom()-y)/std::max(1.f,lane.getHeight())));
+        const int next=jlimit(1,127,roundToInt(127*(lane.getBottom()-1-y)/std::max(1.f,lane.getHeight()-3)));
         if (next==note.velocity) return;
         if (!velocityEdited && beforeEdit) beforeEdit();
         velocityEdited=true;
@@ -4036,6 +4083,7 @@ public:
                 })) return;
             checkpoint();
             bgp::rearrangeMidi(studio.pattern,studio.settings.bars,generationMask());
+            snapGeneratedMidi(studio.pattern,studio.settings.bars,roll.gridTicks,generationMask());
             studio.publish();
             generate.hit();
             roll.repaint();
@@ -6545,11 +6593,14 @@ private:
         if (!settings.keyLocked) settings.key=nextKey;
         if (!settings.scaleLocked) settings.scale=nextScale;
     }
-    bgp::Pattern buildArp(const bgp::Settings& settings,const bgp::Pattern& chords,bool vary) const {
+    int selectedArpSpacing() const {
         constexpr std::array<int,6> divisions{2*bgp::ticksPerStep,bgp::ticksPerStep,bgp::ticksPerTriplet,
             bgp::ticksPerStep/2,bgp::ticksPerTriplet/2,bgp::ticksPerQuarter};
+        return divisions[size_t(jlimit(0,int(divisions.size())-1,arpRate.getSelectedId()-1))];
+    }
+    bgp::Pattern buildArp(const bgp::Settings& settings,const bgp::Pattern& chords,bool vary) const {
         const auto direction=bgp::ArpDirection(jlimit(0,int(bgp::ArpDirection::random),arpDirection.getSelectedId()-1));
-        const auto spacing=divisions[size_t(jlimit(0,int(divisions.size())-1,arpRate.getSelectedId()-1))];
+        const auto spacing=selectedArpSpacing();
         return bgp::makeArpeggio(settings,chords,direction,spacing,vary ? int(settings.seed%24) : 0,vary,
                                  bgp::ArpRhythm(jlimit(0,2,arpRhythm.getSelectedId()-1)));
     }
@@ -6582,6 +6633,7 @@ private:
         }
         auto arpeggio=buildArp(settings,chords,hasArp || variationTake);
         if (arpeggio.empty()) return;
+        snapGeneratedMidi(arpeggio,settings.bars,selectedArpSpacing(),bgp::roleBit(bgp::melody));
         checkpoint();
         studio.settings.seed=settings.seed;
         studio.settings.bars=settings.bars;
@@ -6611,7 +6663,7 @@ private:
             const int index=choice==2 ? int((studio.settings.seed+seedChange)%unsigned(uploadedBassFiles.size()))
                                       : choice-3;
             if (isPositiveAndBelow(index,uploadedBassFiles.size()))
-                loadUploadedBassPattern(uploadedBassFiles[index],seedChange);
+                loadUploadedBassPattern(uploadedBassFiles[index],seedChange,true);
             return;
         }
         if (referenceRole<0 && generationMask()==0) return;
@@ -6731,6 +6783,8 @@ private:
             }
         }
         if (referenceRole>=0) applyReferenceGroove(generated,s.bars,s.tempo);
+        if (studio.producesMidi() || studio.workspace==6 || referenceRole>=0)
+            snapGeneratedMidi(generated,s.bars,referenceArp ? selectedArpSpacing() : roll.gridTicks,s.mask & bgp::midiRoles);
         if (linked) {
             if (s.mask & bgp::roleBit(bgp::chords)) {
                 generated.erase(std::remove_if(generated.begin(),generated.end(),
@@ -7468,6 +7522,7 @@ private:
         }
         checkpoint();
         studio.settings=settings;
+        snapGeneratedMidi(result,settings.bars,roll.gridTicks,bgp::roleBit(bgp::bass));
         studio.pattern=std::move(result);
         studio.publish();
         syncSettings();
@@ -8600,7 +8655,7 @@ private:
         uploadedBassPatterns.setVisible(studio.settings.bass808 && !uploadedBassFiles.isEmpty());
     }
 
-    void loadUploadedBassPattern(const File& file,uint32_t seedChange) {
+    void loadUploadedBassPattern(const File& file,uint32_t seedChange,bool onGrid=false) {
         const auto reject=[this] { status.setText("Could not load the selected 808 MIDI.",dontSendNotification); };
         if (file.getSize()<14 || file.getSize()>2*1024*1024) { reject(); return; }
         auto input=file.createInputStream();
@@ -8644,6 +8699,7 @@ private:
         pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[](const auto& note) { return note.role==bgp::bass; }),
                       pattern.end());
         trimMidiLoop(pattern,settings.bars);
+        if (onGrid) snapGeneratedMidi(notes,settings.bars,roll.gridTicks,bgp::roleBit(bgp::bass));
         if (linked) linked->fitPattern(notes);
         pattern.insert(pattern.end(),notes.begin(),notes.end());
         studio.publish();
