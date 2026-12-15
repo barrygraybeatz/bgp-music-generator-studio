@@ -10,11 +10,12 @@ OutputBaseFilename=BGP_Music_Generator_Studio_v1.0_Windows_Setup
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
+UsePreviousTasks=no
 Compression=lzma2
 SolidCompression=yes
 
 [Tasks]
-Name: "standalone"; Description: "Install standalone HITMAKER apps"; GroupDescription: "Optional apps:"
+Name: "standalone"; Description: "Install standalone HITMAKER apps"; GroupDescription: "Included in a full install:"
 
 [Files]
 Source: "..\build\InstalledFactory\*"; DestDir: "{code:FactoryDestination}"; Flags: ignoreversion recursesubdirs createallsubdirs
