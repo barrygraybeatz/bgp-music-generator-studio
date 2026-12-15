@@ -264,7 +264,13 @@ static int verifyPedals() {
     mono.clear();
     mono.setSample(0,3,0.25f);
     plugin->processBlock(mono,midi);
-    if (mono.getSample(0,3)!=0.25f) return 7;
+    const float monoOutput=mono.getSample(0,3);
+    // The mono path averages equal channels and applies the master gain.
+    // Allow floating-point rounding, while still rejecting any audible level change.
+    if (!std::isfinite(monoOutput) || std::abs(monoOutput-0.25f)>1.e-6f) {
+        std::cerr<<"Mono bypass expected 0.25, received "<<monoOutput<<'\n';
+        return 7;
+    }
     std::cout << "Verified mono and stereo, transparent bypass, all twelve effects and state recall\n";
     return 0;
 }
