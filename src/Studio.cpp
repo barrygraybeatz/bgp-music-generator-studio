@@ -6456,8 +6456,7 @@ private:
             }
         }
         if (referenceRole<0 && !s.drumTriplets && s.genre==28 && s.mask==bgp::roleBit(bgp::drums) &&
-            studio.workspace==8 && (isDustyLoFiKit(studio.kitFolder) ||
-                (chooseFactoryDrums && hasDustyLoFiKit())))
+            studio.workspace==8 && isDustyLoFiKit(nextKit ? kits[size_t(nextFactoryKit-1)].directory : studio.kitFolder))
             bgp::applyHouseMidi(generated,dustyLoFiGroove(),s.bars);
         if (referenceRole==bgp::chords || referenceRole==bgp::bass || referenceArp) {
             auto harmonySettings=s;
