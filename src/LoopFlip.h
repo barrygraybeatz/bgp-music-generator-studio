@@ -68,13 +68,18 @@ public:
         for (int i=0;i<settings.slices;++i) {
             auto& step=pattern[size_t(i)];
             if (step.locked) continue;
+            const auto prior=step;
             step={};
+            // The generator changes the arrangement, while manual processing stays on its pad.
+            step.effect=prior.effect;
+            step.effectMix=prior.effectMix;
+            step.filter=prior.filter;
+            step.tape=prior.tape;
             step.slice=chance(random)<rearrange ? slice(random) : i;
             step.reverse=chance(random)<reverse;
             if (chance(random)<morph) {
                 step.mode=1+int(random()%3);
                 step.pitch=float(int(random()%13)-6);
-                step.filter=chance(random)*.75f;
             }
             step.nudge=(chance(random)-.5f)*.045f*pocket;
             step.rest=chance(random)<variation*.18f;
