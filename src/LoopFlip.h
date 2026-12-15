@@ -153,14 +153,18 @@ public:
             const double sliceLength=edges[size_t(sourceSlice+1)]-sliceStart;
             const auto first=size_t(std::max(0.,std::ceil(begin*source.rate)));
             const auto last=std::min(frames,size_t(std::max(0.,std::ceil((begin+duration)*source.rate))));
-            float low=0;
+            float low=0, envelope=0, sweepLow=0;
             const bool temporal=step.effect==3 || step.effect==4;
             const auto delayLength=[&](double seconds) {
                 return std::max<size_t>(1,size_t(source.rate*seconds));
             };
             const size_t echoFrames=delayLength(std::min(60/tempo*.375,part*.48));
             const size_t roomFrames=delayLength(std::min(.071,part*.60));
-            std::vector<float> delay(step.effect==3 ? echoFrames : step.effect==4 ? roomFrames : 0);
+            const bool modulation=step.effect==9 || step.effect==10;
+            std::vector<float> delay(step.effect==3 ? echoFrames : step.effect==4 ? roomFrames
+                : modulation ? delayLength(.032)+2 : 0);
+            const float attack=float(1-std::exp(-1/(source.rate*.005)));
+            const float release=float(1-std::exp(-1/(source.rate*.075)));
             size_t delayCursor=0;
             for (size_t f=first;f<last;++f) {
                 const double t=std::max(0.,std::fmod(double(f)/source.rate-begin,part));
@@ -228,6 +232,49 @@ public:
                             return read(position)*window;
                         };
                         wet=grain(0)+grain(half);
+                        break;
+                    }
+                    case 6:
+                    case 7:
+                    case 8: {
+                        // Divide one beat into two, three or four equal hits.
+                        const double grid=60/tempo/(step.effect-4);
+                        const double cycle=std::fmod(t,grid);
+                        const double window=std::min(.004,grid*.1);
+                        const float edge=float(std::clamp(std::min(cycle,grid-cycle)/window,0.,1.));
+                        const double scale=mapTiming ? sliceLength/part : 1.;
+                        wet=read(cycle*scale*pitch)*edge;
+                        break;
+                    }
+                    case 9:
+                    case 10: {
+                        const bool chorus=step.effect==9;
+                        constexpr double tau=6.283185307179586;
+                        const double age=double(f)/source.rate-begin;
+                        const double lfo=std::sin(tau*(chorus ? .68 : .29)*age);
+                        const double seconds=chorus ? .016+.005*lfo : .003+.002*lfo;
+                        const double position=std::clamp(seconds*source.rate,1.,double(delay.size()-2));
+                        const auto lag=size_t(position);
+                        const auto index=(delayCursor+delay.size()-lag)%delay.size();
+                        const float delayed=delay[index]+(delay[(index+delay.size()-1)%delay.size()]-delay[index])*float(position-lag);
+                        delay[delayCursor]=low+(chorus ? 0.f : delayed*.42f);
+                        delayCursor=(delayCursor+1)%delay.size();
+                        wet=low*.54f+delayed*.46f;
+                        break;
+                    }
+                    case 11: {
+                        const float peak=std::abs(low);
+                        envelope+=(peak-envelope)*(peak>envelope ? attack : release);
+                        const float gainReduction=std::pow(std::max(1.f,envelope/.18f),-.75f);
+                        wet=low*gainReduction*1.2f;
+                        break;
+                    }
+                    case 12: {
+                        constexpr double tau=6.283185307179586;
+                        const double position=std::clamp((double(f)/source.rate-begin)/duration,0.,1.);
+                        const double cutoff=std::min(source.rate*.45,170.*std::pow(36.,position));
+                        sweepLow+=float(1.-std::exp(-tau*cutoff/source.rate))*(low-sweepLow);
+                        wet=sweepLow;
                         break;
                     }
                     default: break;
