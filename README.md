@@ -14,6 +14,16 @@ The newest workflow uses Chord Anchor as the automatic chord leader, with Hookli
 [Watch the silent HITMAKER suite promo](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Live-Promo-Impact-Silent.mp4)
 
 
+## Development updates
+
+- **FORGE:** Six sound layers, a four-frame wavetable editor, 11 skins, AI Sound Prompt with your OpenAI API key, and Beat Starters with MIDI variation, 4- or 8-bar lengths, and transpose.
+- **Live Link MIDI:** Chord Anchor auto-linking, phrase variation, pitch and octave controls, and editable piano rolls with selectable snap.
+- **Beat Shift / HatRoll:** Genre kit rotation that compares the core samples, plus more pronounced hat accents, rests, rolls, triplets, and pitch changes.
+- **Chop Deck:** Waveforms on the Loop Flip pads, with opt-in per-chop Delay, Reverb, Granular, Stutter, Chorus, Flanger, Compression, Filter Sweep, Drive, and Bit Crush.
+- **StompLink:** Nine editable vocal chains with compression, de-essing, gate, and low-cut controls.
+
+[Download the verified Windows development build](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49432319629/artifacts/16828894507) · [Track the latest Windows and macOS checks](https://github.com/barrygraybeatz/bgp-music-generator-studio/pull/14). The stable release below predates the development updates.
+
 ## Download the latest verified desktop bundle
 
 ### Windows and macOS
