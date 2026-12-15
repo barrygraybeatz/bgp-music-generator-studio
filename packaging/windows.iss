@@ -41,24 +41,24 @@ Source: "..\build\HitmakerSampler_artefacts\Release\Standalone\HITMAKER Sampler.
 Source: "..\build\HitmakerSynth_artefacts\Release\Standalone\HITMAKER Synthesizer.exe"; DestDir: "{app}"; Flags: ignoreversion; Tasks: standalone
 
 [Icons]
-Name: "{group}\HITMAKER FX Generator"; Filename: "{app}\HITMAKER Pedalboard.exe"; Tasks: standalone
-Name: "{commondesktop}\HITMAKER FX Generator"; Filename: "{app}\HITMAKER Pedalboard.exe"; Tasks: standalone
-Name: "{group}\HITMAKER MIDI Generator"; Filename: "{app}\HITMAKER MIDI Generator.exe"; Tasks: standalone
-Name: "{commondesktop}\HITMAKER MIDI Generator"; Filename: "{app}\HITMAKER MIDI Generator.exe"; Tasks: standalone
-Name: "{group}\HITMAKER Melody Generator"; Filename: "{app}\HITMAKER Melody Generator.exe"; Tasks: standalone
-Name: "{commondesktop}\HITMAKER Melody Generator"; Filename: "{app}\HITMAKER Melody Generator.exe"; Tasks: standalone
-Name: "{group}\HITMAKER Chords"; Filename: "{app}\HITMAKER Chords.exe"; Tasks: standalone
-Name: "{commondesktop}\HITMAKER Chords"; Filename: "{app}\HITMAKER Chords.exe"; Tasks: standalone
-Name: "{group}\HITMAKER Arp"; Filename: "{app}\HITMAKER Arp.exe"; Tasks: standalone
-Name: "{commondesktop}\HITMAKER Arp"; Filename: "{app}\HITMAKER Arp.exe"; Tasks: standalone
-Name: "{group}\HITMAKER Bassline 808"; Filename: "{app}\HITMAKER Bassline 808.exe"; Tasks: standalone
-Name: "{commondesktop}\HITMAKER Bassline 808"; Filename: "{app}\HITMAKER Bassline 808.exe"; Tasks: standalone
-Name: "{group}\HITMAKER Drum Machine"; Filename: "{app}\HITMAKER Drum Machine.exe"; Tasks: standalone
-Name: "{commondesktop}\HITMAKER Drum Machine"; Filename: "{app}\HITMAKER Drum Machine.exe"; Tasks: standalone
-Name: "{group}\HITMAKER Sampler"; Filename: "{app}\HITMAKER Sampler.exe"; Tasks: standalone
-Name: "{commondesktop}\HITMAKER Sampler"; Filename: "{app}\HITMAKER Sampler.exe"; Tasks: standalone
-Name: "{group}\HITMAKER Synthesizer"; Filename: "{app}\HITMAKER Synthesizer.exe"; Tasks: standalone
-Name: "{commondesktop}\HITMAKER Synthesizer"; Filename: "{app}\HITMAKER Synthesizer.exe"; Tasks: standalone
+Name: "{group}\HITMAKER FX Generator"; Filename: "{app}\HITMAKER Pedalboard.exe"; IconFilename: "{app}\HITMAKER Pedalboard.exe"; IconIndex: 0; Tasks: standalone
+Name: "{commondesktop}\HITMAKER FX Generator"; Filename: "{app}\HITMAKER Pedalboard.exe"; IconFilename: "{app}\HITMAKER Pedalboard.exe"; IconIndex: 0; Tasks: standalone
+Name: "{group}\HITMAKER MIDI Generator"; Filename: "{app}\HITMAKER MIDI Generator.exe"; IconFilename: "{app}\HITMAKER MIDI Generator.exe"; IconIndex: 0; Tasks: standalone
+Name: "{commondesktop}\HITMAKER MIDI Generator"; Filename: "{app}\HITMAKER MIDI Generator.exe"; IconFilename: "{app}\HITMAKER MIDI Generator.exe"; IconIndex: 0; Tasks: standalone
+Name: "{group}\HITMAKER Melody Generator"; Filename: "{app}\HITMAKER Melody Generator.exe"; IconFilename: "{app}\HITMAKER Melody Generator.exe"; IconIndex: 0; Tasks: standalone
+Name: "{commondesktop}\HITMAKER Melody Generator"; Filename: "{app}\HITMAKER Melody Generator.exe"; IconFilename: "{app}\HITMAKER Melody Generator.exe"; IconIndex: 0; Tasks: standalone
+Name: "{group}\HITMAKER Chords"; Filename: "{app}\HITMAKER Chords.exe"; IconFilename: "{app}\HITMAKER Chords.exe"; IconIndex: 0; Tasks: standalone
+Name: "{commondesktop}\HITMAKER Chords"; Filename: "{app}\HITMAKER Chords.exe"; IconFilename: "{app}\HITMAKER Chords.exe"; IconIndex: 0; Tasks: standalone
+Name: "{group}\HITMAKER Arp"; Filename: "{app}\HITMAKER Arp.exe"; IconFilename: "{app}\HITMAKER Arp.exe"; IconIndex: 0; Tasks: standalone
+Name: "{commondesktop}\HITMAKER Arp"; Filename: "{app}\HITMAKER Arp.exe"; IconFilename: "{app}\HITMAKER Arp.exe"; IconIndex: 0; Tasks: standalone
+Name: "{group}\HITMAKER Bassline 808"; Filename: "{app}\HITMAKER Bassline 808.exe"; IconFilename: "{app}\HITMAKER Bassline 808.exe"; IconIndex: 0; Tasks: standalone
+Name: "{commondesktop}\HITMAKER Bassline 808"; Filename: "{app}\HITMAKER Bassline 808.exe"; IconFilename: "{app}\HITMAKER Bassline 808.exe"; IconIndex: 0; Tasks: standalone
+Name: "{group}\HITMAKER Drum Machine"; Filename: "{app}\HITMAKER Drum Machine.exe"; IconFilename: "{app}\HITMAKER Drum Machine.exe"; IconIndex: 0; Tasks: standalone
+Name: "{commondesktop}\HITMAKER Drum Machine"; Filename: "{app}\HITMAKER Drum Machine.exe"; IconFilename: "{app}\HITMAKER Drum Machine.exe"; IconIndex: 0; Tasks: standalone
+Name: "{group}\HITMAKER Sampler"; Filename: "{app}\HITMAKER Sampler.exe"; IconFilename: "{app}\HITMAKER Sampler.exe"; IconIndex: 0; Tasks: standalone
+Name: "{commondesktop}\HITMAKER Sampler"; Filename: "{app}\HITMAKER Sampler.exe"; IconFilename: "{app}\HITMAKER Sampler.exe"; IconIndex: 0; Tasks: standalone
+Name: "{group}\HITMAKER Synthesizer"; Filename: "{app}\HITMAKER Synthesizer.exe"; IconFilename: "{app}\HITMAKER Synthesizer.exe"; IconIndex: 0; Tasks: standalone
+Name: "{commondesktop}\HITMAKER Synthesizer"; Filename: "{app}\HITMAKER Synthesizer.exe"; IconFilename: "{app}\HITMAKER Synthesizer.exe"; IconIndex: 0; Tasks: standalone
 
 [Code]
 var
