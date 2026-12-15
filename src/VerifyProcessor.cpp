@@ -33,6 +33,60 @@ static juce::AudioProcessorEditor* detailedEditor(juce::AudioProcessor& processo
 int main() {
     juce::ScopedJuceInitialiser_GUI init;
     {
+        auto plugin=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"Forge MIDI display"));
+        auto editor=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*plugin));
+        juce::MidiKeyboardComponent* keyboard=nullptr;
+        juce::ComboBox* skins=nullptr;
+        juce::TextButton* down=nullptr;
+        juce::TextButton* up=nullptr;
+        for (auto* child:editor->getChildren()) {
+            const auto name=child->getName();
+            if (name=="Forge piano keyboard") keyboard=dynamic_cast<juce::MidiKeyboardComponent*>(child);
+            if (name=="FORGE skin") skins=dynamic_cast<juce::ComboBox*>(child);
+            if (name=="Keyboard octave down") down=dynamic_cast<juce::TextButton*>(child);
+            if (name=="Keyboard octave up") up=dynamic_cast<juce::TextButton*>(child);
+        }
+        if (!keyboard || !skins || !down || !up || !keyboard->isVisible()) return 341;
+        const int prior=skins->getSelectedId();
+        std::set<juce::String> positions;
+        for (int id:{1,6,7,8,9,10}) {
+            skins->setSelectedId(id,juce::sendNotificationSync);
+            const auto bounds=keyboard->getBounds();
+            if (bounds.isEmpty() || !editor->getLocalBounds().contains(bounds)) return 342;
+            positions.insert(bounds.toString());
+        }
+        if (positions.size()!=6) return 343;
+        skins->setSelectedId(prior,juce::sendNotificationSync);
+        const int first=keyboard->getRangeStart();
+        up->onClick();
+        if (keyboard->getRangeStart()!=first+12) return 344;
+        down->onClick();
+        if (keyboard->getRangeStart()!=first) return 345;
+        plugin->prepareToPlay(48000,128);
+        juce::AudioBuffer<float> audio(2,128);
+        juce::MidiBuffer midi;
+        const auto tick=[] {
+            juce::Thread::sleep(45);
+            juce::Timer::callPendingTimersSynchronously();
+        };
+        const auto key=keyboard->getRectangleForKey(60).getSmallestIntegerContainer().reduced(2);
+        const auto color=[&] {
+            const auto snapshot=keyboard->createComponentSnapshot(key);
+            return snapshot.getPixelAt(snapshot.getWidth()/2,snapshot.getHeight()-5);
+        };
+        const auto upColor=color();
+        midi.addEvent(juce::MidiMessage::noteOn(1,60,juce::uint8(100)),0);
+        plugin->processBlock(audio,midi);
+        tick();
+        const auto downColor=color();
+        if (downColor==upColor) return 346;
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(1,60),0);
+        plugin->processBlock(audio,midi);
+        for (int n=0;n<4;++n) tick();
+        if (color()!=upColor) return 347;
+    }
+    {
         auto response=std::make_unique<juce::DynamicObject>();
         juce::Array<juce::var> controls;
         for (int value:bgp::SynthPatch::defaults) controls.add(value);
