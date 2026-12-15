@@ -37,6 +37,9 @@ for folder in Sounds MIDIs Presets; do
   grep -F "Library/Application Support/HITMAKER/Factory Content/$folder/" "$work/required.txt" >/dev/null
 done
 for app in "$apps/Applications/"*.app; do
+  icon=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist")
+  case "$icon" in *.icns) ;; *) icon="$icon.icns" ;; esac
+  test -s "$app/Contents/Resources/$icon"
   grep -F "Applications/${app##*/}" "$work/standalone.txt" >/dev/null
 done
 for plugin in "$root/Library/Audio/Plug-Ins/VST3/"*.vst3 "$root/Library/Audio/Plug-Ins/Components/"*.component; do
