@@ -4551,6 +4551,7 @@ public:
         stopTimer();
         if (forgeSkinDialog) forgeSkinDialog->exitModalState(0);
         if (aiSoundStream) aiSoundStream->cancel();
+        if (aiDrumStream) aiDrumStream->cancel();
         aiSoundConnection.reset();
         chooser.reset();
         granularView.shutdown();
@@ -8541,6 +8542,8 @@ private:
     }
     TextButton aiDrums{"AI GENERATE"};
     std::future<bgp::AiDrumResult> pendingAiDrums;
+    std::shared_ptr<WebInputStream> aiDrumStream;
+    int aiOriginalGenre=0;
     std::pair<uint64_t,uint64_t> aiEditVersion{};
     int aiBars=4, aiGenre=0, aiTempo=120;
     static String normalizedDrumPrompt(const String& text) {
@@ -8563,6 +8566,12 @@ private:
             const auto name=normalizedDrumPrompt(bgp::genreNames[size_t(i)]);
             if (name.length()>best && prompt.contains(name)) { fallback=i; best=name.length(); }
         }
+        if (best==0) {
+            if (prompt.contains(" trey songz ") || prompt.contains(" kehlani ") || prompt.contains(" usher ")) return 4;
+            if (prompt.contains(" pop smoke ") || prompt.contains(" chief keef ")) return 3;
+            if (prompt.contains(" drake ") || prompt.contains(" dr dre ") || prompt.contains(" 2pac ")) return 0;
+            if (prompt.contains(" a tribe called quest ")) return 2;
+        }
         return fallback;
     }
     void openAiDrums() {
@@ -8570,10 +8579,10 @@ private:
         auto* dialog=new AlertWindow("AI Drum Forge",
             "Describe the genre, tempo or feel. Generate on this device, or choose optional Cloud AI.",
             MessageBoxIconType::NoIcon,this);
-        dialog->addTextEditor("prompt",{},"Try: sparse drill drums at 140 BPM");
+        dialog->addTextEditor("prompt",{},"Try: Drake type, drill at 140 BPM, or Trey Songz type");
         dialog->addButton("Pattern + kit",2);
         dialog->addButton("Pattern only",1);
-        dialog->addButton("Cloud AI",3);
+        dialog->addButton("Research Online",3);
         dialog->addButton("Cancel",0);
         dialog->enterModalState(true,ModalCallbackFunction::create(
             [safe=Component::SafePointer<Editor>(this),dialog](int choice) {
@@ -8638,37 +8647,47 @@ private:
         startPlayback(bgp::roleBit(bgp::drums));
         status.setText(String(bgp::genreNames[size_t(settings.genre)])+" pattern • generated on this device",dontSendNotification);
     }
+    void startDrumResearch(String secret,String prompt,bool withSounds) {
+        if (closingEditor || pendingAiDrums.valid()) return;
+        if (secret.isEmpty() || secret.containsAnyOf("\r\n")) {
+            status.setText("Connect Cloud AI to research styles online.",dontSendNotification);
+            return;
+        }
+        aiBars=jlimit(1,32,int(bars.getValue()));
+        aiOriginalGenre=jlimit(0,bgp::genreCount-1,genre.getSelectedId()-1);
+        aiGenre=drumPromptGenre(normalizedDrumPrompt(prompt),aiOriginalGenre);
+        const auto host=studio.hostTempo.load();
+        aiTempo=jlimit(40,240,host>0 ? roundToInt(host) : aiGenre!=aiOriginalGenre ? bgp::genreTempo(aiGenre)
+            : roundToInt(tempo.getValue()));
+        aiEditVersion=studio.drumEditVersion();
+        aiDrumStream=bgp::openDrumResearch(secret,prompt,bgp::genreNames[size_t(aiGenre)],aiTempo,aiBars,withSounds);
+        pendingAiDrums=std::async(std::launch::async,[stream=aiDrumStream,count=aiBars,withSounds] {
+            return bgp::readDrumResearch(*stream,count,withSounds);
+        });
+        aiDrums.setEnabled(false);
+        status.setText("Researching the drum style online…",dontSendNotification);
+    }
+
     void openCloudDrums(const String& prompt) {
         if (pendingAiDrums.valid()) return;
-        auto* dialog=new AlertWindow("AI Drum Forge",
-            "Your prompt, genre, tempo and bar count are sent to OpenAI. Your API key is used for this request.",
-                                     MessageBoxIconType::NoIcon, this);
-        dialog->addTextEditor("prompt",prompt,"Prompt");
+        const auto configured=SystemStats::getEnvironmentVariable("OPENAI_API_KEY",{}).trim();
+        if (configured.isNotEmpty()) {
+            startDrumResearch(configured,prompt,false);
+            return;
+        }
+        auto* dialog=new AlertWindow("Connect Cloud AI",
+            "Online research uses an OpenAI connection. Local drum generation works without a key.",
+            MessageBoxIconType::NoIcon,this);
+        dialog->addTextEditor("prompt",prompt,"Style reference");
         dialog->addTextEditor("key",{},"OpenAI API key",true);
-        dialog->addButton("Pattern + sounds",2);
-        dialog->addButton("Pattern only",1);
+        dialog->addButton("Research pattern",1);
+        dialog->addButton("Research + synthesize kit",2);
         dialog->addButton("Cancel",0);
         dialog->enterModalState(true,ModalCallbackFunction::create(
             [safe=Component::SafePointer<Editor>(this),dialog](int choice) {
-                if (!safe || choice==0) return;
-                auto secret=dialog->getTextEditorContents("key").trim();
-                auto prompt=dialog->getTextEditorContents("prompt").trim().substring(0,1500);
-                if (secret.isEmpty() || secret.containsAnyOf("\r\n")) {
-                    safe->status.setText("Enter a valid OpenAI API key.",dontSendNotification);
-                    return;
-                }
-                safe->aiBars=jlimit(1,32,int(safe->bars.getValue()));
-                safe->aiGenre=jlimit(0,bgp::genreCount-1,safe->genre.getSelectedId()-1);
-                safe->aiTempo=jlimit(40,240,roundToInt(safe->tempo.getValue()));
-                const auto genreName=String(bgp::genreNames[size_t(safe->aiGenre)]);
-                safe->aiEditVersion=safe->studio.drumEditVersion();
-                safe->pendingAiDrums=std::async(std::launch::async,
-                    [secret=std::move(secret),prompt=std::move(prompt),genreName,bpm=safe->aiTempo,
-                     count=safe->aiBars,withSounds=choice==2] {
-                        return bgp::requestAiDrums(secret,prompt,genreName,bpm,count,withSounds);
-                    });
-                safe->aiDrums.setEnabled(false);
-                safe->status.setText("Generating AI drums…",dontSendNotification);
+                if (safe && !safe->closingEditor && choice>0)
+                    safe->startDrumResearch(dialog->getTextEditorContents("key").trim(),
+                        dialog->getTextEditorContents("prompt").trim().substring(0,1500),choice==2);
             }),true);
     }
 
@@ -8678,13 +8697,14 @@ private:
         aiDrums.setEnabled(true);
         bgp::AiDrumResult result;
         try { result=pendingAiDrums.get(); }
-        catch (const std::exception&) { result.error="AI generation failed. Try again."; }
+        catch (const std::exception&) { result.error="Online drum generation failed. Try again."; }
+        aiDrumStream.reset();
         if (result.error.isNotEmpty()) {
             status.setText(result.error,dontSendNotification);
             return;
         }
         if (studio.drumEditVersion()!=aiEditVersion || isHiHatMaker()
-            || genre.getSelectedId()!=aiGenre+1 || int(bars.getValue())!=aiBars) {
+            || genre.getSelectedId()!=aiOriginalGenre+1 || int(bars.getValue())!=aiBars) {
             status.setText("Drum settings changed. Generate again to use the new settings.",dontSendNotification);
             return;
         }
@@ -8746,7 +8766,11 @@ private:
         pattern.insert(pattern.end(),result.notes.begin(),result.notes.end());
         studio.publish();
         drumGrid.repaint();
-        status.setText(withSounds ? "AI pattern and drum sounds created." : "AI pattern created.",dontSendNotification);
+        syncSettings();
+        generate.hit();
+        startPlayback(bgp::roleBit(bgp::drums));
+        status.setText(withSounds ? "Online research complete. Pattern and drum sounds ready."
+                                 : "Online research complete. Drum pattern ready.",dontSendNotification);
     }
 
     static bool isDustyLoFiKit(const juce::File& folder) {
