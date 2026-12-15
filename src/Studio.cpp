@@ -8,6 +8,7 @@
 #include "Engine.h"
 #include "AiDrums.h"
 #include "AiSynth.h"
+#include "MidiFeedbackKeyboard.h"
 #include "ForgeLayersView.h"
 #include "ControllerPads.h"
 #include "PedalboardView.h"
@@ -136,6 +137,8 @@ public:
     std::atomic<unsigned> audition{bgp::midiRoles}, stopRevision{0};
     std::atomic<int> auditionHatVoice{-1};
     std::atomic<unsigned> midiInputRevision{0};
+    std::array<std::atomic<unsigned>,128> midiHeldChannels{};
+    std::array<std::atomic<bool>,128> midiKeyAttacks{};
     std::atomic<double> hostTempo{0.0};
     std::atomic<int> lastMidiInput{0};
     std::atomic<int> controllerProfile{0}, controllerFirstPad{36};
@@ -605,7 +608,10 @@ public:
         smoothedSynthLevel.reset(rate,.02);
         smoothedSynthLevel.setCurrentAndTargetValue(settings.synthLevel*.001);
     }
-    void releaseResources() override {}
+    void releaseResources() override {
+        for (auto& note:midiHeldChannels) note.store(0,std::memory_order_relaxed);
+        for (auto& attack:midiKeyAttacks) attack.store(false,std::memory_order_relaxed);
+    }
     bool hasEditor() const override { return true; }
     AudioProcessorEditor* createEditor() override;
 
@@ -615,6 +621,16 @@ public:
         for (const auto event:midi) {
             if (event.numBytes<3) continue;
             const int kind=event.data[0]&240;
+            const auto pitch=size_t(event.data[1]&127);
+            const auto channel=1u<<(event.data[0]&15);
+            if (kind==144 && event.data[2]!=0) {
+                midiHeldChannels[pitch].fetch_or(channel,std::memory_order_relaxed);
+                midiKeyAttacks[pitch].store(true,std::memory_order_relaxed);
+            } else if (kind==128 || kind==144) {
+                midiHeldChannels[pitch].fetch_and(~channel,std::memory_order_relaxed);
+            } else if (kind==176 && (pitch==120 || pitch==123)) {
+                for (auto& note:midiHeldChannels) note.fetch_and(~channel,std::memory_order_relaxed);
+            }
             if ((kind==144 && event.data[2]!=0) || kind==176) {
                 lastMidiInput.store((event.data[0]<<8)|event.data[1],std::memory_order_relaxed);
                 midiInputRevision.fetch_add(1,std::memory_order_release);
@@ -1037,7 +1053,9 @@ public:
                             const auto profile=controllerProfile.load();
                             const auto root=bgp::controllerProfiles[size_t(profile)].chromaticPads
                                 ? controllerFirstPad.load() : 36;
-                            triggerChop(pitch-root,m.data[2]/127.f,i);
+                            const int pad=pitch-root;
+                            if (activeChops && isPositiveAndBelow(pad,activeChops->count)) chopHits|=1u<<pad;
+                            triggerChop(pad,m.data[2]/127.f,i);
                         }
                     }
                     if (kind==144 && m.data[2] && !chopMode && !granularKeys) {
@@ -2109,7 +2127,18 @@ public:
     unsigned shownRoles=bgp::midiRoles;
     bool readOnly=false;
     bool editingRiff=false;
+private:
+    bgp::MidiVisualKeys incomingKeys{};
+public:
     int viewPitch() const { return highest-pitches/2; }
+    void showIncomingKeys(const bgp::MidiVisualKeys& keys,int newestAttack) {
+        if (isVisible() && newestAttack>=0 && (newestAttack>highest || newestAttack<=highest-pitches) &&
+            std::none_of(keys.begin()+highest-pitches+1,keys.begin()+highest+1,[](bool down) { return down; }))
+            revealPitch(newestAttack);
+        if (incomingKeys==keys) return;
+        incomingKeys=keys;
+        repaint();
+    }
     void revealPitch(int pitch) { setHighest(pitch+pitches/2); }
     std::function<void(int)> onPitchViewChanged;
     bool setSelectedPitch(int pitch) {
@@ -2188,6 +2217,7 @@ public:
             const int bottom = area.getY() + int((i+1)*row);
             const int height = bottom-y;
             const bool black = String(names[pitch % 12]).endsWithChar('#');
+            const bool down=incomingKeys[size_t(pitch)];
             g.setColour(Colour(black ? 0xff080808 : 0xff222222));
             g.fillRect(area.getX(),y,area.getWidth(),height);
             g.setColour(Colour(0xff303030));
@@ -2197,6 +2227,12 @@ public:
             if (black) {
                 g.setColour(Colour(0xff222222));
                 g.fillRect(0,y,area.getX()*2/3,height);
+            }
+            if (down) {
+                g.setColour(playhead.withAlpha(.78f));
+                g.fillRect(0,y,area.getX()-1,height);
+                g.setColour(playhead.darker(.65f));
+                g.fillRect(0,y,area.getX()-1,std::min(2,height));
             }
             if (pitch % 12 == 0) {
                 g.setColour(Colour(0xff222222));
@@ -2432,6 +2468,17 @@ public:
     }
     void selectPad(int index) { selectedPitch=bgp::Kit::notes[size_t(index)]; repaint(); }
     void setHatVoice(bgp::HatVoice voice) { selectedHat=voice; repaint(); }
+    void showIncomingKeys(const bgp::MidiVisualKeys& keys) {
+        bgp::MidiVisualKeys mapped{};
+        for (size_t pitch=0;pitch<keys.size();++pitch)
+            if (keys[pitch]) mapped[bgp::hatRootMidiPitch+pitch%bgp::hatPianoRollNotes]=true;
+        if (hatKeys==mapped) return;
+        hatKeys=mapped;
+        if (laneBank==2) repaint();
+    }
+private:
+    bgp::MidiVisualKeys hatKeys{};
+public:
     int bar=0;
     int gridTicks=bgp::ticksPerStep;
     std::function<void()> beforeEdit;
@@ -2472,7 +2519,8 @@ public:
                 const auto& intervals=bgp::scales[size_t(settings.hatScale)];
                 const bool inScale=std::find(intervals.begin(),intervals.end(),degree)!=intervals.end();
                 const bool tonic=degree==0;
-                g.setColour(Colour(black ? 0xff252830 : 0xffbfaf94));
+                const bool down=hatKeys[size_t(pitch)];
+                g.setColour(down ? Colour(0xff6fe5ff) : Colour(black ? 0xff252830 : 0xffbfaf94));
                 g.fillRect(0.f,y,view.getX()-1.f,rowHeight-1.f);
                 g.setColour(Colour(tonic ? 0xff392d24 : inScale ? 0xff202329 : 0xff14161c));
                 g.fillRect(view.getX(),y,view.getWidth(),rowHeight);
@@ -2959,6 +3007,18 @@ public:
         synthKeyboard.setAvailableRange(36,84);
         synthKeyboard.setLowestVisibleKey(48);
         synthKeyboard.setWantsKeyboardFocus(true);
+        if (studio.workspace==17) {
+            for (auto* control:std::initializer_list<Component*>{&synthOctaveDown,&synthOctaveUp,&synthKeyRange})
+                addChildComponent(control);
+            synthOctaveDown.setName("Keyboard octave down");
+            synthOctaveUp.setName("Keyboard octave up");
+            synthKeyRange.setJustificationType(Justification::centred);
+            synthKeyboard.setName("Forge piano keyboard");
+            synthKeyboard.setScrollButtonsVisible(false);
+            synthOctaveDown.onClick=[this] { setSynthKeyboardRange(synthKeyboardLow-12); };
+            synthOctaveUp.onClick=[this] { setSynthKeyboardRange(synthKeyboardLow+12); };
+            setSynthKeyboardRange(synthKeyboardLow);
+        }
         synthRollToggle.onClick = [this] {
             if (studio.workspace==17) {
                 if (showsStarterPage()) return;
@@ -4678,7 +4738,12 @@ public:
         }
         put(synthKeyboard,310,starter ? 825 : 800,1263,starter ? 149 : 174);
         if (starter) synthKeyboard.setVisible(true);
-        synthKeyboard.setKeyWidth(std::max(14.f,synthKeyboard.getWidth()/29.f));
+        put(synthOctaveDown,26,896,79,30);
+        put(synthKeyRange,108,898,89,26);
+        put(synthOctaveUp,201,896,79,30);
+        for (auto* control:std::initializer_list<Component*>{&synthOctaveDown,&synthOctaveUp,&synthKeyRange})
+            control->setVisible(synthKeyboard.isVisible());
+        sizeSynthKeyboardKeys();
         genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*.026f)));
         updatePresets();
         if (starter) {
@@ -9112,7 +9177,55 @@ private:
     int rememberedStarterBank=Studio::songStarterBank;
     bgp::SynthRackView synthRackView;
     MidiKeyboardState synthKeys;
-    MidiKeyboardComponent synthKeyboard{synthKeys,MidiKeyboardComponent::horizontalKeyboard};
+    bgp::MidiFeedbackKeyboard synthKeyboard{synthKeys};
+    TextButton synthOctaveDown{"Octave -"},synthOctaveUp{"Octave +"};
+    Label synthKeyRange;
+    int synthKeyboardLow=36;
+    std::array<int,128> midiKeyFlash{};
+    void sizeSynthKeyboardKeys() {
+        const auto range=synthKeyboard.getRangeEnd()-synthKeyboard.getRangeStart()+1;
+        int whites=0;
+        for (int pitch=synthKeyboard.getRangeStart();pitch<synthKeyboard.getRangeStart()+range;++pitch)
+            if (!MidiMessage::isMidiNoteBlack(pitch)) ++whites;
+        if (whites>0 && synthKeyboard.getWidth()>0)
+            synthKeyboard.setKeyWidth(std::max(1.f,float(synthKeyboard.getWidth()-1)/whites));
+    }
+    void setSynthKeyboardRange(int low) {
+        synthKeyboardLow=jlimit(0,84,low);
+        const int high=std::min(127,synthKeyboardLow+47);
+        synthKeyboard.setAvailableRange(synthKeyboardLow,high);
+        synthKeyboard.setLowestVisibleKey(synthKeyboardLow);
+        synthKeyboard.setKeyPressBaseOctave(std::min(8,synthKeyboardLow/12+1));
+        synthOctaveDown.setEnabled(synthKeyboardLow>0);
+        synthOctaveUp.setEnabled(synthKeyboardLow<84);
+        synthKeyRange.setText(MidiMessage::getMidiNoteName(synthKeyboardLow,true,true,4)+" – "+
+            MidiMessage::getMidiNoteName(high,true,true,4),dontSendNotification);
+        sizeSynthKeyboardKeys();
+    }
+    void updateMidiKeyDisplay() {
+        bgp::MidiVisualKeys shown{};
+        int newestAttack=-1;
+        for (size_t i=0;i<shown.size();++i) {
+            if (studio.midiKeyAttacks[i].exchange(false,std::memory_order_relaxed)) {
+                midiKeyFlash[i]=3;
+                newestAttack=int(i);
+            }
+            shown[i]=midiKeyFlash[i]>0 || studio.midiHeldChannels[i].load(std::memory_order_relaxed)!=0;
+            if (midiKeyFlash[i]>0) --midiKeyFlash[i];
+        }
+        if (studio.workspace==17 && synthKeyboard.isVisible() && newestAttack>=0) {
+            const auto first=synthKeyboard.getRangeStart(), last=synthKeyboard.getRangeEnd();
+            if ((newestAttack<first || newestAttack>last) &&
+                std::none_of(shown.begin()+first,shown.begin()+last+1,[](bool pressed) { return pressed; })) {
+                const int lowest=newestAttack<first ? newestAttack/12*12 : (newestAttack-36)/12*12;
+                setSynthKeyboardRange(lowest);
+            }
+        }
+        synthKeyboard.showIncomingKeys(shown);
+        roll.showIncomingKeys(shown,newestAttack);
+        drumGrid.showIncomingKeys(shown);
+        granularView.showIncomingKeys(shown);
+    }
 
     void handleNoteOn(MidiKeyboardState*,int,int note,float velocity) override {
         studio.audition.store(bgp::roleBit(bgp::synth));
@@ -9239,6 +9352,7 @@ private:
             status.setText(studio.currentLiveHarmony() ? "Following Chords" : "Chords disconnected",
                            dontSendNotification);
         }
+        updateMidiKeyDisplay();
         const auto drumHits=studio.drumPadHits.exchange(0,std::memory_order_relaxed);
         const auto chopHits=studio.chopPadHits.exchange(0,std::memory_order_relaxed);
         for (size_t pad=0;pad<pads.size();++pad)
