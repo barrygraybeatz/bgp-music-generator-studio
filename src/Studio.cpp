@@ -582,6 +582,10 @@ private:
                 if (restored.size()<=size_t(maxNotes)) pattern=std::move(restored);
                 else pattern=previousPattern;
                 trimMidiLoop(pattern,settings.bars);
+                if (workspace==2 || workspace==6 || workspace==11)
+                    pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[](const auto& note) {
+                        return note.role==bgp::chords;
+                    }),pattern.end());
             }
             if (workspace==2 || workspace==6 || workspace==11) {
                 const auto remaining=std::max(0,maxNotes-int(pattern.size()));
@@ -5852,6 +5856,7 @@ public:
             put(drumSounds,831,414,240,28); put(tripletHats,1081,414,191,28);
             if (!isDedicatedDrumEditor()) {
                 put(save,879,18,73,32); put(load,958,18,76,32);
+                put(pluginColors,1041,18,88,32);
                 put(playTop,0,0,0,0); put(stopTop,0,0,0,0); put(loopTop,0,0,0,0);
                 put(linkGroup,883,96,101,29); put(sendLink,991,96,127,29); put(receiveLink,1125,96,144,29);
             }
