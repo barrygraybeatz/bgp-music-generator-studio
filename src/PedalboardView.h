@@ -1,4 +1,5 @@
 #pragma once
+#include "PluginColors.h"
 #include "Pedalboard.h"
 #include "PedalLoopView.h"
 #include "ContentLocation.h"
@@ -9,8 +10,16 @@ namespace bgp {
 class PedalboardView final : public juce::Component, private juce::Timer, private juce::ListBoxModel {
 public:
     explicit PedalboardView(Pedalboard& board,bool studio) : board(board),inStudio(studio) {
-        look.setAccent(fxAccent());
+        colors.setContext("StompLink",juce::Colour(0xff8360f4));
+        look.setAccent(colors.accent());
         setLookAndFeel(&look);
+        addAndMakeVisible(colors);
+        colors.changed=[this](juce::Colour color) {
+            look.setAccent(color);
+            roll.setAccent(color);
+            sendLookAndFeelChange();
+            repaint();
+        };
         if (studio) addAndMakeVisible(back);
         addAndMakeVisible(previous);
         addAndMakeVisible(next);
@@ -149,7 +158,7 @@ public:
         };
         resized();
     }
-    static juce::Colour fxAccent() { return juce::Colour(0xff8360f4); }
+    juce::Colour fxAccent() const { return look.accent; }
 
     void paint(juce::Graphics& g) override {
         using namespace juce;
@@ -267,7 +276,7 @@ public:
         }
         if (dragging && targetSlot>=0) {
             const auto target=isDisplayed(targetSlot) ? box(size_t(targetSlot%3)) : rail(size_t(targetSlot));
-            const auto violet=Colour(0xff9874ff);
+            const auto violet=fxAccent();
             g.setColour(violet.withAlpha(.28f));
             g.drawRoundedRectangle(target.toFloat().expanded(4),7,6);
             juce::Path edge, dashes;
@@ -333,6 +342,8 @@ public:
     void resized() override {
         look.setFullWindowFinish(!compact);
         back.setBounds(21,22,120,29);
+        colors.setBounds(getWidth()-105,16,82,29);
+        colors.toFront(false);
         auto browser=presetPanel().reduced(9,8);
         browser.removeFromTop(30);
         auto tabs=browser.removeFromTop(27);
@@ -401,6 +412,7 @@ public:
         }
     }
 private:
+    PluginColors colors;
     void timerCallback() override {
         if (isShowing() && displayedOrder!=board.order()) {
             resized();
