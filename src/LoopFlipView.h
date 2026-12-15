@@ -24,7 +24,7 @@ public:
         mode.addItemList({"Resample","Stretch","Pitch","Grain"},1);
         mode.setSelectedId(1);
         takes.setTextWhenNothingSelected("Saved Variations");
-        effect.addItemList({"Effect Off","Drive","Bit Crush","Echo","Room"},1);
+        effect.addItemList({"Effect Off","Drive","Bit Crush","Delay","Reverb","Granular"},1);
         effect.setSelectedId(1, dontSendNotification);
         effect.setName("Selected chop effect");
         sliders[16].setEnabled(false);
