@@ -3839,6 +3839,7 @@ public:
             drumSounds.setSelectedId(1,dontSendNotification);
             studio.publish(false);
             studio.selectedKit.reset();
+            assembledKitName.clear();
             studio.kitFolder = File{};
             studio.customSamples = {};
             studio.publishKit();
@@ -8544,6 +8545,7 @@ private:
     std::future<bgp::AiDrumResult> pendingAiDrums;
     std::shared_ptr<WebInputStream> aiDrumStream;
     int aiOriginalGenre=0;
+    bool aiSelectGenreKit=false;
     std::pair<uint64_t,uint64_t> aiEditVersion{};
     int aiBars=4, aiGenre=0, aiTempo=120;
     static String normalizedDrumPrompt(const String& text) {
@@ -8647,7 +8649,7 @@ private:
         startPlayback(bgp::roleBit(bgp::drums));
         status.setText(String(bgp::genreNames[size_t(settings.genre)])+" pattern • generated on this device",dontSendNotification);
     }
-    void startDrumResearch(String secret,String prompt,bool withSounds) {
+    void startDrumResearch(String secret,String prompt,bool withSounds,bool selectGenreKit=false) {
         if (closingEditor || pendingAiDrums.valid()) return;
         if (secret.isEmpty() || secret.containsAnyOf("\r\n")) {
             status.setText("Connect Cloud AI to research styles online.",dontSendNotification);
@@ -8660,6 +8662,7 @@ private:
         aiTempo=jlimit(40,240,host>0 ? roundToInt(host) : aiGenre!=aiOriginalGenre ? bgp::genreTempo(aiGenre)
             : roundToInt(tempo.getValue()));
         aiEditVersion=studio.drumEditVersion();
+        aiSelectGenreKit=selectGenreKit;
         aiDrumStream=bgp::openDrumResearch(secret,prompt,bgp::genreNames[size_t(aiGenre)],aiTempo,aiBars,withSounds);
         pendingAiDrums=std::async(std::launch::async,[stream=aiDrumStream,count=aiBars,withSounds] {
             return bgp::readDrumResearch(*stream,count,withSounds);
@@ -8672,7 +8675,7 @@ private:
         if (pendingAiDrums.valid()) return;
         const auto configured=SystemStats::getEnvironmentVariable("OPENAI_API_KEY",{}).trim();
         if (configured.isNotEmpty()) {
-            startDrumResearch(configured,prompt,false);
+            startDrumResearch(configured,prompt,false,true);
             return;
         }
         auto* dialog=new AlertWindow("Connect Cloud AI",
@@ -8680,6 +8683,7 @@ private:
             MessageBoxIconType::NoIcon,this);
         dialog->addTextEditor("prompt",prompt,"Style reference");
         dialog->addTextEditor("key",{},"OpenAI API key",true);
+        dialog->addButton("Research + factory kit",3);
         dialog->addButton("Research pattern",1);
         dialog->addButton("Research + synthesize kit",2);
         dialog->addButton("Cancel",0);
@@ -8687,7 +8691,7 @@ private:
             [safe=Component::SafePointer<Editor>(this),dialog](int choice) {
                 if (safe && !safe->closingEditor && choice>0)
                     safe->startDrumResearch(dialog->getTextEditorContents("key").trim(),
-                        dialog->getTextEditorContents("prompt").trim().substring(0,1500),choice==2);
+                        dialog->getTextEditorContents("prompt").trim().substring(0,1500),choice==2,choice==3);
             }),true);
     }
 
@@ -8745,7 +8749,7 @@ private:
                 return;
             }
         }
-        checkpoint(withSounds);
+        checkpoint(withSounds || aiSelectGenreKit);
         if (withSounds) {
             if (!studio.selectedKit) studio.selectedKit=std::make_unique<bgp::Kit>();
             for (auto& [pad,sample]:result.sounds) {
@@ -8760,6 +8764,11 @@ private:
         studio.settings.bars=aiBars;
         studio.settings.genre=aiGenre;
         studio.settings.tempo=aiTempo;
+        if (aiSelectGenreKit) {
+            kitGenre.setSelectedId(aiGenre+1,dontSendNotification);
+            kitStyle.setSelectedId(1,dontSendNotification);
+            buildDrumKit(false);
+        }
         pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[this](const auto& note) {
             return note.role==bgp::drums || note.endTick()>aiBars*bgp::ticksPerBar;
         }),pattern.end());
@@ -8769,7 +8778,7 @@ private:
         syncSettings();
         generate.hit();
         startPlayback(bgp::roleBit(bgp::drums));
-        status.setText(withSounds ? "Online research complete. Pattern and drum sounds ready."
+        status.setText((withSounds || aiSelectGenreKit) ? "Online research complete. Pattern and drum sounds ready."
                                  : "Online research complete. Drum pattern ready.",dontSendNotification);
     }
 
@@ -8931,11 +8940,11 @@ private:
         studio.publishKit();
         studio.publish(false);
         factoryKit.setSelectedId(0,dontSendNotification);
+        assembledKitName=genreName+" / "+kitStyle.getText()+" Kit";
         updateDrumKitName();
         drumSounds.setSelectedId(1,dontSendNotification);
-        const auto label=genreName+" / "+kitStyle.getText()+" kit";
-        status.setText("Generated "+label,dontSendNotification);
-        libraryStatus.setText(label,dontSendNotification);
+        status.setText("Generated "+assembledKitName,dontSendNotification);
+        libraryStatus.setText(assembledKitName,dontSendNotification);
         if (!studio.playing.load() && !studio.hostSync.load()) triggerPad(std::max(0,samplePad.getSelectedId()-1));
         repaint();
     }
@@ -8965,6 +8974,7 @@ private:
         String error;
         if (auto loaded=prepared ? std::move(prepared) : studio.library.readKit(item.directory,error)) {
             studio.selectedKit=std::move(loaded);
+            assembledKitName.clear();
             studio.settings.drumSound=0;
             studio.kitFolder=item.directory;
             studio.customSamples={};
@@ -8984,9 +8994,10 @@ private:
         }
     }
 
+    String assembledKitName;
     void updateDrumKitName() {
         const String name=!studio.selectedKit ? "Built-in Classic Kit" : studio.kitFolder.isDirectory()
-            ? studio.kitFolder.getFileName() : "Custom Pad Kit";
+            ? studio.kitFolder.getFileName() : assembledKitName.isNotEmpty() ? assembledKitName : "Custom Pad Kit";
         drumSounds.changeItemText(1,name);
     }
     void scanLibrary() {
