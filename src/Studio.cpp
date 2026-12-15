@@ -3863,7 +3863,7 @@ public:
         addChildComponent(kitStyle);
         addChildComponent(generateKit);
         addChildComponent(aiDrums);
-        aiDrums.setTooltip("Generate a pattern with OpenAI and optionally synthesize its drum sounds.");
+        aiDrums.setTooltip("Describe a groove to generate drums locally, or choose optional cloud generation.");
         aiDrums.onClick=[this] { openAiDrums(); };
         kitGenre.setName("Kit genre");
         kitStyle.setName("Kit style");
@@ -8408,12 +8408,105 @@ private:
     std::future<bgp::AiDrumResult> pendingAiDrums;
     std::pair<uint64_t,uint64_t> aiEditVersion{};
     int aiBars=4, aiGenre=0, aiTempo=120;
+    static String normalizedDrumPrompt(const String& text) {
+        String normalized=" ";
+        StringArray words;
+        words.addTokens(text.toLowerCase()," -_&.,/;:!?\\n\\r\\t",{});
+        for (const auto& word:words)
+            if (word.isNotEmpty()) normalized+=word+" ";
+        return normalized;
+    }
+    static int drumPromptGenre(const String& prompt,int fallback) {
+        if (prompt.contains(" dembow ")) return bgp::reggaetonGenre;
+        if (prompt.contains(" hyphy ")) return bgp::hyphyGenre;
+        if (prompt.contains(" dnb ") || prompt.contains(" d n b ")) return 26;
+        if (prompt.contains(" rnb ")) return 4;
+        if (prompt.contains(" hiphop ")) return 0;
+        if (prompt.contains(" lofi ")) return 28;
+        int best=0;
+        for (int i=0;i<bgp::genreCount;++i) {
+            const auto name=normalizedDrumPrompt(bgp::genreNames[size_t(i)]);
+            if (name.length()>best && prompt.contains(name)) { fallback=i; best=name.length(); }
+        }
+        return fallback;
+    }
     void openAiDrums() {
+        if (pendingAiDrums.valid()) return;
+        auto* dialog=new AlertWindow("AI Drum Forge",
+            "Describe the genre, tempo or feel. Generate on this device, or choose optional Cloud AI.",
+            MessageBoxIconType::NoIcon,this);
+        dialog->addTextEditor("prompt",{},"Try: sparse drill drums at 140 BPM");
+        dialog->addButton("Pattern + kit",2);
+        dialog->addButton("Pattern only",1);
+        dialog->addButton("Cloud AI",3);
+        dialog->addButton("Cancel",0);
+        dialog->enterModalState(true,ModalCallbackFunction::create(
+            [safe=Component::SafePointer<Editor>(this),dialog](int choice) {
+                if (!safe || safe->closingEditor || choice==0) return;
+                const auto prompt=dialog->getTextEditorContents("prompt").trim().substring(0,1500);
+                if (choice==3) safe->openCloudDrums(prompt);
+                else safe->generateDrumsFromPrompt(prompt,choice==2);
+            }),true);
+    }
+    void generateDrumsFromPrompt(const String& text,bool withKit) {
+        const auto prompt=normalizedDrumPrompt(text);
+        const auto word=[&](const char* token) { return prompt.contains(" "+String(token)+" "); };
+        auto settings=studio.settings;
+        const int previous=genre.getSelectedId()-1;
+        settings.genre=drumPromptGenre(prompt,jlimit(0,bgp::genreCount-1,previous));
+        settings.mask=bgp::roleBit(bgp::drums);
+        settings.seed++;
+        settings.bars=jlimit(1,32,int(bars.getValue()));
+        const auto host=studio.hostTempo.load();
+        settings.tempo=host>0 ? roundToInt(host) : settings.genre!=previous ? bgp::genreTempo(settings.genre) : roundToInt(tempo.getValue());
+        if (host<=0) {
+            const int bpm=prompt.upToFirstOccurrenceOf(" bpm ",false,false).trim().fromLastOccurrenceOf(" ",false,false).getIntValue();
+            if (bpm>=40 && bpm<=240) settings.tempo=bpm;
+        }
+        settings.tempo=jlimit(40,240,settings.tempo);
+        if (word("sparse") || word("minimal")) { settings.density=31; settings.complexity=38; }
+        if (word("busy") || word("fills")) { settings.density=76; settings.complexity=78; }
+        if (word("swing") || word("swung")) settings.swing=22;
+        settings.drumTriplets=word("triplet") || word("triplets");
+        auto notes=bgp::generate(settings);
+        if (settings.genre==3 || settings.genre==1) {
+            const auto rhythm=settings.drumTriplets ? bgp::HatRhythm::triplets
+                : word("sparse") || word("minimal") ? bgp::HatRhythm::spaces : bgp::HatRhythm::trapMix;
+            auto hats=bgp::generateHatPhrase(settings,bgp::HatVoice::closed,rhythm,true);
+            notes.erase(std::remove_if(notes.begin(),notes.end(),[](const auto& note) { return note.pitch==42; }),notes.end());
+            notes.insert(notes.end(),hats.begin(),hats.end());
+        }
+        auto& pattern=studio.pattern;
+        const auto other=std::count_if(pattern.begin(),pattern.end(),[](const auto& note) { return note.role!=bgp::drums; });
+        if (notes.empty() || size_t(other)+notes.size()>size_t(maxNotes)) {
+            status.setText("Could not fit the generated drum pattern.",dontSendNotification);
+            return;
+        }
+        checkpoint(withKit);
+        auto& applied=studio.settings;
+        applied.genre=settings.genre; applied.tempo=settings.tempo; applied.bars=settings.bars;
+        applied.seed=settings.seed; applied.density=settings.density; applied.complexity=settings.complexity;
+        applied.swing=settings.swing; applied.drumTriplets=settings.drumTriplets;
+        pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[](const auto& note) { return note.role==bgp::drums; }),pattern.end());
+        trimMidiLoop(pattern,settings.bars);
+        pattern.insert(pattern.end(),notes.begin(),notes.end());
+        if (withKit) {
+            kitGenre.setSelectedId(settings.genre+1,dontSendNotification);
+            buildDrumKit(false);
+        }
+        studio.publish();
+        syncSettings();
+        drumGrid.repaint();
+        generate.hit();
+        startPlayback(bgp::roleBit(bgp::drums));
+        status.setText(String(bgp::genreNames[size_t(settings.genre)])+" pattern • generated on this device",dontSendNotification);
+    }
+    void openCloudDrums(const String& prompt) {
         if (pendingAiDrums.valid()) return;
         auto* dialog=new AlertWindow("AI Drum Forge",
             "Your prompt, genre, tempo and bar count are sent to OpenAI. Your API key is used for this request.",
                                      MessageBoxIconType::NoIcon, this);
-        dialog->addTextEditor("prompt",{},"Prompt");
+        dialog->addTextEditor("prompt",prompt,"Prompt");
         dialog->addTextEditor("key",{},"OpenAI API key",true);
         dialog->addButton("Pattern + sounds",2);
         dialog->addButton("Pattern only",1);
@@ -8609,7 +8702,7 @@ private:
         return {};
     }
 
-    void buildDrumKit() {
+    void buildDrumKit(bool recordUndo=true) {
         const int index=kitGenre.getSelectedId()-1;
         const int style=kitStyle.getSelectedId();
         if (!isPositiveAndBelow(index,int(bgp::genreNames.size()))) return;
@@ -8621,14 +8714,13 @@ private:
             const bool electronic=group.startsWith("41 ") || group=="Analog Drum Machines" ||
                 group=="Indexed Drum Machines";
             const bool live=group.startsWith("42 ") || group=="Live Acoustic";
-            if ((style==1 && group.startsWith(prefix)) || (style==2 && electronic) ||
-                (style==3 && live)) {
+            if ((style==1 && (group.startsWith(prefix) || group.equalsIgnoreCase(genreName))) ||
+                (style==2 && electronic) || (style==3 && live)) {
                 matches.push_back(&kit);
             }
         }
         if (matches.empty()) {
-            libraryStatus.setText("No installed kits for this selection. Locate the sound library or choose a different style.",
-                                  dontSendNotification);
+            applyStockDrumKit(index,style,recordUndo);
             return;
         }
         auto generated=std::make_unique<bgp::Kit>();
@@ -8646,10 +8738,7 @@ private:
                 if (file!=File{}) files.addIfNotAlreadyThere(file);
             }
             if (files.size()>1) files.removeFirstMatchingValue(previous);
-            if (files.isEmpty()) {
-                libraryStatus.setText("No playable library sample for pad "+String(pad+1),dontSendNotification);
-                return;
-            }
+            if (files.isEmpty()) continue;
             auto& sample=generated->pads[size_t(pad)];
             bool different=false;
             while (!files.isEmpty()) {
@@ -8664,17 +8753,15 @@ private:
                     sample.mono!=current->pads[size_t(pad)].mono;
                 if (different) break;
             }
-            if (sources[size_t(pad)]==File{}) {
-                libraryStatus.setText("No readable sample for pad "+String(pad+1),dontSendNotification);
-                return;
-            }
             changed|=different;
         }
         if (!changed) {
-            libraryStatus.setText("No different hits found. Try another genre or kit style.",dontSendNotification);
+            applyStockDrumKit(index,style,recordUndo);
             return;
         }
-        checkpoint(true);
+        if (recordUndo) checkpoint(true);
+        studio.settings.genre=index;
+        genre.setSelectedId(index+1,dontSendNotification);
         studio.selectedKit=std::move(generated);
         studio.customSamples=sources;
         studio.kitFolder=File{};
@@ -8688,6 +8775,23 @@ private:
         libraryStatus.setText(label,dontSendNotification);
         if (!studio.playing.load() && !studio.hostSync.load()) triggerPad(samplePad.getSelectedId()-1);
         repaint();
+    }
+
+    void applyStockDrumKit(int genreIndex,int style,bool recordUndo) {
+        if (recordUndo) checkpoint(true);
+        auto& settings=studio.settings;
+        const int previous=settings.drumSound;
+        const int preferred=style==2 ? 2 : style==3 ? 1 : 1+genreIndex%3;
+        settings.drumSound=settings.genre==genreIndex && previous==preferred ? 1+preferred%3 : preferred;
+        settings.genre=genreIndex;
+        genre.setSelectedId(genreIndex+1,dontSendNotification);
+        drumSounds.setSelectedId(settings.drumSound+1,dontSendNotification);
+        studio.publish(false);
+        const auto label=String(bgp::genreNames[size_t(genreIndex)])+" / "+drumSounds.getText();
+        libraryStatus.setText("Built-in kit: "+label,dontSendNotification);
+        status.setText("Built-in kit: "+label,dontSendNotification);
+        if (!studio.playing.load() && !studio.hostSync.load())
+            triggerPad(std::max(0,samplePad.getSelectedId()-1));
     }
 
     void loadSelectedKit(std::unique_ptr<bgp::Kit> prepared={}) {
