@@ -910,7 +910,7 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
         constexpr double kickPitch[]{48,40,58,51}, decayScale[]{1,.76,1.49,1.11};
         const double tuning=.92+((style*7)%19)*.009;
         const double color=.72+((style*11)%17)*.035;
-        const double airLimit=sampleRate*.44;
+        const double airLimit=sampleRate<32000. ? sampleRate*.44 : 50000.;
         const double carrier=std::min(7133.+tone*899+style*59,airLimit*.56);
         const double modulation=std::min(1199.+tone*137+style*7,airLimit*.055);
         const double noise=std::sin(tau*carrier*age+6*std::sin(tau*modulation*age));
