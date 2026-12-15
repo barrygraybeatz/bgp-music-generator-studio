@@ -133,15 +133,15 @@ public:
     }
     void shutdown() { chooser.reset(); stopPreview(); }
     void generate() { if (flip.onClick) flip.onClick(); }
-    void varyArrangement() {
-        if (!source || source->mono.empty()) return;
-        checkpoint();
+    bool varyArrangement() {
+        if (!source || source->mono.empty()) return false;
         std::vector<int> candidates;
         for (int i=0;i<engine.settings.slices;++i) {
             const auto& step=engine.pattern[size_t(i)];
             if (!step.locked && !step.rest) candidates.push_back(i);
         }
-        if (candidates.empty()) return;
+        if (candidates.empty()) return false;
+        checkpoint();
         auto& random=juce::Random::getSystemRandom();
         const int first=candidates[size_t(random.nextInt(int(candidates.size())))];
         auto& step=engine.pattern[size_t(first)];
@@ -156,42 +156,9 @@ public:
         }
         syncStep();
         repaint();
+        return true;
     }
-    bool writeMidi(const juce::File& file) {
-        using namespace juce;
-        if (!source) return false;
-        readSettings();
-        const auto cut=engine.chopLayout(*source);
-        if (cut.count==0) return false;
-        const double bpm=engine.settings.targetBpm;
-        constexpr double ppq=960;
-        const double division=4*ppq*cut.bars/cut.count;
-        MidiMessageSequence notes;
-        notes.addEvent(MidiMessage::tempoMetaEvent(roundToInt(60.e6/bpm)));
-        for (int i=0;i<cut.count;++i) {
-            const auto& step=engine.pattern[size_t(i)];
-            if (step.rest) continue;
-            const int pitch=36+std::clamp(step.slice,0,cut.count-1);
-            const int repeats=std::clamp(step.repeat,1,8);
-            const auto stepStart=i*division+(engine.settings.tight ? 0. : step.nudge*bpm*ppq/60.);
-            const auto hitLength=division/repeats;
-            for (int hit=0;hit<repeats;++hit) {
-                const auto start=std::max(0.,stepStart+hit*hitLength);
-                const auto end=std::min(4*ppq*cut.bars,start+hitLength*step.gate);
-                if (end<=start) continue;
-                notes.addEvent(MidiMessage::noteOn(1,pitch,uint8(100)),start);
-                notes.addEvent(MidiMessage::noteOff(1,pitch),end);
-            }
-        }
-        MidiFile midi;
-        midi.setTicksPerQuarterNote(int(ppq));
-        midi.addTrack(notes);
-        TemporaryFile temporary(file);
-        auto stream=temporary.getFile().createOutputStream();
-        if (!stream || !midi.writeTo(*stream,0)) return false;
-        stream.reset();
-        return temporary.overwriteTargetFileWithTemporary();
-    }
+    Sample renderAudio() { return render(); }
     void playPreview() {
         if (!source || source->mono.empty() || !audition) return;
         audition(render());
