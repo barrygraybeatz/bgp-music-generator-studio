@@ -10,9 +10,9 @@ The latest Windows test build passed installer and plugin checks. The macOS job 
 
 ## FORGE Spectrum and Juno-style presets
 
-The combined bank contains 1,600 factory patches, 46 Spectrum patches, and eight Juno-style patches. The Spectrum revision revoices 14 sounds with changes to oscillator blend, attack, decay, and modulation. **FORGE Juno-style** contains chorus pads and strings, pulse keys, a saw chord stab, a short pluck, a round bass, and a pulse lead. [Listen to the preset auditions](https://hitmaker-forge-smart-presets.singlekey7.chatgpt.site/#spectrum-audition)
+The combined bank contains 1,600 factory patches, 46 Spectrum patches, and eight Juno-style patches. The latest pass revoices overlapping sounds in both banks. The audition uses matching MIDI phrases within comparison pairs. **FORGE Juno-style** contains chorus pads and strings, pulse keys, a saw chord stab, a short pluck, a round bass, and a pulse lead. [Listen to the preset auditions](https://hitmaker-forge-smart-presets.singlekey7.chatgpt.site/#spectrum-audition)
 
-Download the combined JSON. In FORGE choose **Content Location → Install a synth preset bank**, or **Install Bank** if that button is shown. Select **FORGE Juno-style** or **FORGE Spectrum** in the preset browser. Back up an existing custom imported bank before replacing it. [Download the combined preset bank](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/eb594abffc8d0894955fb6c6d892ec6999d193a0/assets/synth/HITMAKER-FORGE-Spectrum-and-Factory.json)
+Download the combined JSON. In FORGE choose **Content Location → Install a synth preset bank**, or **Install Bank** if that button is shown. Select **FORGE Juno-style** or **FORGE Spectrum** in the preset browser. Back up an existing custom imported bank before replacing it. [Download the combined preset bank](undefined)
 
 ## Earlier desktop layout
 
