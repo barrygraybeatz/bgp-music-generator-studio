@@ -12,7 +12,7 @@ The latest Windows test build passed installer and plugin checks. The macOS job 
 
 The combined bank contains 1,600 factory patches and 54 Spectrum and Juno-style patches. The main **FORGE Spectrum** bank has 19 contrasting sounds, and **FORGE Juno-style** has six. The **Alternates** categories hold the other variations. [Hear the curated banks](https://hitmaker-forge-smart-presets.singlekey7.chatgpt.site/#spectrum-audition)
 
-In FORGE, choose **Content Location → Install a synth preset bank**, or **Install Bank**, and import the combined JSON. Back up any custom imported bank before replacing it. [Download the combined preset bank](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/d48781997f68bcf26cc1bcca999eac9cef638d0e/assets/synth/HITMAKER-FORGE-Spectrum-and-Factory.json)
+In FORGE, choose **Content Location → Install a synth preset bank**, or **Install Bank**, and import the combined JSON. Back up any custom imported bank before replacing it. [Download the combined preset bank](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/c860f08400241bb4b5954b95ebb934c08e519b41/assets/synth/HITMAKER-FORGE-Spectrum-and-Factory.json)
 
 ## Earlier desktop layout
 
