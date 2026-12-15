@@ -3062,7 +3062,10 @@ public:
         };
         chops.publish = [this](const bgp::ChopBank& bank) {
             studio.publishChops(bank,chops.loadedFile());
-            if (activeTab == 19) generate.setEnabled(chops.hasSample());
+            if (activeTab == 19) {
+                generate.setEnabled(chops.hasSample());
+                variation.setEnabled(chops.canVaryChops());
+            }
         };
         chops.trigger = [this](int pad) { studio.chopTrigger.store(pad); };
         chops.auditionFlip=[this](bgp::Sample sample) { studio.previewLoopFlip(std::move(sample)); };
@@ -4018,6 +4021,7 @@ public:
             if (chops.generateChops()) generate.hit();
         };
         regenerate.onClick = [this] {
+            if (activeTab==19) return;
             if (isHiHatMaker()) { generateHatLanes(); return; }
             if (studio.workspace==6 && referenceSample!=File{}) { generateReferenceBass(); return; }
             if (activeTab==17) { regenerateSynth(); return; }
@@ -4038,6 +4042,10 @@ public:
             status.setText("MIDI rearranged in the original key and scale",dontSendNotification);
         };
         variation.onClick = [this] {
+            if (activeTab==19) {
+                if (chops.varyChops()) generate.hit();
+                return;
+            }
             if (isHiHatMaker()) { generateHatLanes(true); return; }
             if (activeTab==17) { regenerateSynth(); return; }
             if (studio.workspace==6 && referenceSample!=File{}) { generateReferenceBass(true); return; }
@@ -4045,7 +4053,11 @@ public:
             else generatePattern(2 + uint32_t(parameters[8].getValue()),-1,false,false,true);
         };
         play.onClick = [this] {
-            if (activeTab==19 && chops.playFlipPreview()) return;
+            if (activeTab==19) {
+                const auto host=studio.hostTempo.load();
+                chops.playChops(host>0 ? host : studio.settings.tempo);
+                return;
+            }
             if (activeTab==granularTab) granularView.preview();
             else if (studio.workspace==17 && roll.editingRiff) {
                 const int bank=studio.synthRiffBank.load();
@@ -4055,7 +4067,10 @@ public:
                 status.setText(bank==Studio::songStarterBank ? "Playing Song Starter" : "Playing melody",dontSendNotification);
             } else startPlayback(playbackScope());
         };
-        playAll.onClick = [this] { startPlayback(bgp::allRoles); };
+        playAll.onClick = [this] {
+            if (activeTab==19) { if (play.onClick) play.onClick(); }
+            else startPlayback(bgp::allRoles);
+        };
         stop.onClick = [this] { stopPlayback(); };
         playTop.onClick = play.onClick;
         stopTop.onClick = stop.onClick;
@@ -4241,7 +4256,11 @@ public:
         if (isHiHatMaker())
             return !studio.isDemo() && files.size()==1 && File::isAbsolutePath(files[0])
                 && File(files[0]).hasFileExtension("wav;aif;aiff;mid;midi");
-        if ((studio.workspace==8 || activeTab==19) && files.size()==1 && File::isAbsolutePath(files[0]) && File(files[0]).isDirectory())
+        if (activeTab==19)
+            return !studio.isDemo() && files.size()==1 && File::isAbsolutePath(files[0])
+                && (File(files[0]).isDirectory() || (File(files[0]).existsAsFile()
+                    && File(files[0]).hasFileExtension("wav;aif;aiff;mp3;flac;ogg")));
+        if (studio.workspace==8 && files.size()==1 && File::isAbsolutePath(files[0]) && File(files[0]).isDirectory())
             return true;
         return !studio.isDemo() && (!pedalView || !pedalView->isVisible()) && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
             && (File(files[0]).hasFileExtension("wav;aif;aiff") ||
@@ -6361,7 +6380,7 @@ private:
             variation.setVisible(false);
         }
         const bool canExportAudio=!isHiHatMaker() && !synthWorkspace && !studio.producesMidi() && !studio.isDemo();
-        const bool canExportMidi=!synthWorkspace && tab!=granularTab && !studio.isDemo();
+        const bool canExportMidi=!synthWorkspace && tab!=19 && tab!=granularTab && !studio.isDemo();
         wave.setVisible(canExportAudio);
         dragAudio.setVisible(canExportAudio);
         dragMidi.setVisible(canExportMidi);
@@ -6413,20 +6432,24 @@ private:
             chops.setTempo(tempo.getValue());
             chops.toFront(false);
             syncChopPage();
-            regenerate.setEnabled(false);
-            variation.setEnabled(false);
         }
     }
 
     void syncChopPage() {
         if (activeTab!=19) return;
         const bool flip=chops.isFlipPage();
+        regenerate.setVisible(false);
+        regenerate.setEnabled(false);
+        variation.setVisible(true);
+        variation.setEnabled(chops.canVaryChops());
+        variation.setButtonText("AUDIO VARIATION");
+        variation.setTooltip("Change the playback order of the loaded chops.");
         generate.setButtonText(flip ? "GENERATE FLIP" : "GENERATE CHOPS");
         generate.setEnabled(chops.hasSample());
         generate.setTooltip(flip ? "Generate a new arrangement of the loop."
                                  : "Slice the loaded sample using the selected chopping mode.");
         status.setText(flip ? "Loop Flip | Generate a variation, then press Play."
-                            : "Sample Chops | Load a sample and play its slices from the pads.",dontSendNotification);
+                            : "Chop Deck | Drop an audio sample and play its slices from the pads.",dontSendNotification);
         if (studio.workspace==19) {
             const auto active=workstationAccent().interpolatedWith(Colours::black,.26f);
             const auto inactive=look.surface(Colour(0xff141716),.5f);
@@ -8786,43 +8809,19 @@ private:
                                                             settings,phrase.notes);
         }
         if (activeTab==19) {
-            const auto [source,bank]=studio.currentChops();
-            if (bank.count<=0) return false;
+            if (!audio) return false;
             const auto host=studio.hostTempo.load();
-            const auto bpm=host>0 ? host : double(studio.settings.tempo);
-            const auto speed=bank.speed(bpm);
-            if (!audio) {
-                MidiMessageSequence notes;
-                notes.addEvent(MidiMessage::tempoMetaEvent(roundToInt(60.e6/bpm)));
-                double position=0;
-                for (int pad=0;pad<bank.count;++pad) {
-                    const double ticks=bank.length(pad)*bpm*960/(60.*bank.source.rate*speed);
-                    notes.addEvent(MidiMessage::noteOn(1,36+pad,uint8(100)),position);
-                    notes.addEvent(MidiMessage::noteOff(1,36+pad),position+std::max(0.01,ticks-0.01));
-                    position+=ticks;
-                }
-                MidiFile midiFile;
-                midiFile.setTicksPerQuarterNote(960);
-                midiFile.addTrack(notes);
-                if (file.existsAsFile() && !file.deleteFile()) return false;
-                auto output=file.createOutputStream();
-                return output && midiFile.writeTo(*output,0);
-            }
-            std::array<int,16> sections{};
-            int frames=0;
-            for (int pad=0;pad<bank.count;++pad)
-                frames+=(sections[size_t(pad)]=int(std::ceil(bank.length(pad)/speed)));
+            const auto rendered=chops.renderChops(host>0 ? host : studio.settings.tempo);
+            if (rendered.mono.empty()) return false;
+            const int frames=int(rendered.mono.size());
             AudioBuffer<float> result(1,frames);
-            int cursor=0;
-            for (int pad=0;pad<bank.count;++pad)
-                for (int sample=0;sample<sections[size_t(pad)];++sample)
-                    result.setSample(0,cursor++,bank.at(pad,sample*speed/bank.source.rate)*studio.masterGain());
+            result.copyFrom(0,0,rendered.mono.data(),frames,studio.masterGain());
             file.deleteFile();
             std::unique_ptr<OutputStream> output=file.createOutputStream();
             if (!output) return false;
             WavAudioFormat format;
             auto writer=format.createWriterFor(output,AudioFormatWriterOptions{}
-                .withSampleRate(bank.source.rate).withNumChannels(1).withBitsPerSample(24));
+                .withSampleRate(rendered.rate).withNumChannels(1).withBitsPerSample(24));
             return writer && writer->writeFromAudioSampleBuffer(result,0,frames);
         }
         const auto pattern=exportedPattern();
