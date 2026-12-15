@@ -910,8 +910,10 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
         constexpr double kickPitch[]{48,40,58,51}, decayScale[]{1,.76,1.49,1.11};
         const double tuning=.92+((style*7)%19)*.009;
         const double color=.72+((style*11)%17)*.035;
-        const double noise=std::sin(tau*(7133+tone*899+style*59)*age
-            +6*std::sin(tau*(1199+tone*137+style*7)*age));
+        const double airLimit=sampleRate*.44;
+        const double carrier=std::min(7133.+tone*899+style*59,airLimit*.56);
+        const double modulation=std::min(1199.+tone*137+style*7,airLimit*.055);
+        const double noise=std::sin(tau*carrier*age+6*std::sin(tau*modulation*age));
         double decay,oscillator;
         if (kick || sub) {
             const auto sweep=(sub ? 2.9 : 3.6)*(1-std::exp(-(sub ? 35 : 81)*age));
@@ -928,6 +930,7 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
                 case 42: freq=6200; air=.89; length=75; break;
                 case 46: freq=5300; air=.86; length=15; break;
                 case 49: freq=4300; air=.74; length=9; break;
+                case 51: freq=4750; air=.57; length=7; inharmonic=1.42; break;
                 case 45: freq=96; air=.13; length=17; break;
                 case 50: freq=157; air=.17; length=21; break;
                 case 37: freq=824; air=.31; length=55; inharmonic=2.16; break;
@@ -940,8 +943,10 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
                 case 76: freq=1010; air=.15; length=43; inharmonic=2.73; break;
                 case 44: freq=5700; air=.89; length=62; break;
             }
-            const double phase=tau*freq*tuning*age;
-            const double body=.75*std::sin(phase)+.25*std::sin(phase*inharmonic)*std::exp(-12*age);
+            const double fundamental=std::min(freq*tuning,airLimit*.83);
+            const double phase=tau*fundamental*age;
+            const double partial=std::min(fundamental*inharmonic,airLimit);
+            const double body=.75*std::sin(phase)+.25*std::sin(tau*partial*age)*std::exp(-12*age);
             decay=length*decayScale[tone]*color;
             oscillator=(1-air)*body+air*noise;
         }
@@ -1454,30 +1459,30 @@ double drumNoteDuration(const Settings& s,const Note& note,const Sample* pad,dou
 }
 
 double renderDrumNote(const Settings& s,const Note& note,const Sample* pad,double age,double held,double rate) {
+    const int lane=hatLane(note);
+    const auto* shape=lane<0 ? nullptr : &s.hatSounds[size_t(lane)];
+    const double pitchRatio=note.hatMidiPitch<0 ? 1.0 : std::exp2((note.hatMidiPitch-hatRootMidiPitch)/12.0);
+    const double ratio=shape ? shape->ratio()*pitchRatio : 1.0;
     const auto sampleAt=[&](double time) {
         if (time<0) return 0.0;
         const double velocity=note.velocity/127.0;
         return pad ? 0.25*pad->at(time)*velocity
-            : renderVoice(s,note.role,note.pitch,time,std::max(0.0,time-held),velocity,rate,note.slideFrom);
+             : renderVoice(s,note.role,note.pitch,time,std::max(0.0,time-held),velocity,rate/ratio,note.slideFrom);
     };
-    const int lane=hatLane(note);
-    if (lane<0) return sampleAt(age);
-    const auto& shape=s.hatSounds[size_t(lane)];
-    const double pitchRatio=note.hatMidiPitch<0 ? 1.0 : std::exp2((note.hatMidiPitch-hatRootMidiPitch)/12.0);
-    const double ratio=shape.ratio()*pitchRatio;
+    if (!shape) return sampleAt(age);
     double value=sampleAt(age*ratio);
-    if (shape.reverb) {
+    if (shape->reverb) {
         const double early=0.36*sampleAt((age-0.027)*ratio)+0.29*sampleAt((age-0.051)*ratio)
                           +0.22*sampleAt((age-0.083)*ratio)+0.16*sampleAt((age-0.119)*ratio)
                           +0.10*sampleAt((age-0.173)*ratio);
-        value += early*shape.reverb*0.006;
+        value += early*shape->reverb*0.006;
     }
-    if (shape.delay) {
+    if (shape->delay) {
         const double step=60.0/s.tempo*0.24;
         for(int repeat=1;repeat<=3;++repeat)
-            value+=sampleAt((age-step*repeat)*ratio)*shape.delay*0.005/repeat;
+            value+=sampleAt((age-step*repeat)*ratio)*shape->delay*0.005/repeat;
     }
-    return value*shape.level*0.01;
+    return value*shape->level*0.01;
 }
 
 bool exportWave(const std::filesystem::path& path, const Settings& s, const Pattern& pattern, const Kit* kit,float masterGain,const Sample* hatOneShot) {
