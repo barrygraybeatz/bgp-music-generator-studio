@@ -107,6 +107,13 @@ jobs:
           ) -DestinationPath BGP_Music_Generator_Studio_Windows_Development.zip
           $archive = Get-FileHash BGP_Music_Generator_Studio_Windows_Development.zip -Algorithm SHA256
           "$($archive.Hash.ToLowerInvariant())  $(Split-Path $archive.Path -Leaf)" | Set-Content -Encoding ascii BGP_Windows_SHA256SUMS.txt
+      - name: Archive Windows plugins-only update
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Copy-Item -LiteralPath "build/HitmakerPedalboard_artefacts/Release/VST3/HITMAKER Pedalboard.vst3" -Destination build/SuiteVST3 -Recurse -ErrorAction Stop
+          if (@(Get-ChildItem build/SuiteVST3 -Filter '*.vst3').Count -ne 9) { throw 'Expected nine HITMAKER VST3 plugins' }
+          Compress-Archive -LiteralPath build/SuiteVST3 -DestinationPath HITMAKER-Plugins-Only-Windows.zip -ErrorAction Stop
       - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'Windows'
         with:
@@ -136,6 +143,19 @@ jobs:
           done
           cd build
           zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" SuiteVST3 SuiteAU SuiteStandalone
+          ditto "HitmakerPedalboard_artefacts/Release/VST3/HITMAKER Pedalboard.vst3" "SuiteVST3/HITMAKER Pedalboard.vst3"
+          ditto "HitmakerPedalboard_artefacts/Release/AU/HITMAKER Pedalboard.component" "SuiteAU/HITMAKER Pedalboard.component"
+          vst=(SuiteVST3/*.vst3)
+          au=(SuiteAU/*.component)
+          test "${#vst[@]}" -eq 9
+          test "${#au[@]}" -eq 9
+          zip -qry "${GITHUB_WORKSPACE}/HITMAKER-Plugins-Only-macOS.zip" SuiteVST3 SuiteAU
+          unzip -tq "${GITHUB_WORKSPACE}/HITMAKER-Plugins-Only-macOS.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKER-Plugins-Only-${{ runner.os }}
+          path: HITMAKER-Plugins-Only-*.zip
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: BGP-${{ runner.os }}-development
