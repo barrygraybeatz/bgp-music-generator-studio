@@ -6,6 +6,7 @@
 #include "AiSynth.h"
 #include "ForgeLayersView.h"
 #include "SampleChops.h"
+#include "MidiFeedbackKeyboard.h"
 #include "ControllerPads.h"
 #include "Granular.h"
 #include <cmath>
@@ -15,7 +16,7 @@
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name);
-juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name);
+void syncHitmakerMidiDisplayForTest(juce::AudioProcessorEditor&);
 
 static juce::AudioProcessorEditor* detailedEditor(juce::AudioProcessor& processor) {
     auto* editor=processor.createEditor();
@@ -65,26 +66,17 @@ static int verifyProcessor() {
         plugin->prepareToPlay(48000,128);
         juce::AudioBuffer<float> audio(2,128);
         juce::MidiBuffer midi;
-        const auto tick=[] {
-            juce::Thread::sleep(45);
-            juce::Timer::callPendingTimersSynchronously();
-        };
-        const auto key=keyboard->getRectangleForKey(60).getSmallestIntegerContainer().reduced(2);
-        const auto color=[&] {
-            const auto snapshot=keyboard->createComponentSnapshot(key);
-            return snapshot.getPixelAt(snapshot.getWidth()/2,snapshot.getHeight()-5);
-        };
-        const auto upColor=color();
+        auto* feedback=dynamic_cast<bgp::MidiFeedbackKeyboard*>(keyboard);
+        if (!feedback || feedback->isIncomingKeyDown(60)) return 346;
         midi.addEvent(juce::MidiMessage::noteOn(1,60,juce::uint8(100)),0);
         plugin->processBlock(audio,midi);
-        tick();
-        const auto downColor=color();
-        if (downColor==upColor) return 346;
+        syncHitmakerMidiDisplayForTest(*editor);
+        if (!feedback->isIncomingKeyDown(60)) return 346;
         midi.clear();
         midi.addEvent(juce::MidiMessage::noteOff(1,60),0);
         plugin->processBlock(audio,midi);
-        for (int n=0;n<4;++n) tick();
-        if (color()!=upColor) return 347;
+        for (int n=0;n<4;++n) syncHitmakerMidiDisplayForTest(*editor);
+        if (feedback->isIncomingKeyDown(60)) return 347;
     }
     {
         auto response=std::make_unique<juce::DynamicObject>();

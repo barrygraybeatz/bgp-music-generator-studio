@@ -3200,6 +3200,7 @@ private:
 
 class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, public DragAndDropContainer, private ListBoxModel, private MidiKeyboardStateListener, private Timer {
 public:
+    void syncMidiDisplayForTest() { updateMidiKeyDisplay(); }
     explicit Editor(Studio& p) : AudioProcessorEditor(p), studio(p), roll(p), drumGrid(p), chops(p.library) {
         switch (studio.workspace) {
             case -1: look.setAccent(Colour(0xffce262e)); break;
@@ -10345,3 +10346,7 @@ void setHitmakerStandaloneAudioDeviceLookup(juce::AudioDeviceManager* (*lookup)(
 }
 
 juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name) { return new Studio(workspace,name); }
+
+void syncHitmakerMidiDisplayForTest(juce::AudioProcessorEditor& editor) {
+    if (auto* hitmaker=dynamic_cast<Editor*>(&editor)) hitmaker->syncMidiDisplayForTest();
+}

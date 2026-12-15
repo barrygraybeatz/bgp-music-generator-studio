@@ -13,6 +13,8 @@ public:
     explicit MidiFeedbackKeyboard(juce::MidiKeyboardState& state)
         : MidiKeyboardComponent(state,horizontalKeyboard) {}
 
+    bool isIncomingKeyDown(int pitch) const { return incoming.at(size_t(pitch)); }
+
     void showIncomingKeys(const MidiVisualKeys& keys) {
         if (incoming==keys) return;
         incoming=keys;
