@@ -737,11 +737,14 @@ public:
         const double tempo=dawBpm>0 ? dawBpm : activeSettings.tempo;
         bgp::Settings syncedSettings=activeSettings;
         syncedSettings.tempo=roundToInt(tempo);
-        if (hatVoice>=0) {
-            syncedSettings.drumSound=2;
-            syncedSettings.genre=1;
-        }
-        const auto& drumPlaybackSettings=dawBpm>0 || hatVoice>=0 ? syncedSettings : activeSettings;
+        const auto& drumPlaybackSettings=dawBpm>0 ? syncedSettings : activeSettings;
+        const auto drumSourceFor=[&](const bgp::Note& note) -> const bgp::Sample* {
+            if (hatVoice>=0 && activeHatOneShot && bgp::matchesHatVoice(note,bgp::HatVoice(hatVoice)))
+                return activeHatOneShot.get();
+            if (activeKit && bgp::rhythmic(note.role) && (note.role!=bgp::drums || activeSettings.drumSound==0))
+                return activeKit->forNote(note.pitch);
+            return nullptr;
+        };
         if (scope!=lastScope || stopped!=lastStop || hatVoice!=lastHatVoice) {
             lastHatVoice=hatVoice;
             keys={};
@@ -1163,10 +1166,7 @@ public:
             if (run) {
                 while (first < activeCount) {
                     auto n = active[first];
-                    const bool customHat=hatVoice>=0 && activeHatOneShot && bgp::matchesHatVoice(n,bgp::HatVoice(hatVoice));
-                    const auto* pad=customHat ? activeHatOneShot.get()
-                        : hatVoice<0 && activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0)
-                        ? activeKit->forNote(n.pitch) : nullptr;
+                    const auto* pad=drumSourceFor(n);
                     const double held=n.durationTicks()*stepSize/(bgp::ticksPerStep*rate);
                     const auto duration = bgp::rhythmic(n.role) ? bgp::drumNoteDuration(drumPlaybackSettings,n,pad,held) : held+voiceTail(n.role,0.21);
                     if (frame < int64_t(n.startTick()*stepSize/bgp::ticksPerStep + duration * rate)) break;
@@ -1181,10 +1181,7 @@ public:
                     if (!(scope & bgp::roleBit(n.role))) continue;
                     if (hatVoice>=0 && (n.role!=bgp::drums
                         || !bgp::matchesHatVoice(n,bgp::HatVoice(hatVoice)))) continue;
-                    const bool customHat=hatVoice>=0 && activeHatOneShot && bgp::matchesHatVoice(n,bgp::HatVoice(hatVoice));
-                    const auto* pad=customHat ? activeHatOneShot.get()
-                        : hatVoice<0 && activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0)
-                        ? activeKit->forNote(n.pitch) : nullptr;
+                    const auto* pad=drumSourceFor(n);
                     const bool shapedHat=bgp::hatLane(n)>=0;
                     const bool sounding=shapedHat ? age<bgp::drumNoteDuration(drumPlaybackSettings,n,pad,held)
                                                   : pad || released<voiceTail(n.role,0.21);
@@ -1284,11 +1281,12 @@ public:
             }
             if (controllerHatAge>=0) {
                 constexpr double hold=.18;
-                const double sample=bgp::renderDrumNote(drumPlaybackSettings,controllerHat,activeHatOneShot.get(),controllerHatAge,hold,rate);
+                const auto* source=drumSourceFor(controllerHat);
+                const double sample=bgp::renderDrumNote(drumPlaybackSettings,controllerHat,source,controllerHatAge,hold,rate);
                 roles[bgp::drums][0]+=sample*mix[bgp::drums][0];
                 roles[bgp::drums][1]+=sample*mix[bgp::drums][1];
                 controllerHatAge+=1/rate;
-                if (controllerHatAge>=bgp::drumNoteDuration(drumPlaybackSettings,controllerHat,activeHatOneShot.get(),hold))
+                if (controllerHatAge>=bgp::drumNoteDuration(drumPlaybackSettings,controllerHat,source,hold))
                     controllerHatAge=-1;
             }
             if (previewing >= 0) {
@@ -3881,7 +3879,9 @@ public:
         drumLaneBank.addItemList({"Pads 01-08","Pads 09-16","Hi-Hats"},1);
         drumLaneBank.setSelectedId(1);
         drumLaneBank.onChange=[this] { changeDrumLaneBank(drumLaneBank.getSelectedId()); };
+        addChildComponent(drumMakerTab);
         addChildComponent(hiHatPatternsTab);
+        drumMakerTab.onClick=[this] { changeDrumLaneBank(lastDrumPadBank); };
         hiHatPatternsTab.onClick=[this] {
             changeDrumLaneBank(3);
             if (isShowing()) grabKeyboardFocus();
@@ -5332,7 +5332,8 @@ public:
             put(factoryKit,{424,13,220,43}); put(loadKit,{650,13,89,43});
             put(parameters[2],{771,8,112,51}); put(tempo,{918,13,104,43});
             put(drumBar,{1032,13,151,43});
-            put(hiHatPatternsTab,{1190,13,146,43}); put(drumGridSize,{1344,13,232,43});
+            put(drumMakerTab,{1186,13,115,43}); put(hiHatPatternsTab,{1307,13,126,43});
+            put(drumGridSize,{1439,13,137,43});
             for (int i=0;i<16;++i)
                 put(pads[size_t(i)],{425+(i%4)*62,75+(3-i/4)*86,55,78});
             put(drumGrid,{683,67,892,357});
@@ -5525,8 +5526,7 @@ public:
         if (hats) {
             if (!dedicatedDrums) caption(g,"BARS",{890,156,51,29},15,Justification::centredLeft);
             caption(g,"HI-HAT PIANO ROLL",{34,484,375,30},20,Justification::centredLeft);
-            const auto previewName=hatVoice.getSelectedId()<=int(bgp::HatVoice::pedal)+1
-                ? String("BASIC TRAP HI-HAT") : hatVoice.getText().toUpperCase();
+            const auto previewName=hatVoice.getText().toUpperCase();
             caption(g,studio.hatOneShot ? "ONE-SHOT  /  "+studio.hatOneShotFile.getFileNameWithoutExtension()
                       : "PREVIEW SOUND  /  "+previewName,{340,484,485,30},15,Justification::centredLeft);
             caption(g,"BAR",{1300,484,71,30},14);
@@ -5771,6 +5771,10 @@ public:
         put(drumBar,1320,508,245,29);
         put(houseMidi,641,621,246,29);
         put(importHouseMidi,895,621,144,29);
+        if (workspace==2) {
+            put(drumMakerTab,24,248,151,32);
+            put(hiHatPatternsTab,181,248,167,32);
+        }
         if (isHiHatMaker()) {
             put(loadHatSound,844,484,148,30);
             put(clearHatSound,1001,484,73,30);
@@ -5785,7 +5789,6 @@ public:
                 put(hatSoundControls[i],112+int(i)*290,833,194,32);
             put(drumGrid,34,590,1524,224);
         } else if (workspace==2) {
-            put(hiHatPatternsTab,641,662,134,30);
             put(drumGrid,641,705,919,162);
             put(drumLaneBank,1045,621,267,29);
             put(drumGridSize,790,662,195,30);
@@ -7932,7 +7935,7 @@ private:
     static constexpr std::array<const char*,4> hatSoundLabels{"Tune","Reverb","Delay","Level"};
     static constexpr std::array<int bgp::HatSound::*,4> hatSoundFields{
         &bgp::HatSound::tune,&bgp::HatSound::reverb,&bgp::HatSound::delay,&bgp::HatSound::level};
-    TextButton hiHatPatternsTab{"Hi Hat Maker"},loadHatSound{"Load One-Shot"},clearHatSound{"Clear"};
+    TextButton drumMakerTab{"Drum Maker"},hiHatPatternsTab{"Hi-Hat Maker"},loadHatSound{"Load One-Shot"},clearHatSound{"Clear"};
     int lastDrumPadBank=1;
     ToggleButton tripletHats{"Triplet Hats"};
     std::vector<bgp::LibraryKit> kits;
@@ -8214,7 +8217,10 @@ private:
         loadHatSound.setVisible(hatsSelected);
         clearHatSound.setVisible(hatsSelected);
         clearHatSound.setEnabled(bool(studio.hatOneShot));
-        hiHatPatternsTab.setVisible(drumPage && !hatsSelected);
+        drumMakerTab.setVisible(drumPage);
+        hiHatPatternsTab.setVisible(drumPage);
+        drumMakerTab.setToggleState(drumPage && !hatsSelected,dontSendNotification);
+        hiHatPatternsTab.setToggleState(drumPage && hatsSelected,dontSendNotification);
         drumLaneBank.setVisible(drumPage && !hatsSelected);
         hatVoice.setVisible(drumPage && hatsSelected);
         hatKey.setVisible(drumPage && hatsSelected);
@@ -9245,11 +9251,8 @@ private:
         auto settings=studio.settings;
         if (const auto bpm=studio.hostTempo.load();bpm>0)
             settings.tempo=jlimit(40,240,roundToInt(bpm));
-        if (isHiHatMaker() && audio) {
-            settings.genre=1;
-            settings.drumSound=2;
-            return bgp::exportWave(path,settings,pattern,nullptr,studio.masterGain(),studio.hatOneShot.get());
-        }
+        if (isHiHatMaker() && audio)
+            return bgp::exportWave(path,settings,pattern,studio.selectedKit.get(),studio.masterGain(),studio.hatOneShot.get());
         return audio ? bgp::exportWave(path,settings,pattern,studio.selectedKit.get(),studio.masterGain())
                      : bgp::exportMidi(path,settings,pattern);
     }
