@@ -3930,6 +3930,17 @@ public:
             studio.publish(false);
             drumGrid.repaint();
         };
+        addChildComponent(hatOctave);
+        addChildComponent(drumLaneRhythm);
+        hatOctave.setName("Generated lane octave");
+        hatOctave.addItemList({"Octave: Vary","Octave: Lower","Octave: Upper"},1);
+        hatOctave.setSelectedId(1,dontSendNotification);
+        hatOctave.setTooltip("Set the octave for the next generated hi-hat, cymbal or tom lane.");
+        drumLaneRhythm.setName("Generated drum lane spacing");
+        drumLaneRhythm.addItemList({"Spacing: Auto","Straight 8ths","Sixteenths","Offbeats","Syncopated",
+            "Rolls and Fills","Eighth-note Triplets","Trap Mix","Stutters","Spaces"},1);
+        drumLaneRhythm.setSelectedId(1,dontSendNotification);
+        drumLaneRhythm.setTooltip("Choose the rhythm used by a hat, cymbal or tom row's Generate button.");
         addChildComponent(hatRhythm);
         hatVoice.setName("Hi-hat Type");
         hatVoice.addItem("Closed Hat",int(bgp::HatVoice::closed)+1);
@@ -3940,6 +3951,11 @@ public:
         hatVoice.addItem("Cowbell",int(bgp::HatVoice::cowbell)+1);
         hatVoice.addItem("Tambourine",int(bgp::HatVoice::tambourine)+1);
         hatVoice.addItem("Rim Tick",int(bgp::HatVoice::rim)+1);
+        hatVoice.addSeparator();
+        hatVoice.addItem("Crash Cymbal",int(bgp::HatVoice::crash)+1);
+        hatVoice.addItem("Ride Cymbal",int(bgp::HatVoice::ride)+1);
+        hatVoice.addItem("Low Tom",int(bgp::HatVoice::lowTom)+1);
+        hatVoice.addItem("High Tom",int(bgp::HatVoice::highTom)+1);
         hatVoice.setSelectedId(int(studio.settings.hatVoice)+1,dontSendNotification);
         drumGrid.setHatVoice(studio.settings.hatVoice);
         hatVoice.onChange=[this] {
@@ -5334,6 +5350,8 @@ public:
             put(drumBar,{1032,13,151,43});
             put(drumMakerTab,{1186,13,115,43}); put(hiHatPatternsTab,{1307,13,126,43});
             put(drumGridSize,{1439,13,137,43});
+            put(hatOctave,{425,57,120,25});
+            put(drumLaneRhythm,{551,57,127,25});
             for (int i=0;i<16;++i)
                 put(pads[size_t(i)],{425+(i%4)*62,75+(3-i/4)*86,55,78});
             put(drumGrid,{683,67,892,357});
@@ -5444,7 +5462,7 @@ public:
             drawHeader(g);
             panel(g,{12,237,1576,56});
             if (!hats) panel(g,{12,302,211,590});
-            caption(g,hats ? "HI HAT MAKER" : "DRUM GENERATOR",{26,248,500,32},25,Justification::centredLeft);
+            caption(g,"DRUM GENERATOR",{26,248,245,32},25,Justification::centredLeft);
             caption(g,"MASTER",{1490,274,94,16},12);
         } else {
             panel(g,{5,5,1590,130});
@@ -5772,12 +5790,14 @@ public:
         put(houseMidi,641,621,246,29);
         put(importHouseMidi,895,621,144,29);
         if (workspace==2) {
-            put(drumMakerTab,24,248,151,32);
-            put(hiHatPatternsTab,181,248,167,32);
+            const int x=isDedicatedDrumEditor() ? 273 : 244;
+            put(drumMakerTab,x,248,99,32);
+            put(hiHatPatternsTab,x+105,248,181,32);
         }
         if (isHiHatMaker()) {
             put(loadHatSound,844,484,148,30);
             put(clearHatSound,1001,484,73,30);
+            put(hatOctave,1085,484,185,30);
             put(hatVoice,34,536,190,36);
             put(hatRhythm,236,536,239,36);
             put(hatPreset,487,536,250,36);
@@ -5792,6 +5812,8 @@ public:
             put(drumGrid,641,705,919,162);
             put(drumLaneBank,1045,621,267,29);
             put(drumGridSize,790,662,195,30);
+            put(hatOctave,991,662,185,30);
+            put(drumLaneRhythm,1182,662,235,30);
             put(drumBar,1399,620,161,30);
         }
         put(effectEnable,265,570,250,38);
@@ -7930,12 +7952,12 @@ private:
         studio.publish(false);
     }
     Slider drumBar;
-    ComboBox hatVoice,hatRhythm,hatPreset,hatKey,hatScale,drumLaneBank,drumGridSize;
+    ComboBox hatVoice,hatRhythm,hatPreset,hatKey,hatScale,hatOctave,drumLaneRhythm,drumLaneBank,drumGridSize;
     std::array<Slider,4> hatSoundControls;
     static constexpr std::array<const char*,4> hatSoundLabels{"Tune","Reverb","Delay","Level"};
     static constexpr std::array<int bgp::HatSound::*,4> hatSoundFields{
         &bgp::HatSound::tune,&bgp::HatSound::reverb,&bgp::HatSound::delay,&bgp::HatSound::level};
-    TextButton drumMakerTab{"Drum Maker"},hiHatPatternsTab{"Hi-Hat Maker"},loadHatSound{"Load One-Shot"},clearHatSound{"Clear"};
+    TextButton drumMakerTab{"Drums"},hiHatPatternsTab{"Hi Hat Maker"},loadHatSound{"Load One-Shot"},clearHatSound{"Clear"};
     int lastDrumPadBank=1;
     ToggleButton tripletHats{"Triplet Hats"};
     std::vector<bgp::LibraryKit> kits;
@@ -8222,6 +8244,8 @@ private:
         drumMakerTab.setToggleState(drumPage && !hatsSelected,dontSendNotification);
         hiHatPatternsTab.setToggleState(drumPage && hatsSelected,dontSendNotification);
         drumLaneBank.setVisible(drumPage && !hatsSelected);
+        hatOctave.setVisible(drumPage);
+        drumLaneRhythm.setVisible(drumPage && !hatsSelected);
         hatVoice.setVisible(drumPage && hatsSelected);
         hatKey.setVisible(drumPage && hatsSelected);
         hatScale.setVisible(drumPage && hatsSelected);
@@ -8239,14 +8263,31 @@ private:
         drumGrid.gridTicks=midiGrid::selection(drumGridSize);
         drumGrid.repaint();
     }
+    void applyLaneOctave(bgp::Pattern& notes) const {
+        const int octave=hatOctave.getSelectedId();
+        if (octave!=2 && octave!=3) return;
+        for (auto& hit:notes)
+            if (hit.hatMidiPitch>=0)
+                hit.hatMidiPitch=bgp::hatRootMidiPitch+(hit.hatMidiPitch-bgp::hatRootMidiPitch)%12+12*(octave-2);
+    }
     void generateIndividualDrum(int pitch,const char* name,bgp::HatRhythm rhythm) {
         auto settings=studio.settings;
         settings.seed++;
         settings.genre=genre.getSelectedId()-1;
         settings.velocity=int(parameters[5].getValue());
         settings.swing=int(parameters[2].getValue());
-        auto generated=bgp::generateDrumLane(settings,pitch,rhythm);
+        const bool pitched=pitch==42 || pitch==44 || pitch==46 || pitch==49 || pitch==51 || pitch==45 || pitch==50;
+        const bool customRhythm=pitched && drumLaneRhythm.getSelectedId()>1;
+        const bool hat=pitch==42 || pitch==44 || pitch==46;
+        auto generated=customRhythm || hat
+            ? bgp::generateHatPhrase(settings,bgp::HatVoice(bgp::hatSoundLane(pitch)),
+                customRhythm ? bgp::HatRhythm(drumLaneRhythm.getSelectedId()-2) : rhythm,true)
+            : bgp::generateDrumLane(settings,pitch,rhythm);
         if (generated.empty()) return;
+        if (pitched) {
+            bgp::pitchHatPhrase(generated,settings);
+            applyLaneOctave(generated);
+        }
         auto& pattern=studio.pattern;
         const auto matches=[pitch](const auto& hit) { return hit.role==bgp::drums && hit.pitch==pitch; };
         const auto existing=std::count_if(pattern.begin(),pattern.end(),matches);
@@ -8340,6 +8381,7 @@ private:
         settings.velocity=int(parameters[5].getValue());
         auto hats=bgp::generateHatPhrase(settings,voice,rhythm,variation);
         bgp::pitchHatPhrase(hats,settings);
+        applyLaneOctave(hats);
         drumGrid.setHatVoice(voice);
         auto& pattern=studio.pattern;
         const auto isTarget=[&](const auto& note) {
@@ -9245,8 +9287,10 @@ private:
                 .withSampleRate(rendered.rate).withNumChannels(1).withBitsPerSample(24));
             return writer && writer->writeFromAudioSampleBuffer(result,0,frames);
         }
-        const auto pattern=exportedPattern();
+        auto pattern=exportedPattern();
         if (pattern.empty()) return false;
+        if (!audio && !isHiHatMaker() && studio.workspace==8)
+            for (auto& note:pattern) note.hatMidiPitch=-1;
         const auto path=std::filesystem::u8path(file.getFullPathName().toStdString());
         auto settings=studio.settings;
         if (const auto bpm=studio.hostTempo.load();bpm>0)
