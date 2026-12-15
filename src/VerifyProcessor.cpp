@@ -416,7 +416,7 @@ int main() {
         };
         const auto before=state();
         const juce::Point<float> point{float(std::max(32,roll->getWidth()/12)+2),
-                                      float(std::max(17,roll->getHeight()/14)+2)};
+                                      float(std::max(27,roll->getHeight()/10)+2)};
         auto click=[&](int count) {
             const auto now=juce::Time::getCurrentTime();
             roll->mouseDown(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),point,
