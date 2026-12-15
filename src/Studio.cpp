@@ -4739,7 +4739,17 @@ public:
             g.setOpacity(.56f);
             g.drawImageWithin(forgeBackground,14,64,1572,919,RectanglePlacement::fillDestination);
         }
-        const auto drawPanel=[&](Rectangle<int> box,int group=-1) { panel(g,forgeRect(box,group)); };
+        const auto drawPanel=[&](Rectangle<int> box,int group=-1) {
+            const auto area=forgeRect(box,group).toFloat();
+            if (!forgeBackground.isValid()) {
+                panel(g,area);
+                return;
+            }
+            g.setColour(Colour(0xff101216).withAlpha(.62f));
+            g.fillRoundedRectangle(area,8.f);
+            g.setColour(accent.withAlpha(.34f));
+            g.drawRoundedRectangle(area.reduced(.5f),8.f,1.f);
+        };
         const auto drawCaption=[&](const String& label,Rectangle<int> box,int size,
                                    Justification alignment=Justification::centred) {
             caption(g,label,forgeRect(box),size,alignment);
