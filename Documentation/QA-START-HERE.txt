@@ -3,8 +3,8 @@ HITMAKER MUSIC SUITE 1.0
 INSTALL THE SUITE
 Open the Windows or macOS ZIP and extract its files before running the installer.
 
-Windows x64: run the Setup EXE. Install the VST3 suite, and select the
-optional standalone apps if you want to use HITMAKER outside a DAW.
+Windows x64: run the Setup EXE. The VST3 suite, factory content, and
+standalone apps are selected by default. You can uncheck standalone apps.
 Choose a content folder during setup and allow the library copy to finish.
 Rescan VST3 plugins in your DAW.
 
@@ -63,3 +63,7 @@ reference to see its waveform. Chord Anchor shows pitch names for each bar
 above its piano roll. Chop Deck marks the slices on its green waveform.
 In StompLink, drag a pedal from the two-column tray onto a slot and release
 when the destination is highlighted. Use the tray arrow to see more pedals.
+
+LATEST BUILD STATUS
+Stable releases and the current test build are listed in the GitHub README.
+Windows and macOS development checks: https://github.com/barrygraybeatz/bgp-music-generator-studio/pull/14
