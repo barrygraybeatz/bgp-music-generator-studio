@@ -950,6 +950,35 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
             decay=length*decayScale[tone]*color;
             oscillator=(1-air)*body+air*noise;
         }
+        if (role==drums && tone>0 && style!=4 && style!=reggaetonGenre) {
+            const auto noiseAt=[](uint32_t position) {
+                position=(position^(position>>16))*0x7feb352du;
+                position=(position^(position>>15))*0x846ca68bu;
+                return double((position^(position>>16))&65535u)/32768.-1.;
+            };
+            const auto frame=uint32_t(age*sampleRate);
+            const double raw=noiseAt(frame);
+            const double air=.58*(raw-noiseAt(frame-1))+.20*noiseAt(frame-2);
+            if (kick || sub) {
+                constexpr double root[]{48.,39.,47.,53.};
+                constexpr double envelope[]{19.,11.,7.5,24.};
+                const double bend=(tone==3 ? 3.9 : 2.7)*(1.-std::exp(-age*(tone==3 ? 82. : 53.)));
+                const double bass=std::sin(tau*(root[tone]*age+bend));
+                const double body=std::tanh(bass*(tone==2 ? 1.85 : 1.35));
+                const double click=(tone==3 ? .24 : .10)*air*std::exp(-age*135.);
+                return .23*velocity*(body*std::exp(-age*envelope[tone])+click);
+            }
+            if (pitch==38) {
+                const double shell=.40*std::sin(tau*(tone==1 ? 162. : 189.)*age)*std::exp(-age*61.);
+                return .23*velocity*(shell+.72*air*std::exp(-age*(tone==3 ? 34. : 27.)));
+            }
+            if (pitch==39) {
+                const double chatter=std::exp(-age*115.)+
+                    (age>.011 ? .72*std::exp(-(age-.011)*135.) : 0.)+
+                    (age>.024 ? .66*std::exp(-(age-.024)*32.) : 0.);
+                return .19*velocity*chatter*(.72*air+.28*noise);
+            }
+        }
         return 0.19 * velocity * std::exp(-decay * age) * oscillator;
     }
     static const auto frequencies = [] {
