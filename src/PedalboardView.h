@@ -10,11 +10,11 @@ namespace bgp {
 class PedalboardView final : public juce::Component, private juce::Timer, private juce::ListBoxModel {
 public:
     explicit PedalboardView(Pedalboard& board,bool studio) : board(board),inStudio(studio) {
-        colors.setContext("StompLink",juce::Colour(0xff8360f4));
-        look.setAccent(colors.accent());
+        colorPicker.setContext("StompLink",juce::Colour(0xff8360f4));
+        look.setAccent(colorPicker.accent());
         setLookAndFeel(&look);
-        addAndMakeVisible(colors);
-        colors.changed=[this](juce::Colour color) {
+        addAndMakeVisible(colorPicker);
+        colorPicker.changed=[this](juce::Colour color) {
             look.setAccent(color);
             roll.setAccent(color);
             sendLookAndFeelChange();
@@ -342,8 +342,8 @@ public:
     void resized() override {
         look.setFullWindowFinish(!compact);
         back.setBounds(21,22,120,29);
-        colors.setBounds(getWidth()-105,16,82,29);
-        colors.toFront(false);
+        colorPicker.setBounds(getWidth()-105,16,82,29);
+        colorPicker.toFront(false);
         auto browser=presetPanel().reduced(9,8);
         browser.removeFromTop(30);
         auto tabs=browser.removeFromTop(27);
@@ -412,7 +412,7 @@ public:
         }
     }
 private:
-    PluginColors colors;
+    PluginColors colorPicker;
     void timerCallback() override {
         if (isShowing() && displayedOrder!=board.order()) {
             resized();
