@@ -16,6 +16,7 @@
 #include "Library.h"
 #include "ContentLocation.h"
 #include "StudioLook.h"
+#include "PluginColors.h"
 #include "HitmakerBrand.h"
 #include "HitmakerGenerateButton.h"
 #include "SampleAnalysis.h"
@@ -2951,7 +2952,18 @@ public:
             case 19: look.setAccent(Colour(0xff78eb27)); break;
             default: look.setAccent(look.accent); break;
         }
+        defaultPluginAccent=look.accent;
         setLookAndFeel(&look);
+        if (studio.workspace!=17) {
+            addAndMakeVisible(pluginColors);
+            pluginColors.changed=[this](Colour) {
+                refreshPluginAccent();
+                sendLookAndFeelChange();
+                resized();
+                repaint();
+            };
+            refreshPluginAccent();
+        }
         setupRollPitchControls();
         addChildComponent(chops);
         addChildComponent(drumOutput);
@@ -5325,8 +5337,8 @@ public:
         }
     }
     void resized() override {
+        refreshPluginAccent();
         const auto accent=workstationAccent();
-        if (studio.workspace==8 && look.accent!=accent) look.setAccent(accent);
         generate.setAccent(accent);
         look.setFullWindowFinish(showWorkstationFinish() || studio.workspace==17);
         const bool useTransportSymbols=rackLayoutActive() || studio.workspace==17 || showWorkstationFinish();
@@ -5355,6 +5367,7 @@ public:
         synthRollToggle.setBounds(scaled(studio.workspace==17 ? Rectangle<int>{1341,470,129,28} : Rectangle<int>{1175,431,124,28}));
         auto put = [this](Component& c,int x,int y,int w,int h) { c.setBounds(scaled({x,y,w,h})); };
         put(save,18,17,68,31); put(load,91,17,68,31);
+        put(pluginColors,165,17,88,31);
         put(playTop,1125,94,52,29); put(stopTop,1182,94,52,29); put(loopTop,1320,94,65,29);
         put(tempo,1389,90,98,34); put(master,1512,28,53,62);
         if (hostSync.isVisible()) put(hostSync,1400,42,103,29);
@@ -6045,10 +6058,20 @@ private:
     bool showWorkstationFinish() const {
         return studio.workspace>=0 && studio.workspace!=17 && !studio.isDemo() && !rackLayoutActive();
     }
-    Colour workstationAccent() const {
-        if (studio.workspace==8) return isHiHatMaker() ? Colour(0xff25c7ff) : Colour(0xffffaa24);
-        return look.accent;
+    bgp::PluginColors pluginColors;
+    Colour defaultPluginAccent;
+    String activeColorContext;
+    void refreshPluginAccent() {
+        if (studio.workspace==17) return;
+        const bool hats=isHiHatMaker();
+        const auto context=hats ? String("Hi-Hat Maker") : studio.productName;
+        if (activeColorContext!=context) {
+            activeColorContext=context;
+            pluginColors.setContext(context,hats ? Colour(0xff25c7ff) : defaultPluginAccent);
+        }
+        if (look.accent!=pluginColors.accent()) look.setAccent(pluginColors.accent());
     }
+    Colour workstationAccent() const { return look.accent; }
     void panel(Graphics& g,Rectangle<float> box) const {
         if (showWorkstationFinish() || studio.workspace==17) bgp::StudioLook::workstationPanel(g,box,workstationAccent(),forgeChassis,forgeFinish);
         else bgp::StudioLook::metalPanel(g,box,look.accent);
