@@ -154,14 +154,18 @@ public:
             const auto first=size_t(std::max(0.,std::ceil(begin*source.rate)));
             const auto last=std::min(frames,size_t(std::max(0.,std::ceil((begin+duration)*source.rate))));
             float low=0;
-            const size_t echoFrames=size_t(source.rate*60/tempo*.375);
-            const size_t roomFrames=size_t(source.rate*.047);
+            const bool temporal=step.effect==3 || step.effect==4;
+            const auto delayLength=[&](double seconds) {
+                return std::max<size_t>(1,size_t(source.rate*seconds));
+            };
+            const size_t echoFrames=delayLength(std::min(60/tempo*.375,part*.48));
+            const size_t roomFrames=delayLength(std::min(.071,part*.60));
             std::vector<float> delay(step.effect==3 ? echoFrames : step.effect==4 ? roomFrames : 0);
             size_t delayCursor=0;
             for (size_t f=first;f<last;++f) {
                 const double t=std::max(0.,std::fmod(double(f)/source.rate-begin,part));
                 const double gate=part*step.gate;
-                if (t>=gate) continue;
+                if (t>=gate && !temporal) continue;
                 const double progress=t/part;
                 const bool mapTiming=partialLoop || step.mode==1 || step.mode==2 || settings.tight || tempo!=sourceBpm;
                 double offset=(mapTiming ? progress*sliceLength : t)*pitch;
@@ -189,23 +193,47 @@ public:
                 }
                 low+=(input-low)*(1-step.filter*.94f);
                 const float fade=float(std::clamp(std::min(t,gate-t)/.003,0.,1.));
-                float wet=low;
+                const float dry=temporal ? low*fade : low;
+                float wet=dry;
                 switch (step.effect) {
                     case 1: wet=std::tanh(low*4.f); break;
                     case 2: wet=std::round(low*15.f)/15.f; break;
-                    case 3:
-                    case 4:
-                        if (!delay.empty()) {
-                            const auto reflection=delay[delayCursor];
-                            delay[delayCursor]=low+reflection*(step.effect==3 ? .46f : .67f);
-                            delayCursor=(delayCursor+1)%delay.size();
-                            wet=low*.55f+reflection;
-                        }
+                    case 3: {
+                        wet=delay[delayCursor];
+                        delay[delayCursor]=dry+wet*.46f;
+                        delayCursor=(delayCursor+1)%delay.size();
                         break;
+                    }
+                    case 4: {
+                        const auto tap=[&](double ratio) {
+                            const auto lag=std::max<size_t>(1,size_t(delay.size()*ratio));
+                            return delay[(delayCursor+delay.size()-lag)%delay.size()];
+                        };
+                        wet=tap(.31)*.44f+tap(.51)*.31f+tap(.73)*.19f+tap(1.)*.13f;
+                        delay[delayCursor]=low+wet*.58f;
+                        delayCursor=(delayCursor+1)%delay.size();
+                        break;
+                    }
+                    case 5: {
+                        if (sliceLength<=0) break;
+                        constexpr double pi=3.141592653589793;
+                        const double span=std::min(.026,part*.5);
+                        const double half=span*.5;
+                        const auto grain=[&](double shift) {
+                            const double grainTime=std::floor((t+shift)/span)*span-shift;
+                            const double phase=std::clamp((t-grainTime)/span,0.,1.);
+                            const double anchor=std::max(0.,grainTime)*sliceLength/part;
+                            const double position=std::fmod(anchor+phase*span*pitch*1.5,sliceLength);
+                            const float window=float(.5-.5*std::cos(2*pi*phase));
+                            return read(position)*window;
+                        };
+                        wet=grain(0)+grain(half);
+                        break;
+                    }
                     default: break;
                 }
-                const float signal=low+(wet-low)*step.effectMix;
-                result.mono[f]=std::clamp(result.mono[f]+signal*fade*gain,-1.f,1.f);
+                const float signal=dry+(wet-dry)*step.effectMix;
+                result.mono[f]=std::clamp(result.mono[f]+signal*(temporal ? std::clamp(float((begin+duration-double(f)/source.rate)/.003),0.f,1.f) : fade)*gain,-1.f,1.f);
             }
         }
         return result;
