@@ -3835,12 +3835,14 @@ public:
         factoryKit.onChange = [this] { automaticKitFolder=File{}; loadSelectedKit(); };
         clearKit.onClick = [this] {
             studio.settings.drumSound=0;
+            updateDrumKitName();
             drumSounds.setSelectedId(1,dontSendNotification);
             studio.publish(false);
             studio.selectedKit.reset();
             studio.kitFolder = File{};
             studio.customSamples = {};
             studio.publishKit();
+            updateDrumKitName();
             libraryStatus.setText("Using built-in drum synthesis.",dontSendNotification);
             repaint();
         };
@@ -4009,14 +4011,6 @@ public:
         hatRhythm.onChange=[this] {
             updateDrumGridTiming();
         };
-        addChildComponent(tripletHats);
-        tripletHats.setTooltip("Generate three evenly spaced hi-hat hits per beat. Kick and snare keep the selected genre groove.");
-        tripletHats.onClick=[this] {
-            checkpoint();
-            studio.settings.drumTriplets=tripletHats.getToggleState();
-            studio.publish(false);
-            updateDrumGridTiming();
-        };
         hatRhythm.setSelectedId(int(bgp::HatRhythm::trapMix)+1);
         drumGrid.onGenerate=[this](int pitch,const char* name) {
             auto rhythm=bgp::HatRhythm::syncopated;
@@ -4037,8 +4031,8 @@ public:
         };
         drumGrid.beforeEdit=[this] { checkpoint(); };
         drumSounds.setName("Drum Sound");
-        drumSounds.setTooltip("Choose a drum tone separately from Generate Drums.");
-        drumSounds.addItemList({"Loaded Kit / Stock","Deep & Warm","Tight & Bright","Punchy & Dry"},1);
+        drumSounds.setTooltip("Shows the active kit or built-in voice. Open a kit folder for named kits.");
+        drumSounds.addItemList({"Built-in Classic Kit","Built-in Sub Kick Kit","Built-in 808 Kit","Built-in Drum Machine"},1);
         drumSounds.onChange=[this] {
             if (drumSounds.getSelectedId()==0) return;
             checkpoint();
@@ -5785,7 +5779,6 @@ public:
         put(kitStyle,849,471,172,30);
         put(generateKit,1029,471,205,30);
         put(aiDrums,1244,471,128,30);
-        put(tripletHats,1251,431,119,28);
         put(drumBar,1320,508,245,29);
         put(houseMidi,641,621,246,29);
         put(importHouseMidi,895,621,144,29);
@@ -5878,7 +5871,7 @@ public:
             put(regenerate,991,314,136,37); put(variation,1134,314,140,37);
             put(play,831,358,73,39); put(stop,911,358,73,39); put(loop,991,358,73,39);
             put(midi,1071,358,95,39); put(wave,1173,358,101,39);
-            put(drumSounds,831,414,240,28); put(tripletHats,1081,414,191,28);
+            put(drumSounds,831,414,240,28);
             if (!isDedicatedDrumEditor()) {
                 put(save,879,18,73,32); put(load,958,18,76,32);
                 put(pluginColors,1041,18,88,32);
@@ -5999,8 +5992,56 @@ private:
     static String starterName(int index) {
         return "Starter "+String(index+1).paddedLeft('0',2);
     }
+    struct KitFolder { String name; std::vector<int> indices; };
+    struct KitRow { String text; int folder, kit; };
+    std::vector<KitFolder> kitFolders;
+    std::vector<KitRow> kitRows;
+    StringArray openKitFolders;
+    bool showsKitFolders() const { return isDedicatedDrumEditor() && !isHiHatMaker(); }
+    static String visibleKitFolder(String folder) {
+        if (folder.length()>3 && folder[2]==' ' && CharacterFunctions::isDigit(folder[0])
+            && CharacterFunctions::isDigit(folder[1])) return folder.substring(3);
+        return folder;
+    }
+    void refreshKitRows() {
+        kitRows.clear();
+        const auto filter=search.getText().trim();
+        for (size_t f=0;f<kitFolders.size();++f) {
+            const auto& folder=kitFolders[f];
+            std::vector<int> matches;
+            for (int kit:folder.indices)
+                if (folder.name.containsIgnoreCase(filter) || kits[size_t(kit)].name.containsIgnoreCase(filter))
+                    matches.push_back(kit);
+            if (matches.empty()) continue;
+            const bool expanded=filter.isNotEmpty() || openKitFolders.contains(folder.name);
+            kitRows.push_back({(expanded ? "▾  " : "▸  ")+folder.name+" ("+String(int(matches.size()))+")",int(f),-1});
+            if (expanded)
+                for (int kit:matches) {
+                    const auto& name=kits[size_t(kit)].name;
+                    kitRows.push_back({name.contains(" / ") ? name.fromLastOccurrenceOf(" / ",false,false) : name,int(f),kit});
+                }
+        }
+        if (kitRows.empty()) kitRows.push_back({kits.empty() ? "No kits installed" : "No matching kits",-1,-1});
+    }
+    void openKitRow(int row) {
+        const auto item=kitRows[size_t(row)];
+        if (item.kit>=0) {
+            checkpoint(true);
+            automaticKitFolder=File{};
+            factoryKit.setSelectedId(item.kit+1,dontSendNotification);
+            loadSelectedKit();
+            refreshBrowserSelection();
+        } else if (item.folder>=0) {
+            const auto& folder=kitFolders[size_t(item.folder)].name;
+            if (openKitFolders.contains(folder)) openKitFolders.removeString(folder);
+            else openKitFolders.add(folder);
+            refreshKitRows();
+            refreshBrowserSelection(true);
+        }
+    }
     std::vector<int> starterBrowserRows;
     int getNumRows() override {
+        if (showsKitFolders()) return int(kitRows.size());
         if (showsStarterPage()) return int(starterBrowserRows.size());
         return isSynthWorkspace() ? int(synthBrowserRows.size()) : int(genreRows.size());
     }
@@ -6037,13 +6078,19 @@ private:
             g.drawText(sampled ? "Sampled" : "Synth",width-56,0,51,height,Justification::centredRight);
             return;
         }
+        if (showsKitFolders()) {
+            const auto& item=kitRows[size_t(row)];
+            const int inset=item.kit>=0 ? 35 : 25;
+            g.drawFittedText(item.text,inset,0,std::max(0,width-inset-5),height,Justification::centredLeft,1);
+            return;
+        }
         const int index=genreRows[size_t(row)];
         const auto* group=usesDrumGenreMenu() ? drumGenreGroup(index) : nullptr;
         g.drawFittedText(group ? String(group->name)+"  ›" : String(bgp::genreNames[size_t(index)]),
                          26,0,width-29,height,Justification::centredLeft,1);
     }
     void selectedRowsChanged(int row) override {
-        if (updatingBrowser || !isPositiveAndBelow(row,getNumRows())) return;
+        if (updatingBrowser || !isPositiveAndBelow(row,getNumRows()) || showsKitFolders()) return;
         if (showsStarterPage()) { loadBuiltInStarter(starterBrowserRows[size_t(row)]); return; }
         if (isSynthWorkspace()) selectBrowserPreset(synthBrowserRows[size_t(row)]);
         else {
@@ -6056,6 +6103,7 @@ private:
     }
     void activateGenreBrowserRow(int row) {
         if (!isPositiveAndBelow(row,getNumRows())) return;
+        if (showsKitFolders()) { openKitRow(row); return; }
         if (showsStarterPage()) {
             if (riffTakeMenu.getSelectedId()!=starterBrowserRows[size_t(row)]+1) loadBuiltInStarter(starterBrowserRows[size_t(row)]);
             return;
@@ -6476,7 +6524,7 @@ private:
         editRiff.setVisible(synthRiffMode.isVisible());
         importRiff.setVisible(synthRiffMode.isVisible());
         updateChordControls();
-        search.setTextToShowWhenEmpty(showsStarterPage() ? "Search starters..." : synthBrowser ? "Search presets..." : "Search sounds...",Colour(0xffada6a0));
+        search.setTextToShowWhenEmpty(showsKitFolders() ? "Search kits..." : showsStarterPage() ? "Search starters..." : synthBrowser ? "Search presets..." : "Search sounds...",Colour(0xffada6a0));
         if (showsStarterPage()) {
             starterBrowserRows.clear();
             const auto term=search.getText().trim();
@@ -6503,11 +6551,12 @@ private:
                     synthBrowserRows.push_back(builtInPresets+int(i));
             }
         }
+        if (showsKitFolders()) refreshKitRows();
         refreshBrowserSelection(true);
         int row=0;
         for (int i=0;i<int(presets.size());++i) {
             auto& button=presets[size_t(i)];
-            const bool match=showBrowser && !synthBrowser && button.getButtonText().containsIgnoreCase(search.getText());
+            const bool match=showBrowser && !synthBrowser && !showsKitFolders() && button.getButtonText().containsIgnoreCase(search.getText());
             button.setVisible(match);
             if (match) button.setBounds(scaled({22,777+row++*26,191,24}));
             button.setColour(TextButton::buttonColourId,Colour(sound.getSelectedId()==i+1 ? 0xff790c09 : 0xff171717));
@@ -6517,8 +6566,16 @@ private:
     void refreshBrowserSelection(bool refreshContent=false) {
         const ScopedValueSetter<bool> guard(updatingBrowser,true);
         if (refreshContent) {
-            genreBrowser.setName(showsStarterPage() ? "Song starter browser" : isSynthWorkspace() ? "Synth preset browser" : "Genre browser");
+            genreBrowser.setName(showsKitFolders() ? "Drum kit browser" : showsStarterPage() ? "Song starter browser" : isSynthWorkspace() ? "Synth preset browser" : "Genre browser");
             genreBrowser.updateContent();
+        }
+        if (showsKitFolders()) {
+            const auto loaded=std::find_if(kitRows.begin(),kitRows.end(),[this](const auto& item) {
+                return item.kit>=0 && studio.settings.drumSound==0 && kits[size_t(item.kit)].directory==studio.kitFolder;
+            });
+            if (loaded==kitRows.end()) genreBrowser.deselectAllRows();
+            else genreBrowser.selectRow(int(loaded-kitRows.begin()));
+            return;
         }
         if (showsStarterPage()) {
             const int index=studio.synthRiffBank.load()==Studio::songStarterBank ? riffTakeMenu.getSelectedId()-1 : -1;
@@ -6980,6 +7037,72 @@ private:
         roll.repaint();
     }
 
+    static void varyDrumArrangement(bgp::Pattern& notes,const bgp::Settings& settings) {
+        std::mt19937 random(settings.seed ^ 0x85ebca6bu);
+        const auto pick=[&](int count) { return int(random()%unsigned(count)); };
+        const auto has=[&](int pitch,int tick) {
+            return std::any_of(notes.begin(),notes.end(),[&](const auto& hit) {
+                return hit.role==bgp::drums && hit.pitch==pitch && hit.startTick()==tick;
+            });
+        };
+        const auto add=[&](int pitch,int tick,int velocity) {
+            if (has(pitch,tick)) return;
+            bgp::Note hit{0,1,pitch,jlimit(1,127,velocity*settings.velocity/100),bgp::drums};
+            midiGrid::setStart(hit,tick);
+            resizeMidiGate(hit,bgp::ticksPerStep,settings.bars*bgp::ticksPerBar);
+            notes.push_back(hit);
+        };
+        const bool dembow=settings.genre==bgp::reggaetonGenre;
+        const bool sparse=settings.density<40;
+        constexpr std::array<int,5> accents{46,49,51,45,50};
+        const int voice=accents[size_t(pick(int(accents.size())))];
+        const int tripletBar=pick(std::max(1,settings.bars));
+        const bool tripletFill=!settings.drumTriplets && !dembow && !sparse && pick(3)==0;
+        for (int bar=0;bar<settings.bars;++bar) {
+            const int start=bar*bgp::ticksPerBar;
+            const int end=start+bgp::ticksPerBar;
+            const bool ending=bar%4==3 || bar+1==settings.bars;
+            int backbeat=-1;
+            for (const auto& hit:notes)
+                if (hit.role==bgp::drums && (hit.pitch==38 || hit.pitch==39) &&
+                    hit.startTick()>=start && hit.startTick()<end) backbeat=hit.startTick();
+            if (backbeat>=0 && !dembow && (bar+int(settings.seed%3))%2==0) {
+                if (has(38,backbeat) && !has(39,backbeat)) add(39,backbeat,73+pick(17));
+                else if (has(39,backbeat) && !has(38,backbeat)) add(38,backbeat,69+pick(18));
+                if (!sparse && backbeat>=start+2*bgp::ticksPerStep && pick(2)==0)
+                    add(38,backbeat-(pick(2)+1)*bgp::ticksPerStep,43+pick(13));
+            }
+            const int accentTick=start+(ending ? 12+pick(4) : 6+pick(8))*bgp::ticksPerStep;
+            if (!dembow && !sparse && (ending || pick(3)==0)) {
+                if (voice==46) notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& hit) {
+                    return hit.role==bgp::drums && hit.pitch==42 && hit.startTick()==accentTick;
+                }),notes.end());
+                add(voice,accentTick,64+pick(22));
+            }
+            if (!dembow && ending && !sparse && settings.complexity>=65 && voice==45)
+                add(50,std::min(end-bgp::ticksPerStep,accentTick+bgp::ticksPerStep),66);
+            if (tripletFill && bar==tripletBar) {
+                const int beat=end-bgp::ticksPerQuarter;
+                const bool closed=std::any_of(notes.begin(),notes.end(),[&](const auto& hit) {
+                    return hit.role==bgp::drums && hit.pitch==42 && hit.startTick()>=beat && hit.startTick()<end;
+                });
+                if (closed) {
+                    notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& hit) {
+                        return hit.role==bgp::drums && hit.pitch==42 && hit.startTick()>=beat && hit.startTick()<end;
+                    }),notes.end());
+                    for (int part=0;part<3;++part)
+                        add(42,beat+part*bgp::ticksPerTriplet,part==0 ? 86 : 60+pick(15));
+                }
+            } else if (!dembow && !settings.drumTriplets && !sparse && bar%2==1) {
+                const int skip=start+(7+2*pick(4))*bgp::ticksPerStep;
+                notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& hit) {
+                    return hit.role==bgp::drums && hit.pitch==42 && hit.startTick()==skip;
+                }),notes.end());
+            }
+        }
+        std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
+    }
+
     void generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false,bool variationTake=false) {
         if (studio.workspace==6 && studio.settings.bass808 && referenceRole<0
             && uploadedBassPatterns.getSelectedId()>1 && !uploadedBassFiles.isEmpty()) {
@@ -7106,6 +7229,8 @@ private:
                 bgp::fitBassToChords(generated,usedHarmony ? studio.pattern : harmony);
             }
         }
+        if (referenceRole<0 && studio.workspace==8 && (s.mask & bgp::roleBit(bgp::drums)))
+            varyDrumArrangement(generated,s);
         if (referenceRole>=0) applyReferenceGroove(generated,s.bars,s.tempo);
         if (studio.producesMidi() || studio.workspace==6 || referenceRole>=0)
             snapGeneratedMidi(generated,s.bars,referenceArp ? selectedArpSpacing() : roll.gridTicks,s.mask & bgp::midiRoles);
@@ -7959,7 +8084,6 @@ private:
         &bgp::HatSound::tune,&bgp::HatSound::reverb,&bgp::HatSound::delay,&bgp::HatSound::level};
     TextButton drumMakerTab{"Drums"},hiHatPatternsTab{"Hi Hat Maker"},loadHatSound{"Load One-Shot"},clearHatSound{"Clear"};
     int lastDrumPadBank=1;
-    ToggleButton tripletHats{"Triplet Hats"};
     std::vector<bgp::LibraryKit> kits;
     int workspace = 0;
     bool installingFactory=false;
@@ -8078,7 +8202,6 @@ private:
         kitGenre.setVisible(page==2);
         kitStyle.setVisible(page==2);
         generateKit.setVisible(page==2);
-        tripletHats.setVisible(activeTab==7 || activeTab==8 || activeTab==9);
         drumGrid.setVisible(page==2);
         drumBar.setVisible(page==2);
         drumGridSize.setVisible(page==2);
@@ -8221,7 +8344,6 @@ private:
                      &importSample,&drumOutput,&kitGenre,&kitStyle,&generateKit})
                 control->setVisible(showPads);
         }
-        tripletHats.setVisible(!hatsSelected && (activeTab==7 || activeTab==8 || activeTab==9));
         drumSounds.setVisible(!hatsSelected && (activeTab==8 || activeTab==9));
         for (auto* control : std::initializer_list<Component*>{&sampleDrop,&sampleTempo,&sampleTarget,&sampleGenerate})
             control->setVisible(!hatsSelected && usesReferenceSample(activeTab) && !studio.isDemo());
@@ -8460,7 +8582,8 @@ private:
         const auto host=studio.hostTempo.load();
         settings.tempo=host>0 ? roundToInt(host) : settings.genre!=previous ? bgp::genreTempo(settings.genre) : roundToInt(tempo.getValue());
         if (host<=0) {
-            const int bpm=prompt.upToFirstOccurrenceOf(" bpm ",false,false).trim().fromLastOccurrenceOf(" ",false,false).getIntValue();
+            const auto prefix=prompt.upToFirstOccurrenceOf(" bpm ",false,false).trim();
+            const int bpm=prefix.containsChar(' ') ? prefix.fromLastOccurrenceOf(" ",false,false).getIntValue() : prefix.getIntValue();
             if (bpm>=40 && bpm<=240) settings.tempo=bpm;
         }
         settings.tempo=jlimit(40,240,settings.tempo);
@@ -8476,6 +8599,7 @@ private:
             notes.erase(std::remove_if(notes.begin(),notes.end(),[](const auto& note) { return note.pitch==42; }),notes.end());
             notes.insert(notes.end(),hats.begin(),hats.end());
         }
+        varyDrumArrangement(notes,settings);
         auto& pattern=studio.pattern;
         const auto other=std::count_if(pattern.begin(),pattern.end(),[](const auto& note) { return note.role!=bgp::drums; });
         if (notes.empty() || size_t(other)+notes.size()>size_t(maxNotes)) {
@@ -8596,6 +8720,7 @@ private:
                 studio.customSamples[size_t(pad)]=files[size_t(pad)];
             }
             studio.settings.drumSound=0;
+            updateDrumKitName();
             drumSounds.setSelectedId(1,dontSendNotification);
             studio.publishKit();
         }
@@ -8769,11 +8894,12 @@ private:
         studio.publishKit();
         studio.publish(false);
         factoryKit.setSelectedId(0,dontSendNotification);
+        updateDrumKitName();
         drumSounds.setSelectedId(1,dontSendNotification);
         const auto label=genreName+" / "+kitStyle.getText()+" kit";
         status.setText("Generated "+label,dontSendNotification);
         libraryStatus.setText(label,dontSendNotification);
-        if (!studio.playing.load() && !studio.hostSync.load()) triggerPad(samplePad.getSelectedId()-1);
+        if (!studio.playing.load() && !studio.hostSync.load()) triggerPad(std::max(0,samplePad.getSelectedId()-1));
         repaint();
     }
 
@@ -8785,6 +8911,7 @@ private:
         settings.drumSound=settings.genre==genreIndex && previous==preferred ? 1+preferred%3 : preferred;
         settings.genre=genreIndex;
         genre.setSelectedId(genreIndex+1,dontSendNotification);
+        updateDrumKitName();
         drumSounds.setSelectedId(settings.drumSound+1,dontSendNotification);
         studio.publish(false);
         const auto label=String(bgp::genreNames[size_t(genreIndex)])+" / "+drumSounds.getText();
@@ -8804,6 +8931,7 @@ private:
             studio.settings.drumSound=0;
             studio.kitFolder=item.directory;
             studio.customSamples={};
+            updateDrumKitName();
             drumSounds.setSelectedId(1,dontSendNotification);
             studio.publishKit();
             studio.publish(false);
@@ -8819,23 +8947,42 @@ private:
         }
     }
 
+    void updateDrumKitName() {
+        const String name=!studio.selectedKit ? "Built-in Classic Kit" : studio.kitFolder.isDirectory()
+            ? studio.kitFolder.getFileName() : "Custom Pad Kit";
+        drumSounds.changeItemText(1,name);
+    }
     void scanLibrary() {
         kits = studio.libraryRoot.isDirectory() ? bgp::Library::scan(studio.libraryRoot) : std::vector<bgp::LibraryKit>{};
         factoryKit.clear(dontSendNotification);
         factoryKit.setTextWhenNothingSelected(kits.empty() ? "Install kits in Library" : "Choose a factory kit");
-        int index = 1;
-        int selected = 0;
-        String group;
-        for (const auto& kit : kits) {
-            if (kit.directory == studio.kitFolder) selected = index;
-            const auto folder=kit.name.upToFirstOccurrenceOf(" / ",false,false);
-            if (folder!=group) {
-                group=folder;
-                factoryKit.addSectionHeading(group);
-            }
-            factoryKit.addItem(kit.name,index++);
+        kitFolders.clear();
+        KitFolder hats{"Hi-Hat Kits",{}};
+        int selected=0;
+        const auto closed=std::find(bgp::Kit::notes.begin(),bgp::Kit::notes.end(),42);
+        for (size_t i=0;i<kits.size();++i) {
+            const auto& kit=kits[i];
+            if (kit.directory==studio.kitFolder) selected=int(i)+1;
+            const auto group=visibleKitFolder(kit.name.upToFirstOccurrenceOf(" / ",false,false));
+            const auto found=std::find_if(kitFolders.begin(),kitFolders.end(),[&](const auto& folder) { return folder.name==group; });
+            if (found==kitFolders.end()) kitFolders.push_back({group,{int(i)}});
+            else found->indices.push_back(int(i));
+            if (closed!=bgp::Kit::notes.end() && !group.equalsIgnoreCase(hats.name) &&
+                bgp::Library::padFile(kit.directory,int(closed-bgp::Kit::notes.begin()))!=File{}) hats.indices.push_back(int(i));
+        }
+        for (const auto& folder:kitFolders) {
+            PopupMenu submenu;
+            for (const int index:folder.indices) submenu.addItem(index+1,kits[size_t(index)].name);
+            factoryKit.getRootMenu()->addSubMenu(folder.name,submenu);
+        }
+        if (!hats.indices.empty()) {
+            const auto all=std::find_if(kitFolders.begin(),kitFolders.end(),[&](const auto& folder) { return folder.name==hats.name; });
+            if (all==kitFolders.end()) kitFolders.push_back(std::move(hats));
+            else all->indices.insert(all->indices.end(),hats.indices.begin(),hats.indices.end());
         }
         factoryKit.setSelectedId(selected,dontSendNotification);
+        if (showsKitFolders()) { refreshKitRows(); refreshBrowserSelection(true); }
+        updateDrumKitName();
         installPrompt.setVisible(activeTab==0 && kits.empty());
         libraryStatus.setText(kits.empty() ? "Install the factory ZIP, or locate an existing library. Built-in sounds are ready."
                              : String(int(kits.size())) + " kits available.",dontSendNotification);
@@ -9016,6 +9163,7 @@ private:
         studio.selectedKit=std::move(kit);
         studio.customSamples=sources;
         studio.settings.drumSound=0;
+        updateDrumKitName();
         drumSounds.setSelectedId(1,dontSendNotification);
         factoryKit.setSelectedId(0,dontSendNotification);
         studio.publishKit();
@@ -9049,6 +9197,7 @@ private:
         studio.selectedKit->pads[size_t(pad)]=std::move(result);
         studio.customSamples[size_t(pad)]=file;
         studio.settings.drumSound=0;
+        updateDrumKitName();
         drumSounds.setSelectedId(1,dontSendNotification);
         studio.publishKit();
         studio.publish(false);
@@ -9290,7 +9439,6 @@ private:
         effectDrive.setValue(settings.drive,dontSendNotification);
         effectTone.setValue(settings.tone,dontSendNotification);
         drumSounds.setSelectedId(settings.drumSound+1,dontSendNotification);
-        tripletHats.setToggleState(settings.drumTriplets,dontSendNotification);
         hatPreset.setSelectedId(0,dontSendNotification);
         syncHatSound();
         updateDrumGridTiming();
