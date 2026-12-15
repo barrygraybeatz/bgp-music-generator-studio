@@ -1,6 +1,6 @@
 # HITMAKER MUSIC SUITE 1.0 gallery
 
-These screenshots were captured from an earlier full-window release. Current development features and verification status are listed in the [suite README](../README.md#development-updates).
+These screenshots show the published 1.0 release. [Latest features and download status](../README.md#development-updates)
 
 ## FORGE, Live Link, Hookline and Chord Anchor
 
@@ -24,7 +24,7 @@ These screenshots were captured from an earlier full-window release. Current dev
 
 [Installation and feature guide](QA-START-HERE.txt)
 
-## What each editor does
+## What each editor does in the published release
 
 | Editor | Main workflow |
 | --- | --- |

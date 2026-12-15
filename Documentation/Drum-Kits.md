@@ -1,5 +1,11 @@
 # Factory Drum Kits
 
+## Browse and generate kits in Beat Shift
+
+Switch between Drums and Hi Hat Maker in Beat Shift. Expand a kit folder and click a named kit to load its sounds. HatRoll shares the active kit sounds and adds octave and spacing controls for hat, cymbal, and tom lanes. Generate varies snares, claps, hats, and fills, including occasional triplets. R&B and reggaeton keep their sound palettes while adding change-ups. Local prompts such as “drill at 140 BPM” need no key. Research Online needs a configured OpenAI connection and is still awaiting live verification.
+
+The latest Windows test build passed installer and plugin checks. The macOS job is queued. The published 1.0 bundle is an earlier build. [Build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213)
+
 In the drum genre browser, open House, Drum & Bass, Latin, or Rock / Metal to choose related grooves. Reggaeton remains a separate choice.
 
 The factory library contains 211 kits in 47 genre and kit-type folders.

@@ -1,12 +1,12 @@
 # HITMAKER FORGE
 
-## Development build additions
+## Latest Windows test build
 
-**Sound Layers** has six layers for wavetables, samples, and loop slices. The wavetable editor has four frames with morph controls and WAV import and export. **Sound Prompt** accepts free-form descriptions and generates editable patches using your OpenAI API key. The skin dropdown contains 11 skins, and **Skin Maker** lets you choose a finish.
+FORGE opens on Synth with Beat Starters inactive. The on-screen keyboard shows incoming notes and has octave buttons. Skin Maker offers six layouts, custom background pictures, and Apply. Beat Starters supports 4- and 8-bar phrases, transposition, MIDI drop, and variations that stay on the grid. FORGE also includes six sound layers, a four-frame wavetable editor, and Sound Prompt.
 
-In **Beat Starters**, load a starter or drop in your own MIDI. Use **Generate MIDI** to vary the rhythm, lengths, and accents of the selected phrase. Choose **4 Bars** or **8 Bars**, or use **Transpose** to shift the pitches. The screenshots below show an earlier Forge editor layout.
+In Beat Starters, choose **Generate MIDI** to create a grid-aligned variation. Right-click the piano-roll header to select or lock bars. Choose **Skin Maker → Apply** to preview a layout or background. Use **Save Skin** to recall it later.
 
-[Track development builds](https://github.com/barrygraybeatz/bgp-music-generator-studio/pull/14)
+The latest Windows test build passed installer and plugin checks. The macOS job is queued. The published 1.0 bundle is an earlier build. [Build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213)
 
 ## Earlier desktop layout
 

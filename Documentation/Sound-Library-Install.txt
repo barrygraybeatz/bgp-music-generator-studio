@@ -1,5 +1,8 @@
 HITMAKER Sound Library Update
 
+If your sounds are already installed, you can update just the plugins.
+See the suite README, Update plugins only, before running a full installer.
+
 Extract HITMAKER-Sound-Library.zip to a folder of your choice.
 
 DRUMS

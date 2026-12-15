@@ -4,11 +4,11 @@ The full-window editors keep the familiar HITMAKER controls and add engraved gla
 
 HITMAKER includes **FORGE**, **Live Link**, **Hookline**, **Chord Anchor**, **Arp Relay**, **UnderTone**, **Beat Shift**, **Chop Deck**, and **StompLink**. **HatRoll** is the hi-hat editor in Beat Shift.
 
-[See the updated plugin windows](Documentation/Full-Plugin-Gallery.md) · [Read the installation and feature guide](Documentation/QA-START-HERE.txt) · [Read the FORGE guide](Documentation/HITMAKER-Synth-Guide.md)
+[See the published 1.0 plugin windows](Documentation/Full-Plugin-Gallery.md) · [Read the installation and feature guide](Documentation/QA-START-HERE.txt) · [Read the FORGE guide](Documentation/HITMAKER-Synth-Guide.md)
 
 ![The HITMAKER FORGE, Live Link, Hookline and Chord Anchor editors](Documentation/images/workstation/HITMAKER-Renamed-Plugins-1.jpg)
 
-The newest workflow uses Chord Anchor as the automatic chord leader, with Hookline, Arp Relay, UnderTone and Live Link following it. FORGE has a dedicated Song Starters editor. Chop Deck adds Loop Flip and per-slice effects. StompLink adds swappable pedals and Loop Tools.
+The linked workflow uses Chord Anchor as the automatic chord leader, with Hookline, Arp Relay, UnderTone and Live Link following it. FORGE has a dedicated Song Starters editor. Chop Deck adds Loop Flip and per-slice effects. StompLink adds swappable pedals and Loop Tools.
 
 
 [Watch the silent HITMAKER suite promo](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Live-Promo-Impact-Silent.mp4)
@@ -16,13 +16,20 @@ The newest workflow uses Chord Anchor as the automatic chord leader, with Hookli
 
 ## Development updates
 
-- **FORGE:** Six sound layers, a four-frame wavetable editor, 11 skins, AI Sound Prompt with your OpenAI API key, and Beat Starters with MIDI variation, 4- or 8-bar lengths, and transpose.
-- **Live Link MIDI:** Chord Anchor auto-linking, phrase variation, pitch and octave controls, and editable piano rolls with selectable snap.
-- **Beat Shift / HatRoll:** Genre kit rotation that compares the core samples, plus more pronounced hat accents, rests, rolls, triplets, and pitch changes.
-- **Chop Deck:** Waveforms on the Loop Flip pads, with opt-in per-chop Delay, Reverb, Granular, Stutter, Chorus, Flanger, Compression, Filter Sweep, Drive, and Bit Crush.
-- **StompLink:** Nine editable vocal chains with compression, de-essing, gate, and low-cut controls.
+- **FORGE** — FORGE opens on Synth with Beat Starters inactive. The on-screen keyboard shows incoming notes and has octave buttons. Skin Maker offers six layouts, custom background pictures, and Apply. Beat Starters supports 4- and 8-bar phrases, transposition, MIDI drop, and variations that stay on the grid. FORGE also includes six sound layers, a four-frame wavetable editor, and Sound Prompt.
+- **MIDI generators** — Generate or import a progression in Chord Anchor, then open Hookline, Arp Relay, UnderTone, or Live Link to follow it automatically. Generate tighter rhythms on the grid. Drag velocity bars and resize notes with the mouse. Right-click a piano roll to transpose notes, set a bar’s key or scale, lock bars, or regenerate only selected bars.
+- **Beat Shift and HatRoll** — Switch between Drums and Hi Hat Maker in Beat Shift. Expand a kit folder and click a named kit to load its sounds. HatRoll shares the active kit sounds and adds octave and spacing controls for hat, cymbal, and tom lanes. Generate varies snares, claps, hats, and fills, including occasional triplets. R&B and reggaeton keep their sound palettes while adding change-ups. Local prompts such as “drill at 140 BPM” need no key. Research Online needs a configured OpenAI connection and is still awaiting live verification.
+- **Chop Deck** — Chop Deck starts empty. Load or drop a WAV, AIFF, MP3, FLAC, or OGG to chop and preview. Use Audio Variation to change the playback order, then export WAV. Controller notes can trigger pads. Loop Flip shows each chop’s waveform and has separate effects that start off.
+- **StompLink** — Choose a color in StompLink and click Apply to see it immediately. The Vocals tab includes nine editable vocal chains, with compression, de-essing, gate, low cut, and swappable pedals.
+- **Suite colors** — Choose Colors and click Apply. In FORGE, use Skin Maker.
 
-[Download the verified Windows development build](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49432319629/artifacts/16828894507) · [Track the latest Windows and macOS checks](https://github.com/barrygraybeatz/bgp-music-generator-studio/pull/14). The stable release below predates the development updates.
+The latest Windows test build passed installer and plugin checks. The macOS job is queued. The published 1.0 bundle is an earlier build. [Windows test build](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213/artifacts/16839377967) · [Build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213)
+
+## Update plugins only
+
+Close the DAW and any HITMAKER standalone apps. Download the [verified Windows test build](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213/artifacts/16839377967) and extract both ZIP layers. Copy the eight bundles in `SuiteVST3` and the separate `HITMAKER Pedalboard.vst3` from the ZIP. Replace the matching HITMAKER bundles in `C:\Program Files\Common Files\VST3`. Reopen the DAW and rescan its VST3 plugins. Leave your existing factory content and user folders in place. You can use this method without running Setup.
+
+When the matching macOS build is verified, its `SuiteVST3` and `SuiteAU` folders can be copied to `/Library/Audio/Plug-Ins/VST3` and `/Library/Audio/Plug-Ins/Components`, respectively. [Desktop build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213)
 
 ## Download the latest verified desktop bundle
 
@@ -53,24 +60,17 @@ The Pedalboard uses slim, near-black 3D enclosures with tinted liquid-chrome fac
 
 Drop a WAV, AIFF, or MIDI file into MIDI Generator. Review the estimated Major or Minor key and BPM, and adjust the key, scale, or Sample BPM as needed. Choose **Melody**, **Bassline**, **Chords**, or **Arpeggio** under **Sample Output**, then click **Generate from sample**. The suggestions follow accents in the source rhythm. Create chords before bass to keep the bass on the suggested chord roots. Use **Drag MIDI** to move the suggestion into your DAW. [See the MIDI Generator with an analyzed sample](Documentation/images/suite/midi-sample-suggestions.jpg).
 
-## Sampler chopping
+## Chop Deck sampling
 
-Drop or browse a mono or stereo WAV/AIFF, choose an even, transient or tempo-grid chop, and drag waveform markers to adjust boundaries. Select 4, 8, 12, 16 or 32 slices; the bank selector switches between pads 1–16 and 17–32. MIDI notes 36–67 trigger the corresponding one-shot pads regardless of the visible bank. Reverse and output routing apply per pad; Undo restores the previous chop, boundary or reverse edit. Host BPM sets the grid when available; it does not time-stretch playback. Audio export writes the consecutive edited slices as WAV, preserving stereo.
-
-Loading a sample estimates its tempo (applied to the grid slicers) and key, shown beside the controls. **Randomize** re-rolls reverse, pitch and level per pad (Undo reverts it). Per pad, **Pad pitch** (±12 semitones, which also changes slice length) and **Pad level** (−24…+6 dB) shape the selected slice; **Lo-Fi** (bit reduction) and **Tape** (saturation) apply to the whole bank. Drag the waveform to pull the selected slice out as a WAV into your DAW; DRAG AUDIO/WAV exports the whole chopped bank and DRAG MIDI/MIDI exports one note per slice (36+pad) laid out at the current BPM. Shaping is saved with the project.
-
-Import accepts 8–192 kHz, at most 60 seconds and 8,388,608 frames, whichever is shorter. Decoding and waveform display run on the interface thread; large imports can briefly pause the UI and may temporarily require roughly 200 MB or more of memory, depending on the previous source and host. Projects refer to the original absolute file path, so keep that file in place; audio is not embedded. Old projects retain their original mono downmix. MP3, FLAC and OGG import are not provided by this workflow.
-
-There is **no built-in AI stem separation**. To flip a stem, use an independently licensed local separation tool, export the desired stem as WAV/AIFF and import it as a normal sample; aligned stems can be chopped separately but are not managed as a synchronized set. No source audio is uploaded. Shipping local AI would require a commercially licensed model **and weights**, an appropriate runtime, platform-specific packaging, and tested resource requirements; for example, the [Demucs maintainer states its pretrained weights are for scientific use](https://github.com/facebookresearch/demucs/issues/327). Pitch-preserving stretch, key/BPM detection, chromatic/hold playback, pitch/envelope controls, variation, and sampler MIDI export are not implemented. DAW and platform validation is still required.
+Chop Deck starts empty. Load or drop a WAV, AIFF, MP3, FLAC, or OGG to chop and preview. Use Audio Variation to change the playback order, then export WAV. Controller notes can trigger pads. Loop Flip shows each chop’s waveform and has separate effects that start off. The latest Windows test build passed installer and plugin checks. The macOS job is queued. The published 1.0 bundle is an earlier build.
 
 ## Standalone MIDI controllers
 
 Enable your device under **Options → Audio/MIDI Settings → Active MIDI Inputs**. Then choose a preset in **Controller Profiles** for Komplete Kontrol, Maschine, MPC, MPD/MPK, Launchpad/Launchkey, or Push. For chromatic pad profiles, **Learn first pad** maps a custom pad bank. **MIDI IN** shows the incoming note or CC and channel.
 
-## Hi-Hat Generator
+## Beat Shift and HatRoll
 
-In Drum Generator or Drum Machine, open **Hi Hat Maker**, choose a hat type and an original Hi-Hat Preset or rhythm, then use the main **Generate** button. Each click creates a fresh eight-bar phrase in the selected lane and previews it using a built-in trap hi-hat. Shorter projects expand to eight bars; in longer projects, notes after bar eight and other lanes remain untouched. Presets set the rhythm and the selected lane's Tune, Reverb, Delay, and Level; adjust those controls independently and generate again for another variation. The selected preset and rhythm are saved with the project. Choosing a different rhythm clears the preset selection without changing its sound settings. **Trap Mix** combines accents, triplet rolls, stutters, and gaps. Set the Key and Scale to generate pitched hats on the piano roll. Select closed, open, or pedal hats, shaker, cowbell, tambourine, or rim tick. Choose a straight or triplet grid size to snap MIDI edits. Click to add, double-click to delete, and drag a note’s right edge to resize it. Drag **DRAG MIDI** into your DAW or click it to save the selected lane as a MIDI file. Drop a WAV or AIFF to audition your own one-shot, or drop a MIDI file to edit its notes in the current lane. MIDI notes must end within 32 bars; longer imports are rejected without replacing the current pattern. Drag WAV exports the selected sound. The hosted plugin follows DAW BPM, with Host Sync for timeline playback. Press Escape to return to Drum Machine. The dedicated Drum Generator opens directly to its drum controls. In the House genre, the **House MIDI groove** selector offers reference patterns and a random selection.
-
+Switch between Drums and Hi Hat Maker in Beat Shift. Expand a kit folder and click a named kit to load its sounds. HatRoll shares the active kit sounds and adds octave and spacing controls for hat, cymbal, and tom lanes. Generate varies snares, claps, hats, and fills, including occasional triplets. R&B and reggaeton keep their sound palettes while adding change-ups. Local prompts such as “drill at 140 BPM” need no key. Research Online needs a configured OpenAI connection and is still awaiting live verification.
 
 ## Drum and synth menus
 

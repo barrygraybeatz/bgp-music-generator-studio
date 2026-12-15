@@ -1,5 +1,12 @@
 HITMAKER MUSIC SUITE 1.0
 
+CURRENT TEST BUILD
+The latest Windows test build passed installer and plugin checks. The macOS job is queued. The published 1.0 bundle is an earlier build.
+https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213
+For a plugin-only Windows update, extract both ZIPs and copy the eight SuiteVST3 bundles and the separate
+HITMAKER Pedalboard.vst3 to C:\Program Files\Common Files\VST3. Close the
+DAW first, then rescan. Keep the existing factory library and user folders.
+
 INSTALL THE SUITE
 Open the Windows or macOS ZIP and extract its files before running the installer.
 

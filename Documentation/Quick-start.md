@@ -1,5 +1,18 @@
 # HITMAKER quick start
 
+## Update plugins only
+
+Close the DAW and any HITMAKER standalone apps. Download the [verified Windows test build](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213/artifacts/16839377967) and extract both ZIP layers. Copy the eight bundles in `SuiteVST3` and the separate `HITMAKER Pedalboard.vst3` from the ZIP. Replace the matching HITMAKER bundles in `C:\Program Files\Common Files\VST3`. Reopen the DAW and rescan its VST3 plugins. Leave your existing factory content and user folders in place. You can use this method without running Setup.
+
+When the matching macOS build is verified, its `SuiteVST3` and `SuiteAU` folders can be copied to `/Library/Audio/Plug-Ins/VST3` and `/Library/Audio/Plug-Ins/Components`, respectively. [Desktop build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213)
+
+- **FORGE** — FORGE opens on Synth with Beat Starters inactive. The on-screen keyboard shows incoming notes and has octave buttons. Skin Maker offers six layouts, custom background pictures, and Apply. Beat Starters supports 4- and 8-bar phrases, transposition, MIDI drop, and variations that stay on the grid. FORGE also includes six sound layers, a four-frame wavetable editor, and Sound Prompt.
+- **MIDI generators** — Generate or import a progression in Chord Anchor, then open Hookline, Arp Relay, UnderTone, or Live Link to follow it automatically. Generate tighter rhythms on the grid. Drag velocity bars and resize notes with the mouse. Right-click a piano roll to transpose notes, set a bar’s key or scale, lock bars, or regenerate only selected bars.
+- **Beat Shift and HatRoll** — Switch between Drums and Hi Hat Maker in Beat Shift. Expand a kit folder and click a named kit to load its sounds. HatRoll shares the active kit sounds and adds octave and spacing controls for hat, cymbal, and tom lanes. Generate varies snares, claps, hats, and fills, including occasional triplets. R&B and reggaeton keep their sound palettes while adding change-ups. Local prompts such as “drill at 140 BPM” need no key. Research Online needs a configured OpenAI connection and is still awaiting live verification.
+- **Chop Deck** — Chop Deck starts empty. Load or drop a WAV, AIFF, MP3, FLAC, or OGG to chop and preview. Use Audio Variation to change the playback order, then export WAV. Controller notes can trigger pads. Loop Flip shows each chop’s waveform and has separate effects that start off.
+- **StompLink** — Choose a color in StompLink and click Apply to see it immediately. The Vocals tab includes nine editable vocal chains, with compression, de-essing, gate, low cut, and swappable pedals.
+- **Suite colors** — Choose Colors and click Apply. In FORGE, use Skin Maker.
+
 INSTALL THE SUITE
 Open the Windows or macOS ZIP and extract its files before running the installer.
 

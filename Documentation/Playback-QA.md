@@ -1,5 +1,13 @@
 # Playback and release QA
 
+## Latest desktop checks
+
+The latest Windows test build passed installer and plugin checks. The macOS job is queued. The published 1.0 bundle is an earlier build. [Build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213)
+
+Generate tighter rhythms on the grid. Drag velocity bars and resize notes with the mouse. Right-click a piano roll to transpose notes, set a bar’s key or scale, lock bars, or regenerate only selected bars.
+
+The older Studio workflow below is retained for earlier builds.
+
 [Download the illustrated instruction sheet](HITMAKER-Instruction-Sheet.pdf).
 
 ## Sounds for testers
