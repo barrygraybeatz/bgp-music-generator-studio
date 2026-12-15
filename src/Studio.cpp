@@ -4185,6 +4185,7 @@ public:
     ~Editor() override {
         closingEditor=true;
         stopTimer();
+        if (forgeSkinDialog) forgeSkinDialog->exitModalState(0);
         if (aiSoundStream) aiSoundStream->cancel();
         aiSoundConnection.reset();
         chooser.reset();
@@ -4426,7 +4427,17 @@ public:
     }
 
     using ForgeFinish=bgp::StudioLook::PanelFinish;
-    struct ForgeSkin { String name; Colour accent, chassis; ForgeFinish finish=ForgeFinish::original; };
+    struct ForgeSkin {
+        String name;
+        Colour accent, chassis;
+        ForgeFinish finish=ForgeFinish::original;
+        int layout=0;
+        Image background;
+        String imageFile;
+    };
+    static StringArray forgeLayoutNames() {
+        return {"Classic","Right Console","Keys First","Stage","Studio Desk","Split Console"};
+    }
     size_t factoryForgeSkinCount=0;
     static constexpr size_t maxCustomForgeSkins=32;
     std::vector<ForgeSkin> forgeSkins;
@@ -4434,17 +4445,26 @@ public:
     TextButton makeForgeSkin{"Skin Maker"};
     Colour forgeChassis;
     ForgeFinish forgeFinish=ForgeFinish::original;
+    int forgeLayout=0;
+    Image forgeBackground;
+    Component::SafePointer<AlertWindow> forgeSkinDialog;
+    static File forgeSkinImages() { return forgeSkinFile().getSiblingFile("forge-skin-images"); }
     static File forgeSkinFile() {
         return Studio::libraryLocationFile().getSiblingFile("forge-skins.xml");
     }
     void applyForgeSkin(int id) {
         if (!isPositiveAndBelow(id-1,int(forgeSkins.size()))) return;
-        const auto& skin=forgeSkins[size_t(id-1)];
+        applyForgeLook(forgeSkins[size_t(id-1)]);
+    }
+    void applyForgeLook(const ForgeSkin& skin) {
+        forgeLayout=skin.layout;
+        forgeBackground=skin.background;
         forgeChassis=skin.chassis;
         forgeFinish=skin.finish;
         look.setAccent(skin.accent);
         generate.setAccent(skin.accent);
         sendLookAndFeelChange();
+        if (getWidth()>0) resized();
         repaint();
     }
     bool saveForgeSkins(int selected,bool saveColors=false) const {
@@ -4471,6 +4491,8 @@ public:
             entry->setAttribute("accent",skin.accent.toString());
             entry->setAttribute("chassis",skin.chassis.toString());
             entry->setAttribute("finish",int(skin.finish));
+            entry->setAttribute("layout",skin.layout);
+            entry->setAttribute("image",skin.imageFile);
         }
         return file.getParentDirectory().createDirectory().wasOk() && data->writeTo(file);
     }
@@ -4480,11 +4502,11 @@ public:
                     {"Ultraviolet",Colour(0xffb991ff),Colour(0xff2d1b3e)},
                     {"Forest Jade",Colour(0xff54e4b1),Colour(0xff17372c)},
                     {"Black & Gold",Colour(0xffe8bc69),Colour(0xff322819)},
-                    {"Ice Alloy",Colour(0xff9fe3ff),Colour(0xff64788c),ForgeFinish::brushed},
-                    {"Copper Oxide",Colour(0xfff4a579),Colour(0xff176054),ForgeFinish::brushed},
-                    {"Cherry Smoke",Colour(0xffffc6ad),Colour(0xff741e32),ForgeFinish::satin},
-                    {"After Hours",Colour(0xfffc75da),Colour(0xff272463),ForgeFinish::carbon},
-                    {"Signal Lime",Colour(0xffd3ff56),Colour(0xff303730),ForgeFinish::carbon},
+                    {"Ice Alloy",Colour(0xff9fe3ff),Colour(0xff64788c),ForgeFinish::brushed,1},
+                    {"Copper Oxide",Colour(0xfff4a579),Colour(0xff176054),ForgeFinish::brushed,2},
+                    {"Cherry Smoke",Colour(0xffffc6ad),Colour(0xff741e32),ForgeFinish::satin,3},
+                    {"After Hours",Colour(0xfffc75da),Colour(0xff272463),ForgeFinish::carbon,4},
+                    {"Signal Lime",Colour(0xffd3ff56),Colour(0xff303730),ForgeFinish::carbon,5},
                     {"Desert Radio",Colour(0xffffcd75),Colour(0xff755f42),ForgeFinish::satin}};
         factoryForgeSkinCount=forgeSkins.size();
         String selected;
@@ -4497,7 +4519,16 @@ public:
                 const auto chassis=Colour::fromString(item->getStringAttribute("chassis"));
                 if (name.isNotEmpty() && accent.isOpaque() && chassis.isOpaque() &&
                     std::none_of(forgeSkins.begin(),forgeSkins.end(),[&](const auto& skin) { return skin.name.equalsIgnoreCase(name); }))
-                    forgeSkins.push_back({name,accent,chassis,ForgeFinish(jlimit(0,3,item->getIntAttribute("finish")))});
+                {
+                    ForgeSkin skin{name,accent,chassis,ForgeFinish(jlimit(0,3,item->getIntAttribute("finish"))),
+                                   jlimit(0,5,item->getIntAttribute("layout"))};
+                    const auto filename=item->getStringAttribute("image");
+                    if (filename.endsWithIgnoreCase(".png") && !filename.containsAnyOf("/\\:")) {
+                        skin.imageFile=filename;
+                        skin.background=ImageFileFormat::loadFrom(forgeSkinImages().getChildFile(filename));
+                    }
+                    forgeSkins.push_back(std::move(skin));
+                }
             }
         }
         int id=1;
@@ -4519,30 +4550,76 @@ public:
         makeForgeSkin.onClick=[this] { showForgeSkinMaker(); };
     }
     void showForgeSkinMaker() {
-        struct Pickers : Component {
-            Label accentLabel,chassisLabel;
-            ComboBox finish;
+        if (forgeSkinDialog) return;
+        struct Pickers final : Component {
+            Label accentLabel,chassisLabel,imageLabel;
+            ComboBox finish,layout;
+            TextButton browse{"Upload Picture"},remove{"Remove Picture"},apply{"Apply"};
+            std::unique_ptr<FileChooser> chooser;
+            Image background;
+            String imageFile;
             static constexpr int pickerFlags() {
                 return ColourSelector::showColourAtTop | ColourSelector::showSliders | ColourSelector::showColourspace;
             }
             ColourSelector accent{pickerFlags()},chassis{pickerFlags()};
-            Pickers(Colour initialAccent,Colour initialChassis,ForgeFinish initialFinish) {
+            explicit Pickers(const ForgeSkin& initial) : background(initial.background),imageFile(initial.imageFile) {
                 finish.setName("Chassis finish");
                 finish.addItemList({"Original Metal","Satin","Brushed Metal","Carbon Weave"},1);
-                finish.setSelectedId(int(initialFinish)+1,dontSendNotification);
+                finish.setSelectedId(int(initial.finish)+1,dontSendNotification);
+                layout.setName("Forge layout");
+                layout.addItemList(forgeLayoutNames(),1);
+                layout.setSelectedId(initial.layout+1,dontSendNotification);
                 accentLabel.setText("Accent and Generate bell",dontSendNotification);
                 chassisLabel.setText("Chassis",dontSendNotification);
+                imageLabel.setText(background.isValid() ? "Custom picture" : "No picture selected",dontSendNotification);
                 accent.setName("Accent and Generate bell colour");
                 chassis.setName("Chassis colour");
-                for (auto* child:std::initializer_list<Component*>{&accentLabel,&chassisLabel,&accent,&chassis,&finish})
+                for (auto* child:std::initializer_list<Component*>{&accentLabel,&chassisLabel,&accent,&chassis,
+                        &finish,&layout,&browse,&remove,&apply,&imageLabel})
                     addAndMakeVisible(child);
-                accent.setCurrentColour(initialAccent);
-                chassis.setCurrentColour(initialChassis);
-                setSize(610,326);
+                accent.setCurrentColour(initial.accent);
+                chassis.setCurrentColour(initial.chassis.isTransparent() ? Colour(0xff27272a) : initial.chassis);
+                browse.onClick=[this] { choosePicture(); };
+                remove.onClick=[this] {
+                    background={};
+                    imageFile.clear();
+                    imageLabel.setText("No picture selected",dontSendNotification);
+                };
+                setSize(620,388);
+            }
+            ForgeSkin skin(String name) const {
+                return {std::move(name),accent.getCurrentColour().withAlpha(1.f),chassis.getCurrentColour().withAlpha(1.f),
+                        ForgeFinish(finish.getSelectedId()-1),layout.getSelectedId()-1,background,imageFile};
+            }
+            void choosePicture() {
+                chooser=std::make_unique<FileChooser>("Choose a Forge background",File{},"*.png;*.jpg;*.jpeg");
+                const SafePointer<Pickers> safe(this);
+                chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                    [safe](const FileChooser& dialog) {
+                        if (!safe || dialog.getResult()==File{}) return;
+                        const auto file=dialog.getResult();
+                        const auto pic=file.getSize()<=12000000 ? ImageFileFormat::loadFrom(file) : Image{};
+                        if (!pic.isValid()) {
+                            safe->imageLabel.setText("Choose a readable PNG or JPG under 12 MB",dontSendNotification);
+                            return;
+                        }
+                        const float scale=std::min(1.f,1600.f/std::max(pic.getWidth(),pic.getHeight()));
+                        safe->background=pic.rescaled(std::max(1,roundToInt(pic.getWidth()*scale)),
+                                                       std::max(1,roundToInt(pic.getHeight()*scale)));
+                        safe->imageFile.clear();
+                        safe->imageLabel.setText(file.getFileName(),dontSendNotification);
+                    });
             }
             void resized() override {
                 auto area=getLocalBounds();
-                finish.setBounds(area.removeFromBottom(33).withSizeKeepingCentre(230,28));
+                auto buttons=area.removeFromBottom(34).reduced(5,3);
+                browse.setBounds(buttons.removeFromLeft(124));
+                remove.setBounds(buttons.removeFromLeft(124).reduced(3,0));
+                apply.setBounds(buttons.removeFromRight(94));
+                imageLabel.setBounds(buttons.reduced(4,0));
+                auto choices=area.removeFromBottom(33).reduced(5,3);
+                layout.setBounds(choices.removeFromLeft(choices.getWidth()/2).reduced(3,0));
+                finish.setBounds(choices.reduced(3,0));
                 auto left=area.removeFromLeft(getWidth()/2).reduced(5);
                 auto right=area.reduced(5);
                 accentLabel.setBounds(left.removeFromTop(24));
@@ -4551,27 +4628,29 @@ public:
                 chassis.setBounds(right);
             }
         };
-        const auto id=forgeSkin.getSelectedId();
-        auto* dialog=new AlertWindow("FORGE Skin Maker","Choose colors for your custom skin.",
+        const int id=std::max(1,forgeSkin.getSelectedId());
+        auto* dialog=new AlertWindow("FORGE Skin Maker","Choose a layout, colors, and a background picture.",
                                      MessageBoxIconType::NoIcon,this);
+        forgeSkinDialog=dialog;
         dialog->addTextEditor("name",id>int(factoryForgeSkinCount) ? forgeSkin.getText() : String(),"Skin name");
-        auto* pickers=new Pickers(look.accent,forgeChassis.isTransparent() ? Colour(0xff27272a) : forgeChassis,forgeFinish);
+        auto* pickers=new Pickers(forgeSkins[size_t(id-1)]);
+        const Component::SafePointer<Editor> safe(this);
+        pickers->apply.onClick=[safe,pickers] { if (safe && !safe->closingEditor) safe->applyForgeLook(pickers->skin({})); };
         dialog->addCustomComponent(pickers);
         dialog->addButton("Save Skin",1);
         dialog->addButton("Cancel",0);
-        dialog->enterModalState(true,ModalCallbackFunction::create(
-            [safe=Component::SafePointer<Editor>(this),dialog,pickers](int choice) {
-                if (safe && choice==1) {
-                    const auto name=dialog->getTextEditorContents("name").trim().substring(0,40);
-                    safe->saveCustomForgeSkin({name,pickers->accent.getCurrentColour().withAlpha(1.f),
-                                                    pickers->chassis.getCurrentColour().withAlpha(1.f),
-                                                    ForgeFinish(pickers->finish.getSelectedId()-1)});
-                }
-                dialog->removeCustomComponent(0);
-                delete pickers;
-            }),true);
+        dialog->enterModalState(true,ModalCallbackFunction::create([safe,dialog,pickers,id](int choice) {
+            if (safe && !safe->closingEditor) {
+                safe->forgeSkinDialog=nullptr;
+                safe->applyForgeSkin(id);
+                if (choice==1)
+                    safe->saveCustomForgeSkin(pickers->skin(dialog->getTextEditorContents("name").trim().substring(0,40)));
+            }
+            dialog->removeCustomComponent(0);
+            delete pickers;
+        }),true);
     }
-    void saveCustomForgeSkin(const ForgeSkin& skin) {
+    void saveCustomForgeSkin(ForgeSkin skin) {
         if (skin.name.isEmpty()) {
             status.setText("Enter a name for the custom skin.",dontSendNotification);
             return;
@@ -4585,6 +4664,23 @@ public:
                                    : "Edit an existing custom skin to save more colors.",dontSendNotification);
             return;
         }
+        File newPicture;
+        if (skin.background.isValid() && skin.imageFile.isEmpty()) {
+            const auto folder=forgeSkinImages();
+            if (folder.createDirectory().failed()) {
+                status.setText("Could not create the skin picture folder.",dontSendNotification);
+                return;
+            }
+            newPicture=folder.getChildFile(Uuid().toString()+".png");
+            auto stream=newPicture.createOutputStream();
+            if (!stream || !PNGImageFormat().writeImageToStream(skin.background,*stream)) {
+                stream.reset();
+                newPicture.deleteFile();
+                status.setText("Could not save the skin picture.",dontSendNotification);
+                return;
+            }
+            skin.imageFile=newPicture.getFileName();
+        }
         const bool isNew=existing==forgeSkins.end();
         const auto previous=isNew ? ForgeSkin{} : *existing;
         if (isNew) forgeSkins.push_back(skin);
@@ -4593,6 +4689,7 @@ public:
         if (!saveForgeSkins(id,true)) {
             if (isNew) forgeSkins.pop_back();
             else forgeSkins[index]=previous;
+            if (newPicture!=File{}) newPicture.deleteFile();
             status.setText("Could not save the custom skin.",dontSendNotification);
             return;
         }
@@ -4603,53 +4700,97 @@ public:
         status.setText("Saved skin: "+skin.name,dontSendNotification);
     }
 
+    enum ForgePanel { browserPanel, transportPanel, generatePanel, editorPanel, keysPanel };
+    Rectangle<int> forgeRect(Rectangle<int> box,int group=-1) const {
+        if (forgeLayout==0 || activeTab==granularTab || box.isEmpty()) return box;
+        if (group<0) {
+            if (box.getCentreY()<61) return box;
+            group=box.getX()<300 ? browserPanel : box.getCentreY()<280 ? transportPanel
+                : box.getCentreY()>=790 ? keysPanel : editorPanel;
+        }
+        static const std::array<Rectangle<int>,5> reference{{
+            {13,65,282,920},{300,65,985,215},{1290,57,294,231},{300,280,1284,509},{300,785,1284,201}
+        }};
+        static const std::array<std::array<Rectangle<int>,5>,5> layout{{
+            // Right Console
+            {{{1286,65,298,921},{256,65,1023,211},{14,62,235,215},{14,283,1265,503},{14,793,1265,193}}},
+            // Keys First
+            {{{14,65,282,921},{303,258,984,193},{1292,253,292,204},{303,456,1281,530},{303,65,1281,186}}},
+            // Stage
+            {{{14,271,282,512},{303,65,1281,199},{40,63,230,201},{303,270,1281,512},{14,789,1570,197}}},
+            // Studio Desk
+            {{{14,258,325,728},{14,65,1269,185},{1290,60,294,190},{346,255,1238,522},{346,784,1238,202}}},
+            // Split Console
+            {{{1273,65,311,709},{14,643,1252,147},{1293,780,271,206},{14,65,1252,570},{14,796,1252,190}}}
+        }};
+        const auto from=reference[size_t(group)];
+        const auto to=layout[size_t(forgeLayout-1)][size_t(group)];
+        const auto x=[&](int edge) { return to.getX()+roundToInt((edge-from.getX())*double(to.getWidth())/from.getWidth()); };
+        const auto y=[&](int edge) { return to.getY()+roundToInt((edge-from.getY())*double(to.getHeight())/from.getHeight()); };
+        return {x(box.getX()),y(box.getY()),x(box.getRight())-x(box.getX()),y(box.getBottom())-y(box.getY())};
+    }
+
     void paintFullSynth(Graphics& g) {
         const auto accent=workstationAccent();
         bgp::StudioLook::workstationPanel(g,{5,5,1590,990},accent,forgeChassis,forgeFinish);
-        bgp::drawWorkstationMasthead(g,{0,0,1600,61},"FORGE",accent);
-        panel(g,{13,65,282,720});
-        panel(g,{302,65,983,215});
-        panel(g,{302,788,1282,198});
-        if (activeTab!=granularTab) {
-            bgp::StudioLook::railArtwork(g,{305,267,1002,24},accent);
-            bgp::StudioLook::diagonalHousing(g,{1290,64,294,224},accent);
+        if (forgeBackground.isValid()) {
+            Graphics::ScopedSaveState imageState(g);
+            g.reduceClipRegion(Rectangle<int>{14,64,1572,919});
+            g.setOpacity(.56f);
+            g.drawImageWithin(forgeBackground,14,64,1572,919,RectanglePlacement::fillDestination);
         }
-        if (!showsStarterPage()) caption(g,"FACTORY PRESETS",{27,107,248,29},19,Justification::centredLeft);
+        const auto drawPanel=[&](Rectangle<int> box,int group=-1) { panel(g,forgeRect(box,group)); };
+        const auto drawCaption=[&](const String& label,Rectangle<int> box,int size,
+                                   Justification alignment=Justification::centred) {
+            caption(g,label,forgeRect(box),size,alignment);
+        };
+        bgp::drawWorkstationMasthead(g,{0,0,1600,61},"FORGE",accent);
+        drawPanel({13,65,282,720},browserPanel);
+        drawPanel({302,65,983,215},transportPanel);
+        drawPanel({302,788,1282,198},keysPanel);
+        if (activeTab!=granularTab) {
+            bgp::StudioLook::railArtwork(g,forgeRect({305,267,980,15},transportPanel).toFloat(),accent);
+            bgp::StudioLook::diagonalHousing(g,forgeRect({1290,64,294,224},generatePanel).toFloat(),accent);
+        }
+        if (!showsStarterPage()) drawCaption("FACTORY PRESETS",{27,107,248,29},19,Justification::centredLeft);
         if (activeTab==granularTab) {
-            caption(g,"OUTPUT",{1450,112,94,17},12);
+            drawCaption("OUTPUT",{1450,112,94,17},12);
             return;
         }
         if (showsForgeLayers()) {
-            panel(g,{300,280,1284,501});
-            caption(g,"OUTPUT",{1174,181,112,20},14);
+            drawPanel({300,280,1284,501});
+            drawCaption("OUTPUT",{1174,181,112,20},14);
             return;
         }
         if (showsStarterPage()) {
-            panel(g,{300,293,1284,489});
-            caption(g,"BEAT STARTERS",{30,117,234,30},22,Justification::centredLeft);
-            caption(g,"PIANO ROLL",{313,298,181,31},20,Justification::centredLeft);
+            drawPanel({300,293,1284,489});
+            drawCaption("BEAT STARTERS",{30,117,234,30},22,Justification::centredLeft);
+            drawCaption("PIANO ROLL",{313,298,181,31},20,Justification::centredLeft);
             const auto& phrase=studio.userPhrase(studio.synthRiffBank.load());
             const auto selection=riffTakeMenu.getSelectedId();
             const auto title=studio.synthRiffBank.load()==Studio::songStarterBank && isPositiveAndBelow(selection-1,int(bgp::songStarterClips.size()))
                 ? starterName(selection-1) : String("Imported Melody");
             constexpr std::array<const char*,12> pitchNames{"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
-            caption(g,title.toUpperCase(),{314,112,307,44},31,Justification::centredLeft);
-            caption(g,String(phrase.bpm)+" BPM   •   "+String(phrase.bars)+" BARS   •   ROOT "+pitchNames[size_t(jlimit(0,127,phrase.root)%12)],
+            drawCaption(title.toUpperCase(),{314,112,307,44},31,Justification::centredLeft);
+            drawCaption(String(phrase.bpm)+" BPM   •   "+String(phrase.bars)+" BARS   •   ROOT "+pitchNames[size_t(jlimit(0,127,phrase.root)%12)],
                     {315,161,360,26},15,Justification::centredLeft);
-            caption(g,"ONE-KEY CHORDS",{718,131,321,28},18,Justification::centredLeft);
-            caption(g,"OUTPUT",{176,793,110,18},14);
+            drawCaption("ONE-KEY CHORDS",{718,131,321,28},18,Justification::centredLeft);
+            drawCaption("OUTPUT",{176,793,110,18},14);
             return;
         }
-        panel(g,{300,610,1284,71});
-        panel(g,{300,685,1284,99});
-        caption(g,"ONE-KEY CHORDS",{317,687,365,23},17,Justification::centredLeft);
-        caption(g,"OUTPUT",{1460,690,110,20},14);
+        drawPanel({300,610,1284,71});
+        drawPanel({300,685,1284,99});
+        drawCaption("ONE-KEY CHORDS",{317,687,365,23},17,Justification::centredLeft);
+        drawCaption("OUTPUT",{1460,690,110,20},14);
     }
 
     void layoutFullSynth() {
         for (auto* child : getChildren())
             if (dynamic_cast<ResizableCornerComponent*>(child)==nullptr) child->setBounds({});
-        auto put=[this](Component& control,int x,int y,int w,int h) { control.setBounds(scaled({x,y,w,h})); };
+        auto put=[this](Component& control,int x,int y,int w,int h) {
+            const int group=&control==&generate ? generatePanel : -1;
+            control.setBounds(scaled(forgeRect({x,y,w,h},group)));
+        };
         const bool starter=showsStarterPage();
         const auto active=workstationAccent().interpolatedWith(Colours::black,.32f);
         const auto idle=Colour(0xff19191a);
@@ -4738,9 +4879,16 @@ public:
         }
         put(synthKeyboard,310,starter ? 825 : 800,1263,starter ? 149 : 174);
         if (starter) synthKeyboard.setVisible(true);
-        put(synthOctaveDown,26,896,79,30);
-        put(synthKeyRange,108,898,89,26);
-        put(synthOctaveUp,201,896,79,30);
+        if (forgeLayout==0) {
+            put(synthOctaveDown,26,896,79,30);
+            put(synthKeyRange,108,898,89,26);
+            put(synthOctaveUp,201,896,79,30);
+        } else {
+            put(synthKeyboard,310,starter ? 830 : 820,1263,154);
+            put(synthOctaveDown,1278,791,82,24);
+            put(synthKeyRange,1363,791,106,24);
+            put(synthOctaveUp,1472,791,101,24);
+        }
         for (auto* control:std::initializer_list<Component*>{&synthOctaveDown,&synthOctaveUp,&synthKeyRange})
             control->setVisible(synthKeyboard.isVisible());
         sizeSynthKeyboardKeys();
