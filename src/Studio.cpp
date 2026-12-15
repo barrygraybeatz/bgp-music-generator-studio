@@ -7053,6 +7053,7 @@ private:
             notes.push_back(hit);
         };
         const bool dembow=settings.genre==bgp::reggaetonGenre;
+        const bool rnb=settings.genre==4 || settings.genre==5;
         const bool sparse=settings.density<40;
         constexpr std::array<int,5> accents{46,49,51,45,50};
         const int voice=accents[size_t(pick(int(accents.size())))];
@@ -7073,6 +7074,15 @@ private:
                     add(38,backbeat-(pick(2)+1)*bgp::ticksPerStep,43+pick(13));
             }
             const int accentTick=start+(ending ? 12+pick(4) : 6+pick(8))*bgp::ticksPerStep;
+            if (dembow && !sparse && (ending || bar%2==1)) {
+                const int pickup=end-(1+pick(3))*bgp::ticksPerStep;
+                const int percussion=ending && pick(2)==0 ? 45 : 37;
+                add(percussion,pickup,57+pick(13));
+                if (ending && settings.complexity>=61 && pick(2)==0)
+                    add(50,end-bgp::ticksPerStep,62);
+            }
+            if (rnb && backbeat>=0 && ending && !sparse && backbeat+bgp::ticksPerStep<end)
+                add(39,backbeat+bgp::ticksPerStep,46+pick(14));
             if (!dembow && !sparse && (ending || pick(3)==0)) {
                 if (voice==46) notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& hit) {
                     return hit.role==bgp::drums && hit.pitch==42 && hit.startTick()==accentTick;
@@ -7120,12 +7130,15 @@ private:
             });
         const bool drumTake=studio.workspace==8 && referenceRole<0
             && (generationMask() & bgp::roleBit(bgp::drums))!=0;
+        const int drumGenre=genre.getSelectedId()-1;
+        const bool keepDrumPalette=(drumGenre==4 || drumGenre==bgp::reggaetonGenre) &&
+            (studio.selectedKit || studio.settings.drumSound>0);
         int nextFactoryKit=0;
         std::unique_ptr<bgp::Kit> nextKit;
-        if (drumTake && (studio.settings.drumSound==0 || studio.settings.drumSound==automaticStockSound)
+        if (drumTake && !keepDrumPalette && (studio.settings.drumSound==0 || studio.settings.drumSound==automaticStockSound)
             && (!studio.selectedKit || usingAutomaticKit))
             std::tie(nextFactoryKit,nextKit)=differentFactoryDrumKit(genre.getSelectedId()-1,usingAutomaticKit);
-        const bool stockTake=drumTake && !nextKit && !studio.selectedKit
+        const bool stockTake=drumTake && !keepDrumPalette && !nextKit && !studio.selectedKit
             && (studio.settings.drumSound==0 || studio.settings.drumSound==automaticStockSound);
         checkpoint(nextKit!=nullptr);
         auto& s=studio.settings;
