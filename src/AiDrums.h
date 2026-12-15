@@ -72,52 +72,63 @@ inline AiDrumResult parseAiDrums(const juce::var& score, int bars, bool makeSoun
     return result;
 }
 
-inline AiDrumResult requestAiDrums(const juce::String& secret, const juce::String& prompt,
-                                  const juce::String& genre, int tempo, int bars, bool sounds) {
+inline std::shared_ptr<juce::WebInputStream> openDrumResearch(const juce::String& secret,const juce::String& prompt,
+                                                             const juce::String& genre,int tempo,int bars,bool sounds) {
     using namespace juce;
-    const auto message=[](const char* role,const String& content) {
-        auto object=std::make_unique<DynamicObject>();
-        object->setProperty("role",role);
-        object->setProperty("content",content);
-        return var(object.release());
-    };
     auto body=std::make_unique<DynamicObject>();
-    body->setProperty("model","gpt-4.1-mini");
-    body->setProperty("response_format",JSON::parse(R"({"type":"json_object"})"));
-    const String system="Compose a playable original drum groove. Output JSON only: "
+    body->setProperty("model","gpt-4.1");
+    body->setProperty("store",false);
+    body->setProperty("tools",JSON::parse(R"([{"type":"web_search"}])"));
+    body->setProperty("tool_choice","required");
+    body->setProperty("max_output_tokens",12288);
+    body->setProperty("instructions",
+        "Research the requested artist, era, or genre with web search. Use sources to identify typical tempo, rhythmic pocket, "
+        "instrument selection, accents, and fill placement. Use only musical observations from sources. Compose a new playable groove "
+        "in that style and vary the arrangement across the requested bars. Output JSON only, without citations inside the JSON: "
         "{\"hits\":[[absoluteTick,pad,velocity]],\"sounds\":[[pad,frequencyHz,decayMs,noisePercent,pitchSweepPercent]]}. "
-        "480 ticks per quarter, 1920 per 4/4 bar. Tick range 0 to bar count * 1920 minus 1. "
-        "Use different hit timings, accents and breathing room appropriate to the genre. "
-        "No duplicate tick+pad. Maximum 1024 hits. Pads 1 kick, 2 snare, 3 clap, 4 closed hat, "
-        "5 open hat, 6 cymbal, 7 low tom, 8 high tom, 9 rim, 10 shaker, 11 conga, 12 bongo, "
-        "13 cowbell, 14 clave, 15 woodblock, 16 sub kick. "
-        "If asked for synthesized sounds, give exactly one recipe per used pad: "
-        "frequency 35–2400 Hz, decay 18–450 ms, noise and sweep 0–100. "
-        "For kicks use a low clean body; for hats use high noise with short tails. "
-        "If preserving the current kit, return an empty sounds array.";
-    Array<var> messages;
-    messages.add(message("system",system));
-    messages.add(message("user", "Genre: "+genre+"\nBPM: "+String(tempo)+"\nBars: "+String(bars)
-        +"\n"+(sounds ? "Create synthesized drum sounds.\n" : "Preserve the current kit.\n")+prompt));
-    body->setProperty("messages",messages);
-    int status=0;
-    const auto url=URL("https://api.openai.com/v1/chat/completions")
-        .withPOSTData(JSON::toString(var(body.release()),true));
-    const auto options=URL::InputStreamOptions(URL::ParameterHandling::inPostData)
-        .withExtraHeaders("Content-Type: application/json\r\nAuthorization: Bearer "+secret+"\r\n")
-        .withConnectionTimeoutMs(20000).withNumRedirectsToFollow(0).withStatusCode(&status);
-    auto stream=url.createInputStream(options);
-    if (!stream || status!=200)
-        return {{},{}, status==401 ? "OpenAI rejected the API key."
-            : status==429 ? "OpenAI quota or rate limit reached."
-            : "AI request failed. Check the connection and API account."};
+        "480 ticks per quarter, 1920 per 4/4 bar. Do not duplicate tick and pad. Maximum 1024 hits. "
+        "Pads 1 kick, 2 snare, 3 clap, 4 closed hat, 5 open hat, 6 cymbal, 7 low tom, 8 high tom, 9 rim, "
+        "10 shaker, 11 conga, 12 bongo, 13 cowbell, 14 clave, 15 woodblock, 16 sub kick. "
+        "For synthesized sounds give exactly one recipe per used pad: frequency 35–2400 Hz, decay 18–450 ms, noise and sweep 0–100. "
+        "For the current kit return an empty sounds array.");
+    body->setProperty("input","Style reference: "+prompt+"\nGenre fallback: "+genre+"\nBPM: "+String(tempo)+"\nBars: "+String(bars)
+        +"\n"+(sounds ? "Create synthesized drum sounds." : "Preserve the current kit."));
+    auto stream=std::make_shared<WebInputStream>(
+        URL("https://api.openai.com/v1/responses").withPOSTData(JSON::toString(var(body.release()),true)),true);
+    stream->withExtraHeaders("Content-Type: application/json\r\nAuthorization: Bearer "+secret+"\r\n")
+        .withConnectionTimeout(20000).withNumRedirectsToFollow(0);
+    return stream;
+}
+
+inline AiDrumResult readDrumResearch(juce::WebInputStream& stream,int bars,bool sounds) {
+    using namespace juce;
+    if (!stream.connect(nullptr) || stream.getStatusCode()!=200) {
+        const int status=stream.getStatusCode();
+        return {{},{},status==401 ? "Cloud AI connection was rejected."
+            : status==429 ? "Cloud AI quota or rate limit reached."
+            : "Online drum research failed. Check the Cloud AI connection or use local generation."};
+    }
     MemoryOutputStream output;
-    const auto count=output.writeFromInputStream(*stream,256*1024);
-    if (count>=256*1024) return {{},{},"AI response was too large."};
+    if (output.writeFromInputStream(stream,256*1024)>=256*1024)
+        return {{},{},"Cloud AI response was too large."};
     const auto response=JSON::parse(output.toString());
-    const auto choices=response.getProperty("choices",{});
-    if (!choices.isArray() || choices.size()!=1) return {{},{},"AI returned no drum pattern."};
-    auto score=JSON::parse(choices[0].getProperty("message",{}).getProperty("content",{}).toString());
-    return parseAiDrums(score,bars,sounds);
+    const auto items=response.getProperty("output",{});
+    const auto* list=items.getArray();
+    if (!list) return {{},{},"Cloud AI returned no drum pattern."};
+    String text;
+    bool researched=false;
+    for (const auto& item:*list) {
+        const auto type=item.getProperty("type",{}).toString();
+        if (type=="web_search_call" && item.getProperty("status",{}).toString()=="completed") researched=true;
+        if (type!="message") continue;
+        const auto content=item.getProperty("content",{});
+        if (const auto* parts=content.getArray())
+            for (const auto& part:*parts)
+                if (part.getProperty("type",{}).toString()=="output_text") text+=part.getProperty("text",{}).toString();
+    }
+    if (!researched) return {{},{},"Cloud AI returned without completing its web research."};
+    const auto start=text.indexOfChar('{'),end=text.lastIndexOfChar('}');
+    if (start<0 || end<=start) return {{},{},"Cloud AI returned no usable drum pattern."};
+    return parseAiDrums(JSON::parse(text.substring(start,end+1)),bars,sounds);
 }
 }
