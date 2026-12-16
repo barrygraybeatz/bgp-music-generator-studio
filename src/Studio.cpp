@@ -3876,6 +3876,11 @@ public:
         addChildComponent(drumSounds);
         addChildComponent(kitGenre);
         addChildComponent(kitStyle);
+        addChildComponent(drumGenerateMode);
+        drumGenerateMode.setName("Drum Generate mode");
+        drumGenerateMode.addItemList({"Groove only","Kit only","Kit + Groove"},1);
+        drumGenerateMode.setSelectedId(1,dontSendNotification);
+        drumGenerateMode.setTooltip("Choose what the Generate bell changes: the groove, kit sounds, or both.");
         addChildComponent(generateKit);
         addChildComponent(aiDrums);
         aiDrums.setTooltip("Describe a groove to generate drums locally, or choose optional cloud generation.");
@@ -4350,6 +4355,24 @@ public:
         generate.onClick = [this] {
             if (isHiHatMaker()) { generateHatLanes(); return; }
             if (activeTab==13) return;
+            if (studio.workspace==8 && activeTab==8) {
+                const int mode=drumGenerateMode.getSelectedId();
+                if (mode==2) {
+                    buildDrumKit();
+                    generate.hit();
+                    return;
+                }
+                if (mode==3 && !shouldGenerateSelectedBars() && generationMask()!=0) {
+                    checkpoint(true);
+                    buildDrumKit(false);
+                    generatePattern(1,-1,false,false,false,true,false);
+                    return;
+                }
+                if (!shouldGenerateSelectedBars()) {
+                    generatePattern(1,-1,false,false,false,true);
+                    return;
+                }
+            }
             if (shouldGenerateSelectedBars()) { generateSelectedBars(); return; }
             if (showsStarterPage()) { generateStarterVariation(); return; }
             if (showsForgeLayers()) { forgeLayers.generateFrame(); return; }
@@ -5803,6 +5826,7 @@ public:
         put(kitStyle,849,471,172,30);
         put(generateKit,1029,471,205,30);
         put(aiDrums,1244,471,128,30);
+        put(drumGenerateMode,1380,471,188,30);
         put(drumBar,1320,508,245,29);
         put(houseMidi,641,621,246,29);
         put(importHouseMidi,895,621,144,29);
@@ -7136,7 +7160,8 @@ private:
         std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
     }
 
-    void generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false,bool variationTake=false) {
+    void generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false,bool variationTake=false,
+                         bool keepKit=false,bool recordUndo=true) {
         if (studio.workspace==6 && studio.settings.bass808 && referenceRole<0
             && uploadedBassPatterns.getSelectedId()>1 && !uploadedBassFiles.isEmpty()) {
             const int choice=uploadedBassPatterns.getSelectedId();
@@ -7158,12 +7183,12 @@ private:
             (studio.selectedKit || studio.settings.drumSound>0);
         int nextFactoryKit=0;
         std::unique_ptr<bgp::Kit> nextKit;
-        if (drumTake && !keepDrumPalette && (studio.settings.drumSound==0 || studio.settings.drumSound==automaticStockSound)
+        if (!keepKit && drumTake && !keepDrumPalette && (studio.settings.drumSound==0 || studio.settings.drumSound==automaticStockSound)
             && (!studio.selectedKit || usingAutomaticKit))
             std::tie(nextFactoryKit,nextKit)=differentFactoryDrumKit(genre.getSelectedId()-1,usingAutomaticKit);
-        const bool stockTake=drumTake && !keepDrumPalette && !nextKit && !studio.selectedKit
+        const bool stockTake=!keepKit && drumTake && !keepDrumPalette && !nextKit && !studio.selectedKit
             && (studio.settings.drumSound==0 || studio.settings.drumSound==automaticStockSound);
-        checkpoint(nextKit!=nullptr);
+        if (recordUndo) checkpoint(nextKit!=nullptr);
         auto& s=studio.settings;
         const int previousKey=s.key, previousScale=s.scale, previousSound=s.sound;
         const int previousBars=s.bars, previousTempo=s.tempo;
@@ -8109,6 +8134,7 @@ private:
     Label libraryTitle, libraryStatus;
     ComboBox factoryKit, samplePad, drumSounds, drumOutput,kitGenre,kitStyle;
     TextButton generateKit{"Generate Drum Kit"};
+    ComboBox drumGenerateMode;
     void syncPadOutput() {
         const int drum=samplePad.getSelectedId()-1;
         const int chop=chops.selectedPad();
@@ -8254,6 +8280,7 @@ private:
         kitGenre.setVisible(page==2);
         kitStyle.setVisible(page==2);
         generateKit.setVisible(page==2);
+        drumGenerateMode.setVisible(page==2 && studio.workspace==8 && activeTab==8 && !isHiHatMaker());
         drumGrid.setVisible(page==2);
         drumBar.setVisible(page==2);
         drumGridSize.setVisible(page==2);
@@ -8413,6 +8440,7 @@ private:
         loadHatSound.setVisible(hatsSelected);
         clearHatSound.setVisible(hatsSelected);
         clearHatSound.setEnabled(bool(studio.hatOneShot));
+        drumGenerateMode.setVisible(showPads && studio.workspace==8 && activeTab==8);
         drumMakerTab.setVisible(drumPage);
         hiHatPatternsTab.setVisible(drumPage);
         drumMakerTab.setToggleState(drumPage && !hatsSelected,dontSendNotification);
