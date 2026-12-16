@@ -1,5 +1,12 @@
 # HITMAKER FORGE
 
+## Select effects for Generate
+
+FORGE opens with its effect switches off in a fresh instance. Turn on any combination of Distortion, Chorus, Phaser, Flanger, Delay, Reverb, EQ, Compressor, Granular, and Atmosphere. Generate designs a fresh instrument sound and varies the settings of effects that are on. Use **All FX** to enable the full set and use it again to turn the set off. The FX Rack still provides amount, mix, and order controls. The **Library** browser opens your folder of one-shots.
+
+[See the suite update guide](Feature-Update.md).
+
+
 ## Current desktop layout
 
 Open **Synth** to browse presets, shape oscillators and modulation, use Smart Presets, or open Granular or Sound Prompt. Press the orange Generate bell to create a patch and use **Save New Unique Preset** to save it.

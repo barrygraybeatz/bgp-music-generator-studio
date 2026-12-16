@@ -1,5 +1,8 @@
 # HITMAKER quick start
 
+The current development update adds selective FX generation, personal libraries, Beat Head, and vocal reverb. [Read the updated controls and workflows](Feature-Update.md).
+
+
 INSTALL THE SUITE
 Open the Windows or macOS ZIP and extract its files before running the installer.
 

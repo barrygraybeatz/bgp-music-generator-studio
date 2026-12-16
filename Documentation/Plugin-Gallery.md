@@ -1,5 +1,8 @@
 # HITMAKER plugin gallery
 
+The current development update adds selective FX generation, personal libraries, Beat Head, and vocal reverb. [Read the updated controls and workflows](Feature-Update.md).
+
+
 These screenshots were captured from the working full-window plugin editors.
 
 ## FORGE, Live Link, Hookline and Chord Anchor
