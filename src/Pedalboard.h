@@ -1,4 +1,5 @@
 #pragma once
+#include "StompToneTools.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <array>
 #include <atomic>
@@ -57,6 +58,11 @@ private:
             juce::NormalisableRange<float>{0,1},0.f));
         add(vocalCut=new juce::AudioParameterFloat({"vocalCut",1},"Vocal Low Cut",
             juce::NormalisableRange<float>{0,1},0.f));
+        for (size_t i=0;i<toneParameters.size();++i) {
+            const auto& spec=StompToneTools::parameters[i];
+            add(toneParameters[i]=new juce::AudioParameterFloat(
+                {"stompTone_"+juce::String(spec.id),1},spec.name,juce::NormalisableRange<float>{0.f,1.f},spec.initial));
+        }
     }
 
     std::vector<std::unique_ptr<juce::AudioProcessorParameter>> offlineParameters;
@@ -64,6 +70,7 @@ private:
 public:
     void prepare(double sampleRate) {
         rate=sampleRate;
+        toneTools.prepare(sampleRate);
         vocalLow={};
         vocalCutLow={};
         vocalDetector={};
@@ -124,6 +131,7 @@ public:
         }};
         if (index<0 || index>=int(combinations.size())) return;
         clearVocalControls();
+        resetToneTools();
         Order updated{};
         size_t cursor=0;
         for (const int pedal:combinations[size_t(index)])
@@ -171,6 +179,7 @@ public:
         }};
         if (!juce::isPositiveAndBelow(index,int(recipes.size()))) return;
         const auto& recipe=recipes[size_t(index)];
+        resetToneTools();
         vocalComp->setValueNotifyingHost(recipe.comp);
         vocalDeEss->setValueNotifyingHost(recipe.ess);
         vocalGate->setValueNotifyingHost(recipe.gate);
@@ -266,6 +275,25 @@ public:
     void setDryComparison(bool enabled) { dryComparison.store(enabled); }
     bool isDryComparison() const { return dryComparison.load(); }
 
+    const auto& toneControls() const { return toneParameters; }
+    StompToneTools& toneStage() { return toneTools; }
+    void setTone(StompToneTools::Control control,float value) {
+        toneParameters[size_t(control)]->setValueNotifyingHost(std::clamp(value,0.f,1.f));
+    }
+    void resetToneTools() {
+        for (size_t i=0;i<toneParameters.size();++i)
+            toneParameters[i]->setValueNotifyingHost(StompToneTools::parameters[i].initial);
+    }
+    void loadTrackingPreset() {
+        loadVocalPreset(0);
+        for (auto* pedal:engage) pedal->setValueNotifyingHost(0.f);
+        vocalComp->setValueNotifyingHost(.29f);
+        vocalDeEss->setValueNotifyingHost(.25f);
+        vocalCut->setValueNotifyingHost(.28f);
+        vocalGate->setValueNotifyingHost(.08f);
+        matchPresetLevel();
+    }
+
     void beginBlock(double bpm=0) {
         const double beat=bpm>0 ? 60.0/bpm : 0.0;
         constexpr std::array<double,6> beatDivisions{0.125,0.25,1.0/3.0,0.5,0.75,1.0};
@@ -283,7 +311,10 @@ public:
         lowCut=vocalCut->get();
         cutCoefficient=1.-std::exp(-6.283185307179586*(35.+220.*lowCut)/rate);
         vocalActive=compression>0 || deEss>0 || gate>0 || lowCut>0;
-        hasWetSignal=vocalActive;
+        StompToneTools::Values toneValues;
+        for (size_t i=0;i<toneValues.size();++i) toneValues[i]=toneParameters[i]->get();
+        toneTools.beginBlock(toneValues);
+        hasWetSignal=vocalActive || toneTools.active();
         for (size_t i=0;i<state.size();++i) {
             auto& slot=state[i];
             slot.active=engage[i]->get();
@@ -304,6 +335,7 @@ public:
 
     std::array<double,2> process(std::array<double,2> signal) {
         const auto input=signal;
+        signal=toneTools.pre(signal);
         if (vocalActive) {
             std::array<double,2> highs{};
             for (size_t c=0;c<2;++c) {
@@ -391,8 +423,11 @@ public:
         }
         const auto wet=comparison.getNextValue();
         const auto trim=presetGain.getNextValue();
+        if (hasWetSignal)
+            for (auto& channel:signal) channel*=trim;
+        signal=toneTools.post(signal);
         for (size_t channel=0;channel<signal.size();++channel)
-            signal[channel]=input[channel]+wet*(signal[channel]*(hasWetSignal ? trim : 1.)-input[channel]);
+            signal[channel]=input[channel]+wet*(signal[channel]-input[channel]);
         return signal;
     }
 
@@ -401,6 +436,8 @@ public:
     void save(juce::XmlElement& xml,bool includeOutput=true) const {
         xml.setAttribute("fxPresetTrim",presetTrim.load());
         for (auto* parameter:vocalParameters())
+            xml.setAttribute(parameter->getParameterID(),double(parameter->get()));
+        for (auto* parameter:toneParameters)
             xml.setAttribute(parameter->getParameterID(),double(parameter->get()));
         if (includeOutput) xml.setAttribute("fxOutput",double(outputLevel->get()));
         xml.setAttribute("pedalOrder",juce::String(juce::int64(packedOrder.load())));
@@ -413,6 +450,11 @@ public:
         for (auto* parameter:vocalParameters()) {
             const auto value=xml.getDoubleAttribute(parameter->getParameterID(),0.);
             parameter->setValueNotifyingHost(std::isfinite(value) ? float(std::clamp(value,0.,1.)) : 0.f);
+        }
+        for (size_t i=0;i<toneParameters.size();++i) {
+            const auto fallback=StompToneTools::parameters[i].initial;
+            const auto value=xml.getDoubleAttribute(toneParameters[i]->getParameterID(),fallback);
+            toneParameters[i]->setValueNotifyingHost(std::isfinite(value) ? float(std::clamp(value,0.,1.)) : fallback);
         }
         const auto trim=xml.getDoubleAttribute("fxPresetTrim",1.);
         presetTrim.store(std::isfinite(trim) ? std::clamp(trim,.01,2.) : 1.);
@@ -442,6 +484,8 @@ public:
     std::array<juce::AudioParameterBool*,12> engage{};
     std::array<juce::AudioParameterFloat*,12> amount{}, mix{}, level{};
 private:
+    std::array<juce::AudioParameterFloat*,StompToneTools::count> toneParameters{};
+    StompToneTools toneTools;
     static void vary(juce::RangedAudioParameter& parameter,float low,float high,juce::Random& random) {
         auto value=low+(high-low)*random.nextFloat();
         if (std::abs(value-parameter.getValue())<0.035f)

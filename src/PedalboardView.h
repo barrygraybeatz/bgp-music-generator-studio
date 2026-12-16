@@ -1,6 +1,7 @@
 #pragma once
 #include "PluginColors.h"
 #include "Pedalboard.h"
+#include "StompToneView.h"
 #include "PedalLoopView.h"
 #include "ContentLocation.h"
 #include "HitmakerBrand.h"
@@ -9,7 +10,7 @@
 namespace bgp {
 class PedalboardView final : public juce::Component, private juce::Timer, private juce::ListBoxModel {
 public:
-    explicit PedalboardView(Pedalboard& board,bool studio) : board(board),inStudio(studio) {
+    explicit PedalboardView(Pedalboard& board,bool studio) : board(board),inStudio(studio),toneView(board) {
         colorPicker.setContext("StompLink",juce::Colour(0xff8360f4));
         look.setAccent(colorPicker.accent());
         setLookAndFeel(&look);
@@ -27,8 +28,16 @@ public:
         addAndMakeVisible(factoryTab);
         addAndMakeVisible(vocalTab);
         factoryTab.setToggleState(true,juce::dontSendNotification);
-        factoryTab.onClick=[this] { setVocalTab(false); };
-        vocalTab.onClick=[this] { setVocalTab(true); };
+        factoryTab.onClick=[this] { setTonePage(StompToneView::pedals); };
+        vocalTab.onClick=[this] { setTonePage(StompToneView::vocals); };
+        addChildComponent(toneView);
+        for (size_t i=0;i<toneTabs.size();++i) {
+            const auto page=StompToneView::Page(i+2);
+            toneTabs[i].setButtonText(StompToneView::pageName(page));
+            toneTabs[i].setTooltip(StompToneView::pageName(page));
+            toneTabs[i].onClick=[this,page] { setTonePage(page); };
+            addAndMakeVisible(toneTabs[i]);
+        }
         for (size_t i=0;i<vocalDials.size();++i) {
             auto& dial=vocalDials[i];
             constexpr const char* names[]{"Compression","De-ess","Gate","Low Cut"};
@@ -74,7 +83,7 @@ public:
         roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff790c09));
         roll.setTooltip("Generate a new effect chain and vary every pedal’s controls.");
         roll.onClick=[this] {
-            if (vocalMode) randomPreset.onClick();
+            if (tonePage!=StompToneView::pedals) randomPreset.onClick();
             else {
                 this->board.clearVocalControls();
                 this->board.rollChain(random);
@@ -199,7 +208,8 @@ public:
         }
         g.setColour(Colour(0xfff5d991));
         g.setFont(FontOptions(16).withStyle("Bold"));
-        g.drawFittedText(vocalMode ? "VOCAL PRESETS" : "FACTORY PRESETS",presetPanel().reduced(10,7).withHeight(28),Justification::centredLeft,1);
+        g.drawFittedText(tonePage==StompToneView::pedals ? "FACTORY PRESETS"
+            : String(StompToneView::pageName(tonePage)).toUpperCase(),presetPanel().reduced(10,7).withHeight(28),Justification::centredLeft,1);
         constexpr const char* types[]{"OVERDRIVE","TONE FILTER","BIT CRUSHER","TREMOLO","CHORUS","TAPE MODULATION",
             "STEREO DELAY","REVERB","REVERSE","BUFFER REPEAT","GRANULAR","HALF SPEED"};
         const auto order=board.order();
@@ -349,6 +359,11 @@ public:
         auto tabs=browser.removeFromTop(27);
         factoryTab.setBounds(tabs.removeFromLeft(tabs.getWidth()/2).reduced(2));
         vocalTab.setBounds(tabs.reduced(2));
+        for (size_t i=0;i<toneTabs.size();i+=2) {
+            auto row=browser.removeFromTop(24);
+            toneTabs[i].setBounds(row.removeFromLeft(i+1<toneTabs.size() ? row.getWidth()/2 : row.getWidth()).reduced(2));
+            if (i+1<toneTabs.size()) toneTabs[i+1].setBounds(row.reduced(2));
+        }
         auto actions=browser.removeFromBottom(63);
         randomPreset.setBounds(actions.removeFromTop(27));
         actions.removeFromTop(5);
@@ -410,10 +425,17 @@ public:
             card.mix.setVisible(true);
             card.engage.setVisible(true);
         }
+        if (toneView.isVisible()) {
+            auto panel=workspaceBounds().reduced(8);
+            if (!compact) panel=panel.withTrimmedTop(std::max(0,bellPanel().getBottom()+7-panel.getY()));
+            toneView.setBounds(panel);
+            toneView.toFront(false);
+        }
     }
 private:
     PluginColors colorPicker;
     void timerCallback() override {
+        if (toneView.isVisible()) toneView.refresh();
         if (isShowing() && displayedOrder!=board.order()) {
             resized();
             repaint();
@@ -992,23 +1014,90 @@ private:
             });
     }
 
-    void setVocalTab(bool on) {
-        if (vocalMode==on) return;
+    void setTonePage(StompToneView::Page selected) {
+        if (tonePage==selected) return;
         presets.deselectAllRows();
-        vocalMode=on;
-        factoryTab.setToggleState(!on,juce::dontSendNotification);
-        vocalTab.setToggleState(on,juce::dontSendNotification);
-        randomPreset.setButtonText(on ? "Random Vocal" : "Random Factory");
-        presets.setName(on ? "Vocal FX presets" : "Factory FX presets");
+        tonePage=selected;
+        vocalMode=selected==StompToneView::vocals;
+        factoryTab.setToggleState(selected==StompToneView::pedals,juce::dontSendNotification);
+        vocalTab.setToggleState(vocalMode,juce::dontSendNotification);
+        for (size_t i=0;i<toneTabs.size();++i)
+            toneTabs[i].setToggleState(int(selected)==int(i)+2,juce::dontSendNotification);
+        randomPreset.setButtonText(vocalMode ? "Random Vocal" :
+            selected==StompToneView::pedals ? "Random Factory" : "Random Setup");
+        presets.setName(juce::String(StompToneView::pageName(selected))+" FX presets");
         for (size_t i=0;i<vocalDials.size();++i) {
-            vocalDials[i].setVisible(on);
-            vocalLabels[i].setVisible(on);
+            vocalDials[i].setVisible(vocalMode);
+            vocalLabels[i].setVisible(vocalMode);
         }
+        toneView.setPage(tonePage);
         presets.updateContent();
         resized();
         repaint();
     }
-    int getNumRows() override { return int(vocalMode ? Pedalboard::vocalNames.size() : Pedalboard::presetNames.size()); }
+
+    int getNumRows() override {
+        return tonePage==StompToneView::pedals ? int(Pedalboard::presetNames.size()) : 20;
+    }
+
+    juce::String presetName(size_t row) const {
+        if (vocalMode) {
+            constexpr const char* added[]{"Tracking Clean","Warm Tube Lead","Tape Ad-libs","Airy Double",
+                "Room Lead","Tight Rap","Wide Chorus","Grit Double","Close Whisper","Bright Stacks","Warm Spoken"};
+            if (row<Pedalboard::vocalNames.size()) return Pedalboard::vocalNames[row];
+            return added[row-Pedalboard::vocalNames.size()];
+        }
+        if (tonePage==StompToneView::pedals) return Pedalboard::presetNames[row];
+        constexpr const char* names[][4]{
+            {"Aged Tape","Dusty Room","Warped Playback","Early Digital"},
+            {"Clean Bus","Wide Polish","Warm Master","Firm Mix"},
+            {"Clear Low Mids","Soften Highs","Add Air","Band Drive"},
+            {"Tube Control","Tape Punch","Iron Cut","Clean Ceiling"},
+            {"808 Weight","Drill Edge","Punchy Low End","Warm Bass"}
+        };
+        constexpr const char* variations[]{"Soft","Natural","Strong","Wide","Deep"};
+        return juce::String(names[int(tonePage)-2][row/5])+" · "+variations[row%5];
+    }
+
+    void loadToneSetup(int index) {
+        using T=StompToneTools;
+        const int row=index/5;
+        const float strength=.12f+float(index%5)*.137f;
+        const float level=std::min(.86f,strength+float(row)*.08f);
+        const auto set=[this](T::Control c,float value) { board.setTone(c,value); };
+        switch (tonePage) {
+            case StompToneView::vintage:
+                set(T::era,1.f-float(row)*.23f);set(T::age,level);
+                set(T::space,.19f);set(T::drive,level*.65f);set(T::noise,row==1?.38f:.09f);
+                set(T::wobble,row==2?.70f:level*.43f);set(T::wear,level*.48f);
+                set(T::digital,row==3?.7f:0.f);set(T::tone,row==3?.62f:.47f);set(T::vintageMix,.49f+strength*.58f);break;
+            case StompToneView::master:
+                set(T::low,.50f+level*.08f);set(T::body,.50f-level*.10f);
+                set(T::high,.50f+level*.14f);set(T::compress,level);
+                set(T::masterDrive,row==2?.48f:.15f);set(T::width,row==1?.78f:.54f);
+                set(T::masterClip,row==3?.36f:.09f);set(T::masterMix,.52f+strength*.67f);break;
+            case StompToneView::eq:
+                set(T::gain1,row==0?.49f-strength*.23f:.5f);set(T::gain2,row==1?.49f-strength*.23f:.5f);
+                set(T::gain3,row==2?.51f+strength*.18f:.5f);
+                set(T::frequency1,.31f+strength*.07f);set(T::frequency2,.69f+strength*.07f);
+                set(T::frequency3,.83f+strength*.07f);
+                set(T::lowDrive,row==3?strength*.51f:0.f);set(T::midDrive,row==3?strength*.71f:0.f);
+                set(T::highDrive,row==3?strength*.31f:0.f);set(T::silk,.24f);
+                set(T::atmosSpace,.36f+strength*.62f);set(T::atmosMotion,.62f-strength*.36f);
+                set(T::atmosColour,.31f+strength*.61f);set(T::atmosMix,row==2 ? strength*.33f : 0.f);break;
+            case StompToneView::limit:
+                set(T::clipDrive,row==3?0.f:level);set(T::lowProtect,.62f);
+                set(T::clipStyle,float(std::min(row,2))*.5f);set(T::clipTone,.53f);
+                set(T::ceiling,.70f+strength*.30f);set(T::punch,row==1?.7f:.18f+strength*.19f);set(T::delta,0);set(T::clipMix,1);break;
+            case StompToneView::bass:
+                set(T::weight,.21f+level*.45f);set(T::bite,row==1?.66f:level*.6f);
+                set(T::attack,row==2?.62f:level*.52f);set(T::presence,.17f+level*.27f);
+                set(T::bassGlue,.26f);set(T::bassClip,row==1?.21f:.12f);set(T::bassMix,1);break;
+            default:break;
+        }
+        board.matchPresetLevel();
+    }
+
     void paintListBoxItem(int row,juce::Graphics& g,int width,int height,bool selected) override {
         if (!juce::isPositiveAndBelow(row,getNumRows())) return;
         const auto bounds=juce::Rectangle<float>(0,1,float(width),float(height-2));
@@ -1017,18 +1106,36 @@ private:
         if (selected) StudioLook::strokeGold(g,bounds.reduced(.5f),4,1);
         g.setColour(juce::Colour(selected ? 0xffffe5b0 : 0xffe3d3bc));
         g.setFont(juce::FontOptions(13).withStyle(selected ? "Bold" : "Regular"));
-        g.drawFittedText(vocalMode ? Pedalboard::vocalNames[size_t(row)] : Pedalboard::presetNames[size_t(row)],{8,1,width-13,height-2},
+        g.drawFittedText(presetName(size_t(row)),{8,1,width-13,height-2},
                          juce::Justification::centredLeft,1);
     }
     void selectedRowsChanged(int row) override {
         if (!juce::isPositiveAndBelow(row,getNumRows())) return;
-        if (vocalMode) board.loadVocalPreset(row);
-        else board.loadPreset(row);
+        if (vocalMode) {
+            if (row==int(Pedalboard::vocalNames.size())) board.loadTrackingPreset();
+            else {
+                board.loadVocalPreset(row%int(Pedalboard::vocalNames.size()));
+                if (row>=int(Pedalboard::vocalNames.size())) {
+                    using T=StompToneTools;
+                    const float colour=float(row-9)/10.f;
+                    board.setTone(T::vocalTone,.46f+colour*.14f);
+                    board.setTone(T::vocalDrive,.11f+colour*.31f);
+                    board.setTone(T::vocalStyle,float(row%4)/3.f);
+                    board.setTone(T::vocalAir,.11f+colour*.33f);
+                    board.setTone(T::vocalRoom,row%2==0 ? .12f+colour*.31f : .08f);
+                    board.matchPresetLevel();
+                }
+            }
+        } else if (tonePage==StompToneView::pedals) board.loadPreset(row);
+        else loadToneSetup(row);
         showPage(0);
     }
     juce::ListBox presets;
     juce::TextButton factoryTab{"Factory"},vocalTab{"Vocals"};
     bool vocalMode=false;
+    StompToneView::Page tonePage=StompToneView::pedals;
+    StompToneView toneView;
+    std::array<juce::TextButton,5> toneTabs;
     std::array<juce::Slider,4> vocalDials;
     std::array<juce::Label,4> vocalLabels;
     std::array<std::unique_ptr<juce::SliderParameterAttachment>,4> vocalAttachments;

@@ -14,6 +14,7 @@
 #include "PedalboardView.h"
 #include "SuiteLink.h"
 #include "Library.h"
+#include "PersonalLibraryView.h"
 #include "ContentLocation.h"
 #include "StudioLook.h"
 #include "PluginColors.h"
@@ -313,10 +314,11 @@ public:
     File chopFile;
     std::atomic<int> chopTrigger{-1};
     std::atomic<unsigned> chopRecall{0};
-    void previewLoopFlip(bgp::Sample sample) {
+    void previewLoopFlip(bgp::Sample sample,bool personal=false) {
         auto next=std::make_unique<bgp::Sample>(std::move(sample));
         const SpinLock::ScopedLockType guard(exchange);
         pendingLoopFlip.swap(next);
+        pendingLibraryPreview=personal;
         ++loopFlipRevision;
     }
     std::atomic<unsigned> drumPadHits{0},chopPadHits{0};
@@ -695,6 +697,7 @@ public:
                 }
                 if (appliedLoopFlip!=loopFlipRevision) {
                     activeLoopFlip.swap(pendingLoopFlip);
+                    activeLibraryPreview=pendingLibraryPreview;
                     appliedLoopFlip=loopFlipRevision;
                     loopFlipAge=0;
                 }
@@ -1338,7 +1341,7 @@ public:
                 if (chopAge*activeChops->source.rate>=double(activeChops->length(chopPad)))
                     chopPad = -1;
             }
-            if (chopMode && activeLoopFlip && loopFlipAge*activeLoopFlip->rate<double(activeLoopFlip->mono.size())) {
+            if ((chopMode || activeLibraryPreview) && activeLoopFlip && loopFlipAge*activeLoopFlip->rate<double(activeLoopFlip->mono.size())) {
                 const auto sample=activeLoopFlip->at(loopFlipAge);
                 value[0]+=sample;
                 value[1]+=sample;
@@ -1524,6 +1527,8 @@ public:
             xml.setAttribute("synthFxAmount"+String(i),saved.synthRack.amount[i]);
             xml.setAttribute("synthFxOrder"+String(i),saved.synthRack.order[i]);
         }
+        for (size_t i=0;i<saved.synthRack.atmosphere.size();++i)
+            xml.setAttribute("synthAtmosphere"+String(int(i)),saved.synthRack.atmosphere[i]);
         xml.setAttribute("synthDrive",saved.drive);
         xml.setAttribute("synthTone",saved.tone);
         xml.setAttribute("drumEffects",saved.drumEffects);
@@ -1661,6 +1666,9 @@ public:
             seen |= 1u<<order[i];
         }
         if (seen==(1u<<bgp::SynthRackSettings::size)-1) restored.synthRack.order=order;
+        for (size_t i=0;i<restored.synthRack.atmosphere.size();++i)
+            restored.synthRack.atmosphere[i]=jlimit(0,100,xml->getIntAttribute("synthAtmosphere"+String(int(i)),
+                bgp::SynthRackSettings{}.atmosphere[i]));
         restored.drive=xml->getIntAttribute("synthDrive",35);
         restored.tone=xml->getIntAttribute("synthTone",58);
         restored.drumEffects=xml->getBoolAttribute("drumEffects",false);
@@ -1956,6 +1964,7 @@ private:
     int chopPad = -1;
     double chopAge = 0, queuedChopBeat=0;
     std::unique_ptr<bgp::Sample> pendingLoopFlip,activeLoopFlip;
+    bool pendingLibraryPreview=false,activeLibraryPreview=false;
     File synthOneShotFile;
     std::shared_ptr<const bgp::RecordedInstrument> pendingSynthOneShot,activeSynthOneShot;
     uint64_t synthOneShotRevision=0,appliedSynthOneShot=0;
@@ -3327,16 +3336,39 @@ public:
         synthRollToggle.setClickingTogglesState(studio.workspace!=17);
         addChildComponent(synthFxToggle);
         addChildComponent(synthRackView);
+        if (personalLibraryCategory()) {
+            addAndMakeVisible(personalLibraryButton);
+            personalLibraryButton.onClick=[this] { openPersonalLibrary(); };
+        }
         if (studio.workspace==17) {
             addChildComponent(forgeGrain);
+            addChildComponent(forgeAllFx);
+            forgeAllFx.onClick=[this] {
+                auto& rack=studio.settings.synthRack;
+                const bool enable=!forgeAllFx.getToggleState();
+                for (size_t i=0;i<forgeFx.size();++i) setForgeEffect(rack,i,enable);
+                studio.publish(false);
+                syncSynthRack(rack);
+            };
+            for (size_t i=0;i<forgeFx.size();++i) {
+                auto& button=forgeFx[i];
+                button.setButtonText(i<bgp::SynthRackSettings::size ? bgp::SynthRackSettings::names[i] : "Atmosphere");
+                addChildComponent(button);
+                button.onClick=[this,i] {
+                    auto& rack=studio.settings.synthRack;
+                    setForgeEffect(rack,i,!forgeFx[i].getToggleState());
+                    studio.publish(false);
+                    syncSynthRack(rack);
+                };
+            }
             forgeGrain.onEdit=[this](int grain,int mix) {
                 auto& rack=studio.settings.synthRack;
                 rack.amount[bgp::SynthRackSettings::granular]=grain;
                 rack.wet[bgp::SynthRackSettings::granular]=mix;
-                synthRackView.sync(rack);
+                syncSynthRack(rack);
                 studio.publish(false);
             };
-            forgeGrain.sync(studio.settings.synthRack);
+            syncSynthRack(studio.settings.synthRack);
         }
         addChildComponent(synthKeyboard);
         synthKeys.addListener(this);
@@ -3376,7 +3408,7 @@ public:
         };
         synthRackView.onEdit=[this](const bgp::SynthRackSettings& rack) {
             studio.settings.synthRack=rack;
-            forgeGrain.sync(rack);
+            syncSynthRack(rack);
             studio.publish(false);
         };
         if (studio.workspace==17) {
@@ -4584,6 +4616,7 @@ public:
     }
     ~Editor() override {
         closingEditor=true;
+        closePersonalLibrary();
         stopTimer();
         if (forgeSkinDialog) forgeSkinDialog->exitModalState(0);
         if (aiSoundStream) aiSoundStream->cancel();
@@ -4797,7 +4830,8 @@ public:
     }
     void layoutCompactRack() {
         for (auto* item : getChildren())
-            if (dynamic_cast<ResizableCornerComponent*>(item)==nullptr) item->setBounds({});
+            if (dynamic_cast<ResizableCornerComponent*>(item)==nullptr &&
+                item!=&personalLibraryButton && item!=personalLibrary.get()) item->setBounds({});
         auto put=[this](Component& control,Rectangle<int> bounds) { control.setBounds(rackBounds(bounds)); };
         if (hasMidiRack()) {
             layoutMidiRack();
@@ -5199,14 +5233,109 @@ public:
         drawCaption("OUTPUT",{1460,690,110,20},14);
     }
 
+    static int forgeEffectMix(const bgp::SynthRackSettings& rack,size_t effect) {
+        return effect<rack.wet.size() ? rack.wet[effect] : rack.atmosphere[3];
+    }
+
+    static void setForgeEffect(bgp::SynthRackSettings& rack,size_t effect,bool enabled) {
+        auto& mix=effect<rack.wet.size() ? rack.wet[effect] : rack.atmosphere[3];
+        mix=enabled ? jmax(mix, effect==bgp::SynthRackSettings::distortion ? 16 : 25) : 0;
+    }
+
+    static void preserveForgeEffectSelection(const bgp::SynthRackSettings& previous,bgp::SynthRackSettings& next) {
+        for (size_t effect=0;effect<=next.wet.size();++effect)
+            if (!forgeEffectMix(previous,effect) || !forgeEffectMix(next,effect))
+                setForgeEffect(next,effect,forgeEffectMix(previous,effect)>0);
+    }
+
     void syncSynthRack(const bgp::SynthRackSettings& rack) {
+        bool all=true;
+        for (size_t i=0;i<forgeFx.size();++i) {
+            const bool enabled=forgeEffectMix(rack,i)>0;
+            forgeFx[i].setToggleState(enabled,dontSendNotification);
+            all=all && enabled;
+        }
+        forgeAllFx.setToggleState(all,dontSendNotification);
         synthRackView.sync(rack);
         forgeGrain.sync(rack);
     }
 
+    std::optional<bgp::PersonalLibraryView::Kind> personalLibraryCategory() const {
+        using Kind=bgp::PersonalLibraryView::Kind;
+        if (studio.workspace==8) return Kind::drums;
+        if (studio.workspace==17) return Kind::oneShots;
+        if (studio.workspace==19) return Kind::samples;
+        if (studio.producesMidi() || studio.workspace==6 || studio.workspace==11) return Kind::midi;
+        return std::nullopt;
+    }
+
+    void layoutPersonalLibrary() {
+        if (!personalLibraryCategory()) return;
+        personalLibraryButton.setBounds(studio.workspace==17 ? scaled({1035,14,119,32})
+            : rackLayoutActive() ? rackBounds({294,12,108,34}) : scaled({260,17,107,31}));
+        if (personalLibrary) {
+            personalLibrary->setBounds(getLocalBounds().withSizeKeepingCentre(
+                std::min(740,getWidth()-30),std::min(490,getHeight()-26)));
+            if (personalLibrary->isVisible()) personalLibrary->toFront(false);
+        }
+    }
+
+    void closePersonalLibrary() {
+        if (personalLibrary) personalLibrary->setVisible(false);
+        if (personalPreview) studio.previewLoopFlip({},true);
+        personalPreview=false;
+    }
+
+    void openPersonalLibrary() {
+        using Kind=bgp::PersonalLibraryView::Kind;
+        const auto kind=personalLibraryCategory();
+        if (!kind) return;
+        if (!personalLibrary) {
+            const auto path=Studio::libraryLocationFile().getSiblingFile(
+                "personal-library-"+String(int(*kind))+".txt");
+            personalLibrary=std::make_unique<bgp::PersonalLibraryView>(*kind,path);
+            addChildComponent(*personalLibrary);
+            personalLibrary->onClose=[this] { closePersonalLibrary(); };
+            personalLibrary->onPreview=[this](const File& file) {
+                bgp::Sample sample;
+                String error;
+                if (!studio.library.readSampleWindow(file,sample,error,0.,8.)) {
+                    status.setText(error,dontSendNotification);
+                    return;
+                }
+                personalPreview=true;
+                studio.previewLoopFlip(std::move(sample),true);
+            };
+            personalLibrary->onLoad=[this,kind=*kind](const File& file) {
+                closePersonalLibrary();
+                switch (kind) {
+                    case Kind::midi:
+                        if (studio.workspace==6) loadUploadedBassPattern(file,0);
+                        else if (studio.workspace==1) loadChordMidi(file);
+                        else loadChordMidi(file,bgp::melody);
+                        break;
+                    case Kind::drums:
+                        if (isHiHatMaker()) importHatOneShot(file);
+                        else importPad(file,jlimit(0,15,samplePad.getSelectedId()-1));
+                        break;
+                    case Kind::oneShots:
+                        synthDesignPage.onClick();
+                        loadSynthOneShot(file);
+                        break;
+                    case Kind::samples:
+                        chops.load(file);
+                        break;
+                }
+            };
+        }
+        layoutPersonalLibrary();
+        personalLibrary->open();
+    }
+
     void layoutFullSynth() {
         for (auto* child : getChildren())
-            if (dynamic_cast<ResizableCornerComponent*>(child)==nullptr) child->setBounds({});
+            if (dynamic_cast<ResizableCornerComponent*>(child)==nullptr &&
+                child!=&personalLibraryButton && child!=personalLibrary.get()) child->setBounds({});
         auto put=[this](Component& control,int x,int y,int w,int h) {
             const int group=&control==&generate ? generatePanel : -1;
             control.setBounds(scaled(forgeRect({x,y,w,h},group)));
@@ -5224,6 +5353,13 @@ public:
             put(forgeGrain,895,690,555,89);
             forgeGrain.setAccent(workstationAccent());
         }
+        const bool showFx=forgeGrain.isVisible();
+        forgeAllFx.setVisible(showFx);
+        for (size_t i=0;i<forgeFx.size();++i) {
+            forgeFx[i].setVisible(showFx);
+            if (showFx) put(forgeFx[i],393+int(i)*87,269,84,18);
+        }
+        if (showFx) put(forgeAllFx,308,269,80,18);
         put(synthFxToggle,27,716,124,25); put(forgeLayerPage,155,716,125,25);
         put(saveSynthPreset,26,748,253,30);
         put(status,26,799,250,50);
@@ -5670,6 +5806,7 @@ public:
         }
     }
     void resized() override {
+        layoutPersonalLibrary();
         refreshPluginAccent();
         const auto accent=workstationAccent();
         generate.setAccent(accent);
@@ -6378,7 +6515,9 @@ private:
         studio.settings.synthSound=preset.source;
         studio.settings.synthLevel=1000;
         studio.settings.synthPatch=preset.patch;
-        studio.settings.synthRack=preset.rack;
+        auto presetRack=preset.rack;
+        if (studio.workspace==17) preserveForgeEffectSelection(studio.settings.synthRack,presetRack);
+        studio.settings.synthRack=presetRack;
         studio.publishForgeLayers(nullptr);
         bypassSynthExtras();
         studio.matchSynthPresetLevel();
@@ -6703,7 +6842,9 @@ private:
         studio.settings.synthLevel=1000;
         studio.settings.synthPatch.enabled=false;
         studio.settings.synthPatch.resonator.enabled=false;
-        studio.settings.synthRack={};
+        bgp::SynthRackSettings rack;
+        if (studio.workspace==17) preserveForgeEffectSelection(studio.settings.synthRack,rack);
+        studio.settings.synthRack=rack;
         if (studio.workspace==17) studio.publishForgeLayers(nullptr);
         bypassSynthExtras();
         syncSynthRack(studio.settings.synthRack);
@@ -7887,7 +8028,7 @@ private:
         std::stable_sort(generated.begin(),generated.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
     }
 
-    void loadChordMidi(const File& file) {
+    void loadChordMidi(const File& file,int role=bgp::chords) {
         const auto reject=[this] {
             status.setText("Choose pitched chord MIDI up to 32 bars.",dontSendNotification);
         };
@@ -7915,7 +8056,7 @@ private:
                                                         : start+bgp::ticksPerStep;
                 if (!std::isfinite(rawEnd) || rawEnd>limit) { reject(); return; }
                 const int end=std::max(start+1,roundToInt(rawEnd));
-                chords.push_back({start/bgp::ticksPerStep,1,note.getNoteNumber(),note.getVelocity(),bgp::chords,
+                chords.push_back({start/bgp::ticksPerStep,1,note.getNoteNumber(),note.getVelocity(),role,
                                   start%bgp::ticksPerStep,end-start});
                 chroma[size_t(note.getNoteNumber()%12)]+=double(note.getVelocity())*(end-start);
                 finalTick=std::max(finalTick,end);
@@ -7987,7 +8128,7 @@ private:
         studio.publishImportedChords();
         syncSettings();
         roll.repaint();
-        status.setText("Loaded chords from "+file.getFileNameWithoutExtension(),dontSendNotification);
+        status.setText("Loaded "+file.getFileNameWithoutExtension(),dontSendNotification);
     }
 
     void loadReference(const File& file) {
@@ -9317,6 +9458,9 @@ private:
         pads[size_t(pad)].flash();
         libraryStatus.setText("Pad "+String(pad+1)+" loaded "+file.getFileName(),dontSendNotification);
     }
+    TextButton personalLibraryButton{"Library"};
+    std::unique_ptr<bgp::PersonalLibraryView> personalLibrary;
+    bool personalPreview=false;
     TextButton arrangementMode{"Piano Roll"};
     Component mixerBank;
     Viewport mixerViewport;
@@ -9945,8 +10089,8 @@ private:
         candidate.synthVariation=0;
         candidate.synthLevel=1000;
         candidate.effects=false;
-        candidate.synthRack={};
         character.shapeRack(candidate.synthRack);
+        preserveForgeEffectSelection(studio.settings.synthRack,candidate.synthRack);
         for (uint32_t attempt=0;attempt<3;++attempt) {
             const auto take=seed+attempt*131u;
             if (source==2) {
@@ -10065,22 +10209,19 @@ private:
     static void varyForgeRack(bgp::SynthRackSettings& rack,uint32_t seed,int grainMix=-1) {
         using Rack=bgp::SynthRackSettings;
         Random random{int64(seed)};
-        // Keep the patch articulate: rotate the two audible treatments while
-        // rerolling every rack amount and the shared grain processor.
-        const std::array<int,4> colour{Rack::distortion,Rack::chorus,Rack::phaser,Rack::flanger};
-        const auto previous=std::find_if(colour.begin(),colour.end(),[&](int fx) { return rack.wet[fx]>0; });
-        const auto chosen=colour[size_t(previous==colour.end() ? random.nextInt(4)
-                                      : (int(previous-colour.begin())+1+random.nextInt(3))%4)];
         for (int fx=0;fx<Rack::granular;++fx) {
+            if (!rack.wet[fx]) continue;
             int amount=16+random.nextInt(69);
             if (amount==rack.amount[fx]) ++amount;
             rack.amount[fx]=amount;
-            rack.wet[fx]=0;
+            const int mix=12+random.nextInt(fx==Rack::distortion ? 21 : 35);
+            rack.wet[fx]=mix==rack.wet[fx] ? mix+1 : mix;
         }
-        rack.wet[chosen]=24+random.nextInt(18);
-        rack.wet[(seed%2)==0 ? Rack::delay : Rack::reverb]=15+random.nextInt(14);
-        if (grainMix<0) grainMix=rack.wet[Rack::granular]<35 ? 42+random.nextInt(19) : 22+random.nextInt(11);
-        rack.varyGranular(seed,grainMix,true);
+        if (rack.wet[Rack::granular]) {
+            if (grainMix<0) grainMix=rack.wet[Rack::granular]<35 ? 42+random.nextInt(19) : 22+random.nextInt(11);
+            rack.varyGranular(seed,grainMix,true);
+        }
+        if (rack.atmosphere[3]>0) rack.varyAtmosphere(seed,23+random.nextInt(27));
     }
 
     void varySynthSound() {
@@ -10161,13 +10302,15 @@ private:
         settings.promptPatch={};
         settings.synthPatch=result.patch;
         studio.publishForgeLayers(nullptr);
-        settings.synthRack=result.rack;
+        auto rack=result.rack;
+        if (studio.workspace==17) preserveForgeEffectSelection(settings.synthRack,rack);
+        settings.synthRack=rack;
         settings.synthVariation=0;
         bypassSynthExtras();
         studio.matchSynthPresetLevel();
         studio.publish(false);
         synthDesigner.sync(result.patch);
-        syncSynthRack(result.rack);
+        syncSynthRack(settings.synthRack);
         refreshBrowserSelection();
         presetWaveform.repaint();
         generate.hit();
@@ -10237,6 +10380,7 @@ private:
         }
 
         void sync(const bgp::SynthRackSettings& rack) {
+            heading=rack.atmosphere[3]>0 ? "GRANULAR  /  ATM "+String(rack.atmosphere[3])+"%" : String("GRANULAR");
             character.setValue(rack.amount[bgp::SynthRackSettings::granular],dontSendNotification);
             mix.setValue(rack.wet[bgp::SynthRackSettings::granular],dontSendNotification);
             repaint();
@@ -10262,7 +10406,7 @@ private:
             g.drawRoundedRectangle(area.reduced(.7f),6.f,1.f);
             g.setColour(Colour(0xffeee1cb));
             g.setFont(FontOptions(jlimit(9.f,14.f,area.getHeight()*.20f),Font::bold));
-            g.drawText("GRANULAR",area.withHeight(area.getHeight()*.28f).reduced(7.f,0),
+            g.drawText(heading,area.withHeight(area.getHeight()*.28f).reduced(7.f,0),
                        Justification::centredLeft);
             g.setFont(FontOptions(jlimit(8.f,12.f,area.getHeight()*.17f)));
             g.drawText("Character",area.withX(area.getWidth()*.37f)
@@ -10288,10 +10432,13 @@ private:
 
     private:
         Slider character,mix;
+        String heading{"GRANULAR"};
         Colour accent{0xfff38742};
     };
 
     ForgeGrainPanel forgeGrain;
+    TextButton forgeAllFx{"All FX"};
+    std::array<TextButton,bgp::SynthRackSettings::size+1> forgeFx;
     bgp::SynthRackView synthRackView;
     MidiKeyboardState synthKeys;
     bgp::MidiFeedbackKeyboard synthKeyboard{synthKeys};

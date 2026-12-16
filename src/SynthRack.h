@@ -1,4 +1,5 @@
 #pragma once
+#include "Atmosphere.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -12,6 +13,14 @@ struct SynthRackSettings {
     std::array<int,size> wet{};
     std::array<int,size> amount{35,45,50,45,45,50,50,45,45};
     std::array<int,size> order{0,1,2,3,4,5,6,7,8};
+    std::array<int,4> atmosphere{62,45,56,0};
+    void varyAtmosphere(unsigned seed,int mix) {
+        for (size_t i=0;i<3;++i) {
+            const int value=25+int((seed>>(i*5))%61);
+            atmosphere[i]=value==atmosphere[i] ? value+1 : value;
+        }
+        atmosphere[3]=mix;
+    }
     void varyGranular(unsigned seed,int intensity,bool required=false) {
         constexpr std::array<int,6> profiles{8,24,40,56,72,88};
         auto choice=seed%profiles.size();
@@ -20,7 +29,7 @@ struct SynthRackSettings {
         amount[granular]=profiles[choice]+int((seed/7)%9)-4;
         wet[granular]=required ? std::clamp(intensity,20,85) : std::clamp(intensity,0,85);
     }
-    bool enabled() const { return std::any_of(wet.begin(),wet.end(),[](int v){return v!=0;}); }
+    bool enabled() const { return atmosphere[3]>0 || std::any_of(wet.begin(),wet.end(),[](int v){return v!=0;}); }
 };
 
 class SynthRack {
@@ -28,6 +37,7 @@ public:
     using Stereo=std::array<double,2>;
     void prepare(double rate) {
         sampleRate=rate;
+        atmosphere.prepare(rate);
         slots[SynthRackSettings::chorus].line.resize(size_t(rate*0.026)+3);
         slots[SynthRackSettings::flanger].line.resize(size_t(rate*0.007)+3);
         slots[SynthRackSettings::delay].line.resize(size_t(rate*0.63)+3);
@@ -36,6 +46,7 @@ public:
         reset();
     }
     void reset() {
+        atmosphere.reset();
         for (auto& slot : slots) {
             slot.head=slot.valid=0;
             slot.phase=0;
@@ -136,7 +147,8 @@ public:
                 if (slot.phase>=tau) slot.phase-=tau;
             }
         }
-        return signal;
+        const auto& room=config.atmosphere;
+        return atmosphere.process(signal,room[0]*.01,room[1]*.01,room[2]*.01,room[3]*.01);
     }
 
 private:
@@ -156,6 +168,7 @@ private:
         return slot.line[index][channel]*(1-fraction)+slot.line[(index+length-1)%length][channel]*fraction;
     }
     SynthRackSettings config;
+    Atmosphere atmosphere;
     std::array<Slot,SynthRackSettings::size> slots;
     double sampleRate=44100;
 };
