@@ -3,7 +3,7 @@
 #include "Library.h"
 #include "DrumPad.h"
 #include "SampleChops.h"
-#include "LoopFlipView.h"
+#include "BeatHeadView.h"
 
 namespace bgp {
 class SampleChopsView : public juce::Component {
@@ -24,6 +24,9 @@ public:
             addAndMakeVisible(*item);
         addAndMakeVisible(openFlip);
         addChildComponent(flipView);
+        addChildComponent(beatHead);
+        beatHead.requestSource=[this] { if (browse.onClick) browse.onClick(); };
+        beatHead.audition=[this](Sample sample) { if (auditionFlip) auditionFlip(std::move(sample)); };
         flipView.audition=[this](Sample sample) { if (auditionFlip) auditionFlip(std::move(sample)); };
         flipView.close=[this] { showFlipPage(false); };
         flipView.requestSource=[this] { if (browse.onClick) browse.onClick(); };
@@ -246,19 +249,27 @@ public:
         flipView.useHeaderTabs(true);
     }
     bool isFlipPage() const { return flipView.isVisible(); }
-    void showFlipPage(bool enabled) {
-        if (enabled==isFlipPage()) return;
-        if (enabled && !extendedFlipSource && sourceFile.existsAsFile()) {
+    bool isBeatHeadPage() const { return beatHead.isVisible(); }
+    void showFlipPage(bool enabled) { showAudioPage(enabled ? 1 : 0); }
+    void showBeatHeadPage() { showAudioPage(2); }
+
+    void showAudioPage(int page) {
+        if (page==(isBeatHeadPage() ? 2 : isFlipPage() ? 1 : 0)) return;
+        if (isBeatHeadPage()) beatHead.stopPreview();
+        if (isFlipPage()) flipView.stopPreview();
+        if (page && !extendedFlipSource && sourceFile.existsAsFile()) {
             juce::String error;
             if (library.readSampleWindow(sourceFile,flipSource,error,bank.sourceOffset,60.)) {
                 extendedFlipSource=true;
                 flipView.setSource(flipSource,bank.sourceBpm);
             }
         }
-        if (!enabled) flipView.stopPreview();
+        if (page==2) refreshBeatHeadSource();
         for (auto* child : getChildren())
-            child->setVisible(child==&flipView ? enabled : !enabled && !(headerTabs && child==&openFlip));
-        if (enabled) flipView.toFront(false);
+            child->setVisible(child==&flipView ? page==1 : child==&beatHead ? page==2
+                              : page==0 && !(headerTabs && child==&openFlip));
+        if (page==1) flipView.toFront(false);
+        if (page==2) beatHead.toFront(false);
         if (pageChanged) pageChanged();
     }
     bool hasSample() const { return !bank.source.mono.empty(); }
@@ -266,10 +277,11 @@ public:
         for (size_t i = 0; i < chopOrder.size(); ++i) chopOrder[i] = int(i);
     }
     bool canVaryChops() const {
-        return hasSample() && (isFlipPage() || bank.count > 1);
+        return hasSample() && (isBeatHeadPage() || isFlipPage() || bank.count > 1);
     }
     bool varyChops() {
         if (!canVaryChops()) return false;
+        if (isBeatHeadPage()) { beatHead.generate(); return true; }
         if (isFlipPage()) return flipView.varyArrangement();
         const int first = juce::Random::getSystemRandom().nextInt(bank.count);
         const int second = (first + 1 + juce::Random::getSystemRandom().nextInt(bank.count - 1)) % bank.count;
@@ -280,6 +292,7 @@ public:
         return true;
     }
     Sample renderChops(double bpm) {
+        if (isBeatHeadPage()) { beatHead.setTempo(bpm); return beatHead.renderAudio(); }
         if (isFlipPage()) return flipView.renderAudio();
         Sample result;
         if (bank.count <= 0 || bank.source.rate <= 0) return result;
@@ -294,19 +307,22 @@ public:
         return result;
     }
     void playChops(double bpm) {
+        if (isBeatHeadPage()) { beatHead.setTempo(bpm); beatHead.playPreview(); return; }
         if (isFlipPage()) { flipView.playPreview(); return; }
         if (hasSample() && auditionFlip) auditionFlip(renderChops(bpm));
     }
     bool generateChops() {
         if (!hasSample()) return false;
+        if (isBeatHeadPage()) { beatHead.generate(); return true; }
         if (flipView.isVisible()) { flipView.generate(); return true; }
         autoChop();
         return true;
     }
-    void stopFlipPreview() { flipView.stopPreview(); }
+    void stopFlipPreview() { if (isBeatHeadPage()) beatHead.stopPreview(); else flipView.stopPreview(); }
 
     void setTempo(double tempo,bool fromHost=false) {
         flipView.setTempo(tempo,fromHost);
+        beatHead.setTempo(tempo);
         if (fromHost) hostGridTempo=tempo;
         else if (bank.count==0) localGridTempo=tempo;
         followsHost=fromHost;
@@ -324,6 +340,7 @@ public:
 
     void resized() override {
         flipView.setBounds(getLocalBounds());
+        beatHead.setBounds(getLocalBounds());
         const auto scaledHeight=[this](int pixels) {
             return juce::roundToInt(pixels*std::clamp(getHeight()/422.f,.33f,1.25f));
         };
@@ -598,11 +615,22 @@ private:
     Sample flipSource;
     bool extendedFlipSource=false;
     LoopFlipView flipView;
+    BeatHeadView beatHead;
+    void refreshBeatHeadSource() {
+        beatHead.setSource(extendedFlipSource ? &flipSource : &bank.source,bank.sourceBpm,filename);
+    }
     void resetFlipSource() {
         resetChopOrder();
         flipView.setSource(bank.source,bank.sourceBpm);
         extendedFlipSource=false;
         flipSource={};
+        if (isBeatHeadPage()) {
+            juce::String error;
+            if (sourceFile.existsAsFile())
+                extendedFlipSource=library.readSampleWindow(sourceFile,flipSource,error,bank.sourceOffset,60.);
+            if (extendedFlipSource) flipView.setSource(flipSource,bank.sourceBpm);
+            refreshBeatHeadSource();
+        }
     }
     juce::TextButton openFlip{"Loop Flip"};
     juce::String filename;

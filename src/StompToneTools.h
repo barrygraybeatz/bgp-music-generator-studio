@@ -1,5 +1,6 @@
 #pragma once
 #include "Atmosphere.h"
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -19,7 +20,7 @@ public:
         lowDrive,midDrive,highDrive,silk,saturationStyle,
         clipDrive,lowProtect,clipStyle,clipTone,ceiling,punch,delta,clipMix,
         vocalTone,vocalDrive,vocalStyle,vocalAir,vocalRoom,
-        weight,bite,attack,presence,bassGlue,bassClip,bassMix,atmosSpace,atmosMotion,atmosColour,atmosMix,count
+        weight,bite,attack,presence,bassGlue,bassClip,bassMix,atmosSpace,atmosMotion,atmosColour,atmosMix,roomType,roomColour,roomPreDelay,roomDecay,roomDucking,roomSync,count
     };
     struct Param { const char* id; const char* name; float initial; };
     inline static constexpr std::array<Param,count> parameters{{
@@ -36,11 +37,13 @@ public:
         {"clipTone","Tone",.5f},{"ceiling","Ceiling",.86f},{"punch","Punch / Release",0.f},{"delta","Delta",0.f},
         {"clipMix","Mix",0.f},
         {"vocalTone","Program EQ",.5f},{"vocalDrive","Saturation",0.f},{"vocalStyle","Saturation Character",0.f},
-        {"vocalAir","Air",0.f},{"vocalRoom","Studio Reverb",0.f},
+        {"vocalAir","Air",0.f},{"vocalRoom","Reverb Mix",0.f},
         {"weight","Weight",0.f},{"bite","Bite",0.f},{"attack","Punch",0.f},{"presence","Presence",0.f},
         {"bassGlue","Glue",0.f},{"bassClip","Clip",0.f},{"bassMix","Mix",0.f},
         {"atmosSpace","Atmosphere Space",.62f},{"atmosMotion","Atmosphere Motion",.45f},
-        {"atmosColour","Atmosphere Color",.56f},{"atmosMix","Atmosphere Mix",0.f}
+        {"atmosColour","Atmosphere Color",.56f},{"atmosMix","Atmosphere Mix",0.f},
+        {"roomType","Space Type",.5f},{"roomColour","Space Color",0.f},{"roomPreDelay","Pre-delay",.17f},
+        {"roomDecay","Decay",.36f},{"roomDucking","Ducking",.35f},{"roomSync","Tempo Sync",0.f}
     }};
     using Values=std::array<float,count>;
     inline static constexpr std::array<double,12> centres{55,85,130,200,315,500,800,1250,2000,3150,5000,8500};
@@ -52,7 +55,10 @@ public:
     void prepare(double newRate) {
         rate=std::max(8000.,newRate);
         atmosphere.prepare(rate);
-        history.assign(size_t(rate*.15)+4,{});
+        history.assign(size_t(rate*.51)+4,{});
+        vocalReverb.setSampleRate(rate);
+        vocalReverb.reset();
+        roomEnvelope=0;
         index=0;phase=0;noiseState=0x95e73593u;
         vintageLP={}; eqSplitLow={}; eqSplitHigh={}; masterLo={}; masterHi={};
         clipLow={}; bassLow={}; bassHigh={}; vocalLo={}; vocalHi={};
@@ -61,8 +67,11 @@ public:
         prepareCoefficients();
     }
 
-    void beginBlock(const Values& next) {
+    void beginBlock(const Values& next,double bpm=0) {
+        const bool roomWasOn=values[vocalRoom]>0;
         values=next;
+        if (roomWasOn && !values[vocalRoom]) vocalReverb.reset();
+        if (values[vocalRoom]>0) configureVocalRoom(bpm);
         prepareCoefficients();
         if (const int request=learnRequest.exchange(0);request!=0) {
             learnClass=request/10-1;
@@ -133,9 +142,18 @@ public:
                 in[c]+=(values[vocalTone]-.5)*.9*(airy-vocalLo[c]);
                 in[c]=shape(in[c],values[vocalDrive],int(std::round(values[vocalStyle]*3)));
                 in[c]+=values[vocalAir]*(.6*airy+.22*std::tanh(5*airy));
-                in[c]+=values[vocalRoom]*(.31*read(.019+c*.005,c)+.20*read(.043+c*.009,1-c)
-                                      +.12*read(.071+c*.013,c)+.08*read(.113+c*.009,1-c));
             }
+        }
+        if (values[vocalRoom]>0) {
+            const auto level=std::max(std::abs(in[0]),std::abs(in[1]));
+            const auto smoothing=level>roomEnvelope ? envelopeAttack : envelopeRelease;
+            roomEnvelope+=smoothing*(level-roomEnvelope);
+            float left=float(roomDelay>0 ? read(roomDelay,0) : in[0]);
+            float right=float(roomDelay>0 ? read(roomDelay,1) : in[1]);
+            vocalReverb.processStereo(&left,&right,1);
+            const double wet=.64*values[vocalRoom]/(1.+values[roomDucking]*14.*roomEnvelope);
+            in[0]+=wet*left;
+            in[1]+=wet*right;
         }
         history[index]=input;
         index=(index+1)%n;
@@ -296,6 +314,31 @@ private:
         learnt.store((first+1)|((second+1)<<4)|((learnGoal+1)<<8));
     }
 
+    void configureVocalRoom(double bpm) {
+        const auto type=size_t(std::lround(values[roomType]*2));
+        const auto colour=size_t(std::lround(values[roomColour]*2));
+        const double beat=bpm>0 ? 60./bpm : 0.;
+        const bool sync=values[roomSync]>=.5f && beat>0;
+        constexpr std::array<double,5> subdivisions{.0625,.125,.25,.333333,.5};
+        constexpr std::array<double,5> tails{.5,1.,2.,4.,8.};
+        roomDelay=sync ? std::min(.48,beat*subdivisions[size_t(std::lround(values[roomPreDelay]*4))])
+                       : .18*values[roomPreDelay];
+        const double seconds=sync ? beat*tails[size_t(std::lround(values[roomDecay]*4))]
+                                  : .24+values[roomDecay]*5.;
+        constexpr std::array<double,3> sizeOffsets{-.13,.0,.10};
+        constexpr std::array<float,3> damping{.39f,.72f,.22f};
+        constexpr std::array<float,3> spread{.58f,.47f,.94f};
+        juce::Reverb::Parameters params;
+        params.roomSize=float(std::clamp(.34+seconds*.095+sizeOffsets[type],.15,.94));
+        params.damping=damping[colour];
+        params.width=std::clamp(spread[colour]+.07f*float(type),0.f,1.f);
+        params.wetLevel=.6f;
+        params.dryLevel=0.f;
+        vocalReverb.setParameters(params);
+    }
+
+    juce::Reverb vocalReverb;
+    double roomEnvelope=0,roomDelay=0;
     Values values{};
     Atmosphere atmosphere;
     double rate=48000,phase=0,splitLow=0,splitHigh=0,protectCoefficient=0,vintageFilter=0,airCoefficient=0;

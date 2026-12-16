@@ -3436,6 +3436,8 @@ public:
         if (studio.workspace==19) {
             chops.useHeaderTabs();
             addAndMakeVisible(loopFlipTab);
+            addAndMakeVisible(beatHeadTab);
+            beatHeadTab.onClick=[this] { chops.showBeatHeadPage(); };
             loopFlipTab.onClick=[this] { chops.showFlipPage(true); };
         }
         chops.pageChanged=[this] { syncChopPage(); };
@@ -5893,7 +5895,10 @@ public:
                 for (size_t i=0;i<bassKnobs.size();++i) put(bassKnobs[i],1000+int(i)*73,231,67,70);
             } else if (!isDedicatedDrumEditor()) {
                 putTabs({studio.initialTab()});
-                if (studio.workspace==19) put(loopFlipTab,204,251,170,31);
+                if (studio.workspace==19) {
+                    put(loopFlipTab,204,251,170,31);
+                    put(beatHeadTab,382,251,170,31);
+                }
             }
         }
         put(chordMode,370,470,188,28);
@@ -7055,22 +7060,24 @@ private:
     void syncChopPage() {
         if (activeTab!=19) return;
         const bool flip=chops.isFlipPage();
+        const bool beatHead=chops.isBeatHeadPage();
         regenerate.setVisible(false);
         regenerate.setEnabled(false);
         variation.setVisible(true);
         variation.setEnabled(chops.canVaryChops());
         variation.setButtonText("AUDIO VARIATION");
-        variation.setTooltip("Change the playback order of the loaded chops.");
-        generate.setButtonText(flip ? "GENERATE FLIP" : "GENERATE CHOPS");
+        variation.setTooltip(beatHead ? "Roll a different beat drop." : "Change the playback order of the loaded chops.");
+        generate.setButtonText(beatHead ? "ROLL DROP" : flip ? "GENERATE FLIP" : "GENERATE CHOPS");
         generate.setEnabled(chops.hasSample());
-        generate.setTooltip(flip ? "Generate a new arrangement of the loop."
+        generate.setTooltip(beatHead ? "Roll a stack of moves for your beat drop." : flip ? "Generate a new arrangement of the loop."
                                  : "Slice the loaded sample using the selected chopping mode.");
-        status.setText(flip ? "Loop Flip | Generate a variation, then press Play."
+        status.setText(beatHead ? "Beat Head | Drop in audio, roll or stack moves, then press Play." : flip ? "Loop Flip | Generate a variation, then press Play."
                             : "Chop Deck | Drop an audio sample and play its slices from the pads.",dontSendNotification);
         if (studio.workspace==19) {
             const auto active=workstationAccent().interpolatedWith(Colours::black,.26f);
             const auto inactive=look.surface(Colour(0xff141716),.5f);
-            nav[19].setColour(TextButton::buttonColourId,flip ? inactive : active);
+            nav[19].setColour(TextButton::buttonColourId,flip || beatHead ? inactive : active);
+            beatHeadTab.setColour(TextButton::buttonColourId,beatHead ? active : inactive);
             loopFlipTab.setColour(TextButton::buttonColourId,flip ? active : inactive);
         }
     }
@@ -10517,7 +10524,7 @@ private:
         &bgp::Settings::bassTune,&bgp::Settings::bassDecay,&bgp::Settings::bassDrive,&bgp::Settings::bassLevel};
     Slider bars, tempo, master;
     std::unique_ptr<SliderParameterAttachment> masterAttachment;
-    TextButton controllerProfiles{"Controller Profiles"},loopFlipTab{"LOOP FLIP"};
+    TextButton controllerProfiles{"Controller Profiles"},loopFlipTab{"LOOP FLIP"},beatHeadTab{"BEAT HEAD"};
     static bool isKompleteKeyboardPort(const String& name) {
         const auto label=name.toLowerCase();
         return (label.contains("komplete kontrol") || label.contains("kontrol s") ||

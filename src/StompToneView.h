@@ -149,6 +149,9 @@ public:
                 if (i==T::gain1 || i==T::gain2 || i==T::gain3) return String(T::gainDb(value),1)+" dB";
                 if (i==T::q1 || i==T::q2 || i==T::q3) return String(T::quality(value),2);
                 if (i==T::ceiling) return String(-12.+12.*value,1)+" dB";
+                if (i==T::roomType) return StringArray{"Room","Plate","Hall"}[roundToInt(value*2)];
+                if (i==T::roomColour) return StringArray{"Clean","Vintage","Lush"}[roundToInt(value*2)];
+                if (i==T::roomSync) return String(value>=.5 ? "On" : "Off");
                 if (i==T::delta) return String(value>.5 ? "On" : "Off");
                 if (i==T::clipStyle) {
                     constexpr const char* types[]{"Tube","Tape","Iron"};
@@ -263,7 +266,8 @@ public:
 private:
     std::vector<C> members() const {
         switch (page) {
-            case vocals:return {T::vocalTone,T::vocalDrive,T::vocalStyle,T::vocalAir,T::vocalRoom};
+            case vocals:return {T::vocalTone,T::vocalDrive,T::vocalStyle,T::vocalAir,T::vocalRoom,T::roomType,T::roomColour,
+                                T::roomPreDelay,T::roomDecay,T::roomDucking,T::roomSync};
             case vintage:return {T::era,T::age,T::space,T::drive,T::noise,T::wobble,T::wear,T::digital,T::tone,T::vintageMix};
             case master:return {T::low,T::body,T::high,T::compress,T::masterDrive,T::width,T::masterClip,T::masterMix};
             case eq:return {T::frequency1,T::gain1,T::q1,T::frequency2,T::gain2,T::q2,T::frequency3,T::gain3,T::q3,

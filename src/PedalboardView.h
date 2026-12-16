@@ -1037,13 +1037,14 @@ private:
     }
 
     int getNumRows() override {
-        return tonePage==StompToneView::pedals ? int(Pedalboard::presetNames.size()) : 20;
+        return tonePage==StompToneView::pedals ? int(Pedalboard::presetNames.size()) : vocalMode ? 26 : 20;
     }
 
     juce::String presetName(size_t row) const {
         if (vocalMode) {
             constexpr const char* added[]{"Tracking Clean","Warm Tube Lead","Tape Ad-libs","Airy Double",
-                "Room Lead","Tight Rap","Wide Chorus","Grit Double","Close Whisper","Bright Stacks","Warm Spoken"};
+                "Room Lead","Tight Rap","Wide Chorus","Grit Double","Close Whisper","Bright Stacks","Warm Spoken",
+                "Ducked Rap Plate","Velvet R&B Hall","Close Pop Room","Dark Vocal Chamber","Lush Ad-lib Hall","Tempo Plate Throws"};
             if (row<Pedalboard::vocalNames.size()) return Pedalboard::vocalNames[row];
             return added[row-Pedalboard::vocalNames.size()];
         }
@@ -1123,6 +1124,16 @@ private:
                     board.setTone(T::vocalStyle,float(row%4)/3.f);
                     board.setTone(T::vocalAir,.11f+colour*.33f);
                     board.setTone(T::vocalRoom,row%2==0 ? .12f+colour*.31f : .08f);
+                    if (row>=20) {
+                        const int profile=row-20;
+                        board.setTone(T::vocalRoom,.27f+.063f*profile);
+                        board.setTone(T::roomType,.5f*((profile+1)%3));
+                        board.setTone(T::roomColour,.5f*((profile/2)%3));
+                        board.setTone(T::roomPreDelay,.12f+.14f*profile);
+                        board.setTone(T::roomDecay,.18f+.12f*profile);
+                        board.setTone(T::roomDucking,.40f+.10f*(profile%3));
+                        board.setTone(T::roomSync,profile==0 || profile==5 ? 1.f : 0.f);
+                    }
                     board.matchPresetLevel();
                 }
             }

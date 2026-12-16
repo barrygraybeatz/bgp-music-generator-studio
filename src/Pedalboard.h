@@ -313,7 +313,7 @@ public:
         vocalActive=compression>0 || deEss>0 || gate>0 || lowCut>0;
         StompToneTools::Values toneValues;
         for (size_t i=0;i<toneValues.size();++i) toneValues[i]=toneParameters[i]->get();
-        toneTools.beginBlock(toneValues);
+        toneTools.beginBlock(toneValues,bpm);
         hasWetSignal=vocalActive || toneTools.active();
         for (size_t i=0;i<state.size();++i) {
             auto& slot=state[i];
