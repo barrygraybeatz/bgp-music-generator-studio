@@ -268,7 +268,7 @@ struct SynthPatch {
                 v[waveB]=triangle; v[waveC]=saw;
                 v[blend]=29+int(unit(blend)*15); v[levelC]=20; v[detune]=spread+21;
                 v[cutoff]=79+int(unit(cutoff)*16);
-                v[attack]=type==padSound ? 155 : 8; v[decay]=315; v[sustain]=75; v[release]=390;
+                v[attack]=type==padSound ? 265 : 8; v[decay]=315; v[sustain]=75; v[release]=390;
                 v[lfoDepth2]=17; v[lfoDepth3]=8;
             } else if (profile==2) {
                 v[waveB]=sine; v[waveC]=triangle;
@@ -280,10 +280,12 @@ struct SynthPatch {
                 v[waveB]=square; v[waveC]=fm;
                 v[blend]=31+int(unit(blend)*16); v[levelC]=12; v[detune]=spread+5;
                 v[cutoff]=89+int(unit(cutoff)*10);
-                v[attack]=type==padSound ? 105 : 3; v[decay]=205; v[sustain]=50; v[release]=205;
+                v[attack]=type==padSound ? 205 : 3; v[decay]=205; v[sustain]=50; v[release]=205;
                 v[lfoDepth2]=22; v[lfoDepth3]=17;
             }
         }
+        if (type==padSound && std::abs(v[cutoff]-previous.values[cutoff])<24)
+            v[cutoff]=previous.values[cutoff]<64 ? 90 : 38;
         // Integer rounding or a clamped range can otherwise leave a knob unchanged.
         for (size_t i=0;i<patch.values.size();++i)
             if (patch.values[i]==previous.values[i])

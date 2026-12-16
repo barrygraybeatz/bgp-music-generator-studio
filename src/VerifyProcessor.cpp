@@ -297,6 +297,12 @@ static int verifyProcessor() {
         variation->onClick();
         const auto generated=savedStarter();
         if (!generated || generated->toString()==shifted->toString()) return 324;
+        const auto rhythm=[](const juce::XmlElement& phrase) {
+            std::vector<int> ticks;
+            for (const auto* note:phrase.getChildIterator()) ticks.push_back(note->getIntAttribute("tick"));
+            return ticks;
+        };
+        if (rhythm(*generated)==rhythm(*shifted)) return 324;
         int onset=-1,groupEnd=0;
         for (const auto* note:generated->getChildIterator()) {
             const int tick=note->getIntAttribute("tick"), gate=note->getIntAttribute("gate");
@@ -2273,12 +2279,20 @@ static int verifyProcessor() {
             }
             return nullptr;
         };
-        auto* granular=findButton(*editor,"Granular",findButton);
-        if (!granular) { std::cerr<<"Granular mode button missing\n"; return 215; }
-        granular->onClick();
-        auto* usePreset=findButton(*editor,"Use Current Preset",findButton);
-        auto* generate=findButton(*editor,"GENERATE TEXTURE",findButton);
-        if (!usePreset || !generate) { std::cerr<<"Granular source controls missing\n"; return 261; }
+        Slider* character=nullptr;
+        Slider* mix=nullptr;
+        for (auto* panel:editor->getChildren()) {
+            if (panel->getName()!="Forge granular effect" || !panel->isVisible() || panel->getBounds().isEmpty()) continue;
+            for (auto* item:panel->getChildren()) {
+                if (item->getName()=="Grain character") character=dynamic_cast<Slider*>(item);
+                if (item->getName()=="Granular mix") mix=dynamic_cast<Slider*>(item);
+            }
+        }
+        auto* generate=findButton(*editor,"GENERATE SOUND",findButton);
+        if (!character || !mix || !generate || findButton(*editor,"Granular",findButton)) return 215;
+        character->setValue(28,sendNotificationSync);
+        mix->setValue(21,sendNotificationSync);
+        const auto originalCharacter=character->getValue(), originalMix=mix->getValue();
         synth->prepareToPlay(48000,256);
         using Capture=std::array<float,4096>;
         const auto audition=[&] {
@@ -2300,12 +2314,8 @@ static int verifyProcessor() {
         if (generated==original || *std::max_element(generated.begin(),generated.end())<.001f) {
             std::cerr<<"Granular generation failed to change factory preset audio\n"; return 263;
         }
-        auto* designer=findButton(*editor,"Synth",findButton);
-        if (!designer) { std::cerr<<"Designer return missing\n"; return 264; }
-        designer->onClick();
-        if (findButton(*editor,"Use Current Preset",findButton) || !findButton(*editor,"GENERATE SOUND",findButton)) {
-            std::cerr<<"Granular mode did not return to Designer\n"; return 265;
-        }
+        if (!character->isVisible() || !mix->isVisible() || mix->getValue()<=0 ||
+            character->getValue()==originalCharacter || mix->getValue()==originalMix) return 265;
         juce::ComboBox* source=nullptr;
         juce::ToggleButton* smart=nullptr;
         for (auto* control:editor->getChildren()) {

@@ -7604,68 +7604,71 @@ private:
         checkpoint();
         Random random{int64(Random::getSystemRandom().nextInt64())};
         const int grid=std::max(1,roll.gridTicks);
-        const int limit=phrase.bars*bgp::ticksPerBar;
-        const int lastCell=(limit-1)/grid;
-        const auto cell=[&](const bgp::Note& note) {
-            return jlimit(0,lastCell,(note.startTick()+grid/2)/grid);
+        struct Rhythm {
+            std::array<int,6> positions;
+            size_t count;
         };
-        auto notes=phrase.notes;
-        std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
-        const auto width=std::max(1,bgp::ticksPerBar/grid);
-        std::vector<std::vector<int>> tones(size_t(phrase.bars));
-        for (const auto& note:notes) {
-            auto& bar=tones[size_t(jlimit(0,phrase.bars-1,cell(note)/width))];
-            if (std::find(bar.begin(),bar.end(),note.pitch)==bar.end()) bar.push_back(note.pitch);
-        }
-        const int direction=random.nextBool() ? 1 : -1;
-        bool changedPitch=false;
-        for (size_t first=0;first<notes.size();) {
-            size_t end=first+1;
-            const int original=cell(notes[first]);
-            while (end<notes.size() && cell(notes[end])==original) ++end;
-            const int onset=original*grid;
-            if (first>0 && end==first+1 && (original*grid)%bgp::ticksPerQuarter!=0) {
-                const auto& bar=tones[size_t(jlimit(0,phrase.bars-1,original/width))];
-                const auto pitch=notes[first].pitch;
-                int nearest=pitch;
-                for (const auto candidate:bar)
-                    if ((candidate-pitch)*direction>0 && std::abs(candidate-pitch)<=7 &&
-                        (nearest==pitch || std::abs(candidate-pitch)<std::abs(nearest-pitch)))
-                        nearest=candidate;
-                if (nearest!=pitch && (!changedPitch || random.nextBool())) {
-                    notes[first].pitch=nearest;
-                    changedPitch=true;
+        // Phrase rhythms share a strong beat, with contrasting pickups and rests.
+        constexpr std::array<Rhythm,8> rhythms{{
+            {{{0,4,8,14}},4}, {{{0,3,6,8,12}},5},
+            {{{0,6,8,11,14}},5}, {{{0,4,7,10,12,15}},6},
+            {{{0,2,6,10,14}},5}, {{{0,4,8,11,13,15}},6},
+            {{{0,5,8,12}},4}, {{{0,6,10,12,14}},5}
+        }};
+        bgp::Pattern notes;
+        const auto motif=size_t(random.nextInt(int(rhythms.size())));
+        const auto answer=(motif+1+size_t(random.nextInt(int(rhythms.size())-1)))%rhythms.size();
+        int lastPitch=phrase.root;
+        for (int bar=0;bar<phrase.bars;++bar) {
+            const int begin=bar*bgp::ticksPerBar, end=begin+bgp::ticksPerBar;
+            std::vector<int> tones,original;
+            for (const auto& note:phrase.notes) {
+                const int onset=note.startTick();
+                if (onset>=end || onset+note.durationTicks()<=begin) continue;
+                tones.push_back(note.pitch);
+                if (onset>=begin) original.push_back(onset);
+            }
+            if (tones.empty()) continue;
+            std::sort(tones.begin(),tones.end());
+            tones.erase(std::unique(tones.begin(),tones.end()),tones.end());
+            std::sort(original.begin(),original.end());
+            original.erase(std::unique(original.begin(),original.end()),original.end());
+            const auto onsets=[&](const Rhythm& rhythm) {
+                std::vector<int> row;
+                for (size_t i=0;i<rhythm.count;++i) {
+                    const int position=begin+rhythm.positions[i]*bgp::ticksPerStep;
+                    const int last=((end-1)/grid)*grid;
+                    const int tick=std::min(last,((position+grid/2)/grid)*grid);
+                    if (tick<begin) continue;
+                    if (row.empty() || row.back()!=tick) row.push_back(tick);
                 }
+                return row;
+            };
+            const size_t groove=bar%2==0 ? motif : answer;
+            auto row=onsets(rhythms[groove]);
+            if (row==original) {
+                for (size_t alternative=1;alternative<rhythms.size() && row==original;++alternative)
+                    row=onsets(rhythms[(groove+alternative)%rhythms.size()]);
             }
-            for (auto index=first;index<end;++index) {
-                auto& note=notes[index];
-                const int duration=note.durationTicks();
-                note.step=onset/bgp::ticksPerStep;
-                note.tickOffset=onset%bgp::ticksPerStep;
-                const int shaped=duration*(72+random.nextInt(38))/100;
-                note.gateTicks=std::max(grid,((shaped+grid/2)/grid)*grid);
-                const bool onBeat=onset%bgp::ticksPerQuarter==0;
-                note.velocity=jlimit(1,127,note.velocity+(onBeat ? 6 : -4)+random.nextInt(7)-3);
-            }
-            first=end;
-        }
-        // Keep chord tones simultaneous, discard duplicate pitches at an onset,
-        // and stop each group at the next group so new notes never pile up.
-        for (size_t i=0;i<notes.size();) {
-            const int onset=notes[i].startTick();
-            size_t end=i+1;
-            while (end<notes.size() && notes[end].startTick()==onset) ++end;
-            const int boundary=end<notes.size() ? notes[end].startTick() : limit;
-            std::array<bool,128> seen{};
-            auto kept=std::remove_if(notes.begin()+i,notes.begin()+end,[&](auto& note) {
-                if (std::exchange(seen[size_t(note.pitch)],true)) return true;
-                note.gateTicks=jlimit(1,boundary-onset,note.gateTicks);
-                note.length=(note.gateTicks+bgp::ticksPerStep-1)/bgp::ticksPerStep;
-                return false;
+            const auto nearest=std::min_element(tones.begin(),tones.end(),[&](int x,int y) {
+                return std::abs(x-lastPitch)<std::abs(y-lastPitch);
             });
-            const auto next=size_t(kept-notes.begin());
-            notes.erase(kept,notes.begin()+end);
-            i=next;
+            const int anchor=int(nearest-tones.begin());
+            constexpr std::array<int,6> rise{0,1,2,1,0,1}, fall{0,-1,-2,-1,0,-1};
+            const auto& contour=bar%2==0 ? rise : fall;
+            for (size_t i=0;i<row.size();++i) {
+                const int onset=row[i];
+                int tone=std::clamp(anchor+contour[i],0,int(tones.size())-1);
+                if (i>0 && tones.size()>1 && tones[size_t(tone)]==lastPitch && i+1<row.size())
+                    tone=(tone+1)%int(tones.size());
+                const int window=(i+1<row.size() ? row[i+1] : end)-onset;
+                const int duration=std::max(1,window*(i+1==row.size() ? 91 : 78)/100);
+                const int velocity=onset%bgp::ticksPerQuarter==0 ? 92 : 78;
+                lastPitch=tones[size_t(tone)];
+                notes.push_back({onset/bgp::ticksPerStep,(duration+bgp::ticksPerStep-1)/bgp::ticksPerStep,
+                                 lastPitch,velocity+random.nextInt(7)-3,bgp::melody,
+                                 onset%bgp::ticksPerStep,duration});
+            }
         }
         if (replace) {
             roll.applyBarScales(notes);
@@ -7673,7 +7676,7 @@ private:
         }
         if (notes.size()>size_t(maxNotes)) return;
         phrase.notes=std::move(notes);
-        refreshStarterPhrase("New MIDI variation • snapped to grid");
+        refreshStarterPhrase("New MIDI phrase • rhythm and melody regenerated");
         generate.hit();
     }
 
