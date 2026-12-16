@@ -1,5 +1,12 @@
 # HITMAKER FORGE
 
+## Select effects for Generate
+
+FORGE opens with its effect switches off in a fresh instance. Turn on any combination of Distortion, Chorus, Phaser, Flanger, Delay, Reverb, EQ, Compressor, Granular, and Atmosphere. Generate designs a fresh instrument sound and varies the settings of effects that are on. Use **All FX** to enable the full set and use it again to turn the set off. The FX Rack still provides amount, mix, and order controls. The **Library** browser opens your folder of one-shots.
+
+[See the suite update guide](Feature-Update.md).
+
+
 ## Latest Windows test build
 
 FORGE opens on Synth with Beat Starters inactive. The on-screen keyboard shows incoming notes and has octave buttons. Skin Maker offers six layouts, custom background pictures, and Apply. Beat Starters supports 4- and 8-bar phrases, transposition, MIDI drop, and variations that stay on the grid. FORGE also includes six sound layers, a four-frame wavetable editor, and Sound Prompt.

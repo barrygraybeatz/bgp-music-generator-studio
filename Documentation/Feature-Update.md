@@ -1,0 +1,31 @@
+# HITMAKER Music Suite development update
+
+These features are in the development branch. Use the build status to check Windows and macOS availability before downloading for a session.
+
+## FORGE
+
+The top FX row controls both what you hear and what Generate varies. A fresh instance starts dry. Enable one or more effects, or use **All FX** to switch the whole set on or off. Granular and Atmosphere each have their own switch. Factory preset selection keeps the current FX selection.
+
+## Personal Library
+
+Use **Library** and choose your local folder. Search matches file and folder names. The melody, chord, bass and arp tools share a MIDI folder. Beat Shift loads audio to the selected pad or the Hi-Hat Maker. FORGE loads one-shots. Chop Deck loads samples. Use Preview for audio files and Load to bring the selection into the editor.
+
+## Chop Deck, Loop Flip, and Beat Head
+
+- **Chop Deck** slices audio onto performance pads.
+- **Loop Flip** rearranges a loop and provides individual slice edits.
+- **Beat Head** takes the audio before a drop. Set the source BPM and choose one, two, or four bars. Stack Reverse, Chop, Stutter, Pitch Down, Tape Stop, Drum Accents and a reverb, or hit Roll. Drum Accents uses transients in low, mid and high frequency ranges. Press Play to audition and use Drag WAV or Save WAV to export a mono file at the selected bar length and session tempo.
+
+## FX
+
+| Tab | Factory presets | Controls |
+| --- | ---: | --- |
+| Factory Pedals | 30 | Swappable pedal effects |
+| Vocals | 26 | Tracking, compression, de-essing, gate, low cut, tone, saturation, air, and vocal reverb |
+| Vintage | 20 | Era, wear, wobble, noise, tone and drive |
+| Master Mix | 20 | Bus tone, compression, saturation, width and clip |
+| EQ | 20 | Editable three-band EQ, Learn, multiband saturation, Silk and Atmosphere |
+| Limit/Clip | 20 | Clip characters, low-end protection, sample-peak ceiling, gain reduction and delta |
+| Basshead | 20 | Weight, Bite, Punch, Presence, Glue and Clip |
+
+The Vocals reverb offers Room, Plate and Hall, plus Clean, Vintage and Lush colors. Turn up Reverb Mix to hear it. Ducking keeps the tail lower while the vocal is active. Tempo Sync follows the host BPM for pre-delay and decay timing. Every processing tab has a live graph. The EQ tab also has draggable EQ bands.

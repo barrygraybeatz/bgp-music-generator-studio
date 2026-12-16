@@ -1,5 +1,8 @@
 # HITMAKER quick start
 
+The current development update adds selective FX generation in FORGE, personal libraries, Beat Head in Chop Deck, and new processing tabs and vocal reverb in the FX plugin. [Read the feature guide](Feature-Update.md).
+
+
 ## Update plugins only
 
 Close the DAW and any HITMAKER standalone apps. Download the [verified Windows test build](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213/artifacts/16839377967) and extract both ZIP layers. Copy the eight bundles in `SuiteVST3` and the separate `HITMAKER Pedalboard.vst3` from the ZIP. Replace the matching HITMAKER bundles in `C:\Program Files\Common Files\VST3`. Reopen the DAW and rescan its VST3 plugins. Leave your existing factory content and user folders in place. You can use this method without running Setup.

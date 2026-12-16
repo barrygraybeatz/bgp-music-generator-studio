@@ -1,5 +1,8 @@
 # HITMAKER MUSIC SUITE 1.0
 
+The current development update adds selective FX generation in FORGE, personal libraries, Beat Head in Chop Deck, and new processing tabs and vocal reverb in the FX plugin. [Read the feature guide](Documentation/Feature-Update.md).
+
+
 The full-window editors keep the familiar HITMAKER controls and add engraved glass Generate bells, graphite panels, and a distinct accent color for each plugin.
 
 HITMAKER includes **FORGE**, **Live Link**, **Hookline**, **Chord Anchor**, **Arp Relay**, **UnderTone**, **Beat Shift**, **Chop Deck**, and **StompLink**. **HatRoll** is the hi-hat editor in Beat Shift.

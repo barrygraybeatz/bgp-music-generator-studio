@@ -1,5 +1,8 @@
 # HITMAKER MUSIC SUITE 1.0 gallery
 
+The current development update adds selective FX generation in FORGE, personal libraries, Beat Head in Chop Deck, and new processing tabs and vocal reverb in the FX plugin. [Read the feature guide](Feature-Update.md).
+
+
 These screenshots show the published 1.0 release. [Latest features and download status](../README.md#development-updates)
 
 ## FORGE, Live Link, Hookline and Chord Anchor
