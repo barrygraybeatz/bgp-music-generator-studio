@@ -114,7 +114,7 @@ static int verifyPedals() {
     };
     if (!tab("Vocals") || !tab("Factory")) return 38;
     tab("Vocals")->onClick();
-    if (presets->getListBoxModel()->getNumRows()!=9) return 39;
+    if (presets->getListBoxModel()->getNumRows()!=26) return 39;
     presets->selectRow(6);
     if (parameters.size()!=53 || parameters[49]->getValue()<=0 || parameters[50]->getValue()<=0 ||
         parameters[51]->getValue()<=0 || parameters[52]->getValue()<=0 || parameters[0]->getValue()!=1) return 40;
