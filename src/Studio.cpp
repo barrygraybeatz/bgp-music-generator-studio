@@ -3275,8 +3275,7 @@ public:
         addChildComponent(soundDescription);
         addChildComponent(synthDesignPage);
         if (studio.workspace==17) {
-            addAndMakeVisible(synthGranularPage);
-            synthGranularPage.onClick=[this] { selectTab(granularTab); };
+
             granularView.usePreset=[this] { setGranularPresetSource(); };
             granularView.useFactoryPresets();
         }
@@ -3328,6 +3327,17 @@ public:
         synthRollToggle.setClickingTogglesState(studio.workspace!=17);
         addChildComponent(synthFxToggle);
         addChildComponent(synthRackView);
+        if (studio.workspace==17) {
+            addChildComponent(forgeGrain);
+            forgeGrain.onEdit=[this](int grain,int mix) {
+                auto& rack=studio.settings.synthRack;
+                rack.amount[bgp::SynthRackSettings::granular]=grain;
+                rack.wet[bgp::SynthRackSettings::granular]=mix;
+                synthRackView.sync(rack);
+                studio.publish(false);
+            };
+            forgeGrain.sync(studio.settings.synthRack);
+        }
         addChildComponent(synthKeyboard);
         synthKeys.addListener(this);
         synthKeyboard.setAvailableRange(36,84);
@@ -3366,6 +3376,7 @@ public:
         };
         synthRackView.onEdit=[this](const bgp::SynthRackSettings& rack) {
             studio.settings.synthRack=rack;
+            forgeGrain.sync(rack);
             studio.publish(false);
         };
         if (studio.workspace==17) {
@@ -5165,6 +5176,11 @@ public:
         drawCaption("OUTPUT",{1460,690,110,20},14);
     }
 
+    void syncSynthRack(const bgp::SynthRackSettings& rack) {
+        synthRackView.sync(rack);
+        forgeGrain.sync(rack);
+    }
+
     void layoutFullSynth() {
         for (auto* child : getChildren())
             if (dynamic_cast<ResizableCornerComponent*>(child)==nullptr) child->setBounds({});
@@ -5179,7 +5195,12 @@ public:
         synthRollToggle.setColour(TextButton::buttonColourId,starter ? active : idle);
         put(forgeSkin,1162,14,244,32); put(makeForgeSkin,1417,14,150,32);
         put(synthDesignPage,25,74,91,27); put(synthRollToggle,122,74,160,27);
-        put(synthPromptPage,25,676,121,31); put(synthGranularPage,153,676,127,31);
+        put(synthPromptPage,25,676,121,31);
+        forgeGrain.setVisible(activeTab==17 && !starter && !showsForgeLayers());
+        if (forgeGrain.isVisible()) {
+            put(forgeGrain,895,690,555,89);
+            forgeGrain.setAccent(workstationAccent());
+        }
         put(synthFxToggle,27,716,124,25); put(forgeLayerPage,155,716,125,25);
         put(saveSynthPreset,26,748,253,30);
         put(status,26,799,250,50);
@@ -6337,7 +6358,7 @@ private:
         studio.publishForgeLayers(nullptr);
         bypassSynthExtras();
         studio.matchSynthPresetLevel();
-        synthRackView.sync(studio.settings.synthRack);
+        syncSynthRack(studio.settings.synthRack);
         synthDesigner.sync(studio.settings.synthPatch);
         studio.publish(false);
         synthPatch.setSelectedId(0,dontSendNotification);
@@ -6661,7 +6682,7 @@ private:
         studio.settings.synthRack={};
         if (studio.workspace==17) studio.publishForgeLayers(nullptr);
         bypassSynthExtras();
-        synthRackView.sync(studio.settings.synthRack);
+        syncSynthRack(studio.settings.synthRack);
         studio.matchSynthPresetLevel();
         synthDesigner.sync(studio.settings.synthPatch);
         studio.publish(false);
@@ -6710,7 +6731,7 @@ private:
         if (studio.workspace>=0 && tab!=studio.initialTab() &&
             !(studio.workspace==Studio::melodyWorkspace && (tab==3 || tab==4 || tab==5)) &&
             !(studio.workspace==8 && (tab==9 || tab==10 || tab==12)) &&
-            !(studio.workspace==17 && (tab==soundPromptTab || tab==granularTab))) return;
+            !(studio.workspace==17 && tab==soundPromptTab)) return;
         if (tab==18) {
             if (!pedalView) return;
             if (activeTab==granularTab) {
@@ -6835,7 +6856,6 @@ private:
             synthDesignPage.setVisible(true);
             synthPromptPage.setVisible(true);
             synthRollToggle.setVisible(true);
-            synthGranularPage.setToggleState(tab==granularTab,dontSendNotification);
             if (tab==granularTab && !granularView.hasSourceInLayer()) setGranularPresetSource();
         }
         granularView.keyboardActive(tab==granularTab);
@@ -7591,19 +7611,32 @@ private:
         };
         auto notes=phrase.notes;
         std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
-        int priorCell=-1;
+        const auto width=std::max(1,bgp::ticksPerBar/grid);
+        std::vector<std::vector<int>> tones(size_t(phrase.bars));
+        for (const auto& note:notes) {
+            auto& bar=tones[size_t(jlimit(0,phrase.bars-1,cell(note)/width))];
+            if (std::find(bar.begin(),bar.end(),note.pitch)==bar.end()) bar.push_back(note.pitch);
+        }
+        const int direction=random.nextBool() ? 1 : -1;
+        bool changedPitch=false;
         for (size_t first=0;first<notes.size();) {
             size_t end=first+1;
             const int original=cell(notes[first]);
             while (end<notes.size() && cell(notes[end])==original) ++end;
-            const int nextCell=end<notes.size() ? cell(notes[end]) : lastCell+1;
-            const int low=std::max(priorCell+1,original-1);
-            const int high=std::min(lastCell,std::min(nextCell-1,original+1));
-            int target=original;
-            if (original*grid%bgp::ticksPerQuarter!=0 && low<=high)
-                target=jlimit(low,high,original+random.nextInt(3)-1);
-            priorCell=target;
-            const int onset=target*grid;
+            const int onset=original*grid;
+            if (first>0 && end==first+1 && (original*grid)%bgp::ticksPerQuarter!=0) {
+                const auto& bar=tones[size_t(jlimit(0,phrase.bars-1,original/width))];
+                const auto pitch=notes[first].pitch;
+                int nearest=pitch;
+                for (const auto candidate:bar)
+                    if ((candidate-pitch)*direction>0 && std::abs(candidate-pitch)<=7 &&
+                        (nearest==pitch || std::abs(candidate-pitch)<std::abs(nearest-pitch)))
+                        nearest=candidate;
+                if (nearest!=pitch && (!changedPitch || random.nextBool())) {
+                    notes[first].pitch=nearest;
+                    changedPitch=true;
+                }
+            }
             for (auto index=first;index<end;++index) {
                 auto& note=notes[index];
                 const int duration=note.durationTicks();
@@ -7611,8 +7644,8 @@ private:
                 note.tickOffset=onset%bgp::ticksPerStep;
                 const int shaped=duration*(72+random.nextInt(38))/100;
                 note.gateTicks=std::max(grid,((shaped+grid/2)/grid)*grid);
-                const int change=3+random.nextInt(14);
-                note.velocity=note.velocity>=100 ? note.velocity-change : std::min(127,note.velocity+change);
+                const bool onBeat=onset%bgp::ticksPerQuarter==0;
+                note.velocity=jlimit(1,127,note.velocity+(onBeat ? 6 : -4)+random.nextInt(7)-3);
             }
             first=end;
         }
@@ -9483,7 +9516,7 @@ private:
         synthDesigner.sync(settings.synthPatch);
         showPromptPatch();
         syncPadOutput();
-        synthRackView.sync(settings.synthRack);
+        syncSynthRack(settings.synthRack);
         effectEnable.setToggleState(settings.effects,dontSendNotification);
         effectDrive.setValue(settings.drive,dontSendNotification);
         effectTone.setValue(settings.tone,dontSendNotification);
@@ -9739,7 +9772,7 @@ private:
     bgp::SampleChopsView chops;
     bgp::GranularView granularView{studio.library};
     bgp::SynthDesigner synthDesigner;
-    TextButton synthDesignPage{"Designer"},synthPromptPage{"Sound Prompt"},synthGranularPage{"Granular"};
+    TextButton synthDesignPage{"Designer"},synthPromptPage{"Sound Prompt"};
     TextEditor soundDescription;
     Label promptResult;
     TextButton aiSound{"Generate with AI"};
@@ -9899,10 +9932,7 @@ private:
                 candidate.synthPatch=character.buildSynth(category,synthDesignGenre.getSelectedId()-1,
                                                           take,studio.settings.synthPatch);
             }
-            if (source==4 || (take%4==0 && character.values[Smart::texture]>=35))
-                candidate.synthRack.varyGranular(take,25+character.values[Smart::texture]/2,source==4);
-            else
-                candidate.synthRack.wet[bgp::SynthRackSettings::granular]=0;
+            varyForgeRack(candidate.synthRack,take,25+character.values[Smart::texture]/2);
             const int pitch=category==Smart::bass ? 48 : 60;
             const auto checked=studio.checkPresetLevel(candidate,pitch,false);
             if (checked.gain==0) continue;
@@ -9913,7 +9943,7 @@ private:
             studio.publishForgeLayers(nullptr);
             selectedFactory=-1;
             synthDesigner.sync(candidate.synthPatch);
-            synthRackView.sync(candidate.synthRack);
+            syncSynthRack(candidate.synthRack);
             if (source==2) synthPatch.setSelectedId(candidate.synthSound+1,dontSendNotification);
             refreshBrowserSelection();
             studio.publish(false);
@@ -9946,7 +9976,8 @@ private:
         studio.clearSynthOneShot();
         settings.promptPatch={};
         settings.synthVariation=0;
-        varyGranularRack(seed);
+        varyForgeRack(settings.synthRack,seed);
+        syncSynthRack(settings.synthRack);
         studio.matchSynthPresetLevel();
         synthDesigner.sync(settings.synthPatch);
         refreshBrowserSelection();
@@ -9997,16 +10028,28 @@ private:
         rack.wet[Rack::reverb]=driven ? 40+random.nextInt(14) : wide ? 0 : 9+random.nextInt(11);
         rack.amount[Rack::reverb]=42+random.nextInt(20);
         studio.settings.synthVariation=0;
-        synthRackView.sync(rack);
+        syncSynthRack(rack);
     }
 
-    void varyGranularRack(uint32_t seed) {
-        if (studio.workspace!=17) return;
-        auto& rack=studio.settings.synthRack;
-        const auto wet=rack.wet[bgp::SynthRackSettings::granular];
-        const int mix=wet<37 ? 45+int(seed%22) : 17+int(seed%15);
-        rack.varyGranular(seed,mix);
-        synthRackView.sync(rack);
+    static void varyForgeRack(bgp::SynthRackSettings& rack,uint32_t seed,int grainMix=-1) {
+        using Rack=bgp::SynthRackSettings;
+        Random random{int64(seed)};
+        // Keep the patch articulate: rotate the two audible treatments while
+        // rerolling every rack amount and the shared grain processor.
+        const std::array<int,4> colour{Rack::distortion,Rack::chorus,Rack::phaser,Rack::flanger};
+        const auto previous=std::find_if(colour.begin(),colour.end(),[&](int fx) { return rack.wet[fx]>0; });
+        const auto chosen=colour[size_t(previous==colour.end() ? random.nextInt(4)
+                                      : (int(previous-colour.begin())+1+random.nextInt(3))%4)];
+        for (int fx=0;fx<Rack::granular;++fx) {
+            int amount=16+random.nextInt(69);
+            if (amount==rack.amount[fx]) ++amount;
+            rack.amount[fx]=amount;
+            rack.wet[fx]=0;
+        }
+        rack.wet[chosen]=24+random.nextInt(18);
+        rack.wet[(seed%2)==0 ? Rack::delay : Rack::reverb]=15+random.nextInt(14);
+        if (grainMix<0) grainMix=rack.wet[Rack::granular]<35 ? 42+random.nextInt(19) : 22+random.nextInt(11);
+        rack.varyGranular(seed,grainMix,true);
     }
 
     void varySynthSound() {
@@ -10093,7 +10136,7 @@ private:
         studio.matchSynthPresetLevel();
         studio.publish(false);
         synthDesigner.sync(result.patch);
-        synthRackView.sync(result.rack);
+        syncSynthRack(result.rack);
         refreshBrowserSelection();
         presetWaveform.repaint();
         generate.hit();
@@ -10139,6 +10182,85 @@ private:
     std::shared_ptr<const bgp::ForgeLayers> shownForgeLayers;
     bool forgeLayersShown=false;
     ToggleButton synthFxToggle{"FX Rack"};
+    class ForgeGrainPanel final : public Component {
+    public:
+        std::function<void(int,int)> onEdit;
+
+        ForgeGrainPanel() {
+            setName("Forge granular effect");
+            const auto setup=[this](Slider& control,const String& name) {
+                addAndMakeVisible(control);
+                control.setName(name);
+                control.setTooltip(name);
+                control.setSliderStyle(Slider::LinearHorizontal);
+                control.setRange(0,100,1);
+                control.setTextBoxStyle(Slider::TextBoxRight,false,36,17);
+                control.setTextValueSuffix("%");
+                control.onValueChange=[this] {
+                    repaint();
+                    if (onEdit) onEdit(int(character.getValue()),int(mix.getValue()));
+                };
+            };
+            setup(character,"Grain character");
+            setup(mix,"Granular mix");
+        }
+
+        void sync(const bgp::SynthRackSettings& rack) {
+            character.setValue(rack.amount[bgp::SynthRackSettings::granular],dontSendNotification);
+            mix.setValue(rack.wet[bgp::SynthRackSettings::granular],dontSendNotification);
+            repaint();
+        }
+
+        void setAccent(Colour colour) {
+            accent=colour;
+            for (auto* slider : {&character,&mix})
+                slider->setColour(Slider::trackColourId,colour);
+        }
+
+        void resized() override {
+            const auto width=getWidth(), height=getHeight();
+            character.setBounds(width*54/100,height*25/100,width*44/100,height*35/100);
+            mix.setBounds(width*54/100,height*61/100,width*44/100,height*35/100);
+        }
+
+        void paint(Graphics& g) override {
+            const auto area=getLocalBounds().toFloat();
+            g.setColour(Colour(0xff121214));
+            g.fillRoundedRectangle(area,6.f);
+            g.setColour(accent.withAlpha(.65f));
+            g.drawRoundedRectangle(area.reduced(.7f),6.f,1.f);
+            g.setColour(Colour(0xffeee1cb));
+            g.setFont(FontOptions(jlimit(9.f,14.f,area.getHeight()*.20f),Font::bold));
+            g.drawText("GRANULAR",area.withHeight(area.getHeight()*.28f).reduced(7.f,0),
+                       Justification::centredLeft);
+            g.setFont(FontOptions(jlimit(8.f,12.f,area.getHeight()*.17f)));
+            g.drawText("Character",area.withX(area.getWidth()*.37f)
+                       .withWidth(area.getWidth()*.17f).withY(area.getHeight()*.25f)
+                       .withHeight(area.getHeight()*.35f),Justification::centredLeft);
+            g.drawText("Mix",area.withX(area.getWidth()*.37f)
+                       .withWidth(area.getWidth()*.17f).withY(area.getHeight()*.61f)
+                       .withHeight(area.getHeight()*.35f),Justification::centredLeft);
+            const Rectangle<float> display{7.f,area.getHeight()*.32f,area.getWidth()*.34f-7.f,area.getHeight()*.58f};
+            g.setColour(Colours::black);
+            g.fillRoundedRectangle(display,3.f);
+            const float centre=display.getCentreY();
+            g.setColour(accent.withAlpha(mix.getValue()>0 ? .85f : .22f));
+            g.drawHorizontalLine(roundToInt(centre),display.getX()+3.f,display.getRight()-3.f);
+            if (mix.getValue()<=0) return;
+            const double grain=character.getValue()/100.;
+            for (int i=0;i<28;++i) {
+                const auto x=display.getX()+4.f+(display.getWidth()-8.f)*float(i)/27.f;
+                const float height=display.getHeight()*.42f*float(std::abs(std::sin(i*(.27+grain*.42))*std::cos(i*.16)));
+                g.drawVerticalLine(roundToInt(x),centre-height,centre+height);
+            }
+        }
+
+    private:
+        Slider character,mix;
+        Colour accent{0xfff38742};
+    };
+
+    ForgeGrainPanel forgeGrain;
     bgp::SynthRackView synthRackView;
     MidiKeyboardState synthKeys;
     bgp::MidiFeedbackKeyboard synthKeyboard{synthKeys};

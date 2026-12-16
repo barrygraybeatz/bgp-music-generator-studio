@@ -248,6 +248,42 @@ struct SynthPatch {
                 v[depthControls[i]]=5+int(unit(depthControls[i])*(brightPatch ? 29.0 : 16.0));
             }
         }
+        // Rotate the lead and pad voicings through different synthesis families.
+        // Each family carries its own envelope and motion so the change is audible
+        // even before the effects rack.
+        if (type==padSound || type==leadSound) {
+            constexpr std::array<Shape,4> families{additive,supersaw,wavetable,phaseDistortion};
+            const auto old=std::find(families.begin(),families.end(),previous.values[waveA]);
+            const auto profile=old==families.end() ? seed%families.size()
+                : (size_t(old-families.begin())+1+(seed%3))%families.size();
+            const int spread=int(unit(detune)*11);
+            v[waveA]=families[profile];
+            if (profile==0) {
+                v[waveB]=fm; v[waveC]=sine;
+                v[blend]=20+int(unit(blend)*15); v[levelC]=13; v[detune]=spread+9;
+                v[cutoff]=68+int(unit(cutoff)*17);
+                v[attack]=type==padSound ? 230 : 45; v[decay]=610; v[sustain]=58; v[release]=720;
+                v[lfoDepth2]=26; v[lfoDepth3]=14;
+            } else if (profile==1) {
+                v[waveB]=triangle; v[waveC]=saw;
+                v[blend]=29+int(unit(blend)*15); v[levelC]=20; v[detune]=spread+21;
+                v[cutoff]=79+int(unit(cutoff)*16);
+                v[attack]=type==padSound ? 155 : 8; v[decay]=315; v[sustain]=75; v[release]=390;
+                v[lfoDepth2]=17; v[lfoDepth3]=8;
+            } else if (profile==2) {
+                v[waveB]=sine; v[waveC]=triangle;
+                v[blend]=30+int(unit(blend)*13); v[levelC]=16; v[detune]=spread+6;
+                v[cutoff]=40+int(unit(cutoff)*17);
+                v[attack]=type==padSound ? 465 : 95; v[decay]=920; v[sustain]=68; v[release]=960;
+                v[lfoDepth2]=38; v[lfoDepth3]=23;
+            } else {
+                v[waveB]=square; v[waveC]=fm;
+                v[blend]=31+int(unit(blend)*16); v[levelC]=12; v[detune]=spread+5;
+                v[cutoff]=89+int(unit(cutoff)*10);
+                v[attack]=type==padSound ? 105 : 3; v[decay]=205; v[sustain]=50; v[release]=205;
+                v[lfoDepth2]=22; v[lfoDepth3]=17;
+            }
+        }
         // Integer rounding or a clamped range can otherwise leave a knob unchanged.
         for (size_t i=0;i<patch.values.size();++i)
             if (patch.values[i]==previous.values[i])
