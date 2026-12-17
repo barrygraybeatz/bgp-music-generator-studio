@@ -2296,7 +2296,8 @@ static int verifyProcessor() {
             }
         }
         auto* generate=findButton(*editor,"GENERATE SOUND",findButton);
-        if (!character || !mix || !generate || findButton(*editor,"Granular",findButton)) return 215;
+        auto* grainToggle=findButton(*editor,"Granular",findButton);
+        if (!character || !mix || !generate || !grainToggle || grainToggle->getToggleState()) return 215;
         character->setValue(28,sendNotificationSync);
         mix->setValue(21,sendNotificationSync);
         const auto originalCharacter=character->getValue(), originalMix=mix->getValue();
