@@ -75,7 +75,7 @@ public:
         outputVolume.setTooltip("Master Volume in dB. Adjusts the plugin output after the pedals.");
         outputVolume.setLookAndFeel(&sliderHardware);
         outputVolume.setSliderStyle(juce::Slider::RotaryVerticalDrag);
-        outputVolume.setTextBoxStyle(juce::Slider::TextBoxBelow,false,55,16);
+        outputVolume.setTextBoxStyle(juce::Slider::TextBoxRight,false,55,18);
         outputVolume.setDoubleClickReturnValue(true,0.0);
         outputAttachment=std::make_unique<juce::SliderParameterAttachment>(*board.outputLevel,outputVolume);
         outputVolume.setTextValueSuffix(" dB");
@@ -91,6 +91,7 @@ public:
         };
         addAndMakeVisible(roll);
         roll.setAccent(fxAccent());
+        roll.useVaultMount();
         roll.setButtonText("Generate Unique Effect");
         addAndMakeVisible(compare);
         roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff790c09));
@@ -228,8 +229,10 @@ public:
                 auto caption=ports.removeFromLeft(std::clamp(routing.getWidth()/5,66,200));
                 g.drawFittedText("SIGNAL ROUTING",caption.reduced(5,0),Justification::centredLeft,1);
                 g.setFont(FontOptions(10.f).withStyle("Bold"));
-                g.drawText("IN",ports.removeFromLeft(25),Justification::centred);
-                g.drawText("OUT",ports.removeFromRight(28),Justification::centred);
+                const auto start=rail(size_t(page)*3);
+                const auto end=rail(size_t(page)*3+2);
+                g.drawText("IN",start.withX(start.getX()-37).withWidth(17),Justification::centred);
+                g.drawText("OUT",end.withX(end.getRight()+19).withWidth(22),Justification::centred);
             }
         } else {
             drawPanel(getLocalBounds().reduced(5));
@@ -252,8 +255,15 @@ public:
         const auto order=board.order();
         if (!compact) {
             const auto first=rail(size_t(page)*3).toFloat(),last=rail(size_t(page)*3+2).toFloat();
-            g.setColour(fxAccent().withAlpha(.48f));
-            g.drawLine(first.getCentreX(),first.getCentreY(),last.getCentreX(),last.getCentreY(),1.5f);
+            const auto y=first.getCentreY();
+            g.setColour(Colour(0xffb7c0d2));
+            for (size_t i=0;i<2;++i) {
+                const auto left=rail(size_t(page)*3+i).getRight()+4.f;
+                const auto right=rail(size_t(page)*3+i+1).getX()-4.f;
+                g.drawArrow({left,y,right,y},1.25f,5.f,6.f);
+            }
+            g.drawArrow({first.getX()-18.f,y,first.getX()-4.f,y},1.25f,5.f,6.f);
+            g.drawArrow({last.getRight()+3.f,y,last.getRight()+16.f,y},1.25f,5.f,6.f);
         }
         g.setFont(FontOptions(11));
         for (size_t slot=0;slot<order.size();++slot) {
@@ -309,8 +319,8 @@ public:
                 g.setColour(Colour(0xfff1e8d7));
                 g.drawFittedText(label.toUpperCase(),text.reduced(4,0),Justification::centred,1);
             };
-            controlLabel(card.level,"Effect Strength");
-            controlLabel(card.mix,"Wet / Dry");
+            controlLabel(card.level,compact ? "Effect Strength" : "Level");
+            controlLabel(card.mix,compact ? "Wet / Dry" : "Mix");
             controlLabel(card.drive,pedalControlNames[i]);
         }
         if (compact) return;
@@ -426,12 +436,20 @@ public:
         auto footer=compact ? workspaceBounds().withY(getHeight()-48).withHeight(36).reduced(9,2)
                            : vaultFooter().reduced(9,5);
         const int buttonWidth=std::min(88,footer.getWidth()/8);
+        if (!compact && isPedalPage()) {
+            auto banks=browser.removeFromBottom(34).reduced(0,3);
+            previous.setBounds(banks.removeFromLeft(banks.getWidth()/2).reduced(1,0));
+            next.setBounds(banks.reduced(1,0));
+            presets.setBounds(browser.withTrimmedBottom(7));
+        }
         drawerPage.setVisible(isPedalPage() && !compact);
         if (drawerPage.isVisible()) drawerPage.setBounds(rackBounds().withTrimmedLeft(rackBounds().getWidth()-48).withHeight(25).reduced(3));
         previous.setVisible(isPedalPage());
         next.setVisible(isPedalPage());
-        previous.setBounds(footer.removeFromLeft(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
-        next.setBounds(footer.removeFromRight(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
+        if (compact) {
+            previous.setBounds(footer.removeFromLeft(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
+            next.setBounds(footer.removeFromRight(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
+        }
         if (compact && loopTools.getParentComponent()==this) loopTools.setBounds(footer.withSizeKeepingCentre(120,28));
         roll.setVisible(hasGenerate());
         auto bell=bellPanel().reduced(5,6);
@@ -440,15 +458,16 @@ public:
             if (hasGenerate()) roll.setBounds(bell.removeFromTop(bell.getWidth()+8));
             compare.setBounds(bell.removeFromTop(36).reduced(7,3));
         } else {
-            auto level=footer.removeFromRight(65).withTrimmedTop(13);
-            outputVolume.setBounds(level);
-            const auto compareArea=footer.removeFromLeft(std::min(130,footer.getWidth()/3));
+            outputMeter=footer.removeFromLeft(footer.getWidth()*49/100).reduced(5,4);
+            auto output=footer.removeFromLeft(std::min(240,footer.getWidth()/2));
+            outputLabel=output.removeFromLeft(std::min(82,output.getWidth()/3));
+            outputVolume.setBounds(output.withTrimmedTop(1).withSizeKeepingCentre(std::min(140,output.getWidth()),output.getHeight()));
+            auto compareArea=footer.removeFromLeft(std::min(130,footer.getWidth()/2));
             compare.setBounds(compareArea.withSizeKeepingCentre(compareArea.getWidth()-4,27));
             if (loopTools.getParentComponent()==this) {
-                auto loopArea=footer.removeFromLeft(std::clamp(footer.getWidth()/4,64,115));
-                loopTools.setBounds(loopArea.withSizeKeepingCentre(loopArea.getWidth()-4,27));
+                auto loopArea=footer.removeFromLeft(std::min(118,footer.getWidth()));
+                loopTools.setBounds(loopArea.withSizeKeepingCentre(std::max(1,loopArea.getWidth()-4),27));
             }
-            outputMeter=footer.reduced(6,4);
             const int size=std::min(bell.getWidth(),bell.getHeight());
             roll.setBounds(bell.withSizeKeepingCentre(size,size));
         }
@@ -570,7 +589,7 @@ private:
         }
     }
     void drawOutputCaption(juce::Graphics& g) const {
-        const auto label=outputVolume.getBounds().translated(0,-13).withHeight(14);
+        const auto label=outputLabel;
         g.setColour(juce::Colour(0xfff0e4d4));
         g.setFont(juce::FontOptions(11.f).withStyle("Bold"));
         g.drawText("OUTPUT",label,juce::Justification::centred);
@@ -584,7 +603,7 @@ private:
     juce::Rectangle<int> presetPanel() const {
         if (!compact) {
             const int top=vaultNav().getBottom()+5;
-            return {8,top,std::clamp(getWidth()*18/100,124,365),getHeight()-top-footerHeight-5};
+            return {8,top,std::clamp(getWidth()*17/100,124,365),getHeight()-top-footerHeight-5};
         }
         const int width=std::clamp(getWidth()/6,124,240);
         return {bellPanel().getRight()+8,12,width,getHeight()-24};
@@ -602,14 +621,14 @@ private:
         }
         const int width=workspace.getWidth()/(compact ? 12 : 3);
         const int position=int(compact ? i : i%3);
-        const int inset=compact ? 1 : 6;
+        const int inset=compact ? 1 : 14;
         return {workspace.getX()+position*width+inset,compact ? 21 : routeY(),width-inset*2,26};
     }
     juce::Rectangle<int> box(size_t i) const {
         auto chain=workspaceBounds().reduced(11,0);
         chain.setTop(compact ? 53 : routeY()+45);
         chain.setBottom(getHeight()-(compact ? 65 : footerHeight+12));
-        if (!compact) chain.setRight(rackBounds().getX()-12);
+        if (!compact) { chain.setRight(rackBounds().getX()-9); chain.translate(0,-std::clamp(getHeight()/55,4,18)); }
         const int cell=chain.getWidth()/3;
         const int edge=std::max(1,std::min(cell-11,chain.getHeight()-12));
         return juce::Rectangle<int>(edge,edge).withCentre({chain.getX()+int(i)*cell+cell/2,chain.getCentreY()});
@@ -683,6 +702,25 @@ private:
                     g.drawLine({c,c+Point<float>(std::cos(a),std::sin(a))*h*.34f},stroke);
                 }
             }
+        } else if (pedal==0 || pedal==5 || pedal==2) {
+            Path shape;
+            shape.startNewSubPath(x,y+h*.7f);
+            if (pedal==5) {
+                for (int i=1;i<=5;++i) shape.lineTo(x+w*i/5.f,y+h*(i%2 ? .24f : .70f));
+            } else {
+                for (int i=1;i<6;++i) {
+                    const float at=x+w*i/6.f;
+                    shape.lineTo(at,y+h*(i%2 ? .7f : .32f));
+                    shape.lineTo(at,y+h*(i%2 ? .32f : .7f));
+                }
+                shape.lineTo(x+w,y+h*.32f);
+            }
+            g.strokePath(shape,PathStrokeType(stroke));
+        } else if (pedal==1) {
+            for (int i=0;i<7;++i) {
+                const float height=h*(.25f+.18f*(3-std::abs(i-3)));
+                g.drawRoundedRectangle({x+w*(i+.18f)/7.f,y+h*.90f-height,w*.075f,height},1.f,stroke*.65f);
+            }
         } else if (pedal==7) {
             for (float layer : {.33f,.63f}) {
                 Path plate;
@@ -713,10 +751,11 @@ private:
     void drawThumbnail(juce::Graphics& g,juce::Rectangle<int> cell,size_t pedal) const {
         using namespace juce;
         auto available=cell.reduced(6,3);
-        const auto label=available.removeFromBottom(16);
-        const float h=float(std::max(1,std::min({available.getHeight()-5,available.getWidth()-8,130})));
+        auto label=compact ? available.removeFromBottom(16) : juce::Rectangle<int>();
+        const float h=float(std::max(1,std::min({available.getHeight()-5,available.getWidth()-8,155})));
         const float w=h;
         const auto face=available.toFloat().withSizeKeepingCentre(w,h);
+        if (!compact) label=face.withY(face.getY()+h*.48f).withHeight(h*.16f).reduced(5.f,0.f).toNearestInt();
         const auto base=Colour(colors[pedal]);
         if (compact) {
             drawEnclosure(g,face,base.darker(1.1f));
@@ -1399,7 +1438,7 @@ private:
     juce::ListBox presets;
     juce::TextEditor presetSearch;
     std::vector<int> presetMatches;
-    juce::Rectangle<int> outputMeter;
+    juce::Rectangle<int> outputMeter,outputLabel;
     std::array<float,2> shownPeaks{};
     juce::TextButton factoryTab{"Pedals"},vocalTab{"Vocals"},drawerPage{"More"};
     bool vocalMode=false;
