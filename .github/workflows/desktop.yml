@@ -165,7 +165,7 @@ jobs:
             BGP_Windows_SHA256SUMS.txt
           if-no-files-found: error
   publish-qa:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_qa && (github.ref_name == 'qa-hitmaker-independent-playback' || github.ref_name == 'hitmaker-desktop-refresh' || github.ref_name == 'main')
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_qa && (github.ref_name == 'qa-hitmaker-independent-playback' || github.ref_name == 'hitmaker-desktop-refresh' || github.ref_name == 'main' || github.ref_name == 'hitmaker-variation-update')
     needs: desktop
     runs-on: ubuntu-latest
     permissions:
@@ -177,6 +177,11 @@ jobs:
           pattern: BGP-*-development
           merge-multiple: true
           path: bundle
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: HITMAKER-Plugins-Only-*
+          merge-multiple: true
+          path: updates
       - name: Download the verified factory library
         env:
           GH_TOKEN: ${{ github.token }}
@@ -187,6 +192,9 @@ jobs:
       - name: Assemble and verify the complete ZIP
         shell: bash
         run: |
+          for platform in Windows macOS; do unzip -tq "updates/HITMAKER-Plugins-Only-$platform.zip"; done
+          unzip -p bundle/BGP_Music_Generator_Studio_Windows_Development.zip BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe > HITMAKER-Windows-Setup.exe
+          unzip -p bundle/BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg > HITMAKER-macOS-Installer.pkg
           cd bundle
           sha256sum -c BGP_Windows_SHA256SUMS.txt
           rm BGP_Windows_SHA256SUMS.txt
@@ -204,17 +212,21 @@ jobs:
           cd ..
           unzip -tq HITMAKER-Complete-Download.zip
           sha256sum HITMAKER-Complete-Download.zip > HITMAKER-Complete-Download.sha256
+          sha256sum HITMAKER-Windows-Setup.exe HITMAKER-macOS-Installer.pkg updates/HITMAKER-Plugins-Only-*.zip |
+            sed 's|  updates/|  |' > HITMAKER-Installer-SHA256SUMS.txt
       - name: Publish the verified installer bundle
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           cat > QA-RELEASE.md <<'EOF'
-          Download **HITMAKER-Complete-Download.zip** and open **START-HERE.txt** for Windows and Mac installation, DAW scanning, standalone use, and choosing where to install the sounds.
+          Download the installer for your operating system, or choose **HITMAKER-Complete-Download.zip** for both platforms and the guides.
 
-          Windows x64 VST3 and universal macOS VST3/AU installers include optional standalone apps and shared Sounds, Presets, MIDIs and User folders. See START-HERE.txt and the updated instruction PDF for installation and content-folder selection.
+          The Windows x64 installer includes all nine VST3 plugins. The universal macOS installer includes all nine plugins in VST3 and Audio Unit formats. Both installers offer optional standalone apps and include the factory sounds, presets, and MIDI content.
 
-          The release includes the full-window workstation layouts, FORGE MIDI / Song Starters, Chord Anchor auto-link, UnderTone reference-to-808 modes, Chop Deck Loop Flip with per-slice effects, and Tone Vault Loop Tools with a swappable pedal tray.
+          If your factory content is already installed, use the plugins-only ZIP for your platform to update the DAW plugins without reinstalling the sound library.
+
+          This update includes the new Tone Vault editor and vocal reverb, Beat Head in Chop Deck, optional effect generation in FORGE, and personal library browsers.
 
           [Plugin screenshots and feature guide](https://github.com/${{ github.repository }}/blob/${{ github.sha }}/Documentation/Full-Plugin-Gallery.md).
 
@@ -225,5 +237,9 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "The complete download for this commit is already published."
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title 'HITMAKER Complete Download' --notes-file QA-RELEASE.md HITMAKER-Complete-Download.zip HITMAKER-Complete-Download.sha256 BGP_Factory_Sound_Library_v1.0.zip media/HITMAKER-Synthesizer-Guide.mp4 Documentation/HITMAKER-Synth-Guide.md
+            gh release create "$tag" --target "$GITHUB_SHA" --title 'HITMAKER Music Suite 1.0' --notes-file QA-RELEASE.md \
+              HITMAKER-Complete-Download.zip HITMAKER-Complete-Download.sha256 \
+              HITMAKER-Windows-Setup.exe HITMAKER-macOS-Installer.pkg HITMAKER-Installer-SHA256SUMS.txt \
+              updates/HITMAKER-Plugins-Only-Windows.zip updates/HITMAKER-Plugins-Only-macOS.zip \
+              BGP_Factory_Sound_Library_v1.0.zip media/HITMAKER-Synthesizer-Guide.mp4 Documentation/HITMAKER-Synth-Guide.md
           fi

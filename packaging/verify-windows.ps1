@@ -71,7 +71,7 @@ function Assert-DesktopShortcut([string] $label, [string] $target) {
     if (!(Test-Path -LiteralPath $link)) { throw "Missing desktop shortcut: $link" }
     if ($shell.CreateShortcut($link).TargetPath -ne $target) { throw "Wrong shortcut target: $link" }
 }
-Assert-DesktopShortcut 'HITMAKER FX Generator' ("$installDir/$pedals.exe".Replace('/', '\'))
+Assert-DesktopShortcut 'HITMAKER Tone Vault' ("$installDir/$pedals.exe".Replace('/', '\'))
 foreach ($module in $modules.GetEnumerator()) {
     $app = "HITMAKER $($module.Value).exe"
     Assert-SameFile "build/Hitmaker$($module.Key)_artefacts/Release/Standalone/$app" "$installDir/$app"
