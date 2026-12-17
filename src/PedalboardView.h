@@ -96,6 +96,7 @@ public:
         roll.setColour(juce::TextButton::buttonColourId,juce::Colour(0xff790c09));
         roll.setTooltip("Generate a new effect chain and vary every pedal’s controls.");
         roll.onClick=[this] {
+            if (!hasGenerate()) return;
             if (tonePage!=StompToneView::pedals) randomPreset.onClick();
             else {
                 this->board.clearVocalControls();
@@ -210,10 +211,10 @@ public:
             drawPanel(vaultNav());
             auto bay=workspace.withBottom(getHeight()-footerHeight);
             if (isPedalPage()) bay.setRight(rackBounds().getX()-5);
-            else bay.setRight(bellPanel().getX()-5);
+            else if (hasGenerate()) bay.setRight(bellPanel().getX()-5);
             paintBrushedBay(g,bay);
             paintBrushedBay(g,vaultFooter(),false);
-            paintBrushedBay(g,bellArea,false);
+            if (hasGenerate()) paintBrushedBay(g,bellArea,false);
             drawOutputCaption(g);
             drawOutputMeters(g);
             if (vocalMode) drawPanel(vocalStrip());
@@ -432,10 +433,11 @@ public:
         previous.setBounds(footer.removeFromLeft(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
         next.setBounds(footer.removeFromRight(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
         if (compact && loopTools.getParentComponent()==this) loopTools.setBounds(footer.withSizeKeepingCentre(120,28));
+        roll.setVisible(hasGenerate());
         auto bell=bellPanel().reduced(5,6);
         if (compact) {
             bell.removeFromTop(58);
-            roll.setBounds(bell.removeFromTop(bell.getWidth()+8));
+            if (hasGenerate()) roll.setBounds(bell.removeFromTop(bell.getWidth()+8));
             compare.setBounds(bell.removeFromTop(36).reduced(7,3));
         } else {
             auto level=footer.removeFromRight(65).withTrimmedTop(13);
@@ -478,7 +480,7 @@ public:
         if (toneView.isVisible()) {
             auto panel=workspaceBounds().reduced(8);
             panel.setBottom(getHeight()-(compact ? 52 : footerHeight+4));
-            if (!compact) panel.setRight(bellPanel().getX()-12);
+            if (!compact && hasGenerate()) panel.setRight(bellPanel().getX()-12);
             if (vocalMode && !compact) {
                 auto strip=vocalStrip().reduced(6,3);
                 panel.setRight(strip.getX()-12);
@@ -526,8 +528,12 @@ private:
     static constexpr int footerHeight=80;
     int routeY() const { return workspaceBounds().getY()+52; }
     bool isPedalPage() const { return tonePage==StompToneView::pedals; }
+    bool hasGenerate() const {
+        return tonePage==StompToneView::pedals || tonePage==StompToneView::vocals || tonePage==StompToneView::vintage;
+    }
     juce::Rectangle<int> vaultNav() const {
-        return {9,tabY(),bellPanel().getX()-14,std::clamp(getHeight()/12,42,74)};
+        const int width=hasGenerate() ? bellPanel().getX()-14 : getWidth()-18;
+        return {9,tabY(),width,std::clamp(getHeight()/12,42,74)};
     }
     int tabY() const { return std::clamp(getHeight()/12,50,76); }
     juce::Rectangle<int> vaultFooter() const {

@@ -18,7 +18,7 @@ Use **Library** and choose your local folder. Search matches file and folder nam
 
 ## Tone Vault
 
-Tone Vault puts the violet Generate bell above the right-hand swap drawer. Search presets on the left and follow the signal route above the three square pedals. The footer shows the stereo sample peaks and output level. Use the top tabs for the other processing pages.
+Tone Vault puts the violet Generate bell above the right-hand swap drawer. Search presets on the left and follow the signal route above the three square pedals. The footer shows the stereo sample peaks and output level. Use the top tabs for the other processing pages. The Generate bell appears on Pedals, Vocals, and Vintage.
 
 
 | Tab | Factory presets | Controls |

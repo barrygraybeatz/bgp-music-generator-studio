@@ -113,6 +113,19 @@ static int verifyPedals() {
                 return button;
         return nullptr;
     };
+    juce::Button* generateBell=nullptr;
+    for (auto* child:view->getChildren())
+        if (auto* button=dynamic_cast<juce::Button*>(child); button && button->getButtonText()=="Generate Unique Effect")
+            generateBell=button;
+    if (!generateBell) return 45;
+    constexpr std::array<const char*,7> pages{"Pedals","Vocals","Vintage","Master Mix","EQ","Limit/Clip","Basshead"};
+    for (size_t i=0;i<pages.size();++i) {
+        auto* pageButton=tab(pages[i]);
+        if (!pageButton) return 45;
+        pageButton->onClick();
+        if (generateBell->isVisible()!=(i<3)) return 45;
+    }
+    tab("Pedals")->onClick();
     if (!tab("Vocals") || !tab("Pedals")) return 38;
     tab("Vocals")->onClick();
     if (presets->getListBoxModel()->getNumRows()!=26) return 39;
