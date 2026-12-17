@@ -344,9 +344,15 @@ static int verifyProcessor() {
             if (firstSound->getIntAttribute(name)==nextSound->getIntAttribute(name)) return 330;
         }
         const auto granular="synthFxWet"+juce::String(bgp::SynthRackSettings::granular);
-        // Generate Sound preserves the FX selection: a fresh FORGE instance starts dry.
-        if (firstSound->getIntAttribute(granular)!=0 ||
-            nextSound->getIntAttribute(granular)!=0) return 331;
+        if (firstSound->getIntAttribute(granular)!=0 || nextSound->getIntAttribute(granular)!=0) return 331;
+        auto* grainSwitch=button("Granular");
+        if (!grainSwitch || !grainSwitch->isVisible()) return 331;
+        grainSwitch->onClick();
+        generateSound->onClick();
+        const auto withGrain=synthState();
+        if (withGrain->getIntAttribute(granular)<=0) return 331;
+        for (int effect=0;effect<bgp::SynthRackSettings::granular;++effect)
+            if (withGrain->getIntAttribute("synthFxWet"+juce::String(effect))!=0) return 331;
 
         auto* target=dynamic_cast<juce::FileDragAndDropTarget*>(editor.get());
         juce::Component* waveform=nullptr;

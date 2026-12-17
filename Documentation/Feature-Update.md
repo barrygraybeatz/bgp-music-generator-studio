@@ -16,7 +16,10 @@ Use **Library** and choose your local folder. Search matches file and folder nam
 - **Loop Flip** rearranges a loop and provides individual slice edits.
 - **Beat Head** takes the audio before a drop. Set the source BPM and choose one, two, or four bars. Stack Reverse, Chop, Stutter, Pitch Down, Tape Stop, Drum Accents and a reverb, or hit Roll. Drum Accents uses transients in low, mid and high frequency ranges. Press Play to audition and use Drag WAV or Save WAV to export a mono file at the selected bar length and session tempo.
 
-## FX
+## Tone Vault
+
+The Vault Drawer layout puts the preset browser above the violet Generate bell, with three square pedals beneath the active signal route. The right-hand drawer holds the pedals you can swap into the chain. Use the top tabs for the other processing pages.
+
 
 | Tab | Factory presets | Controls |
 | --- | ---: | --- |

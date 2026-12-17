@@ -189,7 +189,7 @@ public:
         resized();
     }
     static const char* pageName(Page p) {
-        constexpr const char* names[]{"Factory","Vocals","Vintage","Master Mix","EQ","Limit/Clip","Basshead"};
+        constexpr const char* names[]{"Pedals","Vocals","Vintage","Master Mix","EQ","Limit/Clip","Basshead"};
         return names[int(p)];
     }
 
@@ -231,7 +231,13 @@ public:
         match.setBounds(row.removeFromRight(70).reduced(1));
         if (page==vocals) tracking.setBounds(row.removeFromRight(88).reduced(1));
         title.setBounds(row);
-        graph.setBounds(area.removeFromTop(std::clamp(area.getHeight()/2,72,250)).reduced(0,2));
+        const auto ids=members();
+        const int columns=getWidth()>630 ? 8 : 6;
+        const int rows=std::max(1,(int(ids.size())+columns-1)/columns);
+        const int controlsHeight=rows*54+(page==eq ? 28 : 0)+23;
+        const int graphHeight=std::min(std::clamp(area.getHeight()*45/100,53,240),
+                                       std::max(35,area.getHeight()-controlsHeight));
+        graph.setBounds(area.removeFromTop(graphHeight).reduced(0,2));
         if (page==eq) {
             auto guide=area.removeFromTop(28);
             source.setBounds(guide.removeFromLeft(guide.getWidth()/4).reduced(1));
@@ -240,9 +246,6 @@ public:
             saturate.setBounds(guide.reduced(1));
         }
         readout.setBounds(area.removeFromBottom(20));
-        const auto ids=members();
-        const int columns=getWidth()>630 ? 7 : 5;
-        const int rows=std::max(1,(int(ids.size())+columns-1)/columns);
         area.removeFromTop(3);
         for (int y=0;y<rows;++y) {
             auto controlsRow=area.removeFromTop(area.getHeight()/(rows-y));

@@ -2,15 +2,15 @@
 
 ## Desktop Workstation Edition
 
-HITMAKER includes **FORGE**, **Live Link**, **Hookline**, **Chord Anchor**, **Arp Relay**, **UnderTone**, **Beat Shift**, **Chop Deck**, and **StompLink**. **HatRoll** is the hi-hat editor in Beat Shift.
+HITMAKER includes **FORGE**, **Live Link**, **Hookline**, **Chord Anchor**, **Arp Relay**, **UnderTone**, **Beat Shift**, **Chop Deck**, and **Tone Vault**. **HatRoll** is the hi-hat editor in Beat Shift.
 
 [See the updated plugin windows](Documentation/Full-Plugin-Gallery.md) · [Read the installation and feature guide](Documentation/QA-START-HERE.txt) · [Read the FORGE guide](Documentation/HITMAKER-Synth-Guide.md)
 
 ![The HITMAKER FORGE, Live Link, Hookline and Chord Anchor editors](Documentation/images/workstation/HITMAKER-Renamed-Plugins-1.jpg)
 
-The full-window editors combine the familiar control layout with engraved glass Generate buttons, graphite panels, and individual plugin colors. Live Link puts the audio reference above the piano roll. Chord Anchor shows the pitches in each bar. Chop Deck uses a green waveform, and StompLink has a two-column pedal tray with a highlighted replacement target.
+The full-window editors combine the familiar control layout with engraved glass Generate buttons, graphite panels, and individual plugin colors. Live Link puts the audio reference above the piano roll. Chord Anchor shows the pitches in each bar. Chop Deck uses a green waveform, and Tone Vault has a two-column pedal tray with a highlighted replacement target.
 
-Chord Anchor leads the automatic harmony link to Hookline, Arp Relay, UnderTone and Live Link. The current development update adds role-specific personal libraries, selective FX generation in FORGE, a Beat Head tab in Chop Deck, and seven processing tabs in StompLink. [Read the update guide](Documentation/Feature-Update.md).
+Chord Anchor leads the automatic harmony link to Hookline, Arp Relay, UnderTone and Live Link. The current development update adds role-specific personal libraries, selective FX generation in FORGE, a Beat Head tab in Chop Deck, and seven processing tabs in Tone Vault. [Read the update guide](Documentation/Feature-Update.md).
 
 
 [Watch the silent HITMAKER suite promo](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Live-Promo-Impact-Silent.mp4)

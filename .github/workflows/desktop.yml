@@ -214,7 +214,7 @@ jobs:
 
           Windows x64 VST3 and universal macOS VST3/AU installers include optional standalone apps and shared Sounds, Presets, MIDIs and User folders. See START-HERE.txt and the updated instruction PDF for installation and content-folder selection.
 
-          The release includes the full-window workstation layouts, FORGE MIDI / Song Starters, Chord Anchor auto-link, UnderTone reference-to-808 modes, Chop Deck Loop Flip with per-slice effects, and StompLink Loop Tools with a swappable pedal tray.
+          The release includes the full-window workstation layouts, FORGE MIDI / Song Starters, Chord Anchor auto-link, UnderTone reference-to-808 modes, Chop Deck Loop Flip with per-slice effects, and Tone Vault Loop Tools with a swappable pedal tray.
 
           [Plugin screenshots and feature guide](https://github.com/${{ github.repository }}/blob/${{ github.sha }}/Documentation/Full-Plugin-Gallery.md).
 

@@ -83,9 +83,9 @@ if(BGP_DESKTOP)
     list(APPEND pedal_formats AU)
   endif()
   juce_add_plugin(HitmakerPedalboard COMPANY_NAME "B-G-P" PLUGIN_MANUFACTURER_CODE BgpS PLUGIN_CODE HmFx
-    PRODUCT_NAME "HITMAKER Pedalboard" PLUGIN_NAME "HITMAKER StompLink" IS_SYNTH FALSE VST3_CATEGORIES Fx
+    PRODUCT_NAME "HITMAKER Pedalboard" PLUGIN_NAME "HITMAKER Tone Vault" IS_SYNTH FALSE VST3_CATEGORIES Fx
     MICROPHONE_PERMISSION_ENABLED TRUE
-    MICROPHONE_PERMISSION_TEXT "HITMAKER StompLink uses your audio input to process live sound."
+    MICROPHONE_PERMISSION_TEXT "HITMAKER Tone Vault uses your audio input to process live sound."
     ICON_BIG "${hitmaker_app_icon}" FORMATS ${pedal_formats})
   target_sources(HitmakerPedalboard PRIVATE src/PedalPlugin.cpp)
   target_compile_definitions(HitmakerPedalboard PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)

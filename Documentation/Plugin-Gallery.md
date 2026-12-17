@@ -13,9 +13,15 @@ These screenshots were captured from the working full-window plugin editors.
 
 ![Arp Relay, UnderTone, Beat Shift and HatRoll](images/workstation/HITMAKER-Renamed-Plugins-2.jpg)
 
-## Chop Deck and StompLink
+## Chop Deck and Tone Vault
 
-![Chop Deck and StompLink](images/workstation/HITMAKER-Renamed-Plugins-3.jpg)
+![Chop Deck and earlier FX editor](images/workstation/HITMAKER-Renamed-Plugins-3.jpg)
+
+## Tone Vault
+
+![Tone Vault with square pedals, pedal drawer, and Generate bell](images/workstation/HITMAKER-Tone-Vault-Pedals.png)
+
+![Tone Vault visual EQ and processing controls](images/workstation/HITMAKER-Tone-Vault-EQ.png)
 
 ## FORGE MIDI / Song Starters
 

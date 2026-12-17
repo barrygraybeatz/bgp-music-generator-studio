@@ -24,6 +24,12 @@ public:
         if (studio) addAndMakeVisible(back);
         addAndMakeVisible(previous);
         addAndMakeVisible(next);
+        addChildComponent(drawerPage);
+        drawerPage.onClick=[this] {
+            trayOffset=trayOffset==0 ? 3 : 0;
+            drawerPage.setButtonText(trayOffset==0 ? "More" : "Back");
+            repaint(rackBounds());
+        };
         addAndMakeVisible(presets);
         addAndMakeVisible(factoryTab);
         addAndMakeVisible(vocalTab);
@@ -158,7 +164,7 @@ public:
         loopTools.onClick=[this,preview=std::move(preview),tempo=std::move(tempo)] {
             if (loopDialog) { loopDialog->toFront(true); return; }
             juce::DialogWindow::LaunchOptions options;
-            options.dialogTitle="StompLink Loop Tools";
+            options.dialogTitle="Tone Vault Loop Tools";
             options.dialogBackgroundColour=juce::Colour(0xff141423);
             options.componentToCentreAround=this;
             options.content.setOwned(new PedalLoopView(board,preview,tempo()));
@@ -176,50 +182,52 @@ public:
             if (compact) StudioLook::metalPanel(g,area.toFloat(),fxAccent());
             else StudioLook::workstationPanel(g,area.toFloat(),fxAccent());
         };
+        const auto workspace=workspaceBounds();
+        const auto bellArea=bellPanel();
         if (!compact) {
-            drawWorkstationMasthead(g,{0,0,float(getWidth()),61},"STOMPLINK",fxAccent());
-            drawPanel({presetPanel().getRight()+8,67,bellPanel().getX()-presetPanel().getRight()-16,72});
-            const auto title=Rectangle<int>(presetPanel().getRight()+23,81,bellPanel().getX()-presetPanel().getRight()-36,30);
-            g.setColour(Colour(0xffe9dcf0));
-            g.setFont(FontOptions(21.f).withStyle("Bold"));
-            g.drawFittedText("PEDAL CHAIN",title,Justification::centredLeft,1);
-        } else drawPanel(getLocalBounds().reduced(5));
-        g.setColour(fxAccent().withAlpha(.85f));
-        g.fillRoundedRectangle(Rectangle<float>(float(getWidth()-13),18,5,float(getHeight()-36)),2.f);
-        const auto left=bellPanel();
-        if (compact) { drawPanel(left); drawRingsidePlate(g,left.reduced(8).toFloat()); }
-
-        if (compact) {
+            drawPanel(getLocalBounds().reduced(3));
+            drawWorkstationMasthead(g,{0,0,float(getWidth()),61},"TONE VAULT",fxAccent());
+            drawPanel(vaultNav());
+            drawPanel(workspace.withBottom(getHeight()-footerHeight));
+            drawPanel(vaultFooter());
+            drawPanel(bellArea);
+            drawOutputCaption(g);
+            if (vocalMode) drawPanel(vocalStrip());
+            if (isPedalPage()) {
+                auto routing=workspace.withHeight(header-workspace.getY()-8).reduced(8,3);
+                routing.setRight(rackBounds().getX()-8);
+                drawPanel(routing);
+                g.setColour(Colour(0xfff0e4d4));
+                g.setFont(FontOptions(15.f).withStyle("Bold"));
+                g.drawText("SIGNAL ROUTING",routing.reduced(12,3).withHeight(22),Justification::centredLeft);
+            }
+        } else {
+            drawPanel(getLocalBounds().reduced(5));
+            drawPanel(bellArea);
+            drawRingsidePlate(g,bellArea.reduced(8).toFloat());
             g.setColour(Colour(0xff221b15));
-            g.fillRect(left.withHeight(70).reduced(4));
-        }
-        if (compact) {
-            drawRackWordmark(g,left.withHeight(28).reduced(22,0));
-            drawRackTitle(g,"FX GENERATOR",left.withY(left.getY()+29).withHeight(35),29);
+            g.fillRect(bellArea.withHeight(70).reduced(4));
+            drawRackWordmark(g,bellArea.withHeight(28).reduced(22,0));
+            drawRackTitle(g,"TONE VAULT",bellArea.withY(bellArea.getY()+29).withHeight(35),29);
+            drawPanel(workspace);
         }
         drawPanel(presetPanel());
-        const auto workspace=workspaceBounds();
-        drawPanel(compact ? workspace : workspace.withTrimmedBottom(99));
-        if (!compact) {
-            drawPanel(workspace.withY(workspace.getBottom()-92).withHeight(92));
-            StudioLook::railArtwork(g,{float(workspace.getX()+4),float(header-7),
-                float(left.getX()-workspace.getX()-5),18.f},fxAccent());
-            StudioLook::diagonalHousing(g,left.toFloat(),fxAccent());
-        }
         g.setColour(Colour(0xfff5d991));
         g.setFont(FontOptions(16).withStyle("Bold"));
         g.drawFittedText(tonePage==StompToneView::pedals ? "FACTORY PRESETS"
             : String(StompToneView::pageName(tonePage)).toUpperCase(),presetPanel().reduced(10,7).withHeight(28),Justification::centredLeft,1);
+        if (!isPedalPage()) return;
         constexpr const char* types[]{"OVERDRIVE","TONE FILTER","BIT CRUSHER","TREMOLO","CHORUS","TAPE MODULATION",
             "STEREO DELAY","REVERB","REVERSE","BUFFER REPEAT","GRANULAR","HALF SPEED"};
         const auto order=board.order();
         if (!compact) {
-            const auto first=rail(0).toFloat(),last=rail(order.size()-1).toFloat();
+            const auto first=rail(size_t(page)*3).toFloat(),last=rail(size_t(page)*3+2).toFloat();
             g.setColour(fxAccent().withAlpha(.48f));
             g.drawLine(first.getCentreX(),first.getCentreY(),last.getCentreX(),last.getCentreY(),1.5f);
         }
         g.setFont(FontOptions(11));
         for (size_t slot=0;slot<order.size();++slot) {
+            if (!compact && !isDisplayed(int(slot))) continue;
             const auto strip=rail(slot);
             g.setColour(int(slot/3)==page ? look.surface(Colour(0xff151516),.44f) : look.surface(Colour(0xff151516),.15f));
             g.fillRoundedRectangle(strip.toFloat(),4);
@@ -278,8 +286,7 @@ public:
         StudioLook::strokeGold(g,rack.toFloat().reduced(0.5f),8,1);
         g.setColour(Colour(0xfff5d991));
         g.setFont(FontOptions(14).withStyle("Bold"));
-        g.drawFittedText("PEDAL TRAY",rack.reduced(8,2).removeFromTop(24),Justification::centred,1);
-        g.drawFittedText(trayOffset == 0 ? "›" : "‹",rack.withWidth(24).withX(rack.getRight()-26).withHeight(28),Justification::centred,1);
+        g.drawFittedText("PEDAL DRAWER",rack.reduced(8,2).withTrimmedRight(42).removeFromTop(24),Justification::centred,1);
         for (size_t thumbnail=0;thumbnail<6;++thumbnail) {
             const auto slot=rackSlot(thumbnail+size_t(trayOffset));
             drawThumbnail(g,rackCell(thumbnail),order[slot]);
@@ -296,14 +303,8 @@ public:
             g.setColour(violet.brighter(.45f));
             g.fillPath(dashes);
         }
-        if (!compact) {
-            const auto label=outputVolume.getBounds().translated(0,-14).withHeight(15);
-            g.setColour(juce::Colour(0xfff0e4d4));
-            g.setFont(juce::FontOptions(12).withStyle("Bold"));
-            g.drawText("OUTPUT",label,juce::Justification::centred);
-        }
         if (dragging && dragSlot>=0) {
-            const auto image=Rectangle<int>(88,112).withCentre(dragPoint+Point<int>(20,18));
+            const auto image=Rectangle<int>(96,96).withCentre(dragPoint+Point<int>(20,18));
             Graphics::ScopedSaveState state(g);
             g.beginTransparencyLayer(0.82f);
             drawThumbnail(g,image,order[size_t(dragSlot)]);
@@ -312,17 +313,12 @@ public:
     }
 
     void mouseDown(const juce::MouseEvent& event) override {
-        const auto tray=rackBounds();
-        if (tray.withTrimmedLeft(std::max(0,tray.getWidth()-30)).withHeight(28).contains(event.getPosition())) {
-            trayOffset=trayOffset == 0 ? 3 : 0;
-            repaint(tray);
-            return;
-        }
+        if (!isPedalPage()) return;
         dragSlot=slotAt(event.getPosition());
         targetSlot=dragSlot;
         dragFromRack=rackBounds().contains(event.getPosition());
         dragging=false;
-        if (dragSlot>=0 && event.y<header) showPage(dragSlot/3);
+        if (!dragFromRack && dragSlot>=0 && rail(size_t(dragSlot)).contains(event.getPosition())) showPage(dragSlot/3);
     }
     void mouseDrag(const juce::MouseEvent& event) override {
         if (dragSlot<0) return;
@@ -356,21 +352,31 @@ public:
         colorPicker.toFront(false);
         auto browser=presetPanel().reduced(9,8);
         browser.removeFromTop(30);
-        auto tabs=browser.removeFromTop(27);
-        factoryTab.setBounds(tabs.removeFromLeft(tabs.getWidth()/2).reduced(2));
-        vocalTab.setBounds(tabs.reduced(2));
-        for (size_t i=0;i<toneTabs.size();i+=2) {
-            auto row=browser.removeFromTop(24);
-            toneTabs[i].setBounds(row.removeFromLeft(i+1<toneTabs.size() ? row.getWidth()/2 : row.getWidth()).reduced(2));
-            if (i+1<toneTabs.size()) toneTabs[i+1].setBounds(row.reduced(2));
+        if (compact) {
+            auto tabs=browser.removeFromTop(27);
+            factoryTab.setBounds(tabs.removeFromLeft(tabs.getWidth()/2).reduced(2));
+            vocalTab.setBounds(tabs.reduced(2));
+            for (size_t i=0;i<toneTabs.size();i+=2) {
+                auto row=browser.removeFromTop(24);
+                toneTabs[i].setBounds(row.removeFromLeft(i+1<toneTabs.size() ? row.getWidth()/2 : row.getWidth()).reduced(2));
+                if (i+1<toneTabs.size()) toneTabs[i+1].setBounds(row.reduced(2));
+            }
+        } else {
+            auto tabs=vaultNav().reduced(5,4);
+            auto takeTab=[&](juce::TextButton& tab,int remaining) {
+                tab.setBounds(tabs.removeFromLeft(tabs.getWidth()/remaining).reduced(2));
+            };
+            takeTab(factoryTab,7);
+            takeTab(vocalTab,6);
+            for (size_t i=0;i<toneTabs.size();++i) takeTab(toneTabs[i],int(toneTabs.size()-i));
         }
         auto actions=browser.removeFromBottom(63);
         randomPreset.setBounds(actions.removeFromTop(27));
         actions.removeFromTop(5);
         savePreset.setBounds(actions.removeFromLeft((actions.getWidth()-6)/2));
         openPreset.setBounds(actions.withTrimmedLeft(6));
-        if (vocalMode) {
-            auto strip=browser.removeFromBottom(std::min(142,browser.getHeight()/2));
+        if (vocalMode && compact) {
+            auto strip=browser.removeFromBottom(std::clamp(browser.getHeight()/2,0,142));
             for (size_t i=0;i<vocalDials.size();i+=2) {
                 auto row=strip.removeFromTop(strip.getHeight()/int((vocalDials.size()-i)/2));
                 for (size_t j=i;j<i+2;++j) {
@@ -382,25 +388,27 @@ public:
         }
         presets.setBounds(browser.withTrimmedBottom(7));
         auto footer=compact ? workspaceBounds().withY(getHeight()-48).withHeight(36).reduced(9,2)
-                           : workspaceBounds().withY(getHeight()-104).withHeight(92).reduced(9,4);
-        const int buttonWidth=std::min(102,footer.getWidth()/6);
+                           : vaultFooter().reduced(9,5);
+        const int buttonWidth=std::min(88,footer.getWidth()/8);
+        drawerPage.setVisible(isPedalPage() && !compact);
+        if (drawerPage.isVisible()) drawerPage.setBounds(rackBounds().withTrimmedLeft(rackBounds().getWidth()-48).withHeight(25).reduced(3));
+        previous.setVisible(isPedalPage());
+        next.setVisible(isPedalPage());
         previous.setBounds(footer.removeFromLeft(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
         next.setBounds(footer.removeFromRight(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
-        if (loopTools.getParentComponent()==this) loopTools.setBounds(footer.withSizeKeepingCentre(140,28));
-        if (!compact) {
-            auto volume=footer.withSizeKeepingCentre(72,65);
-            volume.setCentre(footer.getRight()-48,footer.getCentreY());
-            outputVolume.setBounds(volume);
-        }
-        auto bell=bellPanel().reduced(5,8);
+        if (loopTools.getParentComponent()==this) loopTools.setBounds(footer.withSizeKeepingCentre(120,28));
+        auto bell=bellPanel().reduced(5,6);
         if (compact) {
             bell.removeFromTop(58);
             roll.setBounds(bell.removeFromTop(bell.getWidth()+8));
             compare.setBounds(bell.removeFromTop(36).reduced(7,3));
         } else {
-            roll.setBounds(bell.withSizeKeepingCentre(std::min(bell.getWidth(),bell.getHeight()),
-                                                       std::min(bell.getWidth(),bell.getHeight())));
-            compare.setBounds(bellPanel().getX()-164,87,147,29);
+            auto level=footer.removeFromRight(65).withTrimmedTop(13);
+            outputVolume.setBounds(level);
+            const auto compareArea=footer.removeFromLeft(std::min(130,footer.getWidth()/3));
+            compare.setBounds(compareArea.withSizeKeepingCentre(compareArea.getWidth()-4,27));
+            const int size=std::min(bell.getWidth(),bell.getHeight());
+            roll.setBounds(bell.withSizeKeepingCentre(size,size));
         }
         const auto order=board.order();
         displayedOrder=order;
@@ -410,7 +418,7 @@ public:
             card.mix.setVisible(false);
             card.engage.setVisible(false);
         }
-        for (size_t slot=0;slot<3;++slot) {
+        for (size_t slot=0;isPedalPage() && slot<3;++slot) {
             auto& card=cards[order[size_t(page)*3+slot]];
             auto area=box(slot).reduced(12,10);
             const int height=area.getHeight();
@@ -427,7 +435,16 @@ public:
         }
         if (toneView.isVisible()) {
             auto panel=workspaceBounds().reduced(8);
-            if (!compact) panel=panel.withTrimmedTop(std::max(0,bellPanel().getBottom()+7-panel.getY()));
+            panel.setBottom(getHeight()-(compact ? 52 : footerHeight+4));
+            if (vocalMode && !compact) {
+                auto strip=vocalStrip().reduced(6,3);
+                panel.setRight(strip.getX()-12);
+                for (size_t i=0;i<vocalDials.size();++i) {
+                    auto cell=strip.removeFromTop(strip.getHeight()/int(vocalDials.size()-i));
+                    vocalLabels[i].setBounds(cell.removeFromTop(17));
+                    vocalDials[i].setBounds(cell.reduced(2,0));
+                }
+            }
             toneView.setBounds(panel);
             toneView.toFront(false);
         }
@@ -453,48 +470,68 @@ private:
         repaint();
     }
     bool compact=false;
-    static constexpr int header=185;
+    static constexpr int header=180,footerHeight=76;
+    bool isPedalPage() const { return tonePage==StompToneView::pedals; }
+    juce::Rectangle<int> vaultNav() const {
+        return {workspaceBounds().getX(),62,workspaceBounds().getWidth(),42};
+    }
+    juce::Rectangle<int> vaultFooter() const {
+        const auto workspace=workspaceBounds();
+        return {workspace.getX(),getHeight()-footerHeight+4,workspace.getWidth(),footerHeight-16};
+    }
+    juce::Rectangle<int> vocalStrip() const {
+        return workspaceBounds().withBottom(getHeight()-footerHeight-5)
+            .withTrimmedTop(8).withTrimmedRight(8)
+            .removeFromRight(std::clamp(getWidth()/10,87,155));
+    }
+    void drawOutputCaption(juce::Graphics& g) const {
+        const auto label=outputVolume.getBounds().translated(0,-13).withHeight(14);
+        g.setColour(juce::Colour(0xfff0e4d4));
+        g.setFont(juce::FontOptions(11.f).withStyle("Bold"));
+        g.drawText("OUTPUT",label,juce::Justification::centred);
+    }
     juce::Rectangle<int> bellPanel() const {
         if (compact) return {12,12,std::clamp(getWidth()*15/100,126,241),getHeight()-24};
-        const int width=std::clamp(getWidth()*19/100,146,286);
-        const int height=std::clamp(getHeight()*30/100,129,251);
-        return {getWidth()-width-12,65,width,height};
+        const int width=std::clamp(getWidth()*22/100,144,350);
+        const int height=std::min(width,std::max(96,getHeight()/3));
+        return {12,getHeight()-height-12,width,height};
     }
     juce::Rectangle<int> presetPanel() const {
+        if (!compact) {
+            const auto bell=bellPanel();
+            return {bell.getX(),65,bell.getWidth(),bell.getY()-71};
+        }
         const int width=std::clamp(getWidth()/6,124,240);
-        if (compact) return {bellPanel().getRight()+8,12,width,getHeight()-24};
-        return {12,66,width,getHeight()-78};
+        return {bellPanel().getRight()+8,12,width,getHeight()-24};
     }
     juce::Rectangle<int> workspaceBounds() const {
         const int x=presetPanel().getRight()+9;
-        const int y=compact ? 12 : 140;
+        const int y=compact ? 12 : 109;
         return {x,y,getWidth()-x-12,getHeight()-y-12};
     }
     juce::Rectangle<int> rail(size_t i) const {
-        auto workspace=workspaceBounds().reduced(8,0);
-        if (!compact) workspace=workspace.withRight(bellPanel().getX()-6);
-        const int width=workspace.getWidth()/12;
-        return {workspace.getX()+int(i)*width,compact ? 21 : 148,width-2,27};
+        auto workspace=workspaceBounds().reduced(18,0);
+        if (!compact) workspace.setRight(rackBounds().getX()-17);
+        const int width=workspace.getWidth()/(compact ? 12 : 3);
+        const int position=int(compact ? i : i%3);
+        const int inset=compact ? 1 : 6;
+        return {workspace.getX()+position*width+inset,compact ? 21 : 145,width-inset*2,27};
     }
     juce::Rectangle<int> box(size_t i) const {
-        const int start=workspaceBounds().getX()+15;
-        if (compact) {
-            const int width=(getWidth()-start-26)/3;
-            return {start+int(i)*width+3,62,width-15,getHeight()-124};
-        }
-        const int cell=(rackBounds().getX()-start-15)/3;
-        const int availableHeight=std::max(180,std::min({getHeight()-header-119,int(cell*1.5f),620}));
-        const int height=std::min(availableHeight,std::max(155,juce::roundToInt(cell*1.25f)));
-        const int width=std::max(1,cell-24);
-        const int y=header+std::max(5,(getHeight()-header-106-height)/2);
-        return {start+int(i)*cell+(cell-width)/2,y,width,height};
+        auto chain=workspaceBounds().reduced(11,0);
+        chain.setTop(compact ? 53 : header);
+        chain.setBottom(getHeight()-(compact ? 65 : footerHeight+12));
+        if (!compact) chain.setRight(rackBounds().getX()-12);
+        const int cell=chain.getWidth()/3;
+        const int edge=std::max(1,std::min(cell-11,chain.getHeight()-12));
+        return juce::Rectangle<int>(edge,edge).withCentre({chain.getX()+int(i)*cell+cell/2,chain.getCentreY()});
     }
     bool isDisplayed(int slot) const { return slot/3==page; }
     juce::Rectangle<int> rackBounds() const {
         if (compact) return {};
-        const auto bell=bellPanel();
-        const int x=bell.getX()+5, top=bell.getBottom()+6;
-        return {x,top,bell.getWidth()-10,std::max(54,getHeight()-top-104)};
+        const int width=std::clamp(getWidth()*19/100,118,331);
+        const int top=109;
+        return {getWidth()-width-18,top,width,getHeight()-top-footerHeight-6};
     }
     size_t rackSlot(size_t thumbnail) const {
         return thumbnail<size_t(page)*3 ? thumbnail : thumbnail+3;
@@ -508,7 +545,7 @@ private:
         for (size_t i=0;i<6;++i)
             if (rackCell(i).contains(point)) return int(rackSlot(i+size_t(trayOffset)));
         for (size_t i=0;i<cards.size();++i)
-            if (rail(i).contains(point)) return int(i);
+            if ((compact || isDisplayed(int(i))) && rail(i).contains(point)) return int(i);
         for (size_t i=0;i<3;++i)
             if (box(i).contains(point)) return page*3+int(i);
         return -1;
@@ -520,8 +557,8 @@ private:
         using namespace juce;
         auto available=cell.reduced(6,3);
         const auto label=available.removeFromBottom(16);
-        const float h=float(std::min(available.getHeight()-5,99));
-        const float w=std::min(float(available.getWidth()-8),0.59f*h);
+        const float h=float(std::max(1,std::min({available.getHeight()-5,available.getWidth()-8,130})));
+        const float w=h;
         const auto face=available.toFloat().withSizeKeepingCentre(w,h);
         const auto base=Colour(colors[pedal]);
         drawEnclosure(g,face,base.darker(1.1f));
@@ -600,11 +637,17 @@ private:
         outline.addRoundedRectangle(face,radius);
         g.reduceClipRegion(outline);
         if (!compact) {
-            const auto enamel=Colour(colors[pedal]).interpolatedWith(Colour(0xffc4b29e),.46f);
+            const auto enamel=Colour(colors[pedal]).interpolatedWith(Colour(0xff202027),.41f);
             ColourGradient matte(enamel.brighter(.28f),face.getTopLeft(),
                                  enamel.darker(.53f),face.getBottomRight(),false);
             g.setGradientFill(matte);
             g.fillRect(face);
+            const auto& texture=liquidChrome(pedal);
+            if (texture.isValid()) {
+                g.setOpacity(.16f);
+                g.drawImage(texture,face,RectanglePlacement::stretchToFit);
+                g.setOpacity(1.f);
+            }
             g.setColour(Colour(0x80fff4df));
             g.drawRoundedRectangle(face.reduced(1),radius,1);
             return;
@@ -996,20 +1039,20 @@ private:
                 if (saving) {
                     auto target=file.withFileExtension("hmfx");
                     if (target!=file && target.exists()) {
-                        AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"FX Generator","That .hmfx preset already exists. Choose it explicitly to replace it.");
+                        AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"Tone Vault","That .hmfx preset already exists. Choose it explicitly to replace it.");
                         return;
                     }
                     XmlElement xml("HitmakerFxPreset");
                     safe->board.save(xml,false);
                     if (!xml.writeTo(target))
-                        AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"FX Generator","Could not save the preset.");
+                        AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"Tone Vault","Could not save the preset.");
                 } else if (auto xml=XmlDocument::parse(file); xml && xml->hasTagName("HitmakerFxPreset")) {
                     safe->board.restore(*xml,false);
                     if (!xml->hasAttribute("fxPresetTrim")) safe->board.matchPresetLevel();
                     safe->presets.deselectAllRows();
                     safe->showPage(0);
                 } else {
-                    AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"FX Generator","Choose a valid HITMAKER FX preset.");
+                    AlertWindow::showMessageBoxAsync(MessageBoxIconType::WarningIcon,"Tone Vault","Choose a valid HITMAKER FX preset.");
                 }
             });
     }
@@ -1142,7 +1185,7 @@ private:
         showPage(0);
     }
     juce::ListBox presets;
-    juce::TextButton factoryTab{"Factory"},vocalTab{"Vocals"};
+    juce::TextButton factoryTab{"Pedals"},vocalTab{"Vocals"},drawerPage{"More"};
     bool vocalMode=false;
     StompToneView::Page tonePage=StompToneView::pedals;
     StompToneView toneView;

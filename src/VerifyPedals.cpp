@@ -1,3 +1,4 @@
+#include "StompToneTools.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <cmath>
 #include <iostream>
@@ -112,11 +113,11 @@ static int verifyPedals() {
                 return button;
         return nullptr;
     };
-    if (!tab("Vocals") || !tab("Factory")) return 38;
+    if (!tab("Vocals") || !tab("Pedals")) return 38;
     tab("Vocals")->onClick();
     if (presets->getListBoxModel()->getNumRows()!=26) return 39;
     presets->selectRow(6);
-    if (parameters.size()!=53 || parameters[49]->getValue()<=0 || parameters[50]->getValue()<=0 ||
+    if (parameters.size()!=53+bgp::StompToneTools::count || parameters[49]->getValue()<=0 || parameters[50]->getValue()<=0 ||
         parameters[51]->getValue()<=0 || parameters[52]->getValue()<=0 || parameters[0]->getValue()!=1) return 40;
     juce::MemoryBlock vocalState;
     plugin->getStateInformation(vocalState);
@@ -129,7 +130,7 @@ static int verifyPedals() {
         difference+=std::abs(audio.getSample(0,99)-before);
     }
     if (difference<.01) return 41;
-    tab("Factory")->onClick();
+    tab("Pedals")->onClick();
     if (presets->getListBoxModel()->getNumRows()!=30) return 42;
     presets->selectRow(1);
     if (parameters[49]->getValue()!=0) return 43;
@@ -152,11 +153,13 @@ static int verifyPedals() {
             editor->createComponentSnapshot(editor->getLocalBounds()),*stream)) return 11;
     }
     const auto source=juce::Desktop::getInstance().getMainMouseSource();
-    const int railStart=presets->getRight()+26;
-    const int bellWidth=std::clamp(view->getWidth()*19/100,146,286);
-    const int railWidth=(view->getWidth()-bellWidth-18-railStart)/12;
-    const juce::Point<float> start{float(railStart),158.0f};
-    const juce::Point<float> end{float(railStart+3*railWidth+3),158.0f};
+    std::vector<juce::Component*> visiblePedals;
+    for (auto* child:view->getChildren())
+        if (child->isVisible() && child->getTitle().endsWith(" Engage")) visiblePedals.push_back(child);
+    std::sort(visiblePedals.begin(),visiblePedals.end(),[](auto* a,auto* b) { return a->getX()<b->getX(); });
+    if (visiblePedals.size()!=3) return 13;
+    const auto start=visiblePedals.front()->getBounds().getCentre().toFloat();
+    const auto end=visiblePedals.back()->getBounds().getCentre().toFloat();
     const auto now=juce::Time::getCurrentTime();
     const auto event=[&](juce::Point<float> pos,bool dragged) {
         return juce::MouseEvent(source,pos,juce::ModifierKeys::leftButtonModifier,
@@ -167,15 +170,17 @@ static int verifyPedals() {
     view->mouseUp(event(end,true));
     plugin->getStateInformation(chain);
     const auto reordered=juce::AudioProcessor::getXmlFromBinary(chain.getData(),int(chain.getSize()));
-    if (!reordered || (reordered->getStringAttribute("pedalOrder").getLargeIntValue()&0xffff)!=0x5b86) return 13;
+    if (!reordered || (reordered->getStringAttribute("pedalOrder").getLargeIntValue()&0xffff)!=0xb586) return 13;
     presets->selectRow(0);
     plugin->setStateInformation(chain.getData(),int(chain.getSize()));
     juce::MemoryBlock restored;
     plugin->getStateInformation(restored);
     if (chain!=restored) return 12;
     const auto packed=reordered->getStringAttribute("pedalOrder").getLargeIntValue();
-    const int bellHeight=std::clamp(view->getHeight()*30/100,129,251);
-    const juce::Point<float> thumbnail{float(view->getWidth()-bellWidth+10),float(65+bellHeight+54)};
+    auto* more=tab("More");
+    if (!more || more->getBounds().isEmpty()) return 14;
+    const auto thumbnail=more->getBounds().getCentre().toFloat()
+        +juce::Point<float>{-float(std::clamp(view->getWidth()*19/100,118,331)*.6f),50.f};
     juce::Component* firstEngage=nullptr;
     for (auto* child:view->getChildren())
         if (child->isVisible() && child->getTitle().endsWith(" Engage") &&
@@ -209,7 +214,7 @@ static int verifyPedals() {
             button->onClick();
     if (presets->getSelectedRow()<0 || presets->getSelectedRow()==previousPreset) return 27;
     std::array<float,36> before{};
-    if (parameters.size()!=53 || parameters[48]->getName(32)!="Master Volume") return 22;
+    if (parameters.size()!=53+bgp::StompToneTools::count || parameters[48]->getName(32)!="Master Volume") return 22;
     juce::Slider* volume=nullptr;
     for (auto* control : view->getChildren())
         if (control->getName()=="Master Volume") volume=dynamic_cast<juce::Slider*>(control);

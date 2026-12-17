@@ -41,8 +41,8 @@ Source: "..\build\HitmakerSampler_artefacts\Release\Standalone\HITMAKER Sampler.
 Source: "..\build\HitmakerSynth_artefacts\Release\Standalone\HITMAKER Synthesizer.exe"; DestDir: "{app}"; Flags: ignoreversion; Tasks: standalone
 
 [Icons]
-Name: "{group}\HITMAKER FX Generator"; Filename: "{app}\HITMAKER Pedalboard.exe"; IconFilename: "{app}\HITMAKER Pedalboard.exe"; IconIndex: 0; Tasks: standalone
-Name: "{commondesktop}\HITMAKER FX Generator"; Filename: "{app}\HITMAKER Pedalboard.exe"; IconFilename: "{app}\HITMAKER Pedalboard.exe"; IconIndex: 0; Tasks: standalone
+Name: "{group}\HITMAKER Tone Vault"; Filename: "{app}\HITMAKER Pedalboard.exe"; IconFilename: "{app}\HITMAKER Pedalboard.exe"; IconIndex: 0; Tasks: standalone
+Name: "{commondesktop}\HITMAKER Tone Vault"; Filename: "{app}\HITMAKER Pedalboard.exe"; IconFilename: "{app}\HITMAKER Pedalboard.exe"; IconIndex: 0; Tasks: standalone
 Name: "{group}\HITMAKER MIDI Generator"; Filename: "{app}\HITMAKER MIDI Generator.exe"; IconFilename: "{app}\HITMAKER MIDI Generator.exe"; IconIndex: 0; Tasks: standalone
 Name: "{commondesktop}\HITMAKER MIDI Generator"; Filename: "{app}\HITMAKER MIDI Generator.exe"; IconFilename: "{app}\HITMAKER MIDI Generator.exe"; IconIndex: 0; Tasks: standalone
 Name: "{group}\HITMAKER Melody Generator"; Filename: "{app}\HITMAKER Melody Generator.exe"; IconFilename: "{app}\HITMAKER Melody Generator.exe"; IconIndex: 0; Tasks: standalone

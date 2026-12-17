@@ -51,7 +51,7 @@ and edit a single pitched hi-hat track, load a one-shot, and drag MIDI or WAV.
 Chop Deck: Drop in audio, chop it to pads, or open Loop Flip. Align to tempo,
 shuffle or reverse slices, lock slices, and set effects and mix separately.
 Keep variations for the current editor session and save or drag out a WAV.
-StompLink: Insert on an audio track. Select a preset, toggle pedals or drag
+Tone Vault: Insert on an audio track. Select a preset, toggle pedals or drag
 from the tray onto the chain. Loop Tools can load a loop, shuffle up to
 eight active pedals, chop, transpose, reverse the tail, and export WAV.
 
