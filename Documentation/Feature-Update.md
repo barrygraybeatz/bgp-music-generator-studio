@@ -18,7 +18,7 @@ Use **Library** and choose your local folder. Search matches file and folder nam
 
 ## Tone Vault
 
-The Vault Drawer layout puts the preset browser above the violet Generate bell, with three square pedals beneath the active signal route. The right-hand drawer holds the pedals you can swap into the chain. Use the top tabs for the other processing pages.
+Tone Vault puts the violet Generate bell above the right-hand swap drawer. Search presets on the left and follow the signal route above the three square pedals. The footer shows the stereo sample peaks and output level. Use the top tabs for the other processing pages.
 
 
 | Tab | Factory presets | Controls |

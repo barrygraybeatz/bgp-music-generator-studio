@@ -11,7 +11,7 @@ namespace bgp {
 class PedalboardView final : public juce::Component, private juce::Timer, private juce::ListBoxModel {
 public:
     explicit PedalboardView(Pedalboard& board,bool studio) : board(board),inStudio(studio),toneView(board) {
-        colorPicker.setContext("StompLink",juce::Colour(0xff8360f4));
+        colorPicker.setContext("StompLink",juce::Colour(0xffa44afa));
         look.setAccent(colorPicker.accent());
         setLookAndFeel(&look);
         addAndMakeVisible(colorPicker);
@@ -58,6 +58,11 @@ public:
             vocalAttachments[i]=std::make_unique<juce::SliderParameterAttachment>(
                 *board.vocalParameters()[i],dial);
         }
+        addChildComponent(presetSearch);
+        presetSearch.setName("Search Presets");
+        presetSearch.setTextToShowWhenEmpty("Search Presets",juce::Colour(0xff9b9bab));
+        presetSearch.onTextChange=[this] { filterPresets(); };
+        rebuildPresetMatches();
         presets.setName("Factory FX presets");
         presets.setModel(this);
         presets.setRowHeight(29);
@@ -78,7 +83,9 @@ public:
         openPreset.onClick=[this] { choosePresetFile(false); };
         randomPreset.onClick=[this] {
             const auto current=presets.getSelectedRow();
-            auto choice=random.nextInt(getNumRows()-(current>=0));
+            const auto alternatives=getNumRows()-(current>=0);
+            if (alternatives<=0) return;
+            auto choice=random.nextInt(alternatives);
             if (current>=0 && choice>=current) ++choice;
             presets.selectRow(choice);
         };
@@ -186,20 +193,32 @@ public:
         const auto bellArea=bellPanel();
         if (!compact) {
             drawPanel(getLocalBounds().reduced(3));
-            drawWorkstationMasthead(g,{0,0,float(getWidth()),61},"TONE VAULT",fxAccent());
+            const auto nav=vaultNav();
+            const auto title=nav.withY(9).withHeight(nav.getY()-14);
+            g.setColour(Colour(0xfff3f2f8));
+            g.setFont(FontOptions(float(std::clamp(title.getWidth()/24,18,49))).withStyle("Bold"));
+            g.drawFittedText("HITMAKER TONE VAULT",title.reduced(12,0),Justification::centred,1);
             drawPanel(vaultNav());
-            drawPanel(workspace.withBottom(getHeight()-footerHeight));
+            auto bay=workspace.withBottom(getHeight()-footerHeight);
+            if (isPedalPage()) bay.setRight(rackBounds().getX()-5);
+            else bay.setRight(bellPanel().getX()-5);
+            paintBrushedBay(g,bay);
             drawPanel(vaultFooter());
             drawPanel(bellArea);
             drawOutputCaption(g);
+            drawOutputMeters(g);
             if (vocalMode) drawPanel(vocalStrip());
             if (isPedalPage()) {
-                auto routing=workspace.withHeight(header-workspace.getY()-8).reduced(8,3);
+                auto routing=workspace.withHeight(routeY()+36-workspace.getY()).withTrimmedTop(12).reduced(8,3);
                 routing.setRight(rackBounds().getX()-8);
                 drawPanel(routing);
                 g.setColour(Colour(0xfff0e4d4));
                 g.setFont(FontOptions(15.f).withStyle("Bold"));
                 g.drawText("SIGNAL ROUTING",routing.reduced(12,3).withHeight(22),Justification::centredLeft);
+                auto ports=routing.withY(routeY()).withHeight(26).reduced(11,0);
+                g.setFont(FontOptions(10.f).withStyle("Bold"));
+                g.drawText("IN",ports.removeFromLeft(25),Justification::centred);
+                g.drawText("OUT",ports.removeFromRight(28),Justification::centred);
             }
         } else {
             drawPanel(getLocalBounds().reduced(5));
@@ -232,7 +251,7 @@ public:
             g.setColour(int(slot/3)==page ? look.surface(Colour(0xff151516),.44f) : look.surface(Colour(0xff151516),.15f));
             g.fillRoundedRectangle(strip.toFloat(),4);
             if (!compact && int(slot/3)==page) {
-                g.setColour(fxAccent().withAlpha(.80f));
+                g.setColour(Colour(vaultColors[order[slot]]).withAlpha(.9f));
                 g.drawRoundedRectangle(strip.toFloat().reduced(.5f),4,1.f);
             }
             g.setColour(Colour(0xfff5d991));
@@ -249,24 +268,26 @@ public:
                 g.fillRoundedRectangle(face.translated(3,depth).expanded(depth*0.26f),radius);
             }
             drawEnclosure(g,face,base.darker(1.1f));
-            drawJacks(g,face);
+            if (compact) drawJacks(g,face);
             paintEnamel(g,face,i);
+            if (!compact) drawVaultIcon(g,face.withSizeKeepingCentre(face.getWidth()*.38f,face.getHeight()*.19f)
+                                        .withCentre({face.getCentreX(),face.getY()+face.getHeight()*.52f}),i);
             g.setColour(Colour(0x33040405));
             g.drawRoundedRectangle(insetFace(face),radius-2,1.2f);
             const auto screwInset=std::max(13.f,radius*0.60f);
             for (float x : {face.getX()+screwInset,face.getRight()-screwInset})
                 for (float y : {face.getY()+screwInset,face.getBottom()-screwInset}) drawScrew(g,x,y);
-            auto name=bounds.withTrimmedTop(int(face.getHeight()*.08f)).reduced(12,0)
+            auto name=bounds.withTrimmedTop(int(face.getHeight()*(compact ? .08f : .62f))).reduced(12,0)
                             .removeFromTop(int(face.getHeight()*.12f));
             auto type=name.withY(name.getBottom()).withHeight(std::max(12,int(face.getHeight()*.040f)));
 
-            g.setFont(FontOptions(std::clamp(face.getWidth()*0.089f,15.f,31.f)).withStyle("Bold Italic").withHorizontalScale(.87f));
+            g.setFont(FontOptions(std::clamp(face.getWidth()*0.077f,11.f,28.f)).withStyle("Bold Italic").withHorizontalScale(.87f));
             g.setColour(Colour(0x91000000));
             g.drawFittedText(String(pedalNames[i]).toUpperCase(),name.translated(1,2),Justification::centred,1);
             g.setColour(Colour(0xffffeaca));
             g.drawFittedText(String(pedalNames[i]).toUpperCase(),name,Justification::centred,1);
             g.setFont(FontOptions(std::clamp(face.getWidth()*0.036f,8.f,13.f)).withStyle("Bold"));
-            g.drawFittedText(types[i],type,Justification::centred,1);
+            if (compact) g.drawFittedText(types[i],type,Justification::centred,1);
             const auto& card=cards[i];
             g.setColour(Colour(0xffffeaca));
             g.setFont(FontOptions(12).withStyle("Bold"));
@@ -286,7 +307,7 @@ public:
         StudioLook::strokeGold(g,rack.toFloat().reduced(0.5f),8,1);
         g.setColour(Colour(0xfff5d991));
         g.setFont(FontOptions(14).withStyle("Bold"));
-        g.drawFittedText("PEDAL DRAWER",rack.reduced(8,2).withTrimmedRight(42).removeFromTop(24),Justification::centred,1);
+        g.drawFittedText("DRAG & DROP PEDALS",rack.reduced(8,2).withTrimmedRight(42).removeFromTop(24),Justification::centred,1);
         for (size_t thumbnail=0;thumbnail<6;++thumbnail) {
             const auto slot=rackSlot(thumbnail+size_t(trayOffset));
             drawThumbnail(g,rackCell(thumbnail),order[slot]);
@@ -348,10 +369,12 @@ public:
     void resized() override {
         look.setFullWindowFinish(!compact);
         back.setBounds(21,22,120,29);
-        colorPicker.setBounds(getWidth()-105,16,82,29);
+        colorPicker.setBounds(compact ? getWidth()-105 : 14,14,67,24);
         colorPicker.toFront(false);
         auto browser=presetPanel().reduced(9,8);
         browser.removeFromTop(30);
+        presetSearch.setVisible(!compact);
+        if (!compact) presetSearch.setBounds(browser.removeFromTop(29).reduced(0,2));
         if (compact) {
             auto tabs=browser.removeFromTop(27);
             factoryTab.setBounds(tabs.removeFromLeft(tabs.getWidth()/2).reduced(2));
@@ -396,7 +419,7 @@ public:
         next.setVisible(isPedalPage());
         previous.setBounds(footer.removeFromLeft(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
         next.setBounds(footer.removeFromRight(buttonWidth).withSizeKeepingCentre(buttonWidth,28));
-        if (loopTools.getParentComponent()==this) loopTools.setBounds(footer.withSizeKeepingCentre(120,28));
+        if (compact && loopTools.getParentComponent()==this) loopTools.setBounds(footer.withSizeKeepingCentre(120,28));
         auto bell=bellPanel().reduced(5,6);
         if (compact) {
             bell.removeFromTop(58);
@@ -407,6 +430,11 @@ public:
             outputVolume.setBounds(level);
             const auto compareArea=footer.removeFromLeft(std::min(130,footer.getWidth()/3));
             compare.setBounds(compareArea.withSizeKeepingCentre(compareArea.getWidth()-4,27));
+            if (loopTools.getParentComponent()==this) {
+                auto loopArea=footer.removeFromLeft(std::clamp(footer.getWidth()/4,64,115));
+                loopTools.setBounds(loopArea.withSizeKeepingCentre(loopArea.getWidth()-4,27));
+            }
+            outputMeter=footer.reduced(6,4);
             const int size=std::min(bell.getWidth(),bell.getHeight());
             roll.setBounds(bell.withSizeKeepingCentre(size,size));
         }
@@ -423,8 +451,8 @@ public:
             auto area=box(slot).reduced(12,10);
             const int height=area.getHeight();
             card.engage.setBounds(area.removeFromBottom(std::clamp(int(height*.18f),37,78)));
-            area.removeFromTop(int(height*.26f));
-            auto controls=area.removeFromTop(int(height*.37f));
+            area.removeFromTop(int(height*(compact ? .26f : .015f)));
+            auto controls=area.removeFromTop(int(height*(compact ? .37f : .40f)));
             controls.removeFromTop(14);
             for (auto* slider:{&card.drive,&card.level,&card.mix})
                 slider->setBounds(controls.removeFromLeft(area.getWidth()/3).reduced(1,0));
@@ -436,6 +464,7 @@ public:
         if (toneView.isVisible()) {
             auto panel=workspaceBounds().reduced(8);
             panel.setBottom(getHeight()-(compact ? 52 : footerHeight+4));
+            if (!compact) panel.setRight(bellPanel().getX()-12);
             if (vocalMode && !compact) {
                 auto strip=vocalStrip().reduced(6,3);
                 panel.setRight(strip.getX()-12);
@@ -453,6 +482,16 @@ private:
     PluginColors colorPicker;
     void timerCallback() override {
         if (toneView.isVisible()) toneView.refresh();
+        if (!compact) {
+            const auto peaks=board.takeOutputPeaks();
+            bool changed=false;
+            for (size_t i=0;i<peaks.size();++i) {
+                const float next=std::max(peaks[i],shownPeaks[i]*.78f);
+                changed=changed || std::abs(shownPeaks[i]-next)>.0001f;
+                shownPeaks[i]=next;
+            }
+            if (changed) repaint(outputMeter);
+        }
         if (isShowing() && displayedOrder!=board.order()) {
             resized();
             repaint();
@@ -470,19 +509,45 @@ private:
         repaint();
     }
     bool compact=false;
-    static constexpr int header=180,footerHeight=76;
+    static constexpr int footerHeight=80;
+    int routeY() const { return workspaceBounds().getY()+39; }
     bool isPedalPage() const { return tonePage==StompToneView::pedals; }
     juce::Rectangle<int> vaultNav() const {
-        return {workspaceBounds().getX(),62,workspaceBounds().getWidth(),42};
+        return {9,tabY(),bellPanel().getX()-14,std::clamp(getHeight()/12,42,74)};
     }
+    int tabY() const { return std::clamp(getHeight()/12,50,76); }
     juce::Rectangle<int> vaultFooter() const {
-        const auto workspace=workspaceBounds();
-        return {workspace.getX(),getHeight()-footerHeight+4,workspace.getWidth(),footerHeight-16};
+        return {9,getHeight()-footerHeight+4,getWidth()-18,footerHeight-12};
     }
     juce::Rectangle<int> vocalStrip() const {
         return workspaceBounds().withBottom(getHeight()-footerHeight-5)
-            .withTrimmedTop(8).withTrimmedRight(8)
+            .withTrimmedTop(8).withRight(bellPanel().getX()-8)
             .removeFromRight(std::clamp(getWidth()/10,87,155));
+    }
+    void drawOutputMeters(juce::Graphics& g) const {
+        using namespace juce;
+        if (outputMeter.getWidth()<125) return;
+        auto panel=outputMeter.reduced(2,2);
+        g.setColour(Colour(0xff080b10));
+        g.fillRoundedRectangle(panel.toFloat(),5.f);
+        auto title=panel.removeFromLeft(std::min(99,panel.getWidth()/4)).reduced(3);
+        g.setColour(Colour(0xffe5e4ef));
+        g.setFont(FontOptions(11.f).withStyle("Bold"));
+        g.drawFittedText("SAMPLE PEAK",title,Justification::centred,1);
+        for (size_t channel=0;channel<shownPeaks.size();++channel) {
+            auto row=panel.removeFromTop(panel.getHeight()/int(shownPeaks.size()-channel)).reduced(3,2);
+            const float db=Decibels::gainToDecibels(shownPeaks[channel],-60.f);
+            g.setColour(Colour(0xffdedbea));
+            g.drawText(channel==0 ? "L" : "R",row.removeFromLeft(15),Justification::centred);
+            g.drawText(db<=-60.f ? "-inf" : String(db,1)+" dB",row.removeFromRight(51),Justification::centredRight);
+            const int segments=std::clamp(row.getWidth()/7,8,72);
+            const int count=roundToInt(segments*std::clamp((db+60.f)/60.f,0.f,1.f));
+            for (int i=0;i<segments;++i) {
+                auto segment=row.removeFromLeft(row.getWidth()/(segments-i)).reduced(1,2);
+                g.setColour(i<count ? Colour(0xff14d9f2).interpolatedWith(fxAccent(),float(i)/segments) : Colour(0xff302c3c));
+                g.fillRect(segment);
+            }
+        }
     }
     void drawOutputCaption(juce::Graphics& g) const {
         const auto label=outputVolume.getBounds().translated(0,-13).withHeight(14);
@@ -492,34 +557,37 @@ private:
     }
     juce::Rectangle<int> bellPanel() const {
         if (compact) return {12,12,std::clamp(getWidth()*15/100,126,241),getHeight()-24};
-        const int width=std::clamp(getWidth()*22/100,144,350);
-        const int height=std::min(width,std::max(96,getHeight()/3));
-        return {12,getHeight()-height-12,width,height};
+        const int width=std::clamp(getWidth()*21/100,124,390);
+        const int height=std::min(width,std::max(113,getHeight()*36/100));
+        return {getWidth()-width-8,5,width,height};
     }
     juce::Rectangle<int> presetPanel() const {
         if (!compact) {
-            const auto bell=bellPanel();
-            return {bell.getX(),65,bell.getWidth(),bell.getY()-71};
+            const int top=vaultNav().getBottom()+5;
+            return {8,top,std::clamp(getWidth()*18/100,124,365),getHeight()-top-footerHeight-5};
         }
         const int width=std::clamp(getWidth()/6,124,240);
         return {bellPanel().getRight()+8,12,width,getHeight()-24};
     }
     juce::Rectangle<int> workspaceBounds() const {
         const int x=presetPanel().getRight()+9;
-        const int y=compact ? 12 : 109;
+        const int y=compact ? 12 : vaultNav().getBottom()+5;
         return {x,y,getWidth()-x-12,getHeight()-y-12};
     }
     juce::Rectangle<int> rail(size_t i) const {
         auto workspace=workspaceBounds().reduced(18,0);
-        if (!compact) workspace.setRight(rackBounds().getX()-17);
+        if (!compact) {
+            workspace.setRight(rackBounds().getX()-42);
+            workspace=workspace.withTrimmedLeft(26);
+        }
         const int width=workspace.getWidth()/(compact ? 12 : 3);
         const int position=int(compact ? i : i%3);
         const int inset=compact ? 1 : 6;
-        return {workspace.getX()+position*width+inset,compact ? 21 : 145,width-inset*2,27};
+        return {workspace.getX()+position*width+inset,compact ? 21 : routeY(),width-inset*2,26};
     }
     juce::Rectangle<int> box(size_t i) const {
         auto chain=workspaceBounds().reduced(11,0);
-        chain.setTop(compact ? 53 : header);
+        chain.setTop(compact ? 53 : routeY()+37);
         chain.setBottom(getHeight()-(compact ? 65 : footerHeight+12));
         if (!compact) chain.setRight(rackBounds().getX()-12);
         const int cell=chain.getWidth()/3;
@@ -529,9 +597,9 @@ private:
     bool isDisplayed(int slot) const { return slot/3==page; }
     juce::Rectangle<int> rackBounds() const {
         if (compact) return {};
-        const int width=std::clamp(getWidth()*19/100,118,331);
-        const int top=109;
-        return {getWidth()-width-18,top,width,getHeight()-top-footerHeight-6};
+        const auto bell=bellPanel();
+        const int top=bell.getBottom()+3;
+        return {bell.getX(),top,bell.getWidth(),getHeight()-top-footerHeight+2};
     }
     size_t rackSlot(size_t thumbnail) const {
         return thumbnail<size_t(page)*3 ? thumbnail : thumbnail+3;
@@ -550,6 +618,60 @@ private:
             if (box(i).contains(point)) return page*3+int(i);
         return -1;
     }
+    static void paintBrushedBay(juce::Graphics& g,juce::Rectangle<int> bounds) {
+        using namespace juce;
+        const auto area=bounds.toFloat();
+        Graphics::ScopedSaveState restore(g);
+        g.reduceClipRegion(bounds);
+        g.setGradientFill(ColourGradient(Colour(0xff203b59),area.getTopLeft(),
+                                         Colour(0xff080d17),area.getBottomRight(),false));
+        g.fillRect(area);
+        for (int y=bounds.getY();y<bounds.getBottom();++y) {
+            g.setColour(Colour((y%5==0) ? 0x0984baed : (y%3==0) ? 0x10020509 : 0x05000000));
+            g.drawHorizontalLine(y,area.getX(),area.getRight());
+        }
+        g.setColour(Colour(0xff495265));
+        g.drawRoundedRectangle(area.reduced(.5f),10.f,1.f);
+    }
+    static void drawVaultIcon(juce::Graphics& g,juce::Rectangle<float> icon,size_t pedal) {
+        using namespace juce;
+        g.setColour(Colour(vaultColors[pedal]).brighter(.18f));
+        const float w=icon.getWidth(),h=icon.getHeight(),x=icon.getX(),y=icon.getY();
+        const float stroke=std::clamp(h*.07f,1.f,3.f);
+        if (pedal==6 || pedal==5) {
+            for (float side : {.24f,.76f}) {
+                const auto ring=Rectangle<float>(h*.78f,h*.78f).withCentre({x+w*side,y+h*.48f});
+                g.drawEllipse(ring,stroke*1.35f);
+                for (int spoke=0;spoke<3;++spoke) {
+                    const float a=spoke*2.0944f;
+                    const auto c=ring.getCentre();
+                    g.drawLine({c,c+Point<float>(std::cos(a),std::sin(a))*h*.34f},stroke);
+                }
+            }
+        } else if (pedal==7) {
+            for (float layer : {.33f,.63f}) {
+                Path plate;
+                plate.startNewSubPath(x,y+h*layer);
+                plate.lineTo(x+w*.5f,y+h*(layer-.23f));
+                plate.lineTo(x+w,y+h*layer);
+                plate.lineTo(x+w*.5f,y+h*(layer+.23f));
+                plate.closeSubPath();
+                g.strokePath(plate,PathStrokeType(stroke));
+            }
+        } else {
+            for (int i=0;i<3;++i) {
+                const float mid=y+h*(.22f+.28f*i);
+                Path wave;
+                wave.startNewSubPath(x,mid);
+                wave.cubicTo(x+w*.22f,mid-h*.40f,x+w*.28f,mid+h*.40f,x+w*.5f,mid);
+                wave.cubicTo(x+w*.72f,mid-h*.40f,x+w*.78f,mid+h*.40f,x+w,mid);
+                g.strokePath(wave,PathStrokeType(stroke));
+            }
+        }
+    }
+    inline static constexpr std::array<uint32_t,12> vaultColors{
+        0xffe26472,0xff62daa5,0xffc77afd,0xff81bbee,0xff26d8f6,0xffd277c3,
+        0xfff4af38,0xffd255f9,0xff9fb943,0xff58ccaf,0xff9276f5,0xffc6adc8};
     inline static constexpr std::array<uint32_t,12> colors{
         0xffdb3c35,0xff00aa88,0xff9532ef,0xffe39819,0xff1476ef,0xffeb287d,
         0xff158f86,0xffc88a25,0xff99b021,0xff5baa25,0xff5545cc,0xffb58029};
@@ -562,9 +684,11 @@ private:
         const auto face=available.toFloat().withSizeKeepingCentre(w,h);
         const auto base=Colour(colors[pedal]);
         drawEnclosure(g,face,base.darker(1.1f));
-        drawJacks(g,face);
+        if (compact) drawJacks(g,face);
         paintEnamel(g,face,pedal);
-        drawFaceArt(g,face,pedal);
+        if (compact) drawFaceArt(g,face,pedal);
+        else drawVaultIcon(g,face.withSizeKeepingCentre(w*.44f,h*.24f)
+                           .withCentre({face.getCentreX(),face.getY()+h*.35f}),pedal);
 
         drawBadge(g,face.withHeight(h*.12f).translated(0,h*.57f).reduced(w*.27f,0),pedal);
         const float knob=w*0.29f;
@@ -573,7 +697,7 @@ private:
         const auto travel=dial.getRotaryParameters();
         const auto angle=travel.startAngleRadians
             + board.amount[pedal]->convertTo0to1(board.amount[pedal]->get())*(travel.endAngleRadians-travel.startAngleRadians);
-        rotaryCap(g,cap,dial.findColour(Slider::rotarySliderFillColourId),angle);
+        if (compact) rotaryCap(g,cap,dial.findColour(Slider::rotarySliderFillColourId),angle);
         steel(g,Rectangle<float>(knob*0.74f,knob*0.74f).withCentre({face.getCentreX(),face.getY()+h*0.79f}));
         g.setColour(Colour(board.engage[pedal]->get() ? 0xffffb267 : 0xff4f3130));
         g.fillEllipse(face.getCentreX()+w*0.16f,face.getY()+h*0.78f,3,3);
@@ -637,19 +761,16 @@ private:
         outline.addRoundedRectangle(face,radius);
         g.reduceClipRegion(outline);
         if (!compact) {
-            const auto enamel=Colour(colors[pedal]).interpolatedWith(Colour(0xff202027),.41f);
-            ColourGradient matte(enamel.brighter(.28f),face.getTopLeft(),
-                                 enamel.darker(.53f),face.getBottomRight(),false);
-            g.setGradientFill(matte);
+            const auto edge=Colour(vaultColors[pedal]);
+            g.setGradientFill(ColourGradient(Colour(0xff242831),face.getTopLeft(),
+                                             Colour(0xff080b10),face.getBottomRight(),false));
             g.fillRect(face);
-            const auto& texture=liquidChrome(pedal);
-            if (texture.isValid()) {
-                g.setOpacity(.16f);
-                g.drawImage(texture,face,RectanglePlacement::stretchToFit);
-                g.setOpacity(1.f);
-            }
-            g.setColour(Colour(0x80fff4df));
-            g.drawRoundedRectangle(face.reduced(1),radius,1);
+            g.setColour(edge.withAlpha(.38f));
+            g.drawRoundedRectangle(face.reduced(3),radius,6.f);
+            g.setColour(edge.brighter(.28f));
+            g.drawRoundedRectangle(face.reduced(3),radius,2.f);
+            g.setColour(edge.withAlpha(.45f));
+            g.drawRoundedRectangle(face.reduced(7),radius,1.f);
             return;
         }
         g.setColour(Colour(colors[pedal]).darker(.65f));
@@ -1074,13 +1195,24 @@ private:
             vocalLabels[i].setVisible(vocalMode);
         }
         toneView.setPage(tonePage);
-        presets.updateContent();
+        filterPresets();
         resized();
         repaint();
     }
 
-    int getNumRows() override {
-        return tonePage==StompToneView::pedals ? int(Pedalboard::presetNames.size()) : vocalMode ? 26 : 20;
+    int getNumRows() override { return int(presetMatches.size()); }
+    void rebuildPresetMatches() {
+        const auto filter=presetSearch.getText().trim();
+        const int count=isPedalPage() ? int(Pedalboard::presetNames.size()) : vocalMode ? 26 : 20;
+        presetMatches.clear();
+        for (int i=0;i<count;++i)
+            if (filter.isEmpty() || presetName(size_t(i)).containsIgnoreCase(filter)) presetMatches.push_back(i);
+    }
+    void filterPresets() {
+        presets.deselectAllRows();
+        rebuildPresetMatches();
+        presets.updateContent();
+        presets.repaint();
     }
 
     juce::String presetName(size_t row) const {
@@ -1147,14 +1279,20 @@ private:
         const auto bounds=juce::Rectangle<float>(0,1,float(width),float(height-2));
         g.setColour(look.surface(juce::Colour(selected ? 0xff27282b : 0xff141416),.26f));
         g.fillRoundedRectangle(bounds,4);
-        if (selected) StudioLook::strokeGold(g,bounds.reduced(.5f),4,1);
-        g.setColour(juce::Colour(selected ? 0xffffe5b0 : 0xffe3d3bc));
+        if (selected) {
+            g.setColour(fxAccent().withAlpha(.38f));
+            g.fillRoundedRectangle(bounds,4.f);
+            g.setColour(fxAccent().withAlpha(.92f));
+            g.drawRoundedRectangle(bounds.reduced(.5f),4.f,1.f);
+        }
+        g.setColour(juce::Colour(selected ? 0xfffaf4ff : 0xffdadce6));
         g.setFont(juce::FontOptions(13).withStyle(selected ? "Bold" : "Regular"));
-        g.drawFittedText(presetName(size_t(row)),{8,1,width-13,height-2},
+        g.drawFittedText(presetName(size_t(presetMatches[size_t(row)])),{8,1,width-13,height-2},
                          juce::Justification::centredLeft,1);
     }
     void selectedRowsChanged(int row) override {
         if (!juce::isPositiveAndBelow(row,getNumRows())) return;
+        row=presetMatches[size_t(row)];
         if (vocalMode) {
             if (row==int(Pedalboard::vocalNames.size())) board.loadTrackingPreset();
             else {
@@ -1185,6 +1323,10 @@ private:
         showPage(0);
     }
     juce::ListBox presets;
+    juce::TextEditor presetSearch;
+    std::vector<int> presetMatches;
+    juce::Rectangle<int> outputMeter;
+    std::array<float,2> shownPeaks{};
     juce::TextButton factoryTab{"Pedals"},vocalTab{"Vocals"},drawerPage{"More"};
     bool vocalMode=false;
     StompToneView::Page tonePage=StompToneView::pedals;

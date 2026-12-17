@@ -432,6 +432,15 @@ public:
     }
 
     double nextOutputGain() { return outputGain.getNextValue(); }
+    void publishOutputPeaks(const std::array<float,2>& peaks) noexcept {
+        for (size_t i=0;i<outputPeaks.size();++i) {
+            auto previous=outputPeaks[i].load(std::memory_order_relaxed);
+            while (peaks[i]>previous && !outputPeaks[i].compare_exchange_weak(previous,peaks[i],std::memory_order_relaxed)) {}
+        }
+    }
+    std::array<float,2> takeOutputPeaks() noexcept {
+        return {outputPeaks[0].exchange(0.f),outputPeaks[1].exchange(0.f)};
+    }
 
     void save(juce::XmlElement& xml,bool includeOutput=true) const {
         xml.setAttribute("fxPresetTrim",presetTrim.load());
@@ -485,6 +494,7 @@ public:
     std::array<juce::AudioParameterFloat*,12> amount{}, mix{}, level{};
 private:
     std::array<juce::AudioParameterFloat*,StompToneTools::count> toneParameters{};
+    std::array<std::atomic<float>,2> outputPeaks{};
     StompToneTools toneTools;
     static void vary(juce::RangedAudioParameter& parameter,float low,float high,juce::Random& random) {
         auto value=low+(high-low)*random.nextFloat();
