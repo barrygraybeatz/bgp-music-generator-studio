@@ -75,7 +75,10 @@ public:
         outputVolume.setTooltip("Master Volume in dB. Adjusts the plugin output after the pedals.");
         outputVolume.setLookAndFeel(&sliderHardware);
         outputVolume.setSliderStyle(juce::Slider::RotaryVerticalDrag);
-        outputVolume.setTextBoxStyle(juce::Slider::TextBoxRight,false,55,18);
+        outputVolume.setTextBoxStyle(juce::Slider::TextBoxRight,false,61,22);
+        outputVolume.setColour(juce::Slider::textBoxBackgroundColourId,juce::Colour(0xff1a1226));
+        outputVolume.setColour(juce::Slider::textBoxOutlineColourId,juce::Colour(0xff9270bb));
+        outputVolume.setColour(juce::Slider::textBoxTextColourId,juce::Colour(0xffe8c7ff));
         outputVolume.setDoubleClickReturnValue(true,0.0);
         outputAttachment=std::make_unique<juce::SliderParameterAttachment>(*board.outputLevel,outputVolume);
         outputVolume.setTextValueSuffix(" dB");
@@ -458,10 +461,10 @@ public:
             if (hasGenerate()) roll.setBounds(bell.removeFromTop(bell.getWidth()+8));
             compare.setBounds(bell.removeFromTop(36).reduced(7,3));
         } else {
-            outputMeter=footer.removeFromLeft(footer.getWidth()*49/100).reduced(5,4);
-            auto output=footer.removeFromLeft(std::min(240,footer.getWidth()/2));
-            outputLabel=output.removeFromLeft(std::min(82,output.getWidth()/3));
-            outputVolume.setBounds(output.withTrimmedTop(1).withSizeKeepingCentre(std::min(140,output.getWidth()),output.getHeight()));
+            outputMeter=footer.removeFromLeft(footer.getWidth()*49/100).reduced(9,4);
+            auto output=footer.removeFromLeft(std::min(370,footer.getWidth()*3/5)).withTrimmedLeft(9);
+            outputLabel=output.removeFromLeft(std::min(96,output.getWidth()/3));
+            outputVolume.setBounds(output.withSizeKeepingCentre(std::min(200,output.getWidth()),output.getHeight()));
             auto compareArea=footer.removeFromLeft(std::min(130,footer.getWidth()/2));
             compare.setBounds(compareArea.withSizeKeepingCentre(compareArea.getWidth()-4,27));
             if (loopTools.getParentComponent()==this) {
@@ -566,30 +569,43 @@ private:
     void drawOutputMeters(juce::Graphics& g) const {
         using namespace juce;
         if (outputMeter.getWidth()<125) return;
-        auto panel=outputMeter.reduced(2,2);
-        g.setColour(Colour(0xff080b10));
-        g.fillRoundedRectangle(panel.toFloat(),5.f);
-        auto title=panel.removeFromLeft(std::min(99,panel.getWidth()/4)).reduced(3);
-        g.setColour(Colour(0xffe5e4ef));
-        g.setFont(FontOptions(11.f).withStyle("Bold"));
+        auto panel=outputMeter.withSizeKeepingCentre(outputMeter.getWidth()-9,std::min(48,outputMeter.getHeight()));
+        const auto title=panel.removeFromLeft(std::min(120,panel.getWidth()/4)).reduced(4);
+        g.setColour(Colour(0xfff1f3f8));
+        g.setFont(FontOptions(12.f).withStyle("Bold"));
         g.drawFittedText("SAMPLE PEAK",title,Justification::centred,1);
+        g.setColour(Colour(0xff090e17));
+        g.fillRoundedRectangle(panel.toFloat(),6.f);
+        g.setColour(Colour(0xff536175));
+        g.drawRoundedRectangle(panel.toFloat().reduced(.5f),6.f,1.f);
+        panel=panel.reduced(5,3);
         for (size_t channel=0;channel<shownPeaks.size();++channel) {
             auto row=panel.removeFromTop(panel.getHeight()/int(shownPeaks.size()-channel)).reduced(3,2);
             const float db=Decibels::gainToDecibels(shownPeaks[channel],-60.f);
-            g.setColour(Colour(0xffdedbea));
+            g.setColour(Colour(0xffeaebf5));
+            g.setFont(FontOptions(11.f).withStyle("Bold"));
             g.drawText(channel==0 ? "L" : "R",row.removeFromLeft(15),Justification::centred);
-            g.drawText(db<=-60.f ? "-inf" : String(db,1)+" dB",row.removeFromRight(51),Justification::centredRight);
-            const int segments=std::clamp(row.getWidth()/7,8,72);
+            g.drawText(db<=-60.f ? "-inf" : String(db,1)+" dB",row.removeFromRight(57),Justification::centredRight);
+            const int segments=std::clamp(row.getWidth()/6,8,72);
             const int count=roundToInt(segments*std::clamp((db+60.f)/60.f,0.f,1.f));
             for (int i=0;i<segments;++i) {
                 auto segment=row.removeFromLeft(row.getWidth()/(segments-i)).reduced(1,2);
-                g.setColour(i<count ? Colour(0xff14d9f2).interpolatedWith(fxAccent(),float(i)/segments) : Colour(0xff302c3c));
+                const float tint=std::clamp((float(i)/segments-.38f)*1.7f,0.f,1.f);
+                g.setColour(i<count ? Colour(0xff00dbe9).interpolatedWith(Colour(0xffbe63ff),tint) : Colour(0xff253044));
                 g.fillRect(segment);
+                if (i<count) {
+                    g.setColour(Colour(0x77d9faff));
+                    g.drawHorizontalLine(segment.getY(),float(segment.getX()),float(segment.getRight()));
+                }
             }
         }
     }
     void drawOutputCaption(juce::Graphics& g) const {
         const auto label=outputLabel;
+        const auto y=label.getY()+5;
+        const auto bottom=label.getBottom()-5;
+        g.setColour(juce::Colour(0xffa0a9b8));
+        g.drawVerticalLine(label.getX()-4,float(y),float(bottom));
         g.setColour(juce::Colour(0xfff0e4d4));
         g.setFont(juce::FontOptions(11.f).withStyle("Bold"));
         g.drawText("OUTPUT",label,juce::Justification::centred);
@@ -1143,6 +1159,10 @@ private:
     public:
         void drawRotarySlider(juce::Graphics& g,int x,int y,int width,int height,float position,
                               float start,float end,juce::Slider& slider) override {
+            if (slider.getName()=="Master Volume") {
+                drawMasterDial(g,{float(x),float(y),float(width),float(height)},start,end,position);
+                return;
+            }
             const float diameter=float(std::min({width-6,height-6,74}));
             if (diameter<=0.f) return;
             const auto bounds=juce::Rectangle<float>(diameter,diameter)
@@ -1157,6 +1177,35 @@ private:
                             centre.getPointOnCircumference(radius+3.5f,step)},1.f);
             }
             rotaryCap(g,bounds,slider.findColour(juce::Slider::rotarySliderFillColourId),angle);
+        }
+
+        static void drawMasterDial(juce::Graphics& g,juce::Rectangle<float> area,float start,float end,float position) {
+            using namespace juce;
+            const float d=std::min(area.getWidth(),area.getHeight())-2.f;
+            if (d<12.f) return;
+            const auto bounds=area.withSizeKeepingCentre(d,d);
+            const auto centre=bounds.getCentre();
+            const float r=d*.5f;
+            const float angle=start+(end-start)*position;
+            g.setColour(Colour(0xdd02040a));
+            g.fillEllipse(bounds);
+            g.setColour(Colour(0xff9aa6b5));
+            g.drawEllipse(bounds.reduced(1.f),1.f);
+            Path valueTrack;
+            valueTrack.addCentredArc(centre.x,centre.y,r-4,r-4,0,start,end,true);
+            g.setColour(Colour(0xff49375c));
+            g.strokePath(valueTrack,PathStrokeType(2.f));
+            Path valueGlow;
+            valueGlow.addCentredArc(centre.x,centre.y,r-4,r-4,0,start,angle,true);
+            g.setColour(Colour(0xffbe75fa));
+            g.strokePath(valueGlow,PathStrokeType(2.4f,PathStrokeType::curved,PathStrokeType::rounded));
+            const auto face=bounds.reduced(d*.155f);
+            g.setColour(Colour(0xff070a10));
+            g.fillEllipse(face.expanded(1.5f));
+            steel(g,face);
+            g.setColour(Colour(0xfff2f5ff));
+            g.drawLine({centre.getPointOnCircumference(face.getWidth()*.18f,angle),
+                        centre.getPointOnCircumference(face.getWidth()*.46f,angle)},std::max(1.5f,d*.043f));
         }
 
         void drawLinearSlider(juce::Graphics& g,int x,int y,int width,int height,
