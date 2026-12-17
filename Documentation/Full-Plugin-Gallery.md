@@ -19,9 +19,35 @@ These screenshots were captured from the working full-window plugin editors.
 
 ## Tone Vault
 
-![Tone Vault with square pedals, pedal drawer, and Generate bell](images/workstation/HITMAKER-Tone-Vault-Pedals.png)
+Seven full-size captures from the native editor.
 
-![Tone Vault visual EQ and processing controls](images/workstation/HITMAKER-Tone-Vault-EQ.png)
+### Pedals
+
+![Tone Vault Pedals tab](images/workstation/HITMAKER-Tone-Vault-Pedals.png)
+
+### Vocals
+
+![Tone Vault Vocals tab](images/workstation/HITMAKER-Tone-Vault-Vocals.png)
+
+### Vintage
+
+![Tone Vault Vintage tab](images/workstation/HITMAKER-Tone-Vault-Vintage.png)
+
+### Master Mix
+
+![Tone Vault Master Mix tab](images/workstation/HITMAKER-Tone-Vault-Master-Mix.png)
+
+### EQ
+
+![Tone Vault EQ tab](images/workstation/HITMAKER-Tone-Vault-EQ.png)
+
+### Limit/Clip
+
+![Tone Vault Limit/Clip tab](images/workstation/HITMAKER-Tone-Vault-Limit-Clip.png)
+
+### Basshead
+
+![Tone Vault Basshead tab](images/workstation/HITMAKER-Tone-Vault-Basshead.png)
 
 ## FORGE MIDI / Song Starters
 
