@@ -156,22 +156,26 @@ public:
         const auto stored=beatShiftStarterLocation().loadFileAsString().trim();
         const auto roots=starterLibraryRoots();
         constexpr auto path="Beat Shift Kits/Starter Kit";
-        const std::array<File,4> candidates{
+        const auto content=bgp::contentRoot();
+        const auto factory=content==File{} ? File{} : content.getChildFile("Sounds/Starter/Starter Kit");
+        const std::array<File,5> candidates{
             File::isAbsolutePath(stored) ? File(stored) : File{},
+            factory,
             roots[0].getChildFile(path),
             roots[1]==File{} ? File{} : roots[1].getChildFile(path),
             roots[2].getChildFile(path)
         };
         constexpr std::array<size_t,6> pads{0,1,3,4,5,8};
         for (const auto& folder:candidates) {
-            if (!folder.isDirectory() || !isBeatShiftStarterFolder(folder)) continue;
+            if (!folder.isDirectory() || (folder!=factory && !isBeatShiftStarterFolder(folder))) continue;
             std::array<File,16> sources;
             String error;
             auto loaded=library.readUserKit(folder,sources,error);
             if (!loaded || std::any_of(pads.begin(),pads.end(),
                                        [&sources](size_t pad) { return !sources[pad].existsAsFile(); })) continue;
             selectedKit=std::move(loaded);
-            customSamples=sources;
+            if (folder==factory) kitFolder=folder;
+            else customSamples=sources;
             settings.drumSound=0;
             publishKit();
             return;
@@ -5359,7 +5363,13 @@ public:
                 }
                 if (category.isNotEmpty()) {
                     settingsFile=shared.getSiblingFile("personal-library-midi-"+category.toLowerCase()+".txt");
+                    const auto content=bgp::contentRoot();
+                    if (content!=File{}) {
+                        const auto candidate=content.getChildFile("MIDIs/Starter Library").getChildFile(category);
+                        if (candidate.isDirectory()) defaultFolder=candidate;
+                    }
                     for (const auto& root:Studio::starterLibraryRoots()) {
+                        if (defaultFolder!=File{}) break;
                         if (root==File{}) continue;
                         const auto candidate=root.getChildFile("MIDI").getChildFile(category);
                         if (!candidate.isDirectory()) continue;
@@ -9521,7 +9531,13 @@ private:
     void chooseSample() {
         const int pad = samplePad.getSelectedId() - 1;
         if (pad < 0 || pad >= 16) return;
-        chooser = std::make_unique<FileChooser>("Import drum sample",bgp::installedInstrumentFolder(),"*.wav;*.aif;*.aiff");
+        auto folder=bgp::installedInstrumentFolder();
+        const auto content=bgp::contentRoot();
+        if (studio.workspace==8 && content!=File{}) {
+            const auto starter=content.getChildFile("Sounds/Starter One-Shots");
+            if (starter.isDirectory()) folder=starter;
+        }
+        chooser = std::make_unique<FileChooser>("Import drum sample",folder,"*.wav;*.aif;*.aiff");
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
             [safe=Component::SafePointer<Editor>(this),pad](const FileChooser& fc) {
                 const auto file=fc.getResult();

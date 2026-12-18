@@ -284,6 +284,11 @@ static void levelFactoryPad(Sample& sample,size_t pad) {
 }
 
 std::unique_ptr<Kit> Library::readKit(const File& directory, String& error) {
+    if (directory.getFileName()=="Starter Kit" && directory.getParentDirectory().getFileName()=="Starter"
+        && directory.getParentDirectory().getParentDirectory().getFileName()=="Sounds") {
+        std::array<File,16> sources;
+        return readUserKit(directory,sources,error);
+    }
     auto kit = std::make_unique<Kit>();
     for (size_t i = 0; i < kit->pads.size(); ++i) {
         const auto source=padFile(directory,int(i));

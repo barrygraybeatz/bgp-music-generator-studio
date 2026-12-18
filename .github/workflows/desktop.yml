@@ -17,6 +17,8 @@ jobs:
       - name: Assemble shared instrument and MIDI content
         env:
           GH_TOKEN: ${{ github.token }}
+          STARTER_LIBRARY_URL: ${{ secrets.HITMAKER_STARTER_LIBRARY_URL }}
+          STARTER_LIBRARY_SHA256: ${{ vars.HITMAKER_STARTER_LIBRARY_SHA256 }}
         run: |
           gh release download hitmaker-complete-cb3f210 --pattern BGP_Factory_Sound_Library_v1.0.zip
           curl --fail --location --retry 3 --output HITMAKER-Beat-Starters.zip https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.zip
@@ -34,7 +36,14 @@ jobs:
           998cd0a7d78fe75d4f08b004ac4b65f70021d9af2cbef86281967919122656a0  HITMAKER-Factory-Presets.zip
           EOF
           mkdir content
-          python tools/package_content.py BGP_Factory_Sound_Library_v1.0.zip HITMAKER-Instrument-Sounds.zip HITMAKER-Beat-Starters.zip assets/synth/HITMAKER-Uploaded-MIDI.zip assets/synth/HITMAKER-Factory-Synthesis.json 'content/HITMAKER Content.zip' --curated-bank HITMAKER-Factory-Presets.zip
+          starter=()
+          if [[ -n "$STARTER_LIBRARY_URL" || -n "$STARTER_LIBRARY_SHA256" ]]; then
+            [[ -n "$STARTER_LIBRARY_URL" && "$STARTER_LIBRARY_SHA256" =~ ^[[:xdigit:]]{64}$ ]]
+            curl --fail --silent --location --retry 3 --output HITMAKER-Starter-Libraries.zip "$STARTER_LIBRARY_URL"
+            printf '%s  %s\n' "$STARTER_LIBRARY_SHA256" HITMAKER-Starter-Libraries.zip | sha256sum -c -
+            starter=(--starter-library HITMAKER-Starter-Libraries.zip)
+          fi
+          python tools/package_content.py BGP_Factory_Sound_Library_v1.0.zip HITMAKER-Instrument-Sounds.zip HITMAKER-Beat-Starters.zip assets/synth/HITMAKER-Uploaded-MIDI.zip assets/synth/HITMAKER-Factory-Synthesis.json 'content/HITMAKER Content.zip' --curated-bank HITMAKER-Factory-Presets.zip "${starter[@]}"
           unzip -tq 'content/HITMAKER Content.zip'
       - uses: actions/upload-artifact@v4
         with:

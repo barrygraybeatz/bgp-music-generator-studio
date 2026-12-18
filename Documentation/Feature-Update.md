@@ -12,7 +12,7 @@ Use **Library** and choose your local folder. Search matches file and folder nam
 
 ## Beat Shift
 
-Extract HITMAKER Starter Libraries into Documents to make Starter Kit the default for fresh Beat Shift instances. If you keep the library elsewhere, load the Beat Shift Kits/Starter Kit folder once. Existing projects recall their saved kits.
+When the installer includes the Starter Library, fresh Beat Shift instances load Starter Kit from factory content. Its 120 source one-shots are under Sounds/Starter One-Shots and its 473 chord MIDIs are under MIDIs/Starter Library/Chords. You can also extract HITMAKER Starter Libraries into Documents. If you keep the library elsewhere, load the Beat Shift Kits/Starter Kit folder once. Existing projects recall their saved kits.
 
 ## Chop Deck, Loop Flip, and Beat Head
 
@@ -36,3 +36,7 @@ Tone Vault puts the violet Generate bell above the right-hand swap drawer. Searc
 | Basshead | 20 | Weight, Bite, Punch, Presence, Glue and Clip |
 
 The Vocals reverb offers Room, Plate and Hall, plus Clean, Vintage and Lush colors. Turn up Reverb Mix to hear it. Ducking keeps the tail lower while the vocal is active. Tempo Sync follows the host BPM for pre-delay and decay timing. Every processing tab has a live graph. The EQ tab also has draggable EQ bands.
+
+## Installer content assembly
+
+Pass the prepared ZIP with `tools/package_content.py --starter-library` when assembling the shared Windows and macOS content payload. Desktop CI can use a build-accessible HTTPS source through the `HITMAKER_STARTER_LIBRARY_URL` repository secret and `HITMAKER_STARTER_LIBRARY_SHA256` repository variable.
