@@ -6,6 +6,10 @@ on:
         description: Publish the complete Windows and macOS download after both desktop builds pass
         type: boolean
         default: false
+      require_starter:
+        description: Fail if the Starter Kit, one-shots and chord MIDI are unavailable
+        type: boolean
+        default: false
   pull_request:
 permissions:
   contents: read
@@ -19,6 +23,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           STARTER_LIBRARY_URL: ${{ secrets.HITMAKER_STARTER_LIBRARY_URL }}
           STARTER_LIBRARY_SHA256: ${{ vars.HITMAKER_STARTER_LIBRARY_SHA256 }}
+          REQUIRE_STARTER: ${{ inputs.require_starter }}
         run: |
           gh release download hitmaker-complete-cb3f210 --pattern BGP_Factory_Sound_Library_v1.0.zip
           curl --fail --location --retry 3 --output HITMAKER-Beat-Starters.zip https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.zip
@@ -43,7 +48,8 @@ jobs:
             printf '%s  %s\n' "$STARTER_LIBRARY_SHA256" HITMAKER-Starter-Libraries.zip | sha256sum -c -
             starter=(--starter-library HITMAKER-Starter-Libraries.zip)
           fi
-          python tools/package_content.py BGP_Factory_Sound_Library_v1.0.zip HITMAKER-Instrument-Sounds.zip HITMAKER-Beat-Starters.zip assets/synth/HITMAKER-Uploaded-MIDI.zip assets/synth/HITMAKER-Factory-Synthesis.json 'content/HITMAKER Content.zip' --curated-bank HITMAKER-Factory-Presets.zip "${starter[@]}"
+          if [[ "$REQUIRE_STARTER" == "true" ]]; then starter+=(--require-starter); fi
+          python tools/package_content.py BGP_Factory_Sound_Library_v1.0.zip HITMAKER-Instrument-Sounds.zip HITMAKER-Beat-Starters.zip assets/synth/HITMAKER-Uploaded-MIDI.zip assets/synth/HITMAKER-Factory-Synthesis.json 'content/HITMAKER Content.zip' --curated-bank HITMAKER-Factory-Presets.zip --forge-presets assets/synth/HITMAKER-FORGE-Spectrum-and-Factory.json "${starter[@]}"
           unzip -tq 'content/HITMAKER Content.zip'
       - uses: actions/upload-artifact@v4
         with:
