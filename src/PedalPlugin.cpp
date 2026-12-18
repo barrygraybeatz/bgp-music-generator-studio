@@ -7,7 +7,7 @@ public:
     PedalProcessor() : AudioProcessor(BusesProperties()
         .withInput("Input",AudioChannelSet::stereo(),true)
         .withOutput("Output",AudioChannelSet::stereo(),true)) {}
-    const String getName() const override { return "HITMAKER Tone Vault"; }
+    const String getName() const override { return "HITMAKR Tone Vault"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }

@@ -204,9 +204,8 @@ public:
                 drawScrew(g,corner.x,corner.y);
             const auto nav=vaultNav();
             const auto title=nav.withY(9).withHeight(nav.getY()-14);
-            g.setColour(Colour(0xfff3f2f8));
-            g.setFont(FontOptions(float(std::clamp(title.getWidth()/24,18,49))).withStyle("Bold"));
-            g.drawFittedText("HITMAKER TONE VAULT",title.reduced(title.getWidth()/8,0),Justification::centred,1);
+            const Font titleFont(FontOptions(float(std::clamp(title.getWidth()/24,18,49))).withStyle("Bold"));
+            drawHitmakr(g,title.reduced(title.getWidth()/8,0),titleFont,Colour(0xfff3f2f8),fxAccent(),true," TONE VAULT");
             g.setColour(fxAccent().brighter(.3f));
             for (float x : {float(title.getWidth())*.14f,float(title.getWidth())*.86f}) {
                 const float length=title.getWidth()*.085f;
@@ -243,7 +242,7 @@ public:
             drawRingsidePlate(g,bellArea.reduced(8).toFloat());
             g.setColour(Colour(0xff221b15));
             g.fillRect(bellArea.withHeight(70).reduced(4));
-            drawRackWordmark(g,bellArea.withHeight(28).reduced(22,0));
+            drawRackWordmark(g,bellArea.withHeight(28).reduced(22,0),fxAccent());
             drawRackTitle(g,"TONE VAULT",bellArea.withY(bellArea.getY()+29).withHeight(35),29);
             drawPanel(workspace);
         }

@@ -4834,7 +4834,7 @@ public:
             g.setGradientFill(coating);
             g.fillPath(face);
             panel(g,{353,50,1229,380});
-            bgp::drawRackWordmark(g,{66,18,200,28});
+            bgp::drawRackWordmark(g,{66,18,200,28},look.accent);
             const String title=studio.workspace==2 ? "MIDI\nGENERATOR" :
                 studio.workspace==Studio::melodyWorkspace ? "MELODY\nGENERATOR" :
                 studio.workspace==1 ? "CHORDS" : "ARP\nGENERATOR";
@@ -4857,7 +4857,7 @@ public:
             face.closeSubPath();
             g.setColour(Colour(0xff151411));
             g.fillPath(face);
-            bgp::drawRackWordmark(g,{25,25,177,27});
+            bgp::drawRackWordmark(g,{25,25,177,27},look.accent);
             const String title=studio.workspace==6 ? "BASSLINE 808" : studio.workspace==19 ? "SAMPLER"
                 : isHiHatMaker() ? "HI HAT\nMAKER" : "BEAT\nSHIFT";
             bgp::drawRackTitle(g,title,{22,67,181,146},40,2);
@@ -4879,7 +4879,7 @@ public:
         blackPlate.lineTo(10,128);
         blackPlate.closeSubPath();
         g.fillPath(blackPlate);
-        bgp::drawRackWordmark(g,{28,17,195,27});
+        bgp::drawRackWordmark(g,{28,17,195,27},look.accent);
         bgp::drawRackTitle(g,"STUDIO",{17,53,214,66},48);
         Graphics::ScopedSaveState timeline(g);
         g.addTransform(AffineTransform::translation(-242,-508)
@@ -6404,7 +6404,7 @@ private:
         const bool dedicatedDrums=isDedicatedDrumEditor();
         const Rectangle<float> area{0,dedicatedDrums ? 100.f : 0.f,1600,140};
         auto moduleName=studio.productName;
-        if (moduleName.startsWithIgnoreCase("HITMAKER "))
+        if (moduleName.startsWithIgnoreCase("HITMAKR ") || moduleName.startsWithIgnoreCase("HITMAKER "))
             moduleName=moduleName.fromFirstOccurrenceOf(" ",false,false);
         const bool hiHatMaker=dedicatedDrums && isHiHatMaker();
         const auto subtitle=hiHatMaker ? String("HATROLL")

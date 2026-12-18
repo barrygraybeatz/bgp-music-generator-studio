@@ -24,7 +24,7 @@ if(BGP_DESKTOP)
   # Use the suite's Generate bell as the native app and shortcut icon.
   set(hitmaker_app_icon "${CMAKE_CURRENT_SOURCE_DIR}/assets/hitmaker-generate-bell.png")
   juce_add_plugin(BGPStudio COMPANY_NAME "B-G-P" PLUGIN_MANUFACTURER_CODE BgpS PLUGIN_CODE Bg01
-    PRODUCT_NAME "BGP_Music_Generator_Studio" PLUGIN_NAME "HITMAKER Music Generator Suite" IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE
+    PRODUCT_NAME "BGP_Music_Generator_Studio" PLUGIN_NAME "HITMAKR Music Generator Suite" IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE
     ICON_BIG "${hitmaker_app_icon}" FORMATS Standalone)
   set_target_properties(BGPStudio_Standalone PROPERTIES EXCLUDE_FROM_ALL TRUE)
   target_sources(BGPStudio_Standalone PRIVATE src/StandaloneMidi.cpp)
@@ -53,7 +53,7 @@ if(BGP_DESKTOP)
     endif()
     juce_add_plugin(${target} COMPANY_NAME "B-G-P" PLUGIN_MANUFACTURER_CODE BgpS
       PLUGIN_CODE ${code} BUNDLE_ID "com.bgp.hitmaker.${target}"
-      PRODUCT_NAME "HITMAKER ${title}" PLUGIN_NAME "HITMAKER ${display_title}" IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE NEEDS_MIDI_OUTPUT ${midi_output}
+      PRODUCT_NAME "HITMAKER ${title}" PLUGIN_NAME "HITMAKR ${display_title}" IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE NEEDS_MIDI_OUTPUT ${midi_output}
       ICON_BIG "${hitmaker_app_icon}" FORMATS ${suite_formats})
     # JUCE's format wrappers keep their own IDs and category metadata. Use the
     # same static JUCE runtime and Studio engine for all the module entry points.
@@ -66,7 +66,7 @@ if(BGP_DESKTOP)
     target_include_directories(${target} PRIVATE "$<TARGET_PROPERTY:BGPStudio,INCLUDE_DIRECTORIES>")
     target_compile_definitions(${target} PRIVATE JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 JUCE_MODULE_AVAILABLE_juce_audio_utils=1
       JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
-      JUCE_VST3_CAN_REPLACE_VST2=0 HITMAKER_WORKSPACE=${workspace} "HITMAKER_PRODUCT=\"HITMAKER ${display_title}\"")
+      JUCE_VST3_CAN_REPLACE_VST2=0 HITMAKER_WORKSPACE=${workspace} "HITMAKER_PRODUCT=\"HITMAKR ${display_title}\"")
     target_link_libraries(${target} PRIVATE HitmakerRuntime)
   endfunction()
   hitmaker_module(HitmakerDemo HmDm 103 "Free Demo")
@@ -83,7 +83,7 @@ if(BGP_DESKTOP)
     list(APPEND pedal_formats AU)
   endif()
   juce_add_plugin(HitmakerPedalboard COMPANY_NAME "B-G-P" PLUGIN_MANUFACTURER_CODE BgpS PLUGIN_CODE HmFx
-    PRODUCT_NAME "HITMAKER Pedalboard" PLUGIN_NAME "HITMAKER Tone Vault" IS_SYNTH FALSE VST3_CATEGORIES Fx
+    PRODUCT_NAME "HITMAKER Pedalboard" PLUGIN_NAME "HITMAKR Tone Vault" IS_SYNTH FALSE VST3_CATEGORIES Fx
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "HITMAKER Tone Vault uses your audio input to process live sound."
     ICON_BIG "${hitmaker_app_icon}" FORMATS ${pedal_formats})
