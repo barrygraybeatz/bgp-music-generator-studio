@@ -91,7 +91,7 @@ inline void drawWorkstationMasthead(juce::Graphics& g,juce::Rectangle<float> bou
     drawHitmakr(g,{78,roundToInt(y),154,roundToInt(titleHeight)},
                 Font(FontOptions(titleHeight*.74f).withStyle("Bold").withHorizontalScale(.88f)),
                 Colour(0xffead9bd),accent,false);
-    g.setColour(accent.brighter(.12f));
+    g.setColour(Colour(0xffead9bd));
     g.setFont(FontOptions(titleHeight*.84f).withStyle("Bold").withHorizontalScale(.91f));
     g.drawFittedText(module,{232,roundToInt(y),620,roundToInt(titleHeight)},Justification::centredLeft,1);
     g.setColour(accent.withAlpha(.8f));
