@@ -31,17 +31,18 @@ inline void drawHitmakr(juce::Graphics& g,juce::Rectangle<int> bounds,juce::Font
     const int prefixWidth=GlyphArrangement::getStringWidth(font,prefix);
     const int highlightWidth=GlyphArrangement::getStringWidth(font,highlight);
     const int suffixWidth=GlyphArrangement::getStringWidth(font,suffix);
-    auto word=bounds.withWidth(prefixWidth+highlightWidth+suffixWidth);
-    if (centre) word.setCentre(bounds.getCentre());
-    g.setFont(font);
-    g.setColour(text);
-    g.drawText(prefix,word.removeFromLeft(prefixWidth),Justification::centredLeft,false);
-    g.setColour(accent);
-    g.drawText(highlight,word.removeFromLeft(highlightWidth),Justification::centredLeft,false);
-    if (suffix.isNotEmpty()) {
-        g.setColour(text);
-        g.drawText(suffix,word,Justification::centredLeft,false);
-    }
+    const float wordWidth=float(prefixWidth+highlightWidth+suffixWidth);
+    const float x=centre ? bounds.getCentreX()-wordWidth*.5f : float(bounds.getX());
+    const float baseline=bounds.getCentreY()+(font.getAscent()-font.getDescent())*.5f;
+    const auto draw=[&](const String& value,float left,Colour colour) {
+        GlyphArrangement glyphs;
+        glyphs.addLineOfText(font,value,left,baseline);
+        g.setColour(colour);
+        glyphs.draw(g);
+    };
+    draw(prefix,x,text);
+    draw(highlight,x+prefixWidth,accent);
+    if (suffix.isNotEmpty()) draw(suffix,x+prefixWidth+highlightWidth,text);
 }
 
 inline void drawRackWordmark(juce::Graphics& g,juce::Rectangle<int> bounds,juce::Colour accent) {
