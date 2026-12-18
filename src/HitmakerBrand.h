@@ -86,10 +86,23 @@ inline void drawPluginTitle(juce::Graphics& g,const juce::String& title,juce::Re
     if (lines.isEmpty()) return;
     const float lineHeight=float(bounds.getHeight())/float(lines.size());
     for (int i=0;i<lines.size();++i) {
+        const bool compactWords=title=="BEAT SHIFT" || title=="ARP RELAY";
         GlyphArrangement glyphs;
-        glyphs.addLineOfText(font,lines[i],0.f,0.f);
         Path shape;
-        glyphs.createPath(shape);
+        if (compactWords) {
+            glyphs.addLineOfText(font,lines[i].upToFirstOccurrenceOf(" ",false,false),0.f,0.f);
+            glyphs.createPath(shape);
+            glyphs.clear();
+            glyphs.addLineOfText(font,lines[i].fromFirstOccurrenceOf(" ",false,false),0.f,0.f);
+            Path lastWord;
+            glyphs.createPath(lastWord);
+            const float gap=size*.20f;
+            shape.addPath(lastWord,AffineTransform::translation(
+                shape.getBounds().getRight()+gap-lastWord.getBounds().getX(),0.f));
+        } else {
+            glyphs.addLineOfText(font,lines[i],0.f,0.f);
+            glyphs.createPath(shape);
+        }
         const auto ink=shape.getBounds();
         if (ink.isEmpty()) continue;
         const float trim=std::max(1.f,size*.085f);
