@@ -17,8 +17,8 @@ public:
     std::function<void(const File&)> onLoad, onPreview;
     std::function<void()> onClose;
 
-    PersonalLibraryView(Kind category, const File& settingsFile)
-        : kind(category), locationFile(settingsFile), list("Library results", this) {
+    PersonalLibraryView(Kind category, const File& settingsFile, const File& defaultFolder)
+        : kind(category), locationFile(settingsFile), root(defaultFolder), list("Library results", this) {
         using namespace juce;
         for (auto* item : std::initializer_list<Component*>{ &heading, &location, &search, &folder,
                                                              &refresh, &list, &summary, &preview, &load, &close })

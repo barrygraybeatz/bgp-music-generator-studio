@@ -83,6 +83,7 @@ public:
         pattern = bgp::generate(settings);
         if (producesMidi() || workspace==6 || workspace==11)
             snapGeneratedMidi(pattern,settings.bars,generatedGrid.load(),bgp::midiRoles);
+        if (workspace==8) loadBeatShiftStarter();
         if (workspace==17) {
             const auto saved=defaultSoundPath();
             if (File::isAbsolutePath(saved) && File(saved).isDirectory()) {
@@ -124,6 +125,57 @@ public:
     static File libraryLocationFile() {
         return File::getSpecialLocation(File::userApplicationDataDirectory)
             .getChildFile("HITMAKER MIDI Generator Studio").getChildFile("factory-library-path.txt");
+    }
+    static bool isBeatShiftStarterFolder(const File& folder) {
+        const auto bank=folder.getParentDirectory();
+        if (bank.getFileName()!="Beat Shift Kits") return false;
+        const auto pack=bank.getParentDirectory().getFileName();
+        return (folder.getFileName()=="Starter Kit" && pack=="HITMAKER Starter Libraries")
+            || (folder.getFileName()=="Hip Hop Starter" && pack=="HITMAKER Higher Vision User Libraries");
+    }
+    static File beatShiftStarterLocation() {
+        return libraryLocationFile().getSiblingFile("beat-shift-starter-kit.txt");
+    }
+    void rememberBeatShiftStarter(const File& folder) {
+        if (workspace!=8 || !isBeatShiftStarterFolder(folder)) return;
+        const auto setting=beatShiftStarterLocation();
+        if (setting.getParentDirectory().createDirectory().wasOk())
+            setting.replaceWithText(folder.getFullPathName());
+    }
+    static std::array<File,3> starterLibraryRoots() {
+        const auto installed=bgp::contentRoot();
+        const auto documents=File::getSpecialLocation(File::userDocumentsDirectory);
+        constexpr auto folder="HITMAKER Starter Libraries";
+        return {
+            bgp::contentLocationFile().getSiblingFile("User").getChildFile(folder),
+            installed==File{} ? File{} : installed.getChildFile("User").getChildFile(folder),
+            documents.getChildFile(folder)
+        };
+    }
+    void loadBeatShiftStarter() {
+        const auto stored=beatShiftStarterLocation().loadFileAsString().trim();
+        const auto roots=starterLibraryRoots();
+        constexpr auto path="Beat Shift Kits/Starter Kit";
+        const std::array<File,4> candidates{
+            File::isAbsolutePath(stored) ? File(stored) : File{},
+            roots[0].getChildFile(path),
+            roots[1]==File{} ? File{} : roots[1].getChildFile(path),
+            roots[2].getChildFile(path)
+        };
+        constexpr std::array<size_t,6> pads{0,1,3,4,5,8};
+        for (const auto& folder:candidates) {
+            if (!folder.isDirectory() || !isBeatShiftStarterFolder(folder)) continue;
+            std::array<File,16> sources;
+            String error;
+            auto loaded=library.readUserKit(folder,sources,error);
+            if (!loaded || std::any_of(pads.begin(),pads.end(),
+                                       [&sources](size_t pad) { return !sources[pad].existsAsFile(); })) continue;
+            selectedKit=std::move(loaded);
+            customSamples=sources;
+            settings.drumSound=0;
+            publishKit();
+            return;
+        }
     }
     static String defaultSoundPath() {
         const auto root=bgp::contentRoot();
@@ -5293,9 +5345,34 @@ public:
         const auto kind=personalLibraryCategory();
         if (!kind) return;
         if (!personalLibrary) {
-            const auto path=Studio::libraryLocationFile().getSiblingFile(
+            const auto shared=Studio::libraryLocationFile().getSiblingFile(
                 "personal-library-"+String(int(*kind))+".txt");
-            personalLibrary=std::make_unique<bgp::PersonalLibraryView>(*kind,path);
+            auto settingsFile=shared;
+            File defaultFolder;
+            if (*kind==Kind::midi) {
+                String category;
+                switch (studio.workspace) {
+                    case 1: category="Chords"; break;
+                    case Studio::melodyWorkspace: category="Melody"; break;
+                    case 11: category="Arp"; break;
+                    default: break;
+                }
+                if (category.isNotEmpty()) {
+                    settingsFile=shared.getSiblingFile("personal-library-midi-"+category.toLowerCase()+".txt");
+                    for (const auto& root:Studio::starterLibraryRoots()) {
+                        if (root==File{}) continue;
+                        const auto candidate=root.getChildFile("MIDI").getChildFile(category);
+                        if (!candidate.isDirectory()) continue;
+                        defaultFolder=candidate;
+                        break;
+                    }
+                    if (defaultFolder==File{}) {
+                        const auto saved=shared.loadFileAsString().trim();
+                        if (File::isAbsolutePath(saved)) defaultFolder=File(saved);
+                    }
+                }
+            }
+            personalLibrary=std::make_unique<bgp::PersonalLibraryView>(*kind,settingsFile,defaultFolder);
             addChildComponent(*personalLibrary);
             personalLibrary->onClose=[this] { closePersonalLibrary(); };
             personalLibrary->onPreview=[this](const File& file) {
@@ -9209,8 +9286,11 @@ private:
 
     String assembledKitName;
     void updateDrumKitName() {
-        const String name=!studio.selectedKit ? "Built-in Classic Kit" : studio.kitFolder.isDirectory()
-            ? studio.kitFolder.getFileName() : assembledKitName.isNotEmpty() ? assembledKitName : "Custom Pad Kit";
+        const auto currentFolder=studio.customSamples[0]==File{} ? File{} : studio.customSamples[0].getParentDirectory();
+        const String name=!studio.selectedKit ? "Built-in Classic Kit"
+            : Studio::isBeatShiftStarterFolder(currentFolder) ? "Starter Kit"
+            : studio.kitFolder.isDirectory() ? studio.kitFolder.getFileName()
+            : assembledKitName.isNotEmpty() ? assembledKitName : "Custom Pad Kit";
         drumSounds.changeItemText(1,name);
     }
     void scanLibrary() {
@@ -9430,7 +9510,9 @@ private:
         studio.publishKit();
         studio.publish(false);
         const auto available=bgp::Library::kitAudioFiles(directory,true).size();
-        auto message=directory.getFileName()+" • "+String(count)+" pads loaded";
+        studio.rememberBeatShiftStarter(directory);
+        const auto displayName=Studio::isBeatShiftStarterFolder(directory) ? String("Starter Kit") : directory.getFileName();
+        auto message=displayName+" • "+String(count)+" pads loaded";
         if (available>count) message+=" ("+String(available-count)+" hits without a free matching pad)";
         libraryStatus.setText(message,dontSendNotification);
         status.setText(message,dontSendNotification);

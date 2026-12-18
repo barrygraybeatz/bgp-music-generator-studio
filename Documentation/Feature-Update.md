@@ -8,7 +8,11 @@ The top FX row controls both what you hear and what Generate varies. A fresh ins
 
 ## Personal Library
 
-Use **Library** and choose your local folder. Search matches file and folder names. The melody, chord, bass and arp tools share a MIDI folder. Beat Shift loads audio to the selected pad or the Hi-Hat Maker. FORGE loads one-shots. Chop Deck loads samples. Use Preview for audio files and Load to bring the selection into the editor.
+Use **Library** and choose your local folder. Search matches file and folder names. Chord Anchor, Hookline and Arp Relay remember their own MIDI folders. Extract the HITMAKER Starter Libraries folder into Documents to browse its Chords, Melody and Arp folders automatically. This pack supplies chord MIDI, including the progressions under From The Bass Loops. Beat Shift loads audio to the selected pad or the Hi-Hat Maker. FORGE loads one-shots. Chop Deck loads samples. Use Preview for audio files and Load to bring the selection into the editor.
+
+## Beat Shift
+
+Extract HITMAKER Starter Libraries into Documents to make Starter Kit the default for fresh Beat Shift instances. If you keep the library elsewhere, load the Beat Shift Kits/Starter Kit folder once. Existing projects recall their saved kits.
 
 ## Chop Deck, Loop Flip, and Beat Head
 
