@@ -14,6 +14,8 @@ Use **Library** and choose your local folder. Search matches file and folder nam
 
 When the installer includes the Starter Library, fresh Beat Shift instances load Starter Kit from factory content. Its 120 source one-shots are under Sounds/Starter One-Shots and its 473 chord MIDIs are under MIDIs/Starter Library/Chords. You can also extract HITMAKER Starter Libraries into Documents. If you keep the library elsewhere, load the Beat Shift Kits/Starter Kit folder once. Existing projects recall their saved kits.
 
+In Beat Shift, open **Layer Kit** and select a folder of named drum one-shots. Choose one to seven layers, set supporting-layer strength, and optionally keep the current hit as the lead. Select a pad before using its lock option. Generate layered hits to replace unlocked pads with same-type layers. The resulting 24-bit WAV files are saved under Layered Kits, and the menu can open that folder.
+
 ## Chop Deck, Loop Flip, and Beat Head
 
 - **Chop Deck** slices audio onto performance pads.

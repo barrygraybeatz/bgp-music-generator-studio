@@ -19,6 +19,7 @@
 #include "StudioLook.h"
 #include "PluginColors.h"
 #include "HitmakerBrand.h"
+#include "DrumLayering.h"
 #include "HitmakerGenerateButton.h"
 #include "SampleAnalysis.h"
 #include "SampleChopsView.h"
@@ -3972,6 +3973,9 @@ public:
         drumGenerateMode.setSelectedId(1,dontSendNotification);
         drumGenerateMode.setTooltip("Choose what the Generate bell changes: the groove, kit sounds, or both.");
         addChildComponent(generateKit);
+        addChildComponent(layeredKits);
+        layeredKits.setTooltip("Layer same-type one-shots from a folder, lock favorite pads, and save new WAV hits.");
+        layeredKits.onClick=[this] { openLayeredKits(); };
         addChildComponent(aiDrums);
         aiDrums.setTooltip("Describe a groove to generate drums locally, or choose optional cloud generation.");
         aiDrums.onClick=[this] { openAiDrums(); };
@@ -6051,7 +6055,8 @@ public:
         put(drumSounds,1016,431,230,28);
         put(kitGenre,641,471,200,30);
         put(kitStyle,849,471,172,30);
-        put(generateKit,1029,471,205,30);
+        put(generateKit,1029,471,isDedicatedDrumEditor() ? 115 : 205,30);
+        if (isDedicatedDrumEditor()) put(layeredKits,1148,471,88,30);
         put(aiDrums,1244,471,128,30);
         put(drumGenerateMode,1380,471,188,30);
         put(drumBar,1320,508,245,29);
@@ -8366,7 +8371,12 @@ private:
                importSample{"Import WAV / AIFF"}, preview{"Preview Pad"};
     Label libraryTitle, libraryStatus;
     ComboBox factoryKit, samplePad, drumSounds, drumOutput,kitGenre,kitStyle;
-    TextButton generateKit{"Generate Drum Kit"};
+    TextButton generateKit{"Generate Drum Kit"},layeredKits{"Layer Kit"};
+    File layerSourceFolder,lastLayeredFolder;
+    unsigned lockedLayerPads=0;
+    int layerCount=3;
+    float layerBlend=.45f;
+    bool keepLayerLead=false,renderingLayers=false;
     ComboBox drumGenerateMode;
     void syncPadOutput() {
         const int drum=samplePad.getSelectedId()-1;
@@ -8513,6 +8523,7 @@ private:
         kitGenre.setVisible(page==2);
         kitStyle.setVisible(page==2);
         generateKit.setVisible(page==2);
+        layeredKits.setVisible(page==2 && studio.workspace==8 && !isHiHatMaker());
         drumGenerateMode.setVisible(page==2 && studio.workspace==8 && activeTab==8 && !isHiHatMaker());
         drumGrid.setVisible(page==2);
         drumBar.setVisible(page==2);
@@ -8653,7 +8664,7 @@ private:
             for (auto& pad : pads) pad.setVisible(showPads);
             for (auto* control : std::initializer_list<Component*>{
                      &libraryTitle,&libraryStatus,&samplePad,&preview,&factoryKit,&loadKit,
-                     &importSample,&drumOutput,&kitGenre,&kitStyle,&generateKit})
+                     &importSample,&drumOutput,&kitGenre,&kitStyle,&generateKit,&layeredKits})
                 control->setVisible(showPads);
         }
         drumSounds.setVisible(!hatsSelected && (activeTab==8 || activeTab==9));
@@ -9171,6 +9182,107 @@ private:
         return {};
     }
 
+    void openLayeredKits() {
+        PopupMenu menu,counts,blends;
+        const int pad=samplePad.getSelectedId()-1;
+        for (int count=1;count<=7;++count)
+            counts.addItem(10+count,String(count)+(count==1 ? " layer" : " layers"),true,count==layerCount);
+        constexpr std::array<float,3> blendOptions{.20f,.45f,.75f};
+        for (int i=0;i<int(blendOptions.size());++i)
+            blends.addItem(21+i,String(roundToInt(blendOptions[size_t(i)]*100.f))+"%",true,
+                           layerBlend==blendOptions[size_t(i)]);
+        menu.addItem(1,layerSourceFolder.isDirectory() ? "Source: "+layerSourceFolder.getFileName()+"…" : "Choose one-shot folder…");
+        menu.addSubMenu("Layers",counts);
+        menu.addSubMenu("Supporting layer strength",blends);
+        menu.addItem(3,"Use current pad hit as lead",true,keepLayerLead);
+        const bool hasPad=isPositiveAndBelow(pad,16);
+        const unsigned padMask=hasPad ? 1u<<pad : 0u;
+        menu.addItem(4,hasPad ? "Lock "+samplePad.getText() : "Lock selected pad",hasPad,(lockedLayerPads&padMask)!=0);
+        menu.addItem(5,"Unlock all pads",lockedLayerPads!=0);
+        menu.addSeparator();
+        menu.addItem(2,"Generate layered hits",layerSourceFolder.isDirectory() && !renderingLayers);
+        menu.addItem(6,"Show saved 24-bit WAVs",lastLayeredFolder.isDirectory());
+        auto safe=Component::SafePointer<Editor>(this);
+        menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&layeredKits),[safe,padMask,blendOptions](int item) {
+            if (!safe || safe->closingEditor) return;
+            if (item==1) {
+                safe->chooser=std::make_unique<FileChooser>("Choose a one-shot folder",safe->layerSourceFolder);
+                safe->chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
+                    [safe](const FileChooser& result) {
+                        if (!safe || safe->closingEditor || !result.getResult().isDirectory()) return;
+                        safe->layerSourceFolder=result.getResult();
+                        safe->status.setText("Layer source: "+safe->layerSourceFolder.getFileName(),dontSendNotification);
+                    });
+            } else if (item==2) safe->generateLayeredHits();
+            else if (item==3) safe->keepLayerLead=!safe->keepLayerLead;
+            else if (item==4) safe->lockedLayerPads^=padMask;
+            else if (item==5) safe->lockedLayerPads=0;
+            else if (item==6) safe->lastLayeredFolder.revealToUser();
+            else if (item>=11 && item<=17) safe->layerCount=item-10;
+            else if (item>=21 && item<=23) safe->layerBlend=blendOptions[size_t(item-21)];
+        });
+    }
+
+    void generateLayeredHits() {
+        if (renderingLayers || !layerSourceFolder.isDirectory()) return;
+        const auto destination=bgp::userContentFolder("Sounds").getChildFile("Layered Kits").getChildFile(Uuid().toString());
+        if (destination.createDirectory().failed()) {
+            status.setText("Could not create the layered kit folder",dontSendNotification);
+            return;
+        }
+        std::array<File,16> leads=studio.customSamples;
+        if (studio.kitFolder.isDirectory()) {
+            for (int pad=0;pad<int(leads.size());++pad)
+                if (!leads[size_t(pad)].existsAsFile()) leads[size_t(pad)]=bgp::Library::padFile(studio.kitFolder,pad);
+        }
+        const auto version=studio.drumEditVersion().second;
+        renderingLayers=true;
+        status.setText("Rendering layered drum hits…",dontSendNotification);
+        auto safe=Component::SafePointer<Editor>(this);
+        if (Thread::launch([safe,destination,leads,version,source=layerSourceFolder,locks=lockedLayerPads,
+                            count=layerCount,blend=layerBlend,keep=keepLayerLead] {
+            auto result=std::make_shared<bgp::LayeredDrums>(
+                bgp::renderDrumLayers(source,destination,leads,locks,count,blend,keep));
+            const int rendered=int(std::count_if(result->files.begin(),result->files.end(),
+                                                 [](const File& file) { return file!=File{}; }));
+            if (rendered==0) destination.deleteRecursively();
+            MessageManager::callAsync([safe,destination,version,result,rendered] {
+                if (!safe || safe->closingEditor) return;
+                safe->renderingLayers=false;
+                if (rendered==0) {
+                    safe->status.setText("No matching unlocked drums found. Use named kicks, snares, hats or other one-shots.",dontSendNotification);
+                    return;
+                }
+                safe->lastLayeredFolder=destination;
+                if (safe->studio.drumEditVersion().second!=version) {
+                    safe->status.setText("WAVs saved. The active kit changed while rendering.",dontSendNotification);
+                    return;
+                }
+                safe->checkpoint(true);
+                auto& studio=safe->studio;
+                if (!studio.selectedKit) studio.selectedKit=std::make_unique<bgp::Kit>();
+                for (size_t pad=0;pad<result->files.size();++pad) {
+                    if (result->files[pad]==File{}) continue;
+                    studio.selectedKit->pads[pad]=std::move(result->kit.pads[pad]);
+                    studio.customSamples[pad]=result->files[pad];
+                }
+                studio.settings.drumSound=0;
+                studio.publishKit();
+                studio.publish(false);
+                safe->factoryKit.setSelectedId(0,dontSendNotification);
+                safe->assembledKitName="Layered Kit";
+                safe->updateDrumKitName();
+                safe->drumSounds.setSelectedId(1,dontSendNotification);
+                safe->status.setText(String(rendered)+" layered hits loaded and saved as WAV",dontSendNotification);
+                safe->libraryStatus.setText("Layered Kit · "+String(rendered)+" pads updated",dontSendNotification);
+                safe->repaint();
+            });
+        })) return;
+        renderingLayers=false;
+        destination.deleteRecursively();
+        status.setText("Could not start the layer renderer",dontSendNotification);
+    }
+
     void buildDrumKit(bool recordUndo=true) {
         const int index=kitGenre.getSelectedId()-1;
         const int style=kitStyle.getSelectedId();
@@ -9295,7 +9407,11 @@ private:
     String assembledKitName;
     void updateDrumKitName() {
         const auto currentFolder=studio.customSamples[0]==File{} ? File{} : studio.customSamples[0].getParentDirectory();
+        const bool hasLayers=std::any_of(studio.customSamples.begin(),studio.customSamples.end(),[](const File& file) {
+            return file!=File{} && file.getParentDirectory().getParentDirectory().getFileName()=="Layered Kits";
+        });
         const String name=!studio.selectedKit ? "Built-in Classic Kit"
+            : hasLayers ? "Layered Kit"
             : Studio::isBeatShiftStarterFolder(currentFolder) ? "Starter Kit"
             : studio.kitFolder.isDirectory() ? studio.kitFolder.getFileName()
             : assembledKitName.isNotEmpty() ? assembledKitName : "Custom Pad Kit";

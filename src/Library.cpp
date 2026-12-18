@@ -315,12 +315,12 @@ Array<File> Library::kitAudioFiles(const File& directory,bool includeSubfolders)
     return files;
 }
 
-static int padForName(const String& name) {
+int Library::padForName(const String& name) {
     if (name.contains("kick")) return name.contains("alt") ? 15 : 0;
     if (name.contains("snare")) return 1;
     if (name.contains("clap")) return 2;
     if (name.contains("hat")) return name.contains("open") ? 4 : 3;
-    if (name.contains("crash") || name.contains("ride")) return 5;
+    if (name.contains("crash") || name.contains("ride") || name.contains("cymbal")) return 5;
     if (name.contains("tom")) return (name.contains("high") || name.contains("hi tom")) ? 7 : 6;
     if (name.contains("rim")) return 8;
     if (name.contains("shaker")) return 9;
