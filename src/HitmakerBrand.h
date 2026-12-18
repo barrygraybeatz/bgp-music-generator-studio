@@ -80,7 +80,9 @@ inline void drawPluginTitle(juce::Graphics& g,const juce::String& title,juce::Re
     using namespace juce;
     const auto face=pluginTitleTypeface(title.replaceCharacter('\n',' '));
     const Font font=(face ? FontOptions(face).withHeight(size) : FontOptions(size).withStyle("Bold"));
-    const auto lines=StringArray::fromLines(title);
+    const auto displayTitle=title=="HOOKLINE" ? String("Hookline") :
+                            title=="TONE VAULT" ? String("Tone Vault") : title;
+    const auto lines=StringArray::fromLines(displayTitle);
     if (lines.isEmpty()) return;
     const float lineHeight=float(bounds.getHeight())/float(lines.size());
     for (int i=0;i<lines.size();++i) {
@@ -111,7 +113,7 @@ inline void drawToneVaultTitle(juce::Graphics& g,juce::Rectangle<int> bounds,flo
     const Font title(FontOptions(pluginTitleTypeface("TONE VAULT")).withHeight(size));
     const int gap=roundToInt(size*.2f);
     const int brandWidth=GlyphArrangement::getStringWidth(brand,"HITMAKR")+2;
-    const int titleWidth=GlyphArrangement::getStringWidth(title,"TONE VAULT")+4;
+    const int titleWidth=GlyphArrangement::getStringWidth(title,"Tone Vault")+4;
     auto line=bounds.withSizeKeepingCentre(std::min(bounds.getWidth(),brandWidth+gap+titleWidth),bounds.getHeight());
     drawHitmakr(g,line.removeFromLeft(std::min(brandWidth,line.getWidth()/2)),brand,fill,accent);
     line.removeFromLeft(std::min(gap,line.getWidth()));
