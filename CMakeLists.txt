@@ -33,7 +33,10 @@ if(BGP_DESKTOP)
   juce_add_binary_data(HitmakerArtwork HEADER_NAME HitmakerArtwork.h NAMESPACE HitmakerArtwork
     SOURCES assets/hitmaker-masthead.png assets/hitmaker-glove.png assets/hitmaker-glove-impact.png assets/fx-liquid-chrome.jpg
             assets/fx-enclosure-shell.png assets/fx-metal-knob.png assets/hitmaker-generate-bell.png
-            assets/hitmaker-workstation-bell.png assets/hitmaker-workstation-rail.jpg assets/hitmaker-workstation-grain.jpg)
+            assets/hitmaker-workstation-bell.png assets/hitmaker-workstation-rail.jpg assets/hitmaker-workstation-grain.jpg
+            assets/title-fonts/forge.ttf assets/title-fonts/live-link.ttf assets/title-fonts/chord-anchor.ttf
+            assets/title-fonts/hookline.ttf assets/title-fonts/arp-relay.ttf assets/title-fonts/undertone.ttf
+            assets/title-fonts/beat-shift.ttf assets/title-fonts/chop-deck.ttf assets/title-fonts/tone-vault.ttf)
   set_target_properties(HitmakerArtwork PROPERTIES POSITION_INDEPENDENT_CODE ON)
   target_link_libraries(BGPStudio PRIVATE bgp_core HitmakerArtwork juce::juce_audio_utils)
   set(suite_formats Standalone VST3)

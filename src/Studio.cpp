@@ -4835,10 +4835,8 @@ public:
             g.fillPath(face);
             panel(g,{353,50,1229,380});
             bgp::drawRackWordmark(g,{66,18,200,28},look.accent);
-            const String title=studio.workspace==2 ? "MIDI\nGENERATOR" :
-                studio.workspace==Studio::melodyWorkspace ? "MELODY\nGENERATOR" :
-                studio.workspace==1 ? "CHORDS" : "ARP\nGENERATOR";
-            bgp::drawRackTitle(g,title,{29,54,270,88},47,2);
+            bgp::drawPluginTitle(g,studio.productName.fromFirstOccurrenceOf(" ",false,false).toUpperCase(),
+                                 {29,54,270,88},47.f,Colour(0xfff3dcb3),look.accent,true);
             caption(g,"OUT",{309,402,36,20},10);
             if (showsReferenceWaveform()) {
                 Graphics::ScopedSaveState strip(g);
@@ -4858,9 +4856,9 @@ public:
             g.setColour(Colour(0xff151411));
             g.fillPath(face);
             bgp::drawRackWordmark(g,{25,25,177,27},look.accent);
-            const String title=studio.workspace==6 ? "BASSLINE 808" : studio.workspace==19 ? "SAMPLER"
-                : isHiHatMaker() ? "HI HAT\nMAKER" : "BEAT\nSHIFT";
-            bgp::drawRackTitle(g,title,{22,67,181,146},40,2);
+            const auto title=studio.workspace==8 && isHiHatMaker() ? String("HATROLL")
+                : studio.productName.fromFirstOccurrenceOf(" ",false,false).toUpperCase();
+            bgp::drawPluginTitle(g,title,{22,67,181,146},40.f,Colour(0xfff3dcb3),look.accent,true);
             caption(g,"OUTPUT",{309,392,68,20},11);
             panel(g,{414,49,1168,380});
             if (studio.workspace==6) {
@@ -4880,7 +4878,7 @@ public:
         blackPlate.closeSubPath();
         g.fillPath(blackPlate);
         bgp::drawRackWordmark(g,{28,17,195,27},look.accent);
-        bgp::drawRackTitle(g,"STUDIO",{17,53,214,66},48);
+        bgp::drawPluginTitle(g,"STUDIO",{17,53,214,66},48.f,Colour(0xfff3dcb3),look.accent,true);
         Graphics::ScopedSaveState timeline(g);
         g.addTransform(AffineTransform::translation(-242,-508)
                  .scaled(1292.f/1336.f,245.f/185.f).translated(293,47));

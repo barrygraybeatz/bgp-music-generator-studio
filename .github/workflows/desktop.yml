@@ -122,7 +122,9 @@ jobs:
         run: |
           Copy-Item -LiteralPath "build/HitmakerPedalboard_artefacts/Release/VST3/HITMAKER Pedalboard.vst3" -Destination build/SuiteVST3 -Recurse -ErrorAction Stop
           if (@(Get-ChildItem build/SuiteVST3 -Filter '*.vst3').Count -ne 9) { throw 'Expected nine HITMAKER VST3 plugins' }
-          Compress-Archive -LiteralPath build/SuiteVST3 -DestinationPath HITMAKER-Plugins-Only-Windows.zip -ErrorAction Stop
+          New-Item -ItemType Directory -Path build/Title-Font-Licenses
+          Copy-Item assets/title-fonts/*-OFL.txt build/Title-Font-Licenses
+          Compress-Archive -LiteralPath @('build/SuiteVST3','build/Title-Font-Licenses') -DestinationPath HITMAKER-Plugins-Only-Windows.zip -ErrorAction Stop
       - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'Windows'
         with:
@@ -158,7 +160,9 @@ jobs:
           au=(SuiteAU/*.component)
           test "${#vst[@]}" -eq 9
           test "${#au[@]}" -eq 9
-          zip -qry "${GITHUB_WORKSPACE}/HITMAKER-Plugins-Only-macOS.zip" SuiteVST3 SuiteAU
+          mkdir -p Title-Font-Licenses
+          cp "${GITHUB_WORKSPACE}"/assets/title-fonts/*-OFL.txt Title-Font-Licenses/
+          zip -qry "${GITHUB_WORKSPACE}/HITMAKER-Plugins-Only-macOS.zip" SuiteVST3 SuiteAU Title-Font-Licenses
           unzip -tq "${GITHUB_WORKSPACE}/HITMAKER-Plugins-Only-macOS.zip"
       - uses: actions/upload-artifact@v4
         with:

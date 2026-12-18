@@ -204,8 +204,8 @@ public:
                 drawScrew(g,corner.x,corner.y);
             const auto nav=vaultNav();
             const auto title=nav.withY(9).withHeight(nav.getY()-14);
-            const Font titleFont(FontOptions(float(std::clamp(title.getWidth()/24,18,49))).withStyle("Bold"));
-            drawHitmakr(g,title.reduced(title.getWidth()/8,0),titleFont,Colour(0xfff3f2f8),fxAccent(),true," TONE VAULT");
+            drawToneVaultTitle(g,title.reduced(title.getWidth()/8,0),
+                               float(std::clamp(title.getWidth()/24,18,49)),fxAccent());
             g.setColour(fxAccent().brighter(.3f));
             for (float x : {float(title.getWidth())*.14f,float(title.getWidth())*.86f}) {
                 const float length=title.getWidth()*.085f;
@@ -243,7 +243,8 @@ public:
             g.setColour(Colour(0xff221b15));
             g.fillRect(bellArea.withHeight(70).reduced(4));
             drawRackWordmark(g,bellArea.withHeight(28).reduced(22,0),fxAccent());
-            drawRackTitle(g,"TONE VAULT",bellArea.withY(bellArea.getY()+29).withHeight(35),29);
+            drawPluginTitle(g,"TONE VAULT",bellArea.withY(bellArea.getY()+29).withHeight(35),
+                            29.f,Colour(0xfff3dcb3),fxAccent(),true);
             drawPanel(workspace);
         }
         drawPanel(presetPanel());

@@ -187,6 +187,11 @@ def main():
                     raise ValueError("The curated factory bank is incomplete")
             else:
                 output.write(args.presets, "Presets/Factory Synthesis.json")
+            font_licenses = Path(__file__).resolve().parents[1] / "assets" / "title-fonts"
+            add_entries(output, (
+                (f"Licenses/Title Fonts/{license_file.name}", license_file.read_bytes())
+                for license_file in sorted(font_licenses.glob("*-OFL.txt"))
+            ), seen)
             print(f"{len(output.infolist())} files, {sum(f.file_size for f in output.infolist()):,} bytes unpacked")
         staged_output.replace(args.output)
     print(f"{args.output.stat().st_size:,} bytes compressed")
