@@ -51,7 +51,7 @@ jobs:
           unzip -tq verified-build/BGP_Music_Generator_Studio_Windows_Development.zip
           unzip -p verified-build/BGP_Music_Generator_Studio_Windows_Development.zip "$original" > windows-setup/HITMAKR-1.5-Windows-Setup.exe
           test "$(head -c 2 windows-setup/HITMAKR-1.5-Windows-Setup.exe)" = MZ
-          expected=$(awk -v file=BGP_Music_Generator_Studio_Windows_Development.zip '$2 == file {print $1}' verified-build/BGP_Windows_SHA256SUMS.txt)
+          expected=$(awk -v file=BGP_Music_Generator_Studio_Windows_Development.zip '{sub(/\r$/, ""); if ($2 == file) print $1}' verified-build/BGP_Windows_SHA256SUMS.txt)
           [[ "$expected" =~ ^[[:xdigit:]]{64}$ ]]
           printf '%s  %s\n' "$expected" verified-build/BGP_Music_Generator_Studio_Windows_Development.zip | sha256sum -c -
           cd windows-setup
