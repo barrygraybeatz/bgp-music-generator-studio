@@ -2179,6 +2179,119 @@ static int verifyProcessor() {
         leader.reset();
         if (bgp::SuiteLink::automaticLocation().existsAsFile()) return 255;
     }
+    if (const auto folder=juce::SystemStats::getEnvironmentVariable("BGP_SUITE_PROMO",{}); folder.isNotEmpty()) {
+        const auto output=juce::File(folder);
+        const auto press=[](juce::Component& root,const juce::String& label,bool prefix=false) {
+            const auto visit=[&](auto&& self,juce::Component& component) -> bool {
+                for (auto* child:component.getChildren()) {
+                    if (!child->isVisible() || child->getBounds().isEmpty()) continue;
+                    if (auto* button=dynamic_cast<juce::Button*>(child); button && button->isEnabled() && button->onClick) {
+                        const auto name=button->getButtonText();
+                        if (name.equalsIgnoreCase(label) || (prefix && name.startsWithIgnoreCase(label))) {
+                            if (auto* toggle=dynamic_cast<juce::ToggleButton*>(button))
+                                toggle->setToggleState(!toggle->getToggleState(),juce::dontSendNotification);
+                            button->onClick();
+                            return true;
+                        }
+                    }
+                    if (self(self,*child)) return true;
+                }
+                return false;
+            };
+            return visit(visit,root);
+        };
+        const auto setCombo=[](juce::Component& root,const juce::String& name,int id) {
+            for (auto* child:root.getChildren())
+                if (auto* box=dynamic_cast<juce::ComboBox*>(child); box && box->getName()==name)
+                    box->setSelectedId(id,juce::sendNotificationSync);
+        };
+        const auto save=[&](juce::AudioProcessorEditor& editor,const juce::String& key,int take) {
+            juce::Timer::callPendingTimersSynchronously();
+            const auto path=output.getChildFile(key+"-"+juce::String(take)+".png");
+            auto stream=path.createOutputStream();
+            if (!stream || !juce::PNGImageFormat().writeImageToStream(
+                    editor.createComponentSnapshot(editor.getLocalBounds()),*stream))
+                throw std::runtime_error("Unable to save promo capture");
+        };
+        {
+            const auto chords=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(1,"HITMAKER Chord Anchor"));
+            const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*chords));
+            editor->setSize(1600,1000);
+            save(*editor,"chords",0);
+            press(*editor,"Generate",true);
+            save(*editor,"chords",1);
+            press(*editor,"8 Bars");
+            press(*editor,"Generate",true);
+            save(*editor,"chords",2);
+            struct Scene { int workspace; const char* product; const char* file; };
+            constexpr Scene scenes[]{
+                {2,"Live Link","link"},{102,"Hookline","melody"},{11,"Arp Relay","arp"},{6,"UnderTone","bass"},
+                {8,"Beat Shift","beat"},{19,"Chop Deck","chop"},{17,"FORGE","forge"}
+            };
+            for (const auto& scene:scenes) {
+                const auto name=juce::String("HITMAKER ")+scene.product;
+                auto synth=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(scene.workspace,name.toRawUTF8()));
+                auto panel=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*synth));
+                panel->setSize(1600,1000);
+                synth->prepareToPlay(48000,256);
+                if (scene.workspace==19) {
+                    if (auto* files=dynamic_cast<juce::FileDragAndDropTarget*>(panel.get()))
+                        files->filesDropped({flipFixture.getFullPathName()},500,600);
+                    save(*panel,"chop",0);
+                    press(*panel,"Loop Flip");
+                    save(*panel,"chop",1);
+                    if (!press(*panel,"Generate Flip")) press(*panel,"Flip Loop");
+                    for (auto* child:panel->getChildren()) {
+                        const auto pick=[&](auto&& self,juce::Component& node) -> void {
+                            if (auto* box=dynamic_cast<juce::ComboBox*>(&node); box && box->getName()=="Selected chop effect")
+                                box->setSelectedId(4,juce::sendNotificationSync);
+                            for (auto* control:node.getChildren()) self(self,*control);
+                        };
+                        if (child->isVisible()) pick(pick,*child);
+                    }
+                    save(*panel,"chop",2);
+                } else if (scene.workspace==17) {
+                    save(*panel,"forge",0);
+                    press(*panel,"Generate Sound");
+                    setCombo(*panel,"FORGE skin",9);
+                    save(*panel,"forge",1);
+                    press(*panel,"Sound Layers");
+                    save(*panel,"layers",0);
+                    press(*panel,"Enable Layer");
+                    press(*panel,"Generate Frame");
+                    save(*panel,"layers",1);
+                    press(*panel,"Beat Starters");
+                    press(*panel,"8 Bars");
+                    press(*panel,"Generate MIDI");
+                    save(*panel,"starters",0);
+                    press(*panel,"Generate MIDI");
+                    save(*panel,"starters",1);
+                } else {
+                    save(*panel,scene.file,0);
+                    press(*panel,"Generate",true);
+                    save(*panel,scene.file,1);
+                    if (scene.workspace!=8) press(*panel,"8 Bars");
+                    press(*panel,"Generate",true);
+                    if (scene.workspace==8) {
+                        if (press(*panel,"Play")) {
+                            juce::MidiBuffer events;
+                            juce::AudioBuffer<float> buffer(2,256);
+                            synth->processBlock(buffer,events);
+                        }
+                    }
+                    save(*panel,scene.file,2);
+                    if (scene.workspace==8) {
+                        press(*panel,"Hi Hat Maker");
+                        setCombo(*panel,"Hi-hat Rhythm",7);
+                        press(*panel,"Generate",true);
+                        save(*panel,"hats",0);
+                        press(*panel,"Generate",true);
+                        save(*panel,"hats",1);
+                    }
+                }
+            }
+        }
+    }
     if (const auto folder=juce::SystemStats::getEnvironmentVariable("BGP_TINT_PREVIEWS",{}); folder.isNotEmpty()) {
         struct Preview { int workspace; const char* product; const char* file; const char* tab=nullptr; };
         const Preview previews[]{

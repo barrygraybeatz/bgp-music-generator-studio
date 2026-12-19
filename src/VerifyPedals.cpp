@@ -158,6 +158,21 @@ static int verifyPedals() {
     plugin->getStateInformation(chain);
     const auto xml=juce::AudioProcessor::getXmlFromBinary(chain.getData(),int(chain.getSize()));
     if (!xml || (xml->getStringAttribute("pedalOrder").getLargeIntValue()&0xffff)!=0xb865) return 10;
+    if (const auto folder=juce::SystemStats::getEnvironmentVariable("BGP_SUITE_PROMO",{}); folder.isNotEmpty()) {
+        const auto capture=[&](int take) {
+            auto stream=juce::File(folder).getChildFile("fx-"+juce::String(take)+".png").createOutputStream();
+            return stream && juce::PNGImageFormat().writeImageToStream(
+                editor->createComponentSnapshot(editor->getLocalBounds()),*stream);
+        };
+        if (!capture(0)) return 45;
+        tab("Vocals")->onClick();
+        presets->selectRow(0);
+        if (!capture(1)) return 46;
+        presets->selectRow(7);
+        if (!capture(2)) return 47;
+        tab("Factory")->onClick();
+        presets->selectRow(3);
+    }
     if (const auto file=juce::SystemStats::getEnvironmentVariable("BGP_PEDAL_PREVIEW",{}); file.isNotEmpty()) {
         juce::File destination(file);
         if (destination.existsAsFile()) destination.deleteFile();

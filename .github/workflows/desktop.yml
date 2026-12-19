@@ -87,6 +87,25 @@ jobs:
           if [[ -x build/bgp_verify_processor ]]; then
             build/bgp_verify_processor || echo "Processor test exit code: $?"
           fi
+      - name: Capture current plugin windows and render the promo
+        if: runner.os == 'Windows' && github.head_ref == 'promo-current-suite'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/promo-captures | Out-Null
+          $env:BGP_SUITE_PROMO = (Resolve-Path build/promo-captures).Path
+          & build/Release/bgp_verify_processor.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & build/Release/bgp_verify_pedals.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install pillow imageio-ffmpeg
+          python tools/render_suite_promo.py build/promo-captures HITMAKER-Suite-New-Features.mp4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && github.head_ref == 'promo-current-suite'
+        with:
+          name: HITMAKER-Suite-New-Features
+          path: HITMAKER-Suite-New-Features.mp4
+          if-no-files-found: error
       - name: Build Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
