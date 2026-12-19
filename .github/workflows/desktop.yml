@@ -2,6 +2,10 @@ name: Desktop development builds
 on:
   workflow_dispatch:
     inputs:
+      windows_repack_run:
+        description: Run ID of a successful HITMAKR 1.5 build to export its Windows setup as a single-layer ZIP
+        type: string
+        default: ''
       publish_qa:
         description: Publish the complete Windows and macOS download after both desktop builds pass
         type: boolean
@@ -18,8 +22,50 @@ on:
 permissions:
   contents: read
 jobs:
+  windows-setup-download:
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_repack_run != '' && github.ref_name == 'hitmaker-variation-update'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Verify the Windows source build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.windows_repack_run }}
+        run: |
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          gh run view "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headBranch,jobs |
+            jq -e '.conclusion == "success" and .headBranch == "hitmaker-variation-update" and
+              any(.jobs[]; .name == "desktop (windows-2022)" and .conclusion == "success")'
+      - uses: actions/download-artifact@v4
+        with:
+          name: BGP-Windows-development
+          path: verified-build
+          run-id: ${{ inputs.windows_repack_run }}
+          github-token: ${{ github.token }}
+      - name: Extract and check Windows Setup
+        run: |
+          mkdir windows-setup
+          original=BGP_Music_Generator_Studio_v1.5_Windows_Setup.exe
+          unzip -tq verified-build/BGP_Music_Generator_Studio_Windows_Development.zip
+          unzip -p verified-build/BGP_Music_Generator_Studio_Windows_Development.zip "$original" > windows-setup/HITMAKR-1.5-Windows-Setup.exe
+          test "$(head -c 2 windows-setup/HITMAKR-1.5-Windows-Setup.exe)" = MZ
+          expected=$(awk -v file=BGP_Music_Generator_Studio_Windows_Development.zip '$2 == file {print $1}' verified-build/BGP_Windows_SHA256SUMS.txt)
+          [[ "$expected" =~ ^[[:xdigit:]]{64}$ ]]
+          printf '%s  %s\n' "$expected" verified-build/BGP_Music_Generator_Studio_Windows_Development.zip | sha256sum -c -
+          cd windows-setup
+          sha256sum HITMAKR-1.5-Windows-Setup.exe > SHA256SUMS.txt
+          printf '%s\n' 'Extract All to a regular folder, then run HITMAKR-1.5-Windows-Setup.exe.' > START-HERE.txt
+          sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKR-1.5-Windows-Setup
+          path: windows-setup/
+          compression-level: 0
+          if-no-files-found: error
   starter-input:
-    if: github.event_name == 'workflow_dispatch' && inputs.staged_starter && github.ref_name == 'hitmaker-variation-update'
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_repack_run == '' && inputs.staged_starter && github.ref_name == 'hitmaker-variation-update'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -41,7 +87,7 @@ jobs:
           if-no-files-found: error
   content:
     needs: starter-input
-    if: ${{ !cancelled() && (needs.starter-input.result == 'success' || needs.starter-input.result == 'skipped') }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.windows_repack_run == '') && (needs.starter-input.result == 'success' || needs.starter-input.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
