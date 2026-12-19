@@ -6,6 +6,10 @@ on:
         description: Publish the complete Windows and macOS download after both desktop builds pass
         type: boolean
         default: false
+      staged_starter:
+        description: Use the verified Starter Library staged for this build
+        type: boolean
+        default: false
       require_starter:
         description: Fail if the Starter Kit, one-shots and chord MIDI are unavailable
         type: boolean
@@ -14,10 +18,38 @@ on:
 permissions:
   contents: read
 jobs:
+  starter-input:
+    if: github.event_name == 'workflow_dispatch' && inputs.staged_starter && github.ref_name == 'hitmaker-variation-update'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download and verify the Starter Library from the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=hitmakr-starter-build-input
+          [[ $(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft) == true ]]
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern HITMAKER-Starter-Libraries-Sorted.zip
+          printf '%s\n' 'd0f04d79fe2d039c27e9338be9b89a1c685db6e53e08545fca15bd4288584de2  HITMAKER-Starter-Libraries-Sorted.zip' | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-starter-library
+          path: HITMAKER-Starter-Libraries-Sorted.zip
+          compression-level: 0
+          if-no-files-found: error
   content:
+    needs: starter-input
+    if: ${{ !cancelled() && (needs.starter-input.result == 'success' || needs.starter-input.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: needs.starter-input.result == 'success'
+        with:
+          name: verified-starter-library
+          path: starter-input
       - name: Assemble shared instrument and MIDI content
         env:
           GH_TOKEN: ${{ github.token }}
@@ -42,7 +74,9 @@ jobs:
           EOF
           mkdir content
           starter=()
-          if [[ -n "$STARTER_LIBRARY_URL" || -n "$STARTER_LIBRARY_SHA256" ]]; then
+          if [[ -f starter-input/HITMAKER-Starter-Libraries-Sorted.zip ]]; then
+            starter=(--starter-library starter-input/HITMAKER-Starter-Libraries-Sorted.zip)
+          elif [[ -n "$STARTER_LIBRARY_URL" || -n "$STARTER_LIBRARY_SHA256" ]]; then
             [[ -n "$STARTER_LIBRARY_URL" && "$STARTER_LIBRARY_SHA256" =~ ^[[:xdigit:]]{64}$ ]]
             curl --fail --silent --location --retry 3 --output HITMAKER-Starter-Libraries.zip "$STARTER_LIBRARY_URL"
             printf '%s  %s\n' "$STARTER_LIBRARY_SHA256" HITMAKER-Starter-Libraries.zip | sha256sum -c -
@@ -51,6 +85,19 @@ jobs:
           if [[ "$REQUIRE_STARTER" == "true" ]]; then starter+=(--require-starter); fi
           python tools/package_content.py BGP_Factory_Sound_Library_v1.0.zip HITMAKER-Instrument-Sounds.zip HITMAKER-Beat-Starters.zip assets/synth/HITMAKER-Uploaded-MIDI.zip assets/synth/HITMAKER-Factory-Synthesis.json 'content/HITMAKER Content.zip' --curated-bank HITMAKER-Factory-Presets.zip --forge-presets assets/synth/HITMAKER-FORGE-Spectrum-and-Factory.json "${starter[@]}"
           unzip -tq 'content/HITMAKER Content.zip'
+          if [[ "$REQUIRE_STARTER" == "true" ]]; then
+            python - <<'PYVERIFY'
+          from json import loads
+          from zipfile import ZipFile
+          with ZipFile('content/HITMAKER Content.zip') as payload:
+              names = payload.namelist()
+              for prefix, expected in [('Sounds/Starter/Starter Kit/', 6), ('Sounds/Starter One-Shots/', 120), ('MIDIs/Starter Library/Chords/', 473)]:
+                  count = sum(n.startswith(prefix) for n in names)
+                  assert count == expected, (prefix, count)
+              assert len(loads(payload.read('Presets/Factory Synthesis.json'))) == 564
+              print('Verified installed payload: six Starter Kit pads, 120 sounds, 473 chord MIDI files, 564 FORGE presets')
+          PYVERIFY
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: hitmaker-content
