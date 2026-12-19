@@ -7,6 +7,7 @@
 #include "FactoryDrumCharts.h"
 #include "Engine.h"
 #include "AiDrums.h"
+#include "AiMidi.h"
 #include "AiSynth.h"
 #include "MidiFeedbackKeyboard.h"
 #include "ForgeLayersView.h"
@@ -2327,6 +2328,7 @@ public:
             if (barState(bar)!=0) return true;
         return false;
     }
+    std::pair<int,int> harmonyForBar(int bar) const { return {barKey(bar),barScale(bar)}; }
     MidiBars barsToGenerate() const {
         MidiBars result{};
         for (int i=0;i<barsForEdit();++i)
@@ -3970,7 +3972,7 @@ public:
         addChildComponent(drumGenerateMode);
         drumGenerateMode.setName("Drum Generate mode");
         drumGenerateMode.addItemList({"Groove only","Kit only","Kit + Groove"},1);
-        drumGenerateMode.setSelectedId(1,dontSendNotification);
+        drumGenerateMode.setSelectedId(3,dontSendNotification);
         drumGenerateMode.setTooltip("Choose what the Generate bell changes: the groove, kit sounds, or both.");
         addChildComponent(generateKit);
         addChildComponent(layeredKits);
@@ -3986,7 +3988,10 @@ public:
         kitStyle.addItemList({"Genre Blend","Electronic","Recorded Live"},1);
         kitStyle.setSelectedId(1,dontSendNotification);
         generateKit.setTooltip("Build a fresh 16-pad kit from the installed sound library.");
-        generateKit.onClick=[this] { buildDrumKit(); };
+        generateKit.onClick=[this] {
+            if (studio.workspace==8) openCloudDrums("Design a new kit for the selected genre.",true,false,true);
+            else buildDrumKit();
+        };
         addChildComponent(drumGrid);
         addChildComponent(drumLaneBank);
         drumLaneBank.setName("Drum Lane Bank");
@@ -4443,29 +4448,21 @@ public:
         dragAudio.onClick=[this] { selectFile(&wave); };
         generate.setColour(TextButton::buttonColourId,Colour(0xffb61f13));
         roll.beforeEdit = [this] { checkpoint(); };
-        roll.regenerateBars = [this] { generateSelectedBars(); };
+        roll.regenerateBars = [this] {
+            if (usesCloudMidiGeneration()) requestAiMidi("Recompose only the selected unlocked bars.");
+            else generateSelectedBars();
+        };
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
         generate.onClick = [this] {
             if (isHiHatMaker()) { generateHatLanes(); return; }
             if (activeTab==13) return;
+            if (usesCloudMidiGeneration()) { requestAiMidi("Compose a new phrase."); return; }
             if (studio.workspace==8 && activeTab==8) {
                 const int mode=drumGenerateMode.getSelectedId();
-                if (mode==2) {
-                    buildDrumKit();
-                    generate.hit();
-                    return;
-                }
-                if (mode==3 && !shouldGenerateSelectedBars() && generationMask()!=0) {
-                    checkpoint(true);
-                    buildDrumKit(false);
-                    generatePattern(1,-1,false,false,false,true,false);
-                    return;
-                }
-                if (!shouldGenerateSelectedBars()) {
-                    generatePattern(1,-1,false,false,false,true);
-                    return;
-                }
+                openCloudDrums("Create an original, genre-authentic groove with rhythmic changes over the bars.",
+                               mode!=1,false,mode==2);
+                return;
             }
             if (shouldGenerateSelectedBars()) { generateSelectedBars(); return; }
             if (showsStarterPage()) { generateStarterVariation(); return; }
@@ -4492,6 +4489,10 @@ public:
             if (chops.generateChops()) generate.hit();
         };
         regenerate.onClick = [this] {
+            if (usesCloudMidiGeneration()) { requestAiMidi("Recompose the phrase, using a new rhythm and motif."); return; }
+            if (studio.workspace==8 && activeTab==8 && !isHiHatMaker() && !shouldGenerateSelectedBars()) {
+                openCloudDrums("Recompose the groove with a new rhythmic pocket.",false,false); return;
+            }
             if (activeTab==19) return;
             if (shouldGenerateSelectedBars()) { generateSelectedBars(); return; }
             if (isHiHatMaker()) { generateHatLanes(); return; }
@@ -4515,6 +4516,10 @@ public:
             status.setText("MIDI rearranged in the original key and scale",dontSendNotification);
         };
         variation.onClick = [this] {
+            if (usesCloudMidiGeneration()) { requestAiMidi("Write a distinct variation that develops the existing motif."); return; }
+            if (studio.workspace==8 && activeTab==8 && !isHiHatMaker() && !shouldGenerateSelectedBars()) {
+                openCloudDrums("Create a fresh variation with different fills and accents in this genre.",false,false); return;
+            }
             if (activeTab==19) {
                 if (chops.varyChops()) generate.hit();
                 return;
@@ -4683,6 +4688,7 @@ public:
         if (forgeSkinDialog) forgeSkinDialog->exitModalState(0);
         if (aiSoundStream) aiSoundStream->cancel();
         if (aiDrumStream) aiDrumStream->cancel();
+        if (aiMidiStream) aiMidiStream->cancel();
         aiSoundConnection.reset();
         chooser.reset();
         granularView.shutdown();
@@ -8851,10 +8857,10 @@ private:
         status.setText(hatVoice.getText()+" | "+hatRhythm.getText()+" | Take "+String(settings.seed),dontSendNotification);
     }
     TextButton aiDrums{"AI GENERATE"};
+    bool aiKitOnly=false;
     std::future<bgp::AiDrumResult> pendingAiDrums;
     std::shared_ptr<WebInputStream> aiDrumStream;
     int aiOriginalGenre=0;
-    bool aiSelectGenreKit=false;
     std::pair<uint64_t,uint64_t> aiEditVersion{};
     int aiBars=4, aiGenre=0, aiTempo=120;
     static String normalizedDrumPrompt(const String& text) {
@@ -8888,7 +8894,7 @@ private:
     void openAiDrums() {
         if (pendingAiDrums.valid()) return;
         auto* dialog=new AlertWindow("AI Drum Forge",
-            "Describe the genre, tempo or feel. Generate on this device, or choose optional Cloud AI.",
+            "Describe the genre, tempo or feel. Cloud AI composes the groove and can design a new drum kit.",
             MessageBoxIconType::NoIcon,this);
         dialog->addTextEditor("prompt",{},"Try: Drake type, drill at 140 BPM, or Trey Songz type");
         dialog->addButton("Pattern + kit",2);
@@ -8899,66 +8905,10 @@ private:
             [safe=Component::SafePointer<Editor>(this),dialog](int choice) {
                 if (!safe || safe->closingEditor || choice==0) return;
                 const auto prompt=dialog->getTextEditorContents("prompt").trim().substring(0,1500);
-                if (choice==3) safe->openCloudDrums(prompt);
-                else safe->generateDrumsFromPrompt(prompt,choice==2);
+                safe->openCloudDrums(prompt,choice==2,choice==3);
             }),true);
     }
-    void generateDrumsFromPrompt(const String& text,bool withKit) {
-        const auto prompt=normalizedDrumPrompt(text);
-        const auto word=[&](const char* token) { return prompt.contains(" "+String(token)+" "); };
-        auto settings=studio.settings;
-        const int previous=genre.getSelectedId()-1;
-        settings.genre=drumPromptGenre(prompt,jlimit(0,bgp::genreCount-1,previous));
-        settings.mask=bgp::roleBit(bgp::drums);
-        settings.seed++;
-        settings.bars=jlimit(1,32,int(bars.getValue()));
-        const auto host=studio.hostTempo.load();
-        settings.tempo=host>0 ? roundToInt(host) : settings.genre!=previous ? bgp::genreTempo(settings.genre) : roundToInt(tempo.getValue());
-        if (host<=0) {
-            const auto prefix=prompt.upToFirstOccurrenceOf(" bpm ",false,false).trim();
-            const int bpm=prefix.containsChar(' ') ? prefix.fromLastOccurrenceOf(" ",false,false).getIntValue() : prefix.getIntValue();
-            if (bpm>=40 && bpm<=240) settings.tempo=bpm;
-        }
-        settings.tempo=jlimit(40,240,settings.tempo);
-        if (word("sparse") || word("minimal")) { settings.density=31; settings.complexity=38; }
-        if (word("busy") || word("fills")) { settings.density=76; settings.complexity=78; }
-        if (word("swing") || word("swung")) settings.swing=22;
-        settings.drumTriplets=word("triplet") || word("triplets");
-        auto notes=bgp::generate(settings);
-        if (settings.genre==3 || settings.genre==1) {
-            const auto rhythm=settings.drumTriplets ? bgp::HatRhythm::triplets
-                : word("sparse") || word("minimal") ? bgp::HatRhythm::spaces : bgp::HatRhythm::trapMix;
-            auto hats=bgp::generateHatPhrase(settings,bgp::HatVoice::closed,rhythm,true);
-            notes.erase(std::remove_if(notes.begin(),notes.end(),[](const auto& note) { return note.pitch==42; }),notes.end());
-            notes.insert(notes.end(),hats.begin(),hats.end());
-        }
-        varyDrumArrangement(notes,settings);
-        auto& pattern=studio.pattern;
-        const auto other=std::count_if(pattern.begin(),pattern.end(),[](const auto& note) { return note.role!=bgp::drums; });
-        if (notes.empty() || size_t(other)+notes.size()>size_t(maxNotes)) {
-            status.setText("Could not fit the generated drum pattern.",dontSendNotification);
-            return;
-        }
-        checkpoint(withKit);
-        auto& applied=studio.settings;
-        applied.genre=settings.genre; applied.tempo=settings.tempo; applied.bars=settings.bars;
-        applied.seed=settings.seed; applied.density=settings.density; applied.complexity=settings.complexity;
-        applied.swing=settings.swing; applied.drumTriplets=settings.drumTriplets;
-        pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[](const auto& note) { return note.role==bgp::drums; }),pattern.end());
-        trimMidiLoop(pattern,settings.bars);
-        pattern.insert(pattern.end(),notes.begin(),notes.end());
-        if (withKit) {
-            kitGenre.setSelectedId(settings.genre+1,dontSendNotification);
-            buildDrumKit(false);
-        }
-        studio.publish();
-        syncSettings();
-        drumGrid.repaint();
-        generate.hit();
-        startPlayback(bgp::roleBit(bgp::drums));
-        status.setText(String(bgp::genreNames[size_t(settings.genre)])+" pattern • generated on this device",dontSendNotification);
-    }
-    void startDrumResearch(String secret,String prompt,bool withSounds,bool selectGenreKit=false) {
+    void startDrumResearch(String secret,String prompt,bool withSounds,bool research,bool kitOnly) {
         if (closingEditor || pendingAiDrums.valid()) return;
         if (secret.isEmpty() || secret.containsAnyOf("\r\n")) {
             status.setText("Connect Cloud AI to research styles online.",dontSendNotification);
@@ -8971,37 +8921,151 @@ private:
         aiTempo=jlimit(40,240,host>0 ? roundToInt(host) : aiGenre!=aiOriginalGenre ? bgp::genreTempo(aiGenre)
             : roundToInt(tempo.getValue()));
         aiEditVersion=studio.drumEditVersion();
-        aiSelectGenreKit=selectGenreKit;
-        aiDrumStream=bgp::openDrumResearch(secret,prompt,bgp::genreNames[size_t(aiGenre)],aiTempo,aiBars,withSounds);
-        pendingAiDrums=std::async(std::launch::async,[stream=aiDrumStream,count=aiBars,withSounds] {
-            return bgp::readDrumResearch(*stream,count,withSounds);
+        aiKitOnly=kitOnly;
+        aiDrumStream=bgp::openDrumResearch(secret,prompt,bgp::genreNames[size_t(aiGenre)],aiTempo,aiBars,withSounds,research);
+        pendingAiDrums=std::async(std::launch::async,[stream=aiDrumStream,count=aiBars,withSounds,research] {
+            return bgp::readDrumResearch(*stream,count,withSounds,research);
         });
         aiDrums.setEnabled(false);
-        status.setText("Researching the drum style online…",dontSendNotification);
+        status.setText(research ? "Researching the drum style online…" : "Cloud AI is composing drums…",dontSendNotification);
     }
 
-    void openCloudDrums(const String& prompt) {
+    void openCloudDrums(const String& prompt,bool sounds,bool research,bool kitOnly=false) {
         if (pendingAiDrums.valid()) return;
-        const auto configured=SystemStats::getEnvironmentVariable("OPENAI_API_KEY",{}).trim();
+        const auto configured=cloudGenerationKey.isNotEmpty() ? cloudGenerationKey
+            : SystemStats::getEnvironmentVariable("OPENAI_API_KEY",{}).trim();
         if (configured.isNotEmpty()) {
-            startDrumResearch(configured,prompt,false,true);
+            startDrumResearch(configured,prompt,sounds,research,kitOnly);
             return;
         }
         auto* dialog=new AlertWindow("Connect Cloud AI",
-            "Online research uses an OpenAI connection. Local drum generation works without a key.",
+            "Connect OpenAI to generate a drum groove. Your key is kept in this editor session.",
             MessageBoxIconType::NoIcon,this);
         dialog->addTextEditor("prompt",prompt,"Style reference");
         dialog->addTextEditor("key",{},"OpenAI API key",true);
-        dialog->addButton("Research + factory kit",3);
-        dialog->addButton("Research pattern",1);
-        dialog->addButton("Research + synthesize kit",2);
+        dialog->addButton("Connect and generate",1);
         dialog->addButton("Cancel",0);
         dialog->enterModalState(true,ModalCallbackFunction::create(
-            [safe=Component::SafePointer<Editor>(this),dialog](int choice) {
-                if (safe && !safe->closingEditor && choice>0)
-                    safe->startDrumResearch(dialog->getTextEditorContents("key").trim(),
-                        dialog->getTextEditorContents("prompt").trim().substring(0,1500),choice==2,choice==3);
+            [safe=Component::SafePointer<Editor>(this),dialog,sounds,research,kitOnly](int choice) {
+                if (safe && !safe->closingEditor && choice>0) {
+                    safe->cloudGenerationKey=dialog->getTextEditorContents("key").trim();
+                    safe->startDrumResearch(safe->cloudGenerationKey,
+                        dialog->getTextEditorContents("prompt").trim().substring(0,1500),sounds,research,kitOnly);
+                }
             }),true);
+    }
+
+    String cloudGenerationKey;
+    bgp::AiMidiContext aiMidiContext;
+    std::future<bgp::AiMidiResult> pendingAiMidi;
+    std::shared_ptr<WebInputStream> aiMidiStream;
+    uint64_t aiMidiRevision=0;
+    int aiMidiTab=0;
+
+    bool usesCloudMidiGeneration() const {
+        return !studio.isDemo() && activeTab!=13 && activeTab!=19 &&
+            (studio.producesMidi() || studio.workspace==6 || studio.workspace==11);
+    }
+
+    void requestAiMidi(const String& instruction) {
+        if (pendingAiMidi.valid()) return;
+        const auto key=cloudGenerationKey.isNotEmpty() ? cloudGenerationKey
+            : SystemStats::getEnvironmentVariable("OPENAI_API_KEY",{}).trim();
+        if (key.isNotEmpty()) { startAiMidi(key,instruction); return; }
+        auto* dialog=new AlertWindow("Connect Cloud AI",
+            "Connect OpenAI to generate MIDI in the current key. Your key is kept in this editor session.",
+            MessageBoxIconType::NoIcon,this);
+        dialog->addTextEditor("key",{},"OpenAI API key",true);
+        dialog->addButton("Connect and generate",1);
+        dialog->addButton("Cancel",0);
+        dialog->enterModalState(true,ModalCallbackFunction::create(
+            [safe=Component::SafePointer<Editor>(this),dialog,instruction](int choice) {
+                if (!safe || safe->closingEditor || choice!=1) return;
+                safe->cloudGenerationKey=dialog->getTextEditorContents("key").trim();
+                safe->startAiMidi(safe->cloudGenerationKey,instruction);
+            }),true);
+    }
+
+    void startAiMidi(const String& key,const String& instruction) {
+        if (pendingAiMidi.valid()) return;
+        if (key.isEmpty() || key.containsAnyOf("\r\n")) {
+            status.setText("Connect Cloud AI to generate MIDI.",dontSendNotification);
+            return;
+        }
+        auto& c=aiMidiContext;
+        c=bgp::AiMidiContext{};
+        c.roles=generationMask() & bgp::midiRoles;
+        c.bars=jlimit(1,32,studio.settings.bars);
+        c.grid=std::max(1,studio.workspace==11 ? selectedArpSpacing() : roll.gridTicks);
+        c.editable=roll.barsToGenerate();
+        if (!c.roles || std::none_of(c.editable.begin(),c.editable.end(),[](bool b) { return b; })) return;
+        const auto& settings=studio.settings;
+        String prompt="Compose original MIDI in 4/4. Return JSON {\"notes\":[[absoluteTick,durationTicks,MIDIpitch,velocity,role]]}. "
+            "480 ticks per beat, 1920 per bar. Use only listed roles, editable bars, allowed pitch classes, and onsets on the requested grid. "
+            "Role 0 chords, 1 melody, 2 counter melody, 3 bass. Include each requested role. "
+            "Melody, counter and bass are monophonic. Keep note endings inside their bars. Use stable chord tones on strong beats, coherent motifs and a clear cadence. Leave breathing room. "
+            "Use distinct phrases across the bars, and avoid doubling the bass with the melody. At most 2048 notes.\n";
+        prompt+=instruction+" Workspace "+studio.productName+"; genre "+bgp::genreNames[size_t(settings.genre)]
+            +"; tempo "+String(settings.tempo)+"; bars "+String(c.bars)+"; grid ticks "+String(c.grid)
+            +"; density "+String(settings.density)+".\nRoles:";
+        for (int role=0;role<=bgp::bass;++role) if (c.roles&bgp::roleBit(role)) prompt+=" "+String(role);
+        for (int b=0;b<c.bars;++b) {
+            const auto i=size_t(b);
+            const auto [root,mode]=roll.harmonyForBar(b);
+            c.keys[i]=root;
+            c.scales[i]=mode;
+            if (!c.editable[i]) continue;
+            prompt+="\nBar "+String(b+1)+" pitch classes:";
+            for (auto interval:bgp::scales[size_t(c.scales[i])]) prompt+=" "+String((c.keys[i]+interval)%12);
+        }
+        const auto linked=studio.currentLiveHarmony();
+        const auto& harmony=linked ? linked->chords : studio.pattern;
+        prompt+="\nExisting chord context [tick,pitch,duration]:";
+        int count=0;
+        for (const auto& n:harmony)
+            if (n.role==bgp::chords && count++<160)
+                prompt+=" ["+String(n.startTick())+","+String(n.pitch)+","+String(n.durationTicks())+"]";
+        if (instruction.startsWith("Write a distinct variation")) {
+            prompt+="\nExisting motif [tick,pitch,duration,role]:";
+            count=0;
+            for (const auto& n:studio.pattern)
+                if ((c.roles&bgp::roleBit(n.role)) && count++<120)
+                    prompt+=" ["+String(n.startTick())+","+String(n.pitch)+","+String(n.durationTicks())+","+String(n.role)+"]";
+        }
+        aiMidiRevision=studio.drumEditVersion().first;
+        aiMidiTab=activeTab;
+        aiMidiStream=bgp::openAiMidi(key,prompt);
+        pendingAiMidi=std::async(std::launch::async,[stream=aiMidiStream,context=c] {
+            return bgp::readAiMidi(*stream,context);
+        });
+        status.setText("Cloud AI is composing MIDI…",dontSendNotification);
+    }
+
+    void finishAiMidi() {
+        if (!pendingAiMidi.valid() || pendingAiMidi.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
+        bgp::AiMidiResult result;
+        try { result=pendingAiMidi.get(); }
+        catch (const std::exception&) { result.error="Cloud AI generation failed. Try again."; }
+        aiMidiStream.reset();
+        if (result.error.isNotEmpty()) { status.setText(result.error,dontSendNotification); return; }
+        const auto& c=aiMidiContext;
+        if (studio.drumEditVersion().first!=aiMidiRevision || activeTab!=aiMidiTab || roll.barsToGenerate()!=c.editable) {
+            status.setText("MIDI changed during generation. Generate again with the new settings.",dontSendNotification);
+            return;
+        }
+        snapGeneratedMidi(result.notes,c.bars,c.grid,c.roles);
+        if (studio.workspace==6) bgp::addBassSlides(studio.settings,result.notes);
+        auto merged=replaceMidiBars(studio.pattern,result.notes,c.bars,c.roles,c.editable);
+        if (merged.size()>size_t(maxNotes)) {
+            status.setText("The AI phrase would exceed this project's MIDI note limit.",dontSendNotification);
+            return;
+        }
+        checkpoint();
+        studio.pattern=std::move(merged);
+        studio.publish();
+        roll.repaint();
+        generate.hit();
+        status.setText("Cloud AI MIDI ready. Key, grid and bar locks verified.",dontSendNotification);
     }
 
     void finishAiDrums() {
@@ -9058,7 +9122,7 @@ private:
                 return;
             }
         }
-        checkpoint(withSounds || aiSelectGenreKit);
+        checkpoint(withSounds);
         if (withSounds) {
             if (!studio.selectedKit) studio.selectedKit=std::make_unique<bgp::Kit>();
             for (auto& [pad,sample]:result.sounds) {
@@ -9066,18 +9130,21 @@ private:
                 studio.customSamples[size_t(pad)]=files[size_t(pad)];
             }
             studio.settings.drumSound=0;
+            assembledKitName="AI Drum Kit";
             updateDrumKitName();
             drumSounds.setSelectedId(1,dontSendNotification);
             studio.publishKit();
         }
+        if (aiKitOnly) {
+            studio.publish(false);
+            status.setText("Cloud AI drum kit ready. The current groove is preserved.",dontSendNotification);
+            generate.hit();
+            repaint();
+            return;
+        }
         studio.settings.bars=aiBars;
         studio.settings.genre=aiGenre;
         studio.settings.tempo=aiTempo;
-        if (aiSelectGenreKit) {
-            kitGenre.setSelectedId(aiGenre+1,dontSendNotification);
-            kitStyle.setSelectedId(1,dontSendNotification);
-            buildDrumKit(false);
-        }
         pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[this](const auto& note) {
             return note.role==bgp::drums || note.endTick()>aiBars*bgp::ticksPerBar;
         }),pattern.end());
@@ -9087,8 +9154,8 @@ private:
         syncSettings();
         generate.hit();
         startPlayback(bgp::roleBit(bgp::drums));
-        status.setText((withSounds || aiSelectGenreKit) ? "Online research complete. Pattern and drum sounds ready."
-                                 : "Online research complete. Drum pattern ready.",dontSendNotification);
+        status.setText(withSounds ? "Cloud AI pattern and drum sounds ready."
+                                 : "Cloud AI drum pattern ready.",dontSendNotification);
     }
 
     static bool isDustyLoFiKit(const juce::File& folder) {
@@ -10826,6 +10893,7 @@ private:
         }
         if (showsForgeLayers()) showForgeLayers();
         finishAiDrums();
+        finishAiMidi();
         finishPromptPatch();
         finishFactoryOperation();
         if (shownLiveUpdate!=studio.liveUpdate) {

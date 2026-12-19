@@ -2,6 +2,14 @@
 
 These features are in the development branch. Use the build status to check Windows and macOS availability before downloading for a session.
 
+## Cloud MIDI and drums
+
+Generate, Regen MIDI, and Variation in the dedicated MIDI plugins request a new phrase from OpenAI. The prompt includes the selected genre, timing grid, editable bars, scale pitch classes, and available chord context. The plugin checks the response before applying it and preserves locked bars. Load and play existing MIDI without a cloud connection.
+
+Beat Shift's drum sequencer Generate can request a groove, a kit, or both. The model writes the hit timing, pad assignments, and velocity. For a kit, it supplies drum synthesis settings and the plugin renders and saves the WAVs locally. The Hi-Hat Maker and Layer Kit remain separate tools.
+
+Use an existing OPENAI_API_KEY environment setting or enter a key in the plugin's connection dialog. A key entered in the dialog stays in that editor session. Generating sends musical settings and relevant MIDI note information to OpenAI. It does not send audio files.
+
 ## FORGE
 
 The top FX row controls both what you hear and what Generate varies. A fresh instance starts dry. Enable one or more effects, or use **All FX** to switch the whole set on or off. Granular and Atmosphere each have their own switch. Factory preset selection keeps the current FX selection.

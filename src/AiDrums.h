@@ -50,7 +50,9 @@ inline AiDrumResult parseAiDrums(const juce::var& score, int bars, bool makeSoun
         const double noiseMix=noise*.01;
         const double decaySec=decay*.001;
         uint32_t state=0x91745f03u+uint32_t(pad)*7937u+uint32_t(frequency);
-        double phase=0, filtered=0, peak=.001;
+        const bool metallic=pad==3 || pad==4 || pad==5;
+        const bool backbeat=pad==1 || pad==2;
+        double phase=0, filtered=0, noiseBody=0, peak=.001;
         for (int i=0;i<count;++i) {
             const double t=i/sample.rate;
             phase+=tau*frequency*(1+.032*sweep*std::exp(-t/.012))/sample.rate;
@@ -58,10 +60,16 @@ inline AiDrumResult parseAiDrums(const juce::var& score, int bars, bool makeSoun
             const double white=double(state>>8)/8388608.0-1.0;
             filtered+=(white-filtered)*.18;
             const double air=white-filtered;
-            const double body=std::sin(phase)+.20*std::sin(phase*1.57)*noiseMix;
-            const double env=std::min(1.0,t/.001)*std::exp(-t/decaySec)
-                *std::min(1.0,(count-i-1)/(sample.rate*.010));
-            const auto value=std::tanh((body*(1-noiseMix)+air*noiseMix)*1.4)*env;
+            noiseBody+=(white-noiseBody)*.047;
+            const double body=metallic
+                ? .32*std::sin(phase*2.13)+.27*std::sin(phase*3.78)+.24*std::sin(phase*5.42)
+                : std::sin(phase)+.20*std::sin(phase*1.57)*noiseMix;
+            const double noiseSignal=backbeat ? .65*air+1.4*(filtered-noiseBody) : air;
+            const double attack=std::min(1.0,t/(metallic ? .00035 : .001));
+            const double env=attack*std::exp(-t/decaySec)*std::min(1.0,(count-i-1)/(sample.rate*.010));
+            const double clap=pad==2 ? 1.0+.65*std::exp(-std::pow((t-.013)/.0025,2))
+                +.45*std::exp(-std::pow((t-.026)/.003,2)) : 1.;
+            const auto value=std::tanh((body*(1-noiseMix)+noiseSignal*noiseMix*clap)*1.4)*env;
             sample.mono[size_t(i)]=float(value);
             peak=std::max(peak,std::abs(value));
         }
@@ -73,17 +81,19 @@ inline AiDrumResult parseAiDrums(const juce::var& score, int bars, bool makeSoun
 }
 
 inline std::shared_ptr<juce::WebInputStream> openDrumResearch(const juce::String& secret,const juce::String& prompt,
-                                                             const juce::String& genre,int tempo,int bars,bool sounds) {
+                                                             const juce::String& genre,int tempo,int bars,bool sounds,bool research=true) {
     using namespace juce;
     auto body=std::make_unique<DynamicObject>();
     body->setProperty("model","gpt-4.1");
     body->setProperty("store",false);
-    body->setProperty("tools",JSON::parse(R"([{"type":"web_search"}])"));
-    body->setProperty("tool_choice","required");
+    if (research) {
+        body->setProperty("tools",JSON::parse(R"([{"type":"web_search"}])"));
+        body->setProperty("tool_choice","required");
+    }
     body->setProperty("max_output_tokens",12288);
     body->setProperty("instructions",
-        "Research the requested artist, era, or genre with web search. Use sources to identify typical tempo, rhythmic pocket, "
-        "instrument selection, accents, and fill placement. Use only musical observations from sources. Compose a new playable groove "
+        String(research ? "Research the requested artist, era, or genre with web search. Use only musical observations from sources. " : "")
+        +"Compose a new playable groove with genre-appropriate instrument choices, accents, and fill placement. Use swing, rests, ghost notes and phrase changes where appropriate. "
         "in that style and vary the arrangement across the requested bars. Output JSON only, without citations inside the JSON: "
         "{\"hits\":[[absoluteTick,pad,velocity]],\"sounds\":[[pad,frequencyHz,decayMs,noisePercent,pitchSweepPercent]]}. "
         "480 ticks per quarter, 1920 per 4/4 bar. Do not duplicate tick and pad. Maximum 1024 hits. "
@@ -100,7 +110,7 @@ inline std::shared_ptr<juce::WebInputStream> openDrumResearch(const juce::String
     return stream;
 }
 
-inline AiDrumResult readDrumResearch(juce::WebInputStream& stream,int bars,bool sounds) {
+inline AiDrumResult readDrumResearch(juce::WebInputStream& stream,int bars,bool sounds,bool research=true) {
     using namespace juce;
     if (!stream.connect(nullptr) || stream.getStatusCode()!=200) {
         const int status=stream.getStatusCode();
@@ -126,7 +136,7 @@ inline AiDrumResult readDrumResearch(juce::WebInputStream& stream,int bars,bool 
             for (const auto& part:*parts)
                 if (part.getProperty("type",{}).toString()=="output_text") text+=part.getProperty("text",{}).toString();
     }
-    if (!researched) return {{},{},"Cloud AI returned without completing its web research."};
+    if (research && !researched) return {{},{},"Cloud AI returned without completing its web research."};
     const auto start=text.indexOfChar('{'),end=text.lastIndexOfChar('}');
     if (start<0 || end<=start) return {{},{},"Cloud AI returned no usable drum pattern."};
     return parseAiDrums(JSON::parse(text.substring(start,end+1)),bars,sounds);
