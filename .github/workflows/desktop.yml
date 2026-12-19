@@ -106,6 +106,7 @@ jobs:
           if-no-files-found: error
   desktop:
     needs: content
+    if: ${{ !cancelled() && needs.content.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -229,6 +230,48 @@ jobs:
             BGP-*-development.zip
             BGP_Music_Generator_Studio_Windows_Development.zip
             BGP_Windows_SHA256SUMS.txt
+          if-no-files-found: error
+  installer-bundle:
+    needs: desktop
+    if: ${{ !cancelled() && needs.desktop.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: BGP-*-development
+          merge-multiple: true
+          path: platform-builds
+      - name: Assemble the all-in-one installer download
+        run: |
+          set -euo pipefail
+          mkdir HITMAKR-1.5
+          unzip -p platform-builds/BGP_Music_Generator_Studio_Windows_Development.zip BGP_Music_Generator_Studio_v1.5_Windows_Setup.exe > HITMAKR-1.5/HITMAKR-1.5-Windows-Setup.exe
+          unzip -p platform-builds/BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.5_Mac_Installer.pkg > HITMAKR-1.5/HITMAKR-1.5-macOS-Installer.pkg
+          cd HITMAKR-1.5
+          test "$(head -c 2 HITMAKR-1.5-Windows-Setup.exe)" = MZ
+          test "$(head -c 4 HITMAKR-1.5-macOS-Installer.pkg)" = xar!
+          cat > START-HERE.txt <<'EOF'
+          HITMAKR Plugin Suite 1.5
+
+          Extract this ZIP, close your DAW and run the installer for your computer.
+          Windows x64: run HITMAKR-1.5-Windows-Setup.exe.
+          macOS (Apple silicon or Intel): open HITMAKR-1.5-macOS-Installer.pkg.
+
+          Each installer installs all nine plugins and the factory content.
+          Windows supports VST3. macOS supports VST3 and Audio Units.
+          The installer also offers the standalone applications.
+          After installing, open your DAW and rescan for plugins if needed.
+          EOF
+          sha256sum *.exe *.pkg > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          zip -0q ../HITMAKR-1.5-All-in-One.zip *.exe *.pkg START-HERE.txt SHA256SUMS.txt
+          cd ..
+          unzip -tq HITMAKR-1.5-All-in-One.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKR-1.5-All-in-One
+          path: HITMAKR-1.5-All-in-One.zip
+          compression-level: 0
           if-no-files-found: error
   publish-qa:
     if: github.event_name == 'workflow_dispatch' && inputs.publish_qa && (github.ref_name == 'qa-hitmaker-independent-playback' || github.ref_name == 'hitmaker-desktop-refresh' || github.ref_name == 'main' || github.ref_name == 'hitmaker-variation-update')
