@@ -5890,7 +5890,7 @@ public:
             footer+="   |   "+String(int(bars.getValue()))+" BARS";
         }
         caption(g,footer,{30,956,790,31},17,Justification::centredLeft);
-        caption(g,studio.isDemo() ? "FREE DEMO" : studio.producesMidi() ? "MIDI OUT" : "V1.0",{1380,956,188,31},17,Justification::centredRight);
+        caption(g,studio.isDemo() ? "FREE DEMO" : studio.producesMidi() ? "MIDI OUT" : "V1.5",{1380,956,188,31},17,Justification::centredRight);
         if (workspace==1 || (workspace==2 && !hats)) {
             g.addTransform(layoutTransform().inverted());
             drawWaveform(g);

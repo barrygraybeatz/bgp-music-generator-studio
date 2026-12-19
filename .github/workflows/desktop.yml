@@ -159,7 +159,7 @@ jobs:
             Copy-Item -Path "build/Hitmaker${module}_artefacts/Release/VST3/*.vst3" -Destination build/SuiteVST3 -Recurse -ErrorAction Stop
           }
           Compress-Archive -LiteralPath @(
-            'BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe',
+            'BGP_Music_Generator_Studio_v1.5_Windows_Setup.exe',
             "build/HitmakerPedalboard_artefacts/Release/Standalone/HITMAKER Pedalboard.exe",
             "build/HitmakerPedalboard_artefacts/Release/VST3/HITMAKER Pedalboard.vst3",
             'Documentation/Windows-validation.md',
@@ -187,8 +187,8 @@ jobs:
       - name: Archive macOS bundles
         if: runner.os == 'macOS'
         run: |
-          bash packaging/macos.sh build BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg
-          zip -q BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg
+          bash packaging/macos.sh build BGP_Music_Generator_Studio_v1.5_Mac_Installer.pkg
+          zip -q BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.5_Mac_Installer.pkg
           (
             cd build/HitmakerPedalboard_artefacts/Release/Standalone
             zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" "HITMAKER Pedalboard.app"
@@ -259,8 +259,8 @@ jobs:
         shell: bash
         run: |
           for platform in Windows macOS; do unzip -tq "updates/HITMAKER-Plugins-Only-$platform.zip"; done
-          unzip -p bundle/BGP_Music_Generator_Studio_Windows_Development.zip BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe > HITMAKER-Windows-Setup.exe
-          unzip -p bundle/BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg > HITMAKER-macOS-Installer.pkg
+          unzip -p bundle/BGP_Music_Generator_Studio_Windows_Development.zip BGP_Music_Generator_Studio_v1.5_Windows_Setup.exe > HITMAKER-Windows-Setup.exe
+          unzip -p bundle/BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.5_Mac_Installer.pkg > HITMAKER-macOS-Installer.pkg
           cd bundle
           sha256sum -c BGP_Windows_SHA256SUMS.txt
           rm BGP_Windows_SHA256SUMS.txt
@@ -303,7 +303,7 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "The complete download for this commit is already published."
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --title 'HITMAKER Music Suite 1.0' --notes-file QA-RELEASE.md \
+            gh release create "$tag" --target "$GITHUB_SHA" --title 'HITMAKR Music Suite 1.5' --notes-file QA-RELEASE.md \
               HITMAKER-Complete-Download.zip HITMAKER-Complete-Download.sha256 \
               HITMAKER-Windows-Setup.exe HITMAKER-macOS-Installer.pkg HITMAKER-Installer-SHA256SUMS.txt \
               updates/HITMAKER-Plugins-Only-Windows.zip updates/HITMAKER-Plugins-Only-macOS.zip \
