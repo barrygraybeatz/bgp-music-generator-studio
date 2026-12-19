@@ -4,6 +4,7 @@
 #include "SmartPreset.h"
 #include "Library.h"
 #include "StudioLook.h"
+#include "MidiFeedbackKeyboard.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 
 namespace bgp {
@@ -89,6 +90,7 @@ public:
         stopTimer();
         chooser.reset();
     }
+    void showIncomingKeys(const MidiVisualKeys& keys) { keyboard.showIncomingKeys(keys); }
     void keyboardActive(bool active) {
         if (active) syncKeyboardSound();
         else {
@@ -243,7 +245,7 @@ public:
 private:
     Library& library;
     juce::MidiKeyboardState keyState;
-    juce::MidiKeyboardComponent keyboard{keyState,juce::MidiKeyboardComponent::horizontalKeyboard};
+    MidiFeedbackKeyboard keyboard{keyState};
     void handleNoteOn(juce::MidiKeyboardState*,int,int note,float velocity) override {
         if (isTimerRunning()) syncKeyboardSound();
         if (key) key(note,std::clamp(juce::roundToInt(velocity*127),1,127));

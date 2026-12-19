@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $product = 'BGP_Music_Generator_Studio'
-$installer = (Resolve-Path "${product}_v1.0_Windows_Setup.exe").Path
+$installer = (Resolve-Path "${product}_v1.5_Windows_Setup.exe").Path
 $report = (New-Item -ItemType Directory -Force 'build/windows-validation').FullName
 $installDir = Join-Path $env:RUNNER_TEMP 'BGP-Studio-install-test'
 $installerLog = Join-Path $report 'installer.log'
@@ -25,7 +25,7 @@ if (!(Test-Path -LiteralPath (Join-Path $env:CommonProgramFiles 'VST3/HITMAKER M
 }
 
 $setup = Start-Process -PassThru -Wait -FilePath $installer -ArgumentList @(
-    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installDir`"", "/LOG=`"$installerLog`"", '/TASKS="standalone"'
+    '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installDir`"", "/LOG=`"$installerLog`""
 )
 if ($setup.ExitCode -ne 0) { throw "Installer failed with exit code $($setup.ExitCode)" }
 
@@ -71,7 +71,7 @@ function Assert-DesktopShortcut([string] $label, [string] $target) {
     if (!(Test-Path -LiteralPath $link)) { throw "Missing desktop shortcut: $link" }
     if ($shell.CreateShortcut($link).TargetPath -ne $target) { throw "Wrong shortcut target: $link" }
 }
-Assert-DesktopShortcut 'HITMAKER FX Generator' ("$installDir/$pedals.exe".Replace('/', '\'))
+Assert-DesktopShortcut 'HITMAKER Tone Vault' ("$installDir/$pedals.exe".Replace('/', '\'))
 foreach ($module in $modules.GetEnumerator()) {
     $app = "HITMAKER $($module.Value).exe"
     Assert-SameFile "build/Hitmaker$($module.Key)_artefacts/Release/Standalone/$app" "$installDir/$app"

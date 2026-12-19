@@ -8,14 +8,18 @@
 #include "Engine.h"
 #include "AiDrums.h"
 #include "AiSynth.h"
+#include "MidiFeedbackKeyboard.h"
 #include "ForgeLayersView.h"
 #include "ControllerPads.h"
 #include "PedalboardView.h"
 #include "SuiteLink.h"
 #include "Library.h"
+#include "PersonalLibraryView.h"
 #include "ContentLocation.h"
 #include "StudioLook.h"
+#include "PluginColors.h"
 #include "HitmakerBrand.h"
+#include "DrumLayering.h"
 #include "HitmakerGenerateButton.h"
 #include "SampleAnalysis.h"
 #include "SampleChopsView.h"
@@ -36,6 +40,10 @@
 namespace {
 using namespace juce;
 constexpr int maxNotes = 2048;
+using MidiBars=std::array<bool,32>;
+void snapGeneratedMidi(bgp::Pattern&,int,int,unsigned);
+void trimMidiLoop(bgp::Pattern&,int);
+bgp::Pattern replaceMidiBars(const bgp::Pattern&,const bgp::Pattern&,int,unsigned,const MidiBars&);
 juce::AudioDeviceManager* (*standaloneAudioDevices)()=nullptr;
 
 class Studio final : public AudioProcessor, private Timer {
@@ -49,6 +57,8 @@ public:
         return workspace==2 ? 11 : std::max(0,workspace);
     }
     static constexpr int padOutputs=16;
+    std::array<std::atomic<int>,32> barHarmony{};
+    std::atomic<int> generatedGrid{bgp::ticksPerStep};
     static constexpr int mixerTracks=bgp::tracks+padOutputs;
     std::array<std::atomic<float>,bgp::masterChannel+1> mixerPeaks{};
     static BusesProperties outputs(int workspace) {
@@ -72,6 +82,9 @@ public:
         if (workspace==19) { settings.mask=0; chopWorkspace.store(true); }
         audition.store(workspace<0 ? bgp::midiRoles : settings.mask);
         pattern = bgp::generate(settings);
+        if (producesMidi() || workspace==6 || workspace==11)
+            snapGeneratedMidi(pattern,settings.bars,generatedGrid.load(),bgp::midiRoles);
+        if (workspace==8) loadBeatShiftStarter();
         if (workspace==17) {
             const auto saved=defaultSoundPath();
             if (File::isAbsolutePath(saved) && File(saved).isDirectory()) {
@@ -114,6 +127,61 @@ public:
         return File::getSpecialLocation(File::userApplicationDataDirectory)
             .getChildFile("HITMAKER MIDI Generator Studio").getChildFile("factory-library-path.txt");
     }
+    static bool isBeatShiftStarterFolder(const File& folder) {
+        const auto bank=folder.getParentDirectory();
+        if (bank.getFileName()!="Beat Shift Kits") return false;
+        const auto pack=bank.getParentDirectory().getFileName();
+        return (folder.getFileName()=="Starter Kit" && pack=="HITMAKER Starter Libraries")
+            || (folder.getFileName()=="Hip Hop Starter" && pack=="HITMAKER Higher Vision User Libraries");
+    }
+    static File beatShiftStarterLocation() {
+        return libraryLocationFile().getSiblingFile("beat-shift-starter-kit.txt");
+    }
+    void rememberBeatShiftStarter(const File& folder) {
+        if (workspace!=8 || !isBeatShiftStarterFolder(folder)) return;
+        const auto setting=beatShiftStarterLocation();
+        if (setting.getParentDirectory().createDirectory().wasOk())
+            setting.replaceWithText(folder.getFullPathName());
+    }
+    static std::array<File,3> starterLibraryRoots() {
+        const auto installed=bgp::contentRoot();
+        const auto documents=File::getSpecialLocation(File::userDocumentsDirectory);
+        constexpr auto folder="HITMAKER Starter Libraries";
+        return {
+            bgp::contentLocationFile().getSiblingFile("User").getChildFile(folder),
+            installed==File{} ? File{} : installed.getChildFile("User").getChildFile(folder),
+            documents.getChildFile(folder)
+        };
+    }
+    void loadBeatShiftStarter() {
+        const auto stored=beatShiftStarterLocation().loadFileAsString().trim();
+        const auto roots=starterLibraryRoots();
+        constexpr auto path="Beat Shift Kits/Starter Kit";
+        const auto content=bgp::contentRoot();
+        const auto factory=content==File{} ? File{} : content.getChildFile("Sounds/Starter/Starter Kit");
+        const std::array<File,5> candidates{
+            File::isAbsolutePath(stored) ? File(stored) : File{},
+            factory,
+            roots[0].getChildFile(path),
+            roots[1]==File{} ? File{} : roots[1].getChildFile(path),
+            roots[2].getChildFile(path)
+        };
+        constexpr std::array<size_t,6> pads{0,1,3,4,5,8};
+        for (const auto& folder:candidates) {
+            if (!folder.isDirectory() || (folder!=factory && !isBeatShiftStarterFolder(folder))) continue;
+            std::array<File,16> sources;
+            String error;
+            auto loaded=library.readUserKit(folder,sources,error);
+            if (!loaded || std::any_of(pads.begin(),pads.end(),
+                                       [&sources](size_t pad) { return !sources[pad].existsAsFile(); })) continue;
+            selectedKit=std::move(loaded);
+            if (folder==factory) kitFolder=folder;
+            else customSamples=sources;
+            settings.drumSound=0;
+            publishKit();
+            return;
+        }
+    }
     static String defaultSoundPath() {
         const auto root=bgp::contentRoot();
         if (root!=File{} && root.getChildFile("Sounds").isDirectory())
@@ -136,6 +204,8 @@ public:
     std::atomic<unsigned> audition{bgp::midiRoles}, stopRevision{0};
     std::atomic<int> auditionHatVoice{-1};
     std::atomic<unsigned> midiInputRevision{0};
+    std::array<std::atomic<unsigned>,128> midiHeldChannels{};
+    std::array<std::atomic<bool>,128> midiKeyAttacks{};
     std::atomic<double> hostTempo{0.0};
     std::atomic<int> lastMidiInput{0};
     std::atomic<int> controllerProfile{0}, controllerFirstPad{36};
@@ -156,6 +226,7 @@ public:
     std::atomic<int> previewMidiSound{-1};
     std::atomic<int> synthPreviewPitch{60};
     std::atomic<int> synthRiffBank{0}, previewRiffRoot{-1}, riffCursorTick{-1};
+    std::atomic<int> rememberedForgeStarter{0};
     std::atomic<int> chordScale{0}, chordPlay{0};
     std::atomic<bool> chordLearning{false};
     std::atomic<uint64_t> chordVoicing{0}, chordCapture{0};
@@ -300,10 +371,11 @@ public:
     File chopFile;
     std::atomic<int> chopTrigger{-1};
     std::atomic<unsigned> chopRecall{0};
-    void previewLoopFlip(bgp::Sample sample) {
+    void previewLoopFlip(bgp::Sample sample,bool personal=false) {
         auto next=std::make_unique<bgp::Sample>(std::move(sample));
         const SpinLock::ScopedLockType guard(exchange);
         pendingLoopFlip.swap(next);
+        pendingLibraryPreview=personal;
         ++loopFlipRevision;
     }
     std::atomic<unsigned> drumPadHits{0},chopPadHits{0};
@@ -547,6 +619,7 @@ private:
                 [this](const auto& note) { return !bgp::valid(settings,note); }),pattern.end());
         } else {
             auto follower=settings;
+            const auto previousPattern=pattern;
             follower.mask &= ~bgp::roleBit(bgp::chords);
             if (workspace==11)
                 pattern=bgp::makeArpeggio(follower,followedHarmony->chords,bgp::ArpDirection::up,
@@ -555,6 +628,23 @@ private:
                 pattern=bgp::generate(follower);
                 followedHarmony->fitPattern(pattern);
                 if (workspace==6) bgp::addBassSlides(follower,pattern);
+            }
+            snapGeneratedMidi(pattern,settings.bars,generatedGrid.load(),follower.mask & bgp::midiRoles);
+            MidiBars unlocked{};
+            bool hasLocks=false;
+            for (int bar=0;bar<settings.bars;++bar) {
+                unlocked[size_t(bar)]=!(barHarmony[size_t(bar)].load()&1);
+                hasLocks|=!unlocked[size_t(bar)];
+            }
+            if (hasLocks) {
+                auto restored=replaceMidiBars(previousPattern,pattern,settings.bars,follower.mask & bgp::midiRoles,unlocked);
+                if (restored.size()<=size_t(maxNotes)) pattern=std::move(restored);
+                else pattern=previousPattern;
+                trimMidiLoop(pattern,settings.bars);
+                if (workspace==2 || workspace==6 || workspace==11)
+                    pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[](const auto& note) {
+                        return note.role==bgp::chords;
+                    }),pattern.end());
             }
             if (workspace==2 || workspace==6 || workspace==11) {
                 const auto remaining=std::max(0,maxNotes-int(pattern.size()));
@@ -605,7 +695,10 @@ public:
         smoothedSynthLevel.reset(rate,.02);
         smoothedSynthLevel.setCurrentAndTargetValue(settings.synthLevel*.001);
     }
-    void releaseResources() override {}
+    void releaseResources() override {
+        for (auto& note:midiHeldChannels) note.store(0,std::memory_order_relaxed);
+        for (auto& attack:midiKeyAttacks) attack.store(false,std::memory_order_relaxed);
+    }
     bool hasEditor() const override { return true; }
     AudioProcessorEditor* createEditor() override;
 
@@ -615,6 +708,16 @@ public:
         for (const auto event:midi) {
             if (event.numBytes<3) continue;
             const int kind=event.data[0]&240;
+            const auto pitch=size_t(event.data[1]&127);
+            const auto channel=1u<<(event.data[0]&15);
+            if (kind==144 && event.data[2]!=0) {
+                midiHeldChannels[pitch].fetch_or(channel,std::memory_order_relaxed);
+                midiKeyAttacks[pitch].store(true,std::memory_order_relaxed);
+            } else if (kind==128 || kind==144) {
+                midiHeldChannels[pitch].fetch_and(~channel,std::memory_order_relaxed);
+            } else if (kind==176 && (pitch==120 || pitch==123)) {
+                for (auto& note:midiHeldChannels) note.fetch_and(~channel,std::memory_order_relaxed);
+            }
             if ((kind==144 && event.data[2]!=0) || kind==176) {
                 lastMidiInput.store((event.data[0]<<8)|event.data[1],std::memory_order_relaxed);
                 midiInputRevision.fetch_add(1,std::memory_order_release);
@@ -651,6 +754,7 @@ public:
                 }
                 if (appliedLoopFlip!=loopFlipRevision) {
                     activeLoopFlip.swap(pendingLoopFlip);
+                    activeLibraryPreview=pendingLibraryPreview;
                     appliedLoopFlip=loopFlipRevision;
                     loopFlipAge=0;
                 }
@@ -693,11 +797,14 @@ public:
         const double tempo=dawBpm>0 ? dawBpm : activeSettings.tempo;
         bgp::Settings syncedSettings=activeSettings;
         syncedSettings.tempo=roundToInt(tempo);
-        if (hatVoice>=0) {
-            syncedSettings.drumSound=2;
-            syncedSettings.genre=1;
-        }
-        const auto& drumPlaybackSettings=dawBpm>0 || hatVoice>=0 ? syncedSettings : activeSettings;
+        const auto& drumPlaybackSettings=dawBpm>0 ? syncedSettings : activeSettings;
+        const auto drumSourceFor=[&](const bgp::Note& note) -> const bgp::Sample* {
+            if (hatVoice>=0 && activeHatOneShot && bgp::matchesHatVoice(note,bgp::HatVoice(hatVoice)))
+                return activeHatOneShot.get();
+            if (activeKit && bgp::rhythmic(note.role) && (note.role!=bgp::drums || activeSettings.drumSound==0))
+                return activeKit->forNote(note.pitch);
+            return nullptr;
+        };
         if (scope!=lastScope || stopped!=lastStop || hatVoice!=lastHatVoice) {
             lastHatVoice=hatVoice;
             keys={};
@@ -1037,7 +1144,9 @@ public:
                             const auto profile=controllerProfile.load();
                             const auto root=bgp::controllerProfiles[size_t(profile)].chromaticPads
                                 ? controllerFirstPad.load() : 36;
-                            triggerChop(pitch-root,m.data[2]/127.f,i);
+                            const int pad=pitch-root;
+                            if (activeChops && isPositiveAndBelow(pad,activeChops->count)) chopHits|=1u<<pad;
+                            triggerChop(pad,m.data[2]/127.f,i);
                         }
                     }
                     if (kind==144 && m.data[2] && !chopMode && !granularKeys) {
@@ -1117,10 +1226,7 @@ public:
             if (run) {
                 while (first < activeCount) {
                     auto n = active[first];
-                    const bool customHat=hatVoice>=0 && activeHatOneShot && bgp::matchesHatVoice(n,bgp::HatVoice(hatVoice));
-                    const auto* pad=customHat ? activeHatOneShot.get()
-                        : hatVoice<0 && activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0)
-                        ? activeKit->forNote(n.pitch) : nullptr;
+                    const auto* pad=drumSourceFor(n);
                     const double held=n.durationTicks()*stepSize/(bgp::ticksPerStep*rate);
                     const auto duration = bgp::rhythmic(n.role) ? bgp::drumNoteDuration(drumPlaybackSettings,n,pad,held) : held+voiceTail(n.role,0.21);
                     if (frame < int64_t(n.startTick()*stepSize/bgp::ticksPerStep + duration * rate)) break;
@@ -1135,10 +1241,7 @@ public:
                     if (!(scope & bgp::roleBit(n.role))) continue;
                     if (hatVoice>=0 && (n.role!=bgp::drums
                         || !bgp::matchesHatVoice(n,bgp::HatVoice(hatVoice)))) continue;
-                    const bool customHat=hatVoice>=0 && activeHatOneShot && bgp::matchesHatVoice(n,bgp::HatVoice(hatVoice));
-                    const auto* pad=customHat ? activeHatOneShot.get()
-                        : hatVoice<0 && activeKit && bgp::rhythmic(n.role) && (n.role!=bgp::drums || activeSettings.drumSound==0)
-                        ? activeKit->forNote(n.pitch) : nullptr;
+                    const auto* pad=drumSourceFor(n);
                     const bool shapedHat=bgp::hatLane(n)>=0;
                     const bool sounding=shapedHat ? age<bgp::drumNoteDuration(drumPlaybackSettings,n,pad,held)
                                                   : pad || released<voiceTail(n.role,0.21);
@@ -1238,11 +1341,12 @@ public:
             }
             if (controllerHatAge>=0) {
                 constexpr double hold=.18;
-                const double sample=bgp::renderDrumNote(drumPlaybackSettings,controllerHat,activeHatOneShot.get(),controllerHatAge,hold,rate);
+                const auto* source=drumSourceFor(controllerHat);
+                const double sample=bgp::renderDrumNote(drumPlaybackSettings,controllerHat,source,controllerHatAge,hold,rate);
                 roles[bgp::drums][0]+=sample*mix[bgp::drums][0];
                 roles[bgp::drums][1]+=sample*mix[bgp::drums][1];
                 controllerHatAge+=1/rate;
-                if (controllerHatAge>=bgp::drumNoteDuration(drumPlaybackSettings,controllerHat,activeHatOneShot.get(),hold))
+                if (controllerHatAge>=bgp::drumNoteDuration(drumPlaybackSettings,controllerHat,source,hold))
                     controllerHatAge=-1;
             }
             if (previewing >= 0) {
@@ -1294,7 +1398,7 @@ public:
                 if (chopAge*activeChops->source.rate>=double(activeChops->length(chopPad)))
                     chopPad = -1;
             }
-            if (chopMode && activeLoopFlip && loopFlipAge*activeLoopFlip->rate<double(activeLoopFlip->mono.size())) {
+            if ((chopMode || activeLibraryPreview) && activeLoopFlip && loopFlipAge*activeLoopFlip->rate<double(activeLoopFlip->mono.size())) {
                 const auto sample=activeLoopFlip->at(loopFlipAge);
                 value[0]+=sample;
                 value[1]+=sample;
@@ -1448,6 +1552,9 @@ public:
         xml.setAttribute("keyLocked",saved.keyLocked);
         xml.setAttribute("scaleLocked",saved.scaleLocked);
         xml.setAttribute("key", saved.key); xml.setAttribute("scale", saved.scale);
+        for (size_t bar=0;bar<barHarmony.size();++bar)
+            if (const int value=barHarmony[bar].load();value!=0) xml.setAttribute("barHarmony"+String(int(bar)),value);
+        xml.setAttribute("generatedGrid",generatedGrid.load());
         xml.setAttribute("bars", saved.bars); xml.setAttribute("tempo", saved.tempo);
         xml.setAttribute("density", saved.density);
         xml.setAttribute("randomness", saved.randomness);
@@ -1477,6 +1584,8 @@ public:
             xml.setAttribute("synthFxAmount"+String(i),saved.synthRack.amount[i]);
             xml.setAttribute("synthFxOrder"+String(i),saved.synthRack.order[i]);
         }
+        for (size_t i=0;i<saved.synthRack.atmosphere.size();++i)
+            xml.setAttribute("synthAtmosphere"+String(int(i)),saved.synthRack.atmosphere[i]);
         xml.setAttribute("synthDrive",saved.drive);
         xml.setAttribute("synthTone",saved.tone);
         xml.setAttribute("drumEffects",saved.drumEffects);
@@ -1524,7 +1633,7 @@ public:
         }
         if (pedalboard) pedalboard->save(xml);
         xml.setAttribute("suiteLinkGroup",linkGroup.load());
-        xml.setAttribute("synthRiffBank",synthRiffBank.load());
+        xml.setAttribute("synthRiffBank",workspace==17 ? rememberedForgeStarter.load() : synthRiffBank.load());
         xml.setAttribute("chordScale",chordScale.load());
         xml.setAttribute("chordPlay",chordPlay.load());
         xml.setAttribute("chordVoicing",String::toHexString(static_cast<int64>(chordVoicing.load())));
@@ -1614,6 +1723,9 @@ public:
             seen |= 1u<<order[i];
         }
         if (seen==(1u<<bgp::SynthRackSettings::size)-1) restored.synthRack.order=order;
+        for (size_t i=0;i<restored.synthRack.atmosphere.size();++i)
+            restored.synthRack.atmosphere[i]=jlimit(0,100,xml->getIntAttribute("synthAtmosphere"+String(int(i)),
+                bgp::SynthRackSettings{}.atmosphere[i]));
         restored.drive=xml->getIntAttribute("synthDrive",35);
         restored.tone=xml->getIntAttribute("synthTone",58);
         restored.drumEffects=xml->getBoolAttribute("drumEffects",false);
@@ -1814,7 +1926,9 @@ public:
         }
         if (bank>0 && bank<customRiffBank) synthRiffs();
         if (bank>=customRiffBank) publishCustomRiff(bank);
-        synthRiffBank.store(bank);
+        if (workspace==17) rememberedForgeStarter.store(bank);
+        synthRiffBank.store(workspace==17 ? 0 : bank);
+        previewRiffRoot.store(-1);
         chordScale.store(jlimit(0,2,xml->getIntAttribute("chordScale")));
         chordPlay.store(jlimit(0,2,xml->getIntAttribute("chordPlay")));
         chordVoicing.store(static_cast<uint64_t>(xml->getStringAttribute("chordVoicing").getHexValue64()));
@@ -1826,6 +1940,9 @@ public:
         controllerFirstPad.store(jlimit(0,112,profile==bgp::kompleteKontrolProfile && pad==36 &&
             !xml->hasAttribute("controllerMappingVersion") ? initialPad : pad));
         learnControllerFirstPad.store(false);
+        for (size_t bar=0;bar<barHarmony.size();++bar)
+            barHarmony[bar].store(xml->getIntAttribute("barHarmony"+String(int(bar)),0));
+        generatedGrid.store(jlimit(1,bgp::ticksPerBar,xml->getIntAttribute("generatedGrid",bgp::ticksPerStep)));
         settings = restored;
         pattern = std::move(notes);
         publishKit();
@@ -1904,6 +2021,7 @@ private:
     int chopPad = -1;
     double chopAge = 0, queuedChopBeat=0;
     std::unique_ptr<bgp::Sample> pendingLoopFlip,activeLoopFlip;
+    bool pendingLibraryPreview=false,activeLibraryPreview=false;
     File synthOneShotFile;
     std::shared_ptr<const bgp::RecordedInstrument> pendingSynthOneShot,activeSynthOneShot;
     uint64_t synthOneShotRevision=0,appliedSynthOneShot=0;
@@ -2086,6 +2204,45 @@ void trimMidiLoop(bgp::Pattern& notes,int bars) {
         if (note.endTick()>limit) resizeMidiGate(note,limit-note.startTick(),limit);
 }
 
+void snapGeneratedMidi(bgp::Pattern& notes,int bars,int grid,unsigned roles) {
+    const int limit=bars*bgp::ticksPerBar;
+    if (limit<=0 || grid<=0 || roles==0) return;
+    const int latest=(limit-1)/grid*grid;
+    for (auto& note:notes) {
+        if (!(roles & bgp::roleBit(note.role))) continue;
+        const int duration=note.durationTicks();
+        midiGrid::setStart(note,jlimit(0,latest,midiGrid::snap(note.startTick(),grid)));
+        resizeMidiGate(note,duration,limit);
+        const int beatOffset=note.startTick()%bgp::ticksPerQuarter;
+        if (note.startTick()%bgp::ticksPerBar==0) note.velocity=std::max(note.velocity,90);
+        else if (beatOffset==0) note.velocity=std::max(note.velocity,81);
+        else if (beatOffset!=bgp::ticksPerQuarter/2) note.velocity=std::min(note.velocity,87);
+    }
+    std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b) {
+        return std::tuple(a.role,a.pitch,a.startTick())<std::tuple(b.role,b.pitch,b.startTick());
+    });
+    size_t count=0;
+    for (auto note:notes) {
+        if (count>0 && (roles & bgp::roleBit(note.role))) {
+            auto& previous=notes[count-1];
+            if (previous.role==note.role && previous.pitch==note.pitch) {
+                const int space=note.startTick()-previous.startTick();
+                if (space==0) {
+                    previous.velocity=std::max(previous.velocity,note.velocity);
+                    resizeMidiGate(previous,std::max(previous.durationTicks(),note.durationTicks()),limit);
+                    continue;
+                }
+                if (space<previous.durationTicks()) resizeMidiGate(previous,space,limit);
+            }
+        }
+        notes[count++]=note;
+    }
+    notes.resize(count);
+    std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b) {
+        return a.startTick()<b.startTick();
+    });
+}
+
 void fitMidiLoop(bgp::Pattern& notes,int sourceBars,int targetBars) {
     const size_t original=notes.size();
     for (int offset=sourceBars;offset<targetBars;offset+=sourceBars) {
@@ -2096,6 +2253,56 @@ void fitMidiLoop(bgp::Pattern& notes,int sourceBars,int targetBars) {
         }
     }
     trimMidiLoop(notes,targetBars);
+}
+
+constexpr std::array<const char*,12> barPitchNames{"C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"};
+int fittedScalePitch(int pitch,int key,int scale,int direction=0) {
+    const auto& degrees=bgp::scales[size_t(jlimit(0,int(bgp::scales.size())-1,scale))];
+    const auto inScale=[&](int candidate) {
+        const int degree=(candidate-key+120)%12;
+        return std::find(degrees.begin(),degrees.end(),degree)!=degrees.end();
+    };
+    for (int distance=direction==0 ? 0 : 1;distance<=12;++distance) {
+        for (int sign : {1,-1}) {
+            if (direction!=0 && direction!=sign) continue;
+            const int candidate=pitch+sign*distance;
+            if (isPositiveAndBelow(candidate,128) && inScale(candidate)) return candidate;
+        }
+    }
+    return pitch;
+}
+
+bgp::Pattern replaceMidiBars(const bgp::Pattern& current,const bgp::Pattern& replacement,
+                            int bars,unsigned roles,const MidiBars& replace) {
+    bgp::Pattern merged;
+    const int limit=bars*bgp::ticksPerBar;
+    const auto append=[&](const bgp::Pattern& source,bool newNotes) {
+        for (auto note:source) {
+            if (!(roles & bgp::roleBit(note.role))) {
+                if (!newNotes) merged.push_back(note);
+                continue;
+            }
+            const int end=std::min(limit,note.endTick());
+            for (int start=std::max(0,note.startTick());start<end;) {
+                int bar=start/bgp::ticksPerBar;
+                const bool useNew=replace[size_t(bar)];
+                while (++bar<bars && replace[size_t(bar)]==useNew) {}
+                const int next=std::min(end,bar*bgp::ticksPerBar);
+                if (newNotes==useNew) {
+                    auto part=note;
+                    midiGrid::setStart(part,start);
+                    resizeMidiGate(part,next-start,limit);
+                    if (start!=note.startTick()) part.slideFrom=-1;
+                    merged.push_back(part);
+                }
+                start=next;
+            }
+        }
+    };
+    append(current,false);
+    append(replacement,true);
+    std::stable_sort(merged.begin(),merged.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
+    return merged;
 }
 
 class Roll final : public Component, private Timer {
@@ -2109,7 +2316,42 @@ public:
     unsigned shownRoles=bgp::midiRoles;
     bool readOnly=false;
     bool editingRiff=false;
+private:
+    bgp::MidiVisualKeys incomingKeys{};
+public:
+    std::function<void()> regenerateBars;
+    void clearBarSelection() { selectedBar=-1; firstBar=-1; allNotesSelected=false; repaint(); }
+    bool hasBarConstraints() const {
+        if (selectedBar>=0) return true;
+        for (int bar=0;bar<barsForEdit();++bar)
+            if (barState(bar)!=0) return true;
+        return false;
+    }
+    MidiBars barsToGenerate() const {
+        MidiBars result{};
+        for (int i=0;i<barsForEdit();++i)
+            result[size_t(i)]=!(barState(i)&1) && (selectedBar<0 || inSelectedBars(i));
+        return result;
+    }
+    void applyBarScales(bgp::Pattern& notes) const {
+        for (auto& note:notes) {
+            const auto bar=note.startTick()/bgp::ticksPerBar;
+            if (bar>=0 && bar<barsForEdit() && (barState(bar)>>1)!=0) {
+                const int delta=(barKey(bar)-studio.settings.key+18)%12-6;
+                note.pitch=fittedScalePitch(jlimit(0,127,note.pitch+delta),barKey(bar),barScale(bar));
+                if (note.slideFrom>=0) note.slideFrom=fittedScalePitch(jlimit(0,127,note.slideFrom+delta),barKey(bar),barScale(bar));
+            }
+        }
+    }
     int viewPitch() const { return highest-pitches/2; }
+    void showIncomingKeys(const bgp::MidiVisualKeys& keys,int newestAttack) {
+        if (isVisible() && newestAttack>=0 && (newestAttack>highest || newestAttack<=highest-pitches) &&
+            std::none_of(keys.begin()+highest-pitches+1,keys.begin()+highest+1,[](bool down) { return down; }))
+            revealPitch(newestAttack);
+        if (incomingKeys==keys) return;
+        incomingKeys=keys;
+        repaint();
+    }
     void revealPitch(int pitch) { setHighest(pitch+pitches/2); }
     std::function<void(int)> onPitchViewChanged;
     bool setSelectedPitch(int pitch) {
@@ -2188,6 +2430,7 @@ public:
             const int bottom = area.getY() + int((i+1)*row);
             const int height = bottom-y;
             const bool black = String(names[pitch % 12]).endsWithChar('#');
+            const bool down=incomingKeys[size_t(pitch)];
             g.setColour(Colour(black ? 0xff080808 : 0xff222222));
             g.fillRect(area.getX(),y,area.getWidth(),height);
             g.setColour(Colour(0xff303030));
@@ -2197,6 +2440,12 @@ public:
             if (black) {
                 g.setColour(Colour(0xff222222));
                 g.fillRect(0,y,area.getX()*2/3,height);
+            }
+            if (down) {
+                g.setColour(playhead.withAlpha(.78f));
+                g.fillRect(0,y,area.getX()-1,height);
+                g.setColour(playhead.darker(.65f));
+                g.fillRect(0,y,area.getX()-1,std::min(2,height));
             }
             if (pitch % 12 == 0) {
                 g.setColour(Colour(0xff222222));
@@ -2210,11 +2459,27 @@ public:
             const bool barLine=tick%bgp::ticksPerBar==0;
             g.setColour(Colour(barLine ? 0xff777777 : tick%bgp::ticksPerQuarter==0 ? 0xff3d3d3d : 0xff242424));
             g.drawVerticalLine(x,float(area.getY()),float(getHeight()));
-            if (barLine) {
-                g.setColour(Colour(0xfff1eee9));
-                g.setFont(FontOptions(float(std::max(9,area.getY()-6))).withStyle("Bold"));
-                g.drawText(String(tick/bgp::ticksPerBar+1),x+3,0,25,area.getY(),Justification::centredLeft);
+        }
+        for (int bar=0;bar<barsForEdit();++bar) {
+            const int x=area.getX()+roundToInt(bar*16*step);
+            const int right=area.getX()+roundToInt((bar+1)*16*step);
+            const auto header=Rectangle<int>(x+1,0,std::max(1,right-x-2),area.getY());
+            const bool locked=(barState(bar)&1)!=0;
+            const bool marked=inSelectedBars(bar);
+            g.setColour(playhead.withAlpha(marked ? .26f : .12f));
+            g.fillRect(header);
+            if (marked || locked) {
+                g.setColour(playhead.withAlpha(marked ? .10f : .06f));
+                g.fillRect(x,area.getY(),right-x,area.getHeight());
             }
+            g.setColour(Colours::white);
+            const int numberHeight=std::max(11,header.getHeight()/2);
+            g.setFont(FontOptions(float(numberHeight-1)).withStyle("Bold"));
+            g.drawFittedText(String(bar+1)+(locked ? "  LOCK" : ""),header.withHeight(numberHeight).reduced(2,0),
+                             Justification::centred,1);
+            g.setFont(FontOptions(float(numberHeight-2)));
+            g.drawFittedText(harmonyLabel(bar),header.withTrimmedTop(numberHeight).reduced(2,0),
+                             Justification::centred,1);
         }
         g.setColour(Colour(0xff4e4e4e));
         g.drawHorizontalLine(area.getBottom(),0,float(getWidth()));
@@ -2226,14 +2491,14 @@ public:
             const auto c = palette[size_t(n.role)];
             const int lane = getHeight()-area.getBottom()-3;
             const int velocity = std::max(1,n.velocity*lane/127);
-            g.setColour(c);
+            g.setColour(int(i)==selected ? Colours::white : c);
             g.fillRect(x,float(getHeight()-velocity-2),std::max(1.0f,std::min(7.0f,step-1)),float(velocity));
             if (n.pitch > highest || n.pitch <= highest-pitches) continue;
             Rectangle<float> note(x+1,area.getY()+(highest-n.pitch)*row,
                 std::max(1.0f,n.durationTicks()*step/bgp::ticksPerStep-2),std::max(2.0f,row-1));
             g.setGradientFill(ColourGradient(c.brighter(0.35f),0,note.getY(),c.darker(0.4f),0,note.getBottom(),false));
             g.fillRoundedRectangle(note,2.f);
-            g.setColour(int(i)==selected ? Colours::white : c.brighter(.95f));
+            g.setColour(int(i)==selected || batchSelected(n) ? Colours::white : c.brighter(.95f));
             g.drawRoundedRectangle(note.reduced(.4f),1.7f,.8f);
             if (n.slideFrom>=0 && studio.settings.bass808) {
                 const auto from=std::clamp(n.slideFrom,highest-pitches+1,highest);
@@ -2257,23 +2522,37 @@ public:
     std::function<void()> beforeEdit;
     void mouseDown(const MouseEvent& event) override {
         velocityNote=-1;
-        if (readOnly || event.x<grid().getX() || event.y<grid().getY()) return;
+        dragNote=false;
+        const auto areaForClick=grid();
+        if (readOnly || event.x<areaForClick.getX() || areaForClick.isEmpty()) return;
+        const int bar=jlimit(0,barsForEdit()-1,(event.x-areaForClick.getX())*barsForEdit()/areaForClick.getWidth());
+        if (event.mods.isPopupMenu()) { showRollMenu(bar); return; }
+        if (event.y<areaForClick.getY()) {
+            selectBar(bar,event.mods.isShiftDown());
+            return;
+        }
         if (event.y>=grid().getBottom()) {
-            const int tick=tickAt(event.x);
-            int distance=bgp::ticksPerStep+1;
+            const auto area=grid();
+            const float pixelsPerTick=float(area.getWidth())/(barsForEdit()*bgp::ticksPerBar);
+            const int laneHeight=std::max(1,getHeight()-area.getBottom()-3);
+            float best=1000.f;
             for (size_t i=0;i<notesForEdit().size();++i) {
                 const auto& note=notesForEdit()[i];
                 if (!(shownRoles & bgp::roleBit(note.role))) continue;
-                const int gap=std::abs(note.startTick()-tick);
-                if (gap<distance || (velocityNote>=0 && gap==distance && int(i)==selected)) {
-                    distance=gap;
+                const float x=area.getX()+note.startTick()*pixelsPerTick;
+                const float dx=std::abs(event.position.x-x);
+                if (dx>8.f) continue;
+                const float y=getHeight()-2-note.velocity*laneHeight/127.f;
+                const float score=dx+std::abs(event.position.y-y)*.12f-(int(i)==selected ? 2.f : 0.f);
+                if (score<best) {
+                    best=score;
                     velocityNote=int(i);
                 }
             }
             if (velocityNote>=0) {
                 selected=velocityNote;
                 velocityEdited=false;
-                changeVelocity(event.y);
+                repaint();
             }
             return;
         }
@@ -2288,7 +2567,7 @@ public:
             return (shownRoles & bgp::roleBit(n.role)) && n.pitch==originPitch
                 && tick>=n.startTick() && tick<n.endTick();
         });
-        if (event.getNumberOfClicks()>1 || event.mods.isRightButtonDown() || tool == erase) {
+        if (event.getNumberOfClicks()>1 || tool == erase) {
             if (found != notes.end()) {
                 if (!editingRiff) beforeEdit();
                 notes.erase(found);
@@ -2296,6 +2575,8 @@ public:
             }
         } else if (found != notes.end()) {
             selected = int(found - notes.begin());
+            dragNote=true;
+            allNotesSelected=false;
             original = *found;
             const double ticksPerPixel=double(barsForEdit()*bgp::ticksPerBar)/area.getWidth();
             const double edge=std::min(original.durationTicks()*0.45,6.0*ticksPerPixel);
@@ -2317,7 +2598,7 @@ public:
     }
     void mouseDrag(const MouseEvent& event) override {
         if (velocityNote>=0) { changeVelocity(event.y); return; }
-        if (readOnly || selected < 0 || selected >= int(notesForEdit().size())) return;
+        if (readOnly || !dragNote || selected < 0 || selected >= int(notesForEdit().size())) return;
         const int delta=tickAt(event.position.x)-originTick;
         const int pitchDelta=pitchAt(event.y)-originPitch;
         const int endTick=barsForEdit()*bgp::ticksPerBar;
@@ -2345,14 +2626,141 @@ public:
         publishEdit();
         repaint();
     }
-    void mouseUp(const MouseEvent&) override { velocityNote=-1; }
+    void mouseUp(const MouseEvent&) override { velocityNote=-1; dragNote=false; }
 private:
+    bool dragNote=false,allNotesSelected=false;
+    int selectedBar=-1,firstBar=-1;
+    int barState(int bar) const { return studio.barHarmony[size_t(bar)].load(); }
+    int barKey(int bar) const {
+        const int key=(barState(bar)>>1)&15;
+        return key>0 && key<=12 ? key-1 : studio.settings.key;
+    }
+    int barScale(int bar) const {
+        const int scale=barState(bar)>>5;
+        return scale>0 && scale<=int(bgp::scales.size()) ? scale-1 : studio.settings.scale;
+    }
+    bool inSelectedBars(int bar) const {
+        return selectedBar>=0 && bar>=std::min(firstBar,selectedBar) && bar<=std::max(firstBar,selectedBar);
+    }
+    bool batchSelected(const bgp::Note& note) const {
+        return (shownRoles & bgp::roleBit(note.role)) && (allNotesSelected || inSelectedBars(note.startTick()/bgp::ticksPerBar));
+    }
+    void selectBar(int bar,bool extend) {
+        if (!extend || firstBar<0) firstBar=bar;
+        selectedBar=bar;
+        allNotesSelected=false;
+        repaint();
+    }
+    void transposeSelection(int amount,bool degrees) {
+        auto& notes=notesForEdit();
+        auto adjusted=notes;
+        for (auto& note:adjusted) {
+            if (!batchSelected(note)) continue;
+            const int bar=jlimit(0,barsForEdit()-1,note.startTick()/bgp::ticksPerBar);
+            const auto move=[&](int pitch) {
+                return degrees ? fittedScalePitch(pitch,barKey(bar),barScale(bar),amount) : pitch+amount;
+            };
+            const int pitch=move(note.pitch);
+            const int slide=note.slideFrom<0 ? -1 : move(note.slideFrom);
+            if (!isPositiveAndBelow(pitch,128) || slide>=128 || (note.slideFrom>=0 && slide<0)) return;
+            note.pitch=pitch;
+            note.slideFrom=slide;
+        }
+        if (beforeEdit) beforeEdit();
+        notes=std::move(adjusted);
+        publishEdit();
+        repaint();
+    }
+    void changeBarHarmony(int bar,int key,int scale) {
+        if (beforeEdit) beforeEdit();
+        const int oldKey=barKey(bar);
+        studio.barHarmony[size_t(bar)].store((barState(bar)&1) | ((key+1)<<1) | ((scale+1)<<5));
+        for (auto& note:notesForEdit()) {
+            if (note.startTick()/bgp::ticksPerBar!=bar || !(shownRoles & bgp::roleBit(note.role))) continue;
+            const auto move=[&](int pitch) {
+                return fittedScalePitch(jlimit(0,127,pitch+(key-oldKey+18)%12-6),key,scale);
+            };
+            note.pitch=move(note.pitch);
+            if (note.slideFrom>=0) note.slideFrom=move(note.slideFrom);
+        }
+        publishEdit();
+        repaint();
+    }
+    String harmonyLabel(int bar) {
+        const int start=bar*bgp::ticksPerBar, end=start+bgp::ticksPerBar;
+        int onset=end;
+        for (const auto& note:notesForEdit())
+            if (note.role==bgp::chords && note.endTick()>start && note.startTick()<end)
+                onset=std::min(onset,std::max(start,note.startTick()));
+        std::array<bool,12> tones{};
+        int lowest=128;
+        for (const auto& note:notesForEdit()) {
+            if (onset==end || note.role!=bgp::chords || note.startTick()>onset || note.endTick()<=onset) continue;
+            tones[size_t(note.pitch%12)]=true;
+            lowest=std::min(lowest,note.pitch);
+        }
+        String chord;
+        if (lowest<128) {
+            for (int offset=0;offset<12;++offset) {
+                const int root=(lowest+offset)%12;
+                if (!tones[size_t(root)] || !tones[size_t((root+7)%12)]) continue;
+                const bool minor=tones[size_t((root+3)%12)] && !tones[size_t((root+4)%12)];
+                if (!minor && !tones[size_t((root+4)%12)]) continue;
+                chord=String(barPitchNames[size_t(root)])+(minor ? "m" : "");
+                if (tones[size_t((root+11)%12)]) chord+="maj7";
+                else if (tones[size_t((root+10)%12)]) chord+="7";
+                else if (tones[size_t((root+2)%12)]) chord+="add9";
+                break;
+            }
+        }
+        const auto scale=String(barPitchNames[size_t(barKey(bar))])+" "+String(bgp::scaleNames[size_t(barScale(bar))]);
+        return chord.isNotEmpty() ? chord+" / "+scale : scale;
+    }
+    void showRollMenu(int bar) {
+        PopupMenu menu,keys,scales;
+        menu.addItem(1,"Select all notes");
+        menu.addItem(2,"Select bar "+String(bar+1));
+        menu.addItem(3,"Extend selection to bar "+String(bar+1),firstBar>=0);
+        menu.addItem(4,"Clear selection",allNotesSelected || selectedBar>=0);
+        menu.addSeparator();
+        const bool selectedNotes=allNotesSelected || selectedBar>=0;
+        menu.addItem(5,"Move up one octave",selectedNotes);
+        menu.addItem(6,"Move down one octave",selectedNotes);
+        menu.addItem(7,"Move up one scale degree",selectedNotes);
+        menu.addItem(8,"Move down one scale degree",selectedNotes);
+        menu.addSeparator();
+        menu.addItem(9,(barState(bar)&1) ? "Unlock this bar" : "Lock this bar");
+        menu.addItem(10,selectedBar>=0 ? "Generate selected bars" : "Generate this bar",bool(regenerateBars));
+        for (int i=0;i<12;++i) keys.addItem(100+i,barPitchNames[size_t(i)],true,i==barKey(bar));
+        for (int i=0;i<int(bgp::scaleNames.size());++i)
+            scales.addItem(200+i,String(bgp::scaleNames[size_t(i)]),true,i==barScale(bar));
+        menu.addSubMenu("Bar key",keys);
+        menu.addSubMenu("Bar scale",scales);
+        const SafePointer<Roll> safe(this);
+        menu.showMenuAsync(PopupMenu::Options{},[safe,bar](int result) {
+            if (!safe || !result || safe->readOnly || bar>=safe->barsForEdit()) return;
+            if (result>=200) safe->changeBarHarmony(bar,safe->barKey(bar),result-200);
+            else if (result>=100) safe->changeBarHarmony(bar,result-100,safe->barScale(bar));
+            else if (result==1) { safe->clearBarSelection(); safe->allNotesSelected=true; }
+            else if (result==2 || result==3) safe->selectBar(bar,result==3);
+            else if (result==4) safe->clearBarSelection();
+            else if (result<=8) safe->transposeSelection(result==5 ? 12 : result==6 ? -12 : result==7 ? 1 : -1,result>=7);
+            else if (result==9) {
+                if (safe->beforeEdit) safe->beforeEdit();
+                safe->studio.barHarmony[size_t(bar)].fetch_xor(1);
+            } else if (safe->regenerateBars) {
+                if (safe->selectedBar<0) safe->selectBar(bar,false);
+                safe->regenerateBars();
+            }
+            safe->repaint();
+        });
+    }
     int velocityNote=-1;
     bool velocityEdited=false;
     void changeVelocity(int y) {
         auto& notes=notesForEdit();
         if (readOnly || !isPositiveAndBelow(velocityNote,int(notes.size()))) return;
-        const int level=jlimit(1,127,127*(getHeight()-y)/std::max(1,getHeight()-grid().getBottom()));
+        const int level=jlimit(1,127,roundToInt(127.f*(getHeight()-2-y)/std::max(1,getHeight()-grid().getBottom()-3)));
         auto& note=notes[size_t(velocityNote)];
         if (note.velocity!=level) {
             if (!velocityEdited && !editingRiff && beforeEdit) beforeEdit();
@@ -2386,7 +2794,7 @@ private:
     }
     Rectangle<int> grid() const {
         return getLocalBounds().withTrimmedLeft(std::max(32,getWidth()/12))
-            .withTrimmedTop(std::max(17,getHeight()/14)).withTrimmedBottom(std::max(22,getHeight()/8));
+            .withTrimmedTop(std::max(27,getHeight()/10)).withTrimmedBottom(std::max(22,getHeight()/8));
     }
     int pitchAt(int y) const {
         return jlimit(0,127,highest-(y-grid().getY())*pitches/std::max(1,grid().getHeight()));
@@ -2432,6 +2840,17 @@ public:
     }
     void selectPad(int index) { selectedPitch=bgp::Kit::notes[size_t(index)]; repaint(); }
     void setHatVoice(bgp::HatVoice voice) { selectedHat=voice; repaint(); }
+    void showIncomingKeys(const bgp::MidiVisualKeys& keys) {
+        bgp::MidiVisualKeys mapped{};
+        for (size_t pitch=0;pitch<keys.size();++pitch)
+            if (keys[pitch]) mapped[bgp::hatRootMidiPitch+pitch%bgp::hatPianoRollNotes]=true;
+        if (hatKeys==mapped) return;
+        hatKeys=mapped;
+        if (laneBank==2) repaint();
+    }
+private:
+    bgp::MidiVisualKeys hatKeys{};
+public:
     int bar=0;
     int gridTicks=bgp::ticksPerStep;
     std::function<void()> beforeEdit;
@@ -2472,7 +2891,8 @@ public:
                 const auto& intervals=bgp::scales[size_t(settings.hatScale)];
                 const bool inScale=std::find(intervals.begin(),intervals.end(),degree)!=intervals.end();
                 const bool tonic=degree==0;
-                g.setColour(Colour(black ? 0xff252830 : 0xffbfaf94));
+                const bool down=hatKeys[size_t(pitch)];
+                g.setColour(down ? Colour(0xff6fe5ff) : Colour(black ? 0xff252830 : 0xffbfaf94));
                 g.fillRect(0.f,y,view.getX()-1.f,rowHeight-1.f);
                 g.setColour(Colour(tonic ? 0xff392d24 : inScale ? 0xff202329 : 0xff14161c));
                 g.fillRect(view.getX(),y,view.getWidth(),rowHeight);
@@ -2603,18 +3023,24 @@ public:
         velocityNote=-1;
         const auto view=timeline();
         if (laneBank==2 && velocityLane().contains(event.position) && bar<studio.settings.bars) {
-            const auto tick=bar*bgp::ticksPerBar+(event.position.x-view.getX())*visibleBars()*bgp::ticksPerBar/view.getWidth();
-            float best=std::max(1.f,6.f*visibleBars()*bgp::ticksPerBar/view.getWidth());
+            const auto lane=velocityLane();
+            const int start=bar*bgp::ticksPerBar;
+            const int span=visibleBars()*bgp::ticksPerBar;
+            float best=1000.f;
             for (size_t i=0;i<studio.pattern.size();++i) {
                 const auto& note=studio.pattern[i];
-                const float distance=std::abs(note.startTick()-tick);
-                if (bgp::matchesHatVoice(note,selectedHat) && distance<best) {
-                    best=distance;
+                if (!bgp::matchesHatVoice(note,selectedHat) || note.startTick()<start || note.startTick()>=start+span) continue;
+                const auto x=view.getX()+float(note.startTick()-start)*view.getWidth()/span;
+                const auto dx=std::abs(event.position.x-x);
+                if (dx>8.f) continue;
+                const auto y=lane.getBottom()-1-note.velocity*std::max(1.f,lane.getHeight()-3)/127.f;
+                const auto score=dx+std::abs(event.position.y-y)*.12f;
+                if (score<best) {
+                    best=score;
                     velocityNote=int(i);
                 }
             }
             velocityEdited=false;
-            changeVelocity(event.y);
             return;
         }
         if (!view.contains(event.position) || bar>=studio.settings.bars) return;
@@ -2699,7 +3125,7 @@ private:
         if (!isPositiveAndBelow(velocityNote,int(studio.pattern.size()))) return;
         const auto lane=velocityLane();
         auto& note=studio.pattern[size_t(velocityNote)];
-        const int next=jlimit(1,127,roundToInt(127*(lane.getBottom()-y)/std::max(1.f,lane.getHeight())));
+        const int next=jlimit(1,127,roundToInt(127*(lane.getBottom()-1-y)/std::max(1.f,lane.getHeight()-3)));
         if (next==note.velocity) return;
         if (!velocityEdited && beforeEdit) beforeEdit();
         velocityEdited=true;
@@ -2840,6 +3266,7 @@ private:
 
 class Editor final : public AudioProcessorEditor, public FileDragAndDropTarget, public DragAndDropContainer, private ListBoxModel, private MidiKeyboardStateListener, private Timer {
 public:
+    void syncMidiDisplayForTest() { updateMidiKeyDisplay(); }
     explicit Editor(Studio& p) : AudioProcessorEditor(p), studio(p), roll(p), drumGrid(p), chops(p.library) {
         switch (studio.workspace) {
             case -1: look.setAccent(Colour(0xffce262e)); break;
@@ -2853,7 +3280,18 @@ public:
             case 19: look.setAccent(Colour(0xff78eb27)); break;
             default: look.setAccent(look.accent); break;
         }
+        defaultPluginAccent=look.accent;
         setLookAndFeel(&look);
+        if (studio.workspace!=17) {
+            addAndMakeVisible(pluginColors);
+            pluginColors.changed=[this](Colour) {
+                refreshPluginAccent();
+                sendLookAndFeelChange();
+                resized();
+                repaint();
+            };
+            refreshPluginAccent();
+        }
         setupRollPitchControls();
         addChildComponent(chops);
         addChildComponent(drumOutput);
@@ -2903,8 +3341,7 @@ public:
         addChildComponent(soundDescription);
         addChildComponent(synthDesignPage);
         if (studio.workspace==17) {
-            addAndMakeVisible(synthGranularPage);
-            synthGranularPage.onClick=[this] { selectTab(granularTab); };
+
             granularView.usePreset=[this] { setGranularPresetSource(); };
             granularView.useFactoryPresets();
         }
@@ -2912,7 +3349,9 @@ public:
         synthDesignPage.onClick=[this] {
             forgeLayerPage.setToggleState(false,dontSendNotification);
             if (studio.workspace==17 && showsStarterPage()) {
-                rememberedStarterBank=studio.synthRiffBank.exchange(0);
+                const int bank=studio.synthRiffBank.exchange(0);
+                if (bank>=Studio::customRiffBank) studio.rememberedForgeStarter.store(bank);
+                studio.previewRiffRoot.store(-1);
                 synthRiffMode.setSelectedId(1,dontSendNotification);
             }
             synthRollToggle.setToggleState(false,dontSendNotification);
@@ -2954,16 +3393,62 @@ public:
         synthRollToggle.setClickingTogglesState(studio.workspace!=17);
         addChildComponent(synthFxToggle);
         addChildComponent(synthRackView);
+        if (personalLibraryCategory()) {
+            addAndMakeVisible(personalLibraryButton);
+            personalLibraryButton.onClick=[this] { openPersonalLibrary(); };
+        }
+        if (studio.workspace==17) {
+            addChildComponent(forgeGrain);
+            addChildComponent(forgeAllFx);
+            forgeAllFx.onClick=[this] {
+                auto& rack=studio.settings.synthRack;
+                const bool enable=!forgeAllFx.getToggleState();
+                for (size_t i=0;i<forgeFx.size();++i) setForgeEffect(rack,i,enable);
+                studio.publish(false);
+                syncSynthRack(rack);
+            };
+            for (size_t i=0;i<forgeFx.size();++i) {
+                auto& button=forgeFx[i];
+                button.setButtonText(i<bgp::SynthRackSettings::size ? bgp::SynthRackSettings::names[i] : "Atmosphere");
+                addChildComponent(button);
+                button.onClick=[this,i] {
+                    auto& rack=studio.settings.synthRack;
+                    setForgeEffect(rack,i,!forgeFx[i].getToggleState());
+                    studio.publish(false);
+                    syncSynthRack(rack);
+                };
+            }
+            forgeGrain.onEdit=[this](int grain,int mix) {
+                auto& rack=studio.settings.synthRack;
+                rack.amount[bgp::SynthRackSettings::granular]=grain;
+                rack.wet[bgp::SynthRackSettings::granular]=mix;
+                syncSynthRack(rack);
+                studio.publish(false);
+            };
+            syncSynthRack(studio.settings.synthRack);
+        }
         addChildComponent(synthKeyboard);
         synthKeys.addListener(this);
         synthKeyboard.setAvailableRange(36,84);
         synthKeyboard.setLowestVisibleKey(48);
         synthKeyboard.setWantsKeyboardFocus(true);
+        if (studio.workspace==17) {
+            for (auto* control:std::initializer_list<Component*>{&synthOctaveDown,&synthOctaveUp,&synthKeyRange})
+                addChildComponent(control);
+            synthOctaveDown.setName("Keyboard octave down");
+            synthOctaveUp.setName("Keyboard octave up");
+            synthKeyRange.setJustificationType(Justification::centred);
+            synthKeyboard.setName("Forge piano keyboard");
+            synthKeyboard.setScrollButtonsVisible(false);
+            synthOctaveDown.onClick=[this] { setSynthKeyboardRange(synthKeyboardLow-12); };
+            synthOctaveUp.onClick=[this] { setSynthKeyboardRange(synthKeyboardLow+12); };
+            setSynthKeyboardRange(synthKeyboardLow);
+        }
         synthRollToggle.onClick = [this] {
             if (studio.workspace==17) {
                 if (showsStarterPage()) return;
                 if (activeTab!=17) selectTab(17);
-                if (rememberedStarterBank==Studio::customRiffBank && !studio.userRiff.notes.empty())
+                if (studio.rememberedForgeStarter.load()==Studio::customRiffBank && !studio.userRiff.notes.empty())
                     openRiffRoll(Studio::customRiffBank);
                 else if (studio.songStarter.notes.empty()) loadBuiltInStarter(0);
                 else openRiffRoll(Studio::songStarterBank);
@@ -2980,6 +3465,7 @@ public:
         };
         synthRackView.onEdit=[this](const bgp::SynthRackSettings& rack) {
             studio.settings.synthRack=rack;
+            syncSynthRack(rack);
             studio.publish(false);
         };
         if (studio.workspace==17) {
@@ -2997,13 +3483,18 @@ public:
         };
         chops.publish = [this](const bgp::ChopBank& bank) {
             studio.publishChops(bank,chops.loadedFile());
-            if (activeTab == 19) generate.setEnabled(chops.hasSample());
+            if (activeTab == 19) {
+                generate.setEnabled(chops.hasSample());
+                variation.setEnabled(chops.canVaryChops());
+            }
         };
         chops.trigger = [this](int pad) { studio.chopTrigger.store(pad); };
         chops.auditionFlip=[this](bgp::Sample sample) { studio.previewLoopFlip(std::move(sample)); };
         if (studio.workspace==19) {
             chops.useHeaderTabs();
             addAndMakeVisible(loopFlipTab);
+            addAndMakeVisible(beatHeadTab);
+            beatHeadTab.onClick=[this] { chops.showBeatHeadPage(); };
             loopFlipTab.onClick=[this] { chops.showFlipPage(true); };
         }
         chops.pageChanged=[this] { syncChopPage(); };
@@ -3381,7 +3872,14 @@ public:
         snap.onClick = [this] { roll.snapping = snap.getToggleState(); };
         grid.setName("MIDI Grid Size");
         midiGrid::populate(grid,1);
-        grid.onChange=[this] { roll.gridTicks=midiGrid::selection(grid); roll.repaint(); };
+        for (size_t i=0;i<midiGrid::ticks.size();++i)
+            if (midiGrid::ticks[i]==studio.generatedGrid.load()) grid.setSelectedId(int(i)+1,dontSendNotification);
+        roll.gridTicks=midiGrid::selection(grid);
+        grid.onChange=[this] {
+            roll.gridTicks=midiGrid::selection(grid);
+            studio.generatedGrid.store(roll.gridTicks);
+            roll.repaint();
+        };
         addChildComponent(drumGridSize);
         drumGridSize.setName("Drum Grid Size");
         midiGrid::populate(drumGridSize,1);
@@ -3440,12 +3938,15 @@ public:
         factoryKit.onChange = [this] { automaticKitFolder=File{}; loadSelectedKit(); };
         clearKit.onClick = [this] {
             studio.settings.drumSound=0;
+            updateDrumKitName();
             drumSounds.setSelectedId(1,dontSendNotification);
             studio.publish(false);
             studio.selectedKit.reset();
+            assembledKitName.clear();
             studio.kitFolder = File{};
             studio.customSamples = {};
             studio.publishKit();
+            updateDrumKitName();
             libraryStatus.setText("Using built-in drum synthesis.",dontSendNotification);
             repaint();
         };
@@ -3466,9 +3967,17 @@ public:
         addChildComponent(drumSounds);
         addChildComponent(kitGenre);
         addChildComponent(kitStyle);
+        addChildComponent(drumGenerateMode);
+        drumGenerateMode.setName("Drum Generate mode");
+        drumGenerateMode.addItemList({"Groove only","Kit only","Kit + Groove"},1);
+        drumGenerateMode.setSelectedId(1,dontSendNotification);
+        drumGenerateMode.setTooltip("Choose what the Generate bell changes: the groove, kit sounds, or both.");
         addChildComponent(generateKit);
+        addChildComponent(layeredKits);
+        layeredKits.setTooltip("Layer same-type one-shots from a folder, lock favorite pads, and save new WAV hits.");
+        layeredKits.onClick=[this] { openLayeredKits(); };
         addChildComponent(aiDrums);
-        aiDrums.setTooltip("Generate a pattern with OpenAI and optionally synthesize its drum sounds.");
+        aiDrums.setTooltip("Describe a groove to generate drums locally, or choose optional cloud generation.");
         aiDrums.onClick=[this] { openAiDrums(); };
         kitGenre.setName("Kit genre");
         kitStyle.setName("Kit style");
@@ -3484,7 +3993,9 @@ public:
         drumLaneBank.addItemList({"Pads 01-08","Pads 09-16","Hi-Hats"},1);
         drumLaneBank.setSelectedId(1);
         drumLaneBank.onChange=[this] { changeDrumLaneBank(drumLaneBank.getSelectedId()); };
+        addChildComponent(drumMakerTab);
         addChildComponent(hiHatPatternsTab);
+        drumMakerTab.onClick=[this] { changeDrumLaneBank(lastDrumPadBank); };
         hiHatPatternsTab.onClick=[this] {
             changeDrumLaneBank(3);
             if (isShowing()) grabKeyboardFocus();
@@ -3533,6 +4044,17 @@ public:
             studio.publish(false);
             drumGrid.repaint();
         };
+        addChildComponent(hatOctave);
+        addChildComponent(drumLaneRhythm);
+        hatOctave.setName("Generated lane octave");
+        hatOctave.addItemList({"Octave: Vary","Octave: Lower","Octave: Upper"},1);
+        hatOctave.setSelectedId(1,dontSendNotification);
+        hatOctave.setTooltip("Set the octave for the next generated hi-hat, cymbal or tom lane.");
+        drumLaneRhythm.setName("Generated drum lane spacing");
+        drumLaneRhythm.addItemList({"Spacing: Auto","Straight 8ths","Sixteenths","Offbeats","Syncopated",
+            "Rolls and Fills","Eighth-note Triplets","Trap Mix","Stutters","Spaces"},1);
+        drumLaneRhythm.setSelectedId(1,dontSendNotification);
+        drumLaneRhythm.setTooltip("Choose the rhythm used by a hat, cymbal or tom row's Generate button.");
         addChildComponent(hatRhythm);
         hatVoice.setName("Hi-hat Type");
         hatVoice.addItem("Closed Hat",int(bgp::HatVoice::closed)+1);
@@ -3543,6 +4065,11 @@ public:
         hatVoice.addItem("Cowbell",int(bgp::HatVoice::cowbell)+1);
         hatVoice.addItem("Tambourine",int(bgp::HatVoice::tambourine)+1);
         hatVoice.addItem("Rim Tick",int(bgp::HatVoice::rim)+1);
+        hatVoice.addSeparator();
+        hatVoice.addItem("Crash Cymbal",int(bgp::HatVoice::crash)+1);
+        hatVoice.addItem("Ride Cymbal",int(bgp::HatVoice::ride)+1);
+        hatVoice.addItem("Low Tom",int(bgp::HatVoice::lowTom)+1);
+        hatVoice.addItem("High Tom",int(bgp::HatVoice::highTom)+1);
         hatVoice.setSelectedId(int(studio.settings.hatVoice)+1,dontSendNotification);
         drumGrid.setHatVoice(studio.settings.hatVoice);
         hatVoice.onChange=[this] {
@@ -3596,14 +4123,6 @@ public:
         hatRhythm.onChange=[this] {
             updateDrumGridTiming();
         };
-        addChildComponent(tripletHats);
-        tripletHats.setTooltip("Generate three evenly spaced hi-hat hits per beat. Kick and snare keep the selected genre groove.");
-        tripletHats.onClick=[this] {
-            checkpoint();
-            studio.settings.drumTriplets=tripletHats.getToggleState();
-            studio.publish(false);
-            updateDrumGridTiming();
-        };
         hatRhythm.setSelectedId(int(bgp::HatRhythm::trapMix)+1);
         drumGrid.onGenerate=[this](int pitch,const char* name) {
             auto rhythm=bgp::HatRhythm::syncopated;
@@ -3624,8 +4143,8 @@ public:
         };
         drumGrid.beforeEdit=[this] { checkpoint(); };
         drumSounds.setName("Drum Sound");
-        drumSounds.setTooltip("Choose a drum tone separately from Generate Drums.");
-        drumSounds.addItemList({"Loaded Kit / Stock","Deep & Warm","Tight & Bright","Punchy & Dry"},1);
+        drumSounds.setTooltip("Shows the active kit or built-in voice. Open a kit folder for named kits.");
+        drumSounds.addItemList({"Built-in Classic Kit","Built-in Sub Kick Kit","Built-in 808 Kit","Built-in Drum Machine"},1);
         drumSounds.onChange=[this] {
             if (drumSounds.getSelectedId()==0) return;
             checkpoint();
@@ -3924,11 +4443,31 @@ public:
         dragAudio.onClick=[this] { selectFile(&wave); };
         generate.setColour(TextButton::buttonColourId,Colour(0xffb61f13));
         roll.beforeEdit = [this] { checkpoint(); };
+        roll.regenerateBars = [this] { generateSelectedBars(); };
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
         generate.onClick = [this] {
             if (isHiHatMaker()) { generateHatLanes(); return; }
             if (activeTab==13) return;
+            if (studio.workspace==8 && activeTab==8) {
+                const int mode=drumGenerateMode.getSelectedId();
+                if (mode==2) {
+                    buildDrumKit();
+                    generate.hit();
+                    return;
+                }
+                if (mode==3 && !shouldGenerateSelectedBars() && generationMask()!=0) {
+                    checkpoint(true);
+                    buildDrumKit(false);
+                    generatePattern(1,-1,false,false,false,true,false);
+                    return;
+                }
+                if (!shouldGenerateSelectedBars()) {
+                    generatePattern(1,-1,false,false,false,true);
+                    return;
+                }
+            }
+            if (shouldGenerateSelectedBars()) { generateSelectedBars(); return; }
             if (showsStarterPage()) { generateStarterVariation(); return; }
             if (showsForgeLayers()) { forgeLayers.generateFrame(); return; }
             if (activeTab==17 && studio.workspace==17) { generateSynthSound(); return; }
@@ -3953,6 +4492,8 @@ public:
             if (chops.generateChops()) generate.hit();
         };
         regenerate.onClick = [this] {
+            if (activeTab==19) return;
+            if (shouldGenerateSelectedBars()) { generateSelectedBars(); return; }
             if (isHiHatMaker()) { generateHatLanes(); return; }
             if (studio.workspace==6 && referenceSample!=File{}) { generateReferenceBass(); return; }
             if (activeTab==17) { regenerateSynth(); return; }
@@ -3967,12 +4508,18 @@ public:
                 })) return;
             checkpoint();
             bgp::rearrangeMidi(studio.pattern,studio.settings.bars,generationMask());
+            snapGeneratedMidi(studio.pattern,studio.settings.bars,roll.gridTicks,generationMask());
             studio.publish();
             generate.hit();
             roll.repaint();
             status.setText("MIDI rearranged in the original key and scale",dontSendNotification);
         };
         variation.onClick = [this] {
+            if (activeTab==19) {
+                if (chops.varyChops()) generate.hit();
+                return;
+            }
+            if (shouldGenerateSelectedBars()) { generateSelectedBars(); return; }
             if (isHiHatMaker()) { generateHatLanes(true); return; }
             if (activeTab==17) { regenerateSynth(); return; }
             if (studio.workspace==6 && referenceSample!=File{}) { generateReferenceBass(true); return; }
@@ -3980,7 +4527,11 @@ public:
             else generatePattern(2 + uint32_t(parameters[8].getValue()),-1,false,false,true);
         };
         play.onClick = [this] {
-            if (activeTab==19 && chops.playFlipPreview()) return;
+            if (activeTab==19) {
+                const auto host=studio.hostTempo.load();
+                chops.playChops(host>0 ? host : studio.settings.tempo);
+                return;
+            }
             if (activeTab==granularTab) granularView.preview();
             else if (studio.workspace==17 && roll.editingRiff) {
                 const int bank=studio.synthRiffBank.load();
@@ -3990,7 +4541,10 @@ public:
                 status.setText(bank==Studio::songStarterBank ? "Playing Song Starter" : "Playing melody",dontSendNotification);
             } else startPlayback(playbackScope());
         };
-        playAll.onClick = [this] { startPlayback(bgp::allRoles); };
+        playAll.onClick = [this] {
+            if (activeTab==19) { if (play.onClick) play.onClick(); }
+            else startPlayback(bgp::allRoles);
+        };
         stop.onClick = [this] { stopPlayback(); };
         playTop.onClick = play.onClick;
         stopTop.onClick = stop.onClick;
@@ -4124,8 +4678,11 @@ public:
     }
     ~Editor() override {
         closingEditor=true;
+        closePersonalLibrary();
         stopTimer();
+        if (forgeSkinDialog) forgeSkinDialog->exitModalState(0);
         if (aiSoundStream) aiSoundStream->cancel();
+        if (aiDrumStream) aiDrumStream->cancel();
         aiSoundConnection.reset();
         chooser.reset();
         granularView.shutdown();
@@ -4175,7 +4732,11 @@ public:
         if (isHiHatMaker())
             return !studio.isDemo() && files.size()==1 && File::isAbsolutePath(files[0])
                 && File(files[0]).hasFileExtension("wav;aif;aiff;mid;midi");
-        if ((studio.workspace==8 || activeTab==19) && files.size()==1 && File::isAbsolutePath(files[0]) && File(files[0]).isDirectory())
+        if (activeTab==19)
+            return !studio.isDemo() && files.size()==1 && File::isAbsolutePath(files[0])
+                && (File(files[0]).isDirectory() || (File(files[0]).existsAsFile()
+                    && File(files[0]).hasFileExtension("wav;aif;aiff;mp3;flac;ogg")));
+        if (studio.workspace==8 && files.size()==1 && File::isAbsolutePath(files[0]) && File(files[0]).isDirectory())
             return true;
         return !studio.isDemo() && (!pedalView || !pedalView->isVisible()) && activeTab!=7 && files.size() == 1 && File::isAbsolutePath(files[0])
             && (File(files[0]).hasFileExtension("wav;aif;aiff") ||
@@ -4277,11 +4838,9 @@ public:
             g.setGradientFill(coating);
             g.fillPath(face);
             panel(g,{353,50,1229,380});
-            bgp::drawRackWordmark(g,{66,18,200,28});
-            const String title=studio.workspace==2 ? "MIDI\nGENERATOR" :
-                studio.workspace==Studio::melodyWorkspace ? "MELODY\nGENERATOR" :
-                studio.workspace==1 ? "CHORDS" : "ARP\nGENERATOR";
-            bgp::drawRackTitle(g,title,{29,54,270,88},47,2);
+            bgp::drawRackWordmark(g,{66,18,200,28},look.accent);
+            bgp::drawPluginTitle(g,studio.productName.fromFirstOccurrenceOf(" ",false,false).toUpperCase(),
+                                 {29,54,270,88},47.f,Colour(0xfff3dcb3),look.accent,true);
             caption(g,"OUT",{309,402,36,20},10);
             if (showsReferenceWaveform()) {
                 Graphics::ScopedSaveState strip(g);
@@ -4300,10 +4859,10 @@ public:
             face.closeSubPath();
             g.setColour(Colour(0xff151411));
             g.fillPath(face);
-            bgp::drawRackWordmark(g,{25,25,177,27});
-            const String title=studio.workspace==6 ? "BASSLINE 808" : studio.workspace==19 ? "SAMPLER"
-                : isHiHatMaker() ? "HI HAT\nMAKER" : "BEAT\nSHIFT";
-            bgp::drawRackTitle(g,title,{22,67,181,146},40,2);
+            bgp::drawRackWordmark(g,{25,25,177,27},look.accent);
+            const auto title=studio.workspace==8 && isHiHatMaker() ? String("HATROLL")
+                : studio.productName.fromFirstOccurrenceOf(" ",false,false).toUpperCase();
+            bgp::drawPluginTitle(g,title,{22,67,181,146},40.f,Colour(0xfff3dcb3),look.accent,true);
             caption(g,"OUTPUT",{309,392,68,20},11);
             panel(g,{414,49,1168,380});
             if (studio.workspace==6) {
@@ -4322,8 +4881,8 @@ public:
         blackPlate.lineTo(10,128);
         blackPlate.closeSubPath();
         g.fillPath(blackPlate);
-        bgp::drawRackWordmark(g,{28,17,195,27});
-        bgp::drawRackTitle(g,"STUDIO",{17,53,214,66},48);
+        bgp::drawRackWordmark(g,{28,17,195,27},look.accent);
+        bgp::drawPluginTitle(g,"STUDIO",{17,53,214,66},48.f,Colour(0xfff3dcb3),look.accent,true);
         Graphics::ScopedSaveState timeline(g);
         g.addTransform(AffineTransform::translation(-242,-508)
                  .scaled(1292.f/1336.f,245.f/185.f).translated(293,47));
@@ -4331,7 +4890,8 @@ public:
     }
     void layoutCompactRack() {
         for (auto* item : getChildren())
-            if (dynamic_cast<ResizableCornerComponent*>(item)==nullptr) item->setBounds({});
+            if (dynamic_cast<ResizableCornerComponent*>(item)==nullptr &&
+                item!=&personalLibraryButton && item!=personalLibrary.get()) item->setBounds({});
         auto put=[this](Component& control,Rectangle<int> bounds) { control.setBounds(rackBounds(bounds)); };
         if (hasMidiRack()) {
             layoutMidiRack();
@@ -4366,7 +4926,17 @@ public:
     }
 
     using ForgeFinish=bgp::StudioLook::PanelFinish;
-    struct ForgeSkin { String name; Colour accent, chassis; ForgeFinish finish=ForgeFinish::original; };
+    struct ForgeSkin {
+        String name;
+        Colour accent, chassis;
+        ForgeFinish finish=ForgeFinish::original;
+        int layout=0;
+        Image background;
+        String imageFile;
+    };
+    static StringArray forgeLayoutNames() {
+        return {"Classic","Right Console","Keys First","Stage","Studio Desk","Split Console"};
+    }
     size_t factoryForgeSkinCount=0;
     static constexpr size_t maxCustomForgeSkins=32;
     std::vector<ForgeSkin> forgeSkins;
@@ -4374,17 +4944,26 @@ public:
     TextButton makeForgeSkin{"Skin Maker"};
     Colour forgeChassis;
     ForgeFinish forgeFinish=ForgeFinish::original;
+    int forgeLayout=0;
+    Image forgeBackground;
+    Component::SafePointer<AlertWindow> forgeSkinDialog;
+    static File forgeSkinImages() { return forgeSkinFile().getSiblingFile("forge-skin-images"); }
     static File forgeSkinFile() {
         return Studio::libraryLocationFile().getSiblingFile("forge-skins.xml");
     }
     void applyForgeSkin(int id) {
         if (!isPositiveAndBelow(id-1,int(forgeSkins.size()))) return;
-        const auto& skin=forgeSkins[size_t(id-1)];
+        applyForgeLook(forgeSkins[size_t(id-1)]);
+    }
+    void applyForgeLook(const ForgeSkin& skin) {
+        forgeLayout=skin.layout;
+        forgeBackground=skin.background;
         forgeChassis=skin.chassis;
         forgeFinish=skin.finish;
         look.setAccent(skin.accent);
         generate.setAccent(skin.accent);
         sendLookAndFeelChange();
+        if (getWidth()>0) resized();
         repaint();
     }
     bool saveForgeSkins(int selected,bool saveColors=false) const {
@@ -4411,6 +4990,8 @@ public:
             entry->setAttribute("accent",skin.accent.toString());
             entry->setAttribute("chassis",skin.chassis.toString());
             entry->setAttribute("finish",int(skin.finish));
+            entry->setAttribute("layout",skin.layout);
+            entry->setAttribute("image",skin.imageFile);
         }
         return file.getParentDirectory().createDirectory().wasOk() && data->writeTo(file);
     }
@@ -4420,11 +5001,11 @@ public:
                     {"Ultraviolet",Colour(0xffb991ff),Colour(0xff2d1b3e)},
                     {"Forest Jade",Colour(0xff54e4b1),Colour(0xff17372c)},
                     {"Black & Gold",Colour(0xffe8bc69),Colour(0xff322819)},
-                    {"Ice Alloy",Colour(0xff9fe3ff),Colour(0xff64788c),ForgeFinish::brushed},
-                    {"Copper Oxide",Colour(0xfff4a579),Colour(0xff176054),ForgeFinish::brushed},
-                    {"Cherry Smoke",Colour(0xffffc6ad),Colour(0xff741e32),ForgeFinish::satin},
-                    {"After Hours",Colour(0xfffc75da),Colour(0xff272463),ForgeFinish::carbon},
-                    {"Signal Lime",Colour(0xffd3ff56),Colour(0xff303730),ForgeFinish::carbon},
+                    {"Ice Alloy",Colour(0xff9fe3ff),Colour(0xff64788c),ForgeFinish::brushed,1},
+                    {"Copper Oxide",Colour(0xfff4a579),Colour(0xff176054),ForgeFinish::brushed,2},
+                    {"Cherry Smoke",Colour(0xffffc6ad),Colour(0xff741e32),ForgeFinish::satin,3},
+                    {"After Hours",Colour(0xfffc75da),Colour(0xff272463),ForgeFinish::carbon,4},
+                    {"Signal Lime",Colour(0xffd3ff56),Colour(0xff303730),ForgeFinish::carbon,5},
                     {"Desert Radio",Colour(0xffffcd75),Colour(0xff755f42),ForgeFinish::satin}};
         factoryForgeSkinCount=forgeSkins.size();
         String selected;
@@ -4437,7 +5018,16 @@ public:
                 const auto chassis=Colour::fromString(item->getStringAttribute("chassis"));
                 if (name.isNotEmpty() && accent.isOpaque() && chassis.isOpaque() &&
                     std::none_of(forgeSkins.begin(),forgeSkins.end(),[&](const auto& skin) { return skin.name.equalsIgnoreCase(name); }))
-                    forgeSkins.push_back({name,accent,chassis,ForgeFinish(jlimit(0,3,item->getIntAttribute("finish")))});
+                {
+                    ForgeSkin skin{name,accent,chassis,ForgeFinish(jlimit(0,3,item->getIntAttribute("finish"))),
+                                   jlimit(0,5,item->getIntAttribute("layout"))};
+                    const auto filename=item->getStringAttribute("image");
+                    if (filename.endsWithIgnoreCase(".png") && !filename.containsAnyOf("/\\:")) {
+                        skin.imageFile=filename;
+                        skin.background=ImageFileFormat::loadFrom(forgeSkinImages().getChildFile(filename));
+                    }
+                    forgeSkins.push_back(std::move(skin));
+                }
             }
         }
         int id=1;
@@ -4459,30 +5049,76 @@ public:
         makeForgeSkin.onClick=[this] { showForgeSkinMaker(); };
     }
     void showForgeSkinMaker() {
-        struct Pickers : Component {
-            Label accentLabel,chassisLabel;
-            ComboBox finish;
+        if (forgeSkinDialog) return;
+        struct Pickers final : Component {
+            Label accentLabel,chassisLabel,imageLabel;
+            ComboBox finish,layout;
+            TextButton browse{"Upload Picture"},remove{"Remove Picture"},apply{"Apply"};
+            std::unique_ptr<FileChooser> chooser;
+            Image background;
+            String imageFile;
             static constexpr int pickerFlags() {
                 return ColourSelector::showColourAtTop | ColourSelector::showSliders | ColourSelector::showColourspace;
             }
             ColourSelector accent{pickerFlags()},chassis{pickerFlags()};
-            Pickers(Colour initialAccent,Colour initialChassis,ForgeFinish initialFinish) {
+            explicit Pickers(const ForgeSkin& initial) : background(initial.background),imageFile(initial.imageFile) {
                 finish.setName("Chassis finish");
                 finish.addItemList({"Original Metal","Satin","Brushed Metal","Carbon Weave"},1);
-                finish.setSelectedId(int(initialFinish)+1,dontSendNotification);
+                finish.setSelectedId(int(initial.finish)+1,dontSendNotification);
+                layout.setName("Forge layout");
+                layout.addItemList(forgeLayoutNames(),1);
+                layout.setSelectedId(initial.layout+1,dontSendNotification);
                 accentLabel.setText("Accent and Generate bell",dontSendNotification);
                 chassisLabel.setText("Chassis",dontSendNotification);
+                imageLabel.setText(background.isValid() ? "Custom picture" : "No picture selected",dontSendNotification);
                 accent.setName("Accent and Generate bell colour");
                 chassis.setName("Chassis colour");
-                for (auto* child:std::initializer_list<Component*>{&accentLabel,&chassisLabel,&accent,&chassis,&finish})
+                for (auto* child:std::initializer_list<Component*>{&accentLabel,&chassisLabel,&accent,&chassis,
+                        &finish,&layout,&browse,&remove,&apply,&imageLabel})
                     addAndMakeVisible(child);
-                accent.setCurrentColour(initialAccent);
-                chassis.setCurrentColour(initialChassis);
-                setSize(610,326);
+                accent.setCurrentColour(initial.accent);
+                chassis.setCurrentColour(initial.chassis.isTransparent() ? Colour(0xff27272a) : initial.chassis);
+                browse.onClick=[this] { choosePicture(); };
+                remove.onClick=[this] {
+                    background={};
+                    imageFile.clear();
+                    imageLabel.setText("No picture selected",dontSendNotification);
+                };
+                setSize(620,388);
+            }
+            ForgeSkin skin(String name) const {
+                return {std::move(name),accent.getCurrentColour().withAlpha(1.f),chassis.getCurrentColour().withAlpha(1.f),
+                        ForgeFinish(finish.getSelectedId()-1),layout.getSelectedId()-1,background,imageFile};
+            }
+            void choosePicture() {
+                chooser=std::make_unique<FileChooser>("Choose a Forge background",File{},"*.png;*.jpg;*.jpeg");
+                const SafePointer<Pickers> safe(this);
+                chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
+                    [safe](const FileChooser& dialog) {
+                        if (!safe || dialog.getResult()==File{}) return;
+                        const auto file=dialog.getResult();
+                        const auto pic=file.getSize()<=12000000 ? ImageFileFormat::loadFrom(file) : Image{};
+                        if (!pic.isValid()) {
+                            safe->imageLabel.setText("Choose a readable PNG or JPG under 12 MB",dontSendNotification);
+                            return;
+                        }
+                        const float scale=std::min(1.f,1600.f/std::max(pic.getWidth(),pic.getHeight()));
+                        safe->background=pic.rescaled(std::max(1,roundToInt(pic.getWidth()*scale)),
+                                                       std::max(1,roundToInt(pic.getHeight()*scale)));
+                        safe->imageFile.clear();
+                        safe->imageLabel.setText(file.getFileName(),dontSendNotification);
+                    });
             }
             void resized() override {
                 auto area=getLocalBounds();
-                finish.setBounds(area.removeFromBottom(33).withSizeKeepingCentre(230,28));
+                auto buttons=area.removeFromBottom(34).reduced(5,3);
+                browse.setBounds(buttons.removeFromLeft(124));
+                remove.setBounds(buttons.removeFromLeft(124).reduced(3,0));
+                apply.setBounds(buttons.removeFromRight(94));
+                imageLabel.setBounds(buttons.reduced(4,0));
+                auto choices=area.removeFromBottom(33).reduced(5,3);
+                layout.setBounds(choices.removeFromLeft(choices.getWidth()/2).reduced(3,0));
+                finish.setBounds(choices.reduced(3,0));
                 auto left=area.removeFromLeft(getWidth()/2).reduced(5);
                 auto right=area.reduced(5);
                 accentLabel.setBounds(left.removeFromTop(24));
@@ -4491,27 +5127,29 @@ public:
                 chassis.setBounds(right);
             }
         };
-        const auto id=forgeSkin.getSelectedId();
-        auto* dialog=new AlertWindow("FORGE Skin Maker","Choose colors for your custom skin.",
+        const int id=std::max(1,forgeSkin.getSelectedId());
+        auto* dialog=new AlertWindow("FORGE Skin Maker","Choose a layout, colors, and a background picture.",
                                      MessageBoxIconType::NoIcon,this);
+        forgeSkinDialog=dialog;
         dialog->addTextEditor("name",id>int(factoryForgeSkinCount) ? forgeSkin.getText() : String(),"Skin name");
-        auto* pickers=new Pickers(look.accent,forgeChassis.isTransparent() ? Colour(0xff27272a) : forgeChassis,forgeFinish);
+        auto* pickers=new Pickers(forgeSkins[size_t(id-1)]);
+        const Component::SafePointer<Editor> safe(this);
+        pickers->apply.onClick=[safe,pickers] { if (safe && !safe->closingEditor) safe->applyForgeLook(pickers->skin({})); };
         dialog->addCustomComponent(pickers);
         dialog->addButton("Save Skin",1);
         dialog->addButton("Cancel",0);
-        dialog->enterModalState(true,ModalCallbackFunction::create(
-            [safe=Component::SafePointer<Editor>(this),dialog,pickers](int choice) {
-                if (safe && choice==1) {
-                    const auto name=dialog->getTextEditorContents("name").trim().substring(0,40);
-                    safe->saveCustomForgeSkin({name,pickers->accent.getCurrentColour().withAlpha(1.f),
-                                                    pickers->chassis.getCurrentColour().withAlpha(1.f),
-                                                    ForgeFinish(pickers->finish.getSelectedId()-1)});
-                }
-                dialog->removeCustomComponent(0);
-                delete pickers;
-            }),true);
+        dialog->enterModalState(true,ModalCallbackFunction::create([safe,dialog,pickers,id](int choice) {
+            if (safe && !safe->closingEditor) {
+                safe->forgeSkinDialog=nullptr;
+                safe->applyForgeSkin(id);
+                if (choice==1)
+                    safe->saveCustomForgeSkin(pickers->skin(dialog->getTextEditorContents("name").trim().substring(0,40)));
+            }
+            dialog->removeCustomComponent(0);
+            delete pickers;
+        }),true);
     }
-    void saveCustomForgeSkin(const ForgeSkin& skin) {
+    void saveCustomForgeSkin(ForgeSkin skin) {
         if (skin.name.isEmpty()) {
             status.setText("Enter a name for the custom skin.",dontSendNotification);
             return;
@@ -4525,6 +5163,23 @@ public:
                                    : "Edit an existing custom skin to save more colors.",dontSendNotification);
             return;
         }
+        File newPicture;
+        if (skin.background.isValid() && skin.imageFile.isEmpty()) {
+            const auto folder=forgeSkinImages();
+            if (folder.createDirectory().failed()) {
+                status.setText("Could not create the skin picture folder.",dontSendNotification);
+                return;
+            }
+            newPicture=folder.getChildFile(Uuid().toString()+".png");
+            auto stream=newPicture.createOutputStream();
+            if (!stream || !PNGImageFormat().writeImageToStream(skin.background,*stream)) {
+                stream.reset();
+                newPicture.deleteFile();
+                status.setText("Could not save the skin picture.",dontSendNotification);
+                return;
+            }
+            skin.imageFile=newPicture.getFileName();
+        }
         const bool isNew=existing==forgeSkins.end();
         const auto previous=isNew ? ForgeSkin{} : *existing;
         if (isNew) forgeSkins.push_back(skin);
@@ -4533,6 +5188,7 @@ public:
         if (!saveForgeSkins(id,true)) {
             if (isNew) forgeSkins.pop_back();
             else forgeSkins[index]=previous;
+            if (newPicture!=File{}) newPicture.deleteFile();
             status.setText("Could not save the custom skin.",dontSendNotification);
             return;
         }
@@ -4543,53 +5199,238 @@ public:
         status.setText("Saved skin: "+skin.name,dontSendNotification);
     }
 
+    enum ForgePanel { browserPanel, transportPanel, generatePanel, editorPanel, keysPanel };
+    Rectangle<int> forgeRect(Rectangle<int> box,int group=-1) const {
+        if (forgeLayout==0 || activeTab==granularTab || box.isEmpty()) return box;
+        if (group<0) {
+            if (box.getCentreY()<61) return box;
+            group=box.getX()<300 ? browserPanel : box.getCentreY()<280 ? transportPanel
+                : box.getCentreY()>=790 ? keysPanel : editorPanel;
+        }
+        static const std::array<Rectangle<int>,5> reference{{
+            {13,65,282,920},{300,65,985,215},{1290,57,294,231},{300,280,1284,509},{300,785,1284,201}
+        }};
+        static const std::array<std::array<Rectangle<int>,5>,5> layout{{
+            // Right Console
+            {{{1286,65,298,921},{256,65,1023,211},{14,62,235,215},{14,283,1265,503},{14,793,1265,193}}},
+            // Keys First
+            {{{14,65,282,921},{303,258,984,193},{1292,253,292,204},{303,456,1281,530},{303,65,1281,186}}},
+            // Stage
+            {{{14,271,282,512},{303,65,1281,199},{40,63,230,201},{303,270,1281,512},{14,789,1570,197}}},
+            // Studio Desk
+            {{{14,258,325,728},{14,65,1269,185},{1290,60,294,190},{346,255,1238,522},{346,784,1238,202}}},
+            // Split Console
+            {{{1273,65,311,709},{14,643,1252,147},{1293,780,271,206},{14,65,1252,570},{14,796,1252,190}}}
+        }};
+        const auto from=reference[size_t(group)];
+        const auto to=layout[size_t(forgeLayout-1)][size_t(group)];
+        const auto x=[&](int edge) { return to.getX()+roundToInt((edge-from.getX())*double(to.getWidth())/from.getWidth()); };
+        const auto y=[&](int edge) { return to.getY()+roundToInt((edge-from.getY())*double(to.getHeight())/from.getHeight()); };
+        return {x(box.getX()),y(box.getY()),x(box.getRight())-x(box.getX()),y(box.getBottom())-y(box.getY())};
+    }
+
     void paintFullSynth(Graphics& g) {
         const auto accent=workstationAccent();
         bgp::StudioLook::workstationPanel(g,{5,5,1590,990},accent,forgeChassis,forgeFinish);
-        bgp::drawWorkstationMasthead(g,{0,0,1600,61},"FORGE",accent);
-        panel(g,{13,65,282,720});
-        panel(g,{302,65,983,215});
-        panel(g,{302,788,1282,198});
-        if (activeTab!=granularTab) {
-            bgp::StudioLook::railArtwork(g,{305,267,1002,24},accent);
-            bgp::StudioLook::diagonalHousing(g,{1290,64,294,224},accent);
+        if (forgeBackground.isValid()) {
+            Graphics::ScopedSaveState imageState(g);
+            g.reduceClipRegion(Rectangle<int>{14,64,1572,919});
+            g.setOpacity(.56f);
+            g.drawImageWithin(forgeBackground,14,64,1572,919,RectanglePlacement::fillDestination);
         }
-        if (!showsStarterPage()) caption(g,"FACTORY PRESETS",{27,107,248,29},19,Justification::centredLeft);
+        const auto drawPanel=[&](Rectangle<int> box,int group=-1) {
+            const auto area=forgeRect(box,group).toFloat();
+            if (!forgeBackground.isValid()) {
+                panel(g,area);
+                return;
+            }
+            g.setColour(Colour(0xff101216).withAlpha(.62f));
+            g.fillRoundedRectangle(area,8.f);
+            g.setColour(accent.withAlpha(.34f));
+            g.drawRoundedRectangle(area.reduced(.5f),8.f,1.f);
+        };
+        const auto drawCaption=[&](const String& label,Rectangle<int> box,int size,
+                                   Justification alignment=Justification::centred) {
+            caption(g,label,forgeRect(box),size,alignment);
+        };
+        bgp::drawWorkstationMasthead(g,{0,0,1600,61},"FORGE",accent);
+        drawPanel({13,65,282,720},browserPanel);
+        drawPanel({302,65,983,215},transportPanel);
+        drawPanel({302,788,1282,198},keysPanel);
+        if (activeTab!=granularTab) {
+            bgp::StudioLook::railArtwork(g,forgeRect({305,267,980,15},transportPanel).toFloat(),accent);
+            bgp::StudioLook::diagonalHousing(g,forgeRect({1290,64,294,224},generatePanel).toFloat(),accent);
+        }
+        if (!showsStarterPage()) drawCaption("FACTORY PRESETS",{27,107,248,29},19,Justification::centredLeft);
         if (activeTab==granularTab) {
-            caption(g,"OUTPUT",{1450,112,94,17},12);
+            drawCaption("OUTPUT",{1450,112,94,17},12);
             return;
         }
         if (showsForgeLayers()) {
-            panel(g,{300,280,1284,501});
-            caption(g,"OUTPUT",{1174,181,112,20},14);
+            drawPanel({300,280,1284,501});
+            drawCaption("OUTPUT",{1174,181,112,20},14);
             return;
         }
         if (showsStarterPage()) {
-            panel(g,{300,293,1284,489});
-            caption(g,"BEAT STARTERS",{30,117,234,30},22,Justification::centredLeft);
-            caption(g,"PIANO ROLL",{313,298,181,31},20,Justification::centredLeft);
+            drawPanel({300,293,1284,489});
+            drawCaption("BEAT STARTERS",{30,117,234,30},22,Justification::centredLeft);
+            drawCaption("PIANO ROLL",{313,298,181,31},20,Justification::centredLeft);
             const auto& phrase=studio.userPhrase(studio.synthRiffBank.load());
             const auto selection=riffTakeMenu.getSelectedId();
             const auto title=studio.synthRiffBank.load()==Studio::songStarterBank && isPositiveAndBelow(selection-1,int(bgp::songStarterClips.size()))
                 ? starterName(selection-1) : String("Imported Melody");
             constexpr std::array<const char*,12> pitchNames{"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
-            caption(g,title.toUpperCase(),{314,112,307,44},31,Justification::centredLeft);
-            caption(g,String(phrase.bpm)+" BPM   •   "+String(phrase.bars)+" BARS   •   ROOT "+pitchNames[size_t(jlimit(0,127,phrase.root)%12)],
+            drawCaption(title.toUpperCase(),{314,112,307,44},31,Justification::centredLeft);
+            drawCaption(String(phrase.bpm)+" BPM   •   "+String(phrase.bars)+" BARS   •   ROOT "+pitchNames[size_t(jlimit(0,127,phrase.root)%12)],
                     {315,161,360,26},15,Justification::centredLeft);
-            caption(g,"ONE-KEY CHORDS",{718,131,321,28},18,Justification::centredLeft);
-            caption(g,"OUTPUT",{176,793,110,18},14);
+            drawCaption("ONE-KEY CHORDS",{718,131,321,28},18,Justification::centredLeft);
+            drawCaption("OUTPUT",{176,793,110,18},14);
             return;
         }
-        panel(g,{300,610,1284,71});
-        panel(g,{300,685,1284,99});
-        caption(g,"ONE-KEY CHORDS",{317,687,365,23},17,Justification::centredLeft);
-        caption(g,"OUTPUT",{1460,690,110,20},14);
+        drawPanel({300,610,1284,71});
+        drawPanel({300,685,1284,99});
+        drawCaption("ONE-KEY CHORDS",{317,687,365,23},17,Justification::centredLeft);
+        drawCaption("OUTPUT",{1460,690,110,20},14);
+    }
+
+    static int forgeEffectMix(const bgp::SynthRackSettings& rack,size_t effect) {
+        return effect<rack.wet.size() ? rack.wet[effect] : rack.atmosphere[3];
+    }
+
+    static void setForgeEffect(bgp::SynthRackSettings& rack,size_t effect,bool enabled) {
+        auto& mix=effect<rack.wet.size() ? rack.wet[effect] : rack.atmosphere[3];
+        mix=enabled ? jmax(mix, effect==bgp::SynthRackSettings::distortion ? 16 : 25) : 0;
+    }
+
+    static void preserveForgeEffectSelection(const bgp::SynthRackSettings& previous,bgp::SynthRackSettings& next) {
+        for (size_t effect=0;effect<=next.wet.size();++effect)
+            if (!forgeEffectMix(previous,effect) || !forgeEffectMix(next,effect))
+                setForgeEffect(next,effect,forgeEffectMix(previous,effect)>0);
+    }
+
+    void syncSynthRack(const bgp::SynthRackSettings& rack) {
+        bool all=true;
+        for (size_t i=0;i<forgeFx.size();++i) {
+            const bool enabled=forgeEffectMix(rack,i)>0;
+            forgeFx[i].setToggleState(enabled,dontSendNotification);
+            all=all && enabled;
+        }
+        forgeAllFx.setToggleState(all,dontSendNotification);
+        synthRackView.sync(rack);
+        forgeGrain.sync(rack);
+    }
+
+    std::optional<bgp::PersonalLibraryView::Kind> personalLibraryCategory() const {
+        using Kind=bgp::PersonalLibraryView::Kind;
+        if (studio.workspace==8) return Kind::drums;
+        if (studio.workspace==17) return Kind::oneShots;
+        if (studio.workspace==19) return Kind::samples;
+        if (studio.producesMidi() || studio.workspace==6 || studio.workspace==11) return Kind::midi;
+        return std::nullopt;
+    }
+
+    void layoutPersonalLibrary() {
+        if (!personalLibraryCategory()) return;
+        personalLibraryButton.setBounds(studio.workspace==17 ? scaled({1035,14,119,32})
+            : rackLayoutActive() ? rackBounds({294,12,108,34}) : scaled({260,17,107,31}));
+        if (personalLibrary) {
+            personalLibrary->setBounds(getLocalBounds().withSizeKeepingCentre(
+                std::min(740,getWidth()-30),std::min(490,getHeight()-26)));
+            if (personalLibrary->isVisible()) personalLibrary->toFront(false);
+        }
+    }
+
+    void closePersonalLibrary() {
+        if (personalLibrary) personalLibrary->setVisible(false);
+        if (personalPreview) studio.previewLoopFlip({},true);
+        personalPreview=false;
+    }
+
+    void openPersonalLibrary() {
+        using Kind=bgp::PersonalLibraryView::Kind;
+        const auto kind=personalLibraryCategory();
+        if (!kind) return;
+        if (!personalLibrary) {
+            const auto shared=Studio::libraryLocationFile().getSiblingFile(
+                "personal-library-"+String(int(*kind))+".txt");
+            auto settingsFile=shared;
+            File defaultFolder;
+            if (*kind==Kind::midi) {
+                String category;
+                switch (studio.workspace) {
+                    case 1: category="Chords"; break;
+                    case Studio::melodyWorkspace: category="Melody"; break;
+                    case 11: category="Arp"; break;
+                    default: break;
+                }
+                if (category.isNotEmpty()) {
+                    settingsFile=shared.getSiblingFile("personal-library-midi-"+category.toLowerCase()+".txt");
+                    const auto content=bgp::contentRoot();
+                    if (content!=File{}) {
+                        const auto candidate=content.getChildFile("MIDIs/Starter Library").getChildFile(category);
+                        if (candidate.isDirectory()) defaultFolder=candidate;
+                    }
+                    for (const auto& root:Studio::starterLibraryRoots()) {
+                        if (defaultFolder!=File{}) break;
+                        if (root==File{}) continue;
+                        const auto candidate=root.getChildFile("MIDI").getChildFile(category);
+                        if (!candidate.isDirectory()) continue;
+                        defaultFolder=candidate;
+                        break;
+                    }
+                    if (defaultFolder==File{}) {
+                        const auto saved=shared.loadFileAsString().trim();
+                        if (File::isAbsolutePath(saved)) defaultFolder=File(saved);
+                    }
+                }
+            }
+            personalLibrary=std::make_unique<bgp::PersonalLibraryView>(*kind,settingsFile,defaultFolder);
+            addChildComponent(*personalLibrary);
+            personalLibrary->onClose=[this] { closePersonalLibrary(); };
+            personalLibrary->onPreview=[this](const File& file) {
+                bgp::Sample sample;
+                String error;
+                if (!studio.library.readSampleWindow(file,sample,error,0.,8.)) {
+                    status.setText(error,dontSendNotification);
+                    return;
+                }
+                personalPreview=true;
+                studio.previewLoopFlip(std::move(sample),true);
+            };
+            personalLibrary->onLoad=[this,kind=*kind](const File& file) {
+                closePersonalLibrary();
+                switch (kind) {
+                    case Kind::midi:
+                        if (studio.workspace==6) loadUploadedBassPattern(file,0);
+                        else if (studio.workspace==1) loadChordMidi(file);
+                        else loadChordMidi(file,bgp::melody);
+                        break;
+                    case Kind::drums:
+                        if (isHiHatMaker()) importHatOneShot(file);
+                        else importPad(file,jlimit(0,15,samplePad.getSelectedId()-1));
+                        break;
+                    case Kind::oneShots:
+                        synthDesignPage.onClick();
+                        loadSynthOneShot(file);
+                        break;
+                    case Kind::samples:
+                        chops.load(file);
+                        break;
+                }
+            };
+        }
+        layoutPersonalLibrary();
+        personalLibrary->open();
     }
 
     void layoutFullSynth() {
         for (auto* child : getChildren())
-            if (dynamic_cast<ResizableCornerComponent*>(child)==nullptr) child->setBounds({});
-        auto put=[this](Component& control,int x,int y,int w,int h) { control.setBounds(scaled({x,y,w,h})); };
+            if (dynamic_cast<ResizableCornerComponent*>(child)==nullptr &&
+                child!=&personalLibraryButton && child!=personalLibrary.get()) child->setBounds({});
+        auto put=[this](Component& control,int x,int y,int w,int h) {
+            const int group=&control==&generate ? generatePanel : -1;
+            control.setBounds(scaled(forgeRect({x,y,w,h},group)));
+        };
         const bool starter=showsStarterPage();
         const auto active=workstationAccent().interpolatedWith(Colours::black,.32f);
         const auto idle=Colour(0xff19191a);
@@ -4597,7 +5438,19 @@ public:
         synthRollToggle.setColour(TextButton::buttonColourId,starter ? active : idle);
         put(forgeSkin,1162,14,244,32); put(makeForgeSkin,1417,14,150,32);
         put(synthDesignPage,25,74,91,27); put(synthRollToggle,122,74,160,27);
-        put(synthPromptPage,25,676,121,31); put(synthGranularPage,153,676,127,31);
+        put(synthPromptPage,25,676,121,31);
+        forgeGrain.setVisible(activeTab==17 && !starter && !showsForgeLayers());
+        if (forgeGrain.isVisible()) {
+            put(forgeGrain,895,690,555,89);
+            forgeGrain.setAccent(workstationAccent());
+        }
+        const bool showFx=forgeGrain.isVisible();
+        forgeAllFx.setVisible(showFx);
+        for (size_t i=0;i<forgeFx.size();++i) {
+            forgeFx[i].setVisible(showFx);
+            if (showFx) put(forgeFx[i],393+int(i)*87,269,84,18);
+        }
+        if (showFx) put(forgeAllFx,308,269,80,18);
         put(synthFxToggle,27,716,124,25); put(forgeLayerPage,155,716,125,25);
         put(saveSynthPreset,26,748,253,30);
         put(status,26,799,250,50);
@@ -4678,7 +5531,19 @@ public:
         }
         put(synthKeyboard,310,starter ? 825 : 800,1263,starter ? 149 : 174);
         if (starter) synthKeyboard.setVisible(true);
-        synthKeyboard.setKeyWidth(std::max(14.f,synthKeyboard.getWidth()/29.f));
+        if (forgeLayout==0) {
+            put(synthOctaveDown,26,896,79,30);
+            put(synthKeyRange,108,898,89,26);
+            put(synthOctaveUp,201,896,79,30);
+        } else {
+            put(synthKeyboard,310,starter ? 830 : 820,1263,154);
+            put(synthOctaveDown,1278,791,82,24);
+            put(synthKeyRange,1363,791,106,24);
+            put(synthOctaveUp,1472,791,101,24);
+        }
+        for (auto* control:std::initializer_list<Component*>{&synthOctaveDown,&synthOctaveUp,&synthKeyRange})
+            control->setVisible(synthKeyboard.isVisible());
+        sizeSynthKeyboardKeys();
         genreBrowser.setRowHeight(std::max(16,roundToInt(getHeight()*.026f)));
         updatePresets();
         if (starter) {
@@ -4751,7 +5616,10 @@ public:
             put(factoryKit,{424,13,220,43}); put(loadKit,{650,13,89,43});
             put(parameters[2],{771,8,112,51}); put(tempo,{918,13,104,43});
             put(drumBar,{1032,13,151,43});
-            put(hiHatPatternsTab,{1190,13,146,43}); put(drumGridSize,{1344,13,232,43});
+            put(drumMakerTab,{1186,13,115,43}); put(hiHatPatternsTab,{1307,13,126,43});
+            put(drumGridSize,{1439,13,137,43});
+            put(hatOctave,{425,57,120,25});
+            put(drumLaneRhythm,{551,57,127,25});
             for (int i=0;i<16;++i)
                 put(pads[size_t(i)],{425+(i%4)*62,75+(3-i/4)*86,55,78});
             put(drumGrid,{683,67,892,357});
@@ -4862,7 +5730,7 @@ public:
             drawHeader(g);
             panel(g,{12,237,1576,56});
             if (!hats) panel(g,{12,302,211,590});
-            caption(g,hats ? "HI HAT MAKER" : "DRUM GENERATOR",{26,248,500,32},25,Justification::centredLeft);
+            caption(g,"DRUM GENERATOR",{26,248,245,32},25,Justification::centredLeft);
             caption(g,"MASTER",{1490,274,94,16},12);
         } else {
             panel(g,{5,5,1590,130});
@@ -4944,8 +5812,7 @@ public:
         if (hats) {
             if (!dedicatedDrums) caption(g,"BARS",{890,156,51,29},15,Justification::centredLeft);
             caption(g,"HI-HAT PIANO ROLL",{34,484,375,30},20,Justification::centredLeft);
-            const auto previewName=hatVoice.getSelectedId()<=int(bgp::HatVoice::pedal)+1
-                ? String("BASIC TRAP HI-HAT") : hatVoice.getText().toUpperCase();
+            const auto previewName=hatVoice.getText().toUpperCase();
             caption(g,studio.hatOneShot ? "ONE-SHOT  /  "+studio.hatOneShotFile.getFileNameWithoutExtension()
                       : "PREVIEW SOUND  /  "+previewName,{340,484,485,30},15,Justification::centredLeft);
             caption(g,"BAR",{1300,484,71,30},14);
@@ -4978,7 +5845,7 @@ public:
                 caption(g,"Scale-degree triads",{245,738,1310,35},21);
                 caption(g,triads.joinIntoString("    |    "),{260,776,1290,58},20);
             }
-        } else if (workspace == 0 && !showsStudioArrangement()) {
+        } else if (workspace == 0 && activeTab!=19 && !showsStudioArrangement()) {
             caption(g,activeTab==allTogetherTab ? "ALL TOGETHER" : activeTab==7 ? "ARRANGEMENT" : "PIANO ROLL",{242,showsReferenceWaveform() && showWorkstationFinish() ? 546 : 503,161,34},17);
         } else if (workspace == 3) {
             caption(g,"MIX CONSOLE",{246,503,245,35},22,Justification::centredLeft);
@@ -5023,15 +5890,16 @@ public:
             footer+="   |   "+String(int(bars.getValue()))+" BARS";
         }
         caption(g,footer,{30,956,790,31},17,Justification::centredLeft);
-        caption(g,studio.isDemo() ? "FREE DEMO" : studio.producesMidi() ? "MIDI OUT" : "V1.0",{1380,956,188,31},17,Justification::centredRight);
+        caption(g,studio.isDemo() ? "FREE DEMO" : studio.producesMidi() ? "MIDI OUT" : "V1.5",{1380,956,188,31},17,Justification::centredRight);
         if (workspace==1 || (workspace==2 && !hats)) {
             g.addTransform(layoutTransform().inverted());
             drawWaveform(g);
         }
     }
     void resized() override {
+        layoutPersonalLibrary();
+        refreshPluginAccent();
         const auto accent=workstationAccent();
-        if (studio.workspace==8 && look.accent!=accent) look.setAccent(accent);
         generate.setAccent(accent);
         look.setFullWindowFinish(showWorkstationFinish() || studio.workspace==17);
         const bool useTransportSymbols=rackLayoutActive() || studio.workspace==17 || showWorkstationFinish();
@@ -5060,6 +5928,7 @@ public:
         synthRollToggle.setBounds(scaled(studio.workspace==17 ? Rectangle<int>{1341,470,129,28} : Rectangle<int>{1175,431,124,28}));
         auto put = [this](Component& c,int x,int y,int w,int h) { c.setBounds(scaled({x,y,w,h})); };
         put(save,18,17,68,31); put(load,91,17,68,31);
+        put(pluginColors,165,17,88,31);
         put(playTop,1125,94,52,29); put(stopTop,1182,94,52,29); put(loopTop,1320,94,65,29);
         put(tempo,1389,90,98,34); put(master,1512,28,53,62);
         if (hostSync.isVisible()) put(hostSync,1400,42,103,29);
@@ -5115,7 +5984,10 @@ public:
                 for (size_t i=0;i<bassKnobs.size();++i) put(bassKnobs[i],1000+int(i)*73,231,67,70);
             } else if (!isDedicatedDrumEditor()) {
                 putTabs({studio.initialTab()});
-                if (studio.workspace==19) put(loopFlipTab,204,251,170,31);
+                if (studio.workspace==19) {
+                    put(loopFlipTab,204,251,170,31);
+                    put(beatHeadTab,382,251,170,31);
+                }
             }
         }
         put(chordMode,370,470,188,28);
@@ -5183,15 +6055,22 @@ public:
         put(drumSounds,1016,431,230,28);
         put(kitGenre,641,471,200,30);
         put(kitStyle,849,471,172,30);
-        put(generateKit,1029,471,205,30);
+        put(generateKit,1029,471,isDedicatedDrumEditor() ? 115 : 205,30);
+        if (isDedicatedDrumEditor()) put(layeredKits,1148,471,88,30);
         put(aiDrums,1244,471,128,30);
-        put(tripletHats,1251,431,119,28);
+        put(drumGenerateMode,1380,471,188,30);
         put(drumBar,1320,508,245,29);
         put(houseMidi,641,621,246,29);
         put(importHouseMidi,895,621,144,29);
+        if (workspace==2) {
+            const int x=isDedicatedDrumEditor() ? 273 : 244;
+            put(drumMakerTab,x,248,99,32);
+            put(hiHatPatternsTab,x+105,248,181,32);
+        }
         if (isHiHatMaker()) {
             put(loadHatSound,844,484,148,30);
             put(clearHatSound,1001,484,73,30);
+            put(hatOctave,1085,484,185,30);
             put(hatVoice,34,536,190,36);
             put(hatRhythm,236,536,239,36);
             put(hatPreset,487,536,250,36);
@@ -5203,10 +6082,11 @@ public:
                 put(hatSoundControls[i],112+int(i)*290,833,194,32);
             put(drumGrid,34,590,1524,224);
         } else if (workspace==2) {
-            put(hiHatPatternsTab,641,662,134,30);
             put(drumGrid,641,705,919,162);
             put(drumLaneBank,1045,621,267,29);
             put(drumGridSize,790,662,195,30);
+            put(hatOctave,991,662,185,30);
+            put(drumLaneRhythm,1182,662,235,30);
             put(drumBar,1399,620,161,30);
         }
         put(effectEnable,265,570,250,38);
@@ -5271,9 +6151,10 @@ public:
             put(regenerate,991,314,136,37); put(variation,1134,314,140,37);
             put(play,831,358,73,39); put(stop,911,358,73,39); put(loop,991,358,73,39);
             put(midi,1071,358,95,39); put(wave,1173,358,101,39);
-            put(drumSounds,831,414,240,28); put(tripletHats,1081,414,191,28);
+            put(drumSounds,831,414,240,28);
             if (!isDedicatedDrumEditor()) {
                 put(save,879,18,73,32); put(load,958,18,76,32);
+                put(pluginColors,1041,18,88,32);
                 put(playTop,0,0,0,0); put(stopTop,0,0,0,0); put(loopTop,0,0,0,0);
                 put(linkGroup,883,96,101,29); put(sendLink,991,96,127,29); put(receiveLink,1125,96,144,29);
             }
@@ -5391,8 +6272,56 @@ private:
     static String starterName(int index) {
         return "Starter "+String(index+1).paddedLeft('0',2);
     }
+    struct KitFolder { String name; std::vector<int> indices; };
+    struct KitRow { String text; int folder, kit; };
+    std::vector<KitFolder> kitFolders;
+    std::vector<KitRow> kitRows;
+    StringArray openKitFolders;
+    bool showsKitFolders() const { return isDedicatedDrumEditor() && !isHiHatMaker(); }
+    static String visibleKitFolder(String folder) {
+        if (folder.length()>3 && folder[2]==' ' && CharacterFunctions::isDigit(folder[0])
+            && CharacterFunctions::isDigit(folder[1])) return folder.substring(3);
+        return folder;
+    }
+    void refreshKitRows() {
+        kitRows.clear();
+        const auto filter=search.getText().trim();
+        for (size_t f=0;f<kitFolders.size();++f) {
+            const auto& folder=kitFolders[f];
+            std::vector<int> matches;
+            for (int kit:folder.indices)
+                if (folder.name.containsIgnoreCase(filter) || kits[size_t(kit)].name.containsIgnoreCase(filter))
+                    matches.push_back(kit);
+            if (matches.empty()) continue;
+            const bool expanded=filter.isNotEmpty() || openKitFolders.contains(folder.name);
+            kitRows.push_back({(expanded ? "▾  " : "▸  ")+folder.name+" ("+String(int(matches.size()))+")",int(f),-1});
+            if (expanded)
+                for (int kit:matches) {
+                    const auto& name=kits[size_t(kit)].name;
+                    kitRows.push_back({name.contains(" / ") ? name.fromLastOccurrenceOf(" / ",false,false) : name,int(f),kit});
+                }
+        }
+        if (kitRows.empty()) kitRows.push_back({kits.empty() ? "No kits installed" : "No matching kits",-1,-1});
+    }
+    void openKitRow(int row) {
+        const auto item=kitRows[size_t(row)];
+        if (item.kit>=0) {
+            checkpoint(true);
+            automaticKitFolder=File{};
+            factoryKit.setSelectedId(item.kit+1,dontSendNotification);
+            loadSelectedKit();
+            refreshBrowserSelection();
+        } else if (item.folder>=0) {
+            const auto& folder=kitFolders[size_t(item.folder)].name;
+            if (openKitFolders.contains(folder)) openKitFolders.removeString(folder);
+            else openKitFolders.add(folder);
+            refreshKitRows();
+            refreshBrowserSelection(true);
+        }
+    }
     std::vector<int> starterBrowserRows;
     int getNumRows() override {
+        if (showsKitFolders()) return int(kitRows.size());
         if (showsStarterPage()) return int(starterBrowserRows.size());
         return isSynthWorkspace() ? int(synthBrowserRows.size()) : int(genreRows.size());
     }
@@ -5429,13 +6358,19 @@ private:
             g.drawText(sampled ? "Sampled" : "Synth",width-56,0,51,height,Justification::centredRight);
             return;
         }
+        if (showsKitFolders()) {
+            const auto& item=kitRows[size_t(row)];
+            const int inset=item.kit>=0 ? 35 : 25;
+            g.drawFittedText(item.text,inset,0,std::max(0,width-inset-5),height,Justification::centredLeft,1);
+            return;
+        }
         const int index=genreRows[size_t(row)];
         const auto* group=usesDrumGenreMenu() ? drumGenreGroup(index) : nullptr;
         g.drawFittedText(group ? String(group->name)+"  ›" : String(bgp::genreNames[size_t(index)]),
                          26,0,width-29,height,Justification::centredLeft,1);
     }
     void selectedRowsChanged(int row) override {
-        if (updatingBrowser || !isPositiveAndBelow(row,getNumRows())) return;
+        if (updatingBrowser || !isPositiveAndBelow(row,getNumRows()) || showsKitFolders()) return;
         if (showsStarterPage()) { loadBuiltInStarter(starterBrowserRows[size_t(row)]); return; }
         if (isSynthWorkspace()) selectBrowserPreset(synthBrowserRows[size_t(row)]);
         else {
@@ -5448,6 +6383,7 @@ private:
     }
     void activateGenreBrowserRow(int row) {
         if (!isPositiveAndBelow(row,getNumRows())) return;
+        if (showsKitFolders()) { openKitRow(row); return; }
         if (showsStarterPage()) {
             if (riffTakeMenu.getSelectedId()!=starterBrowserRows[size_t(row)]+1) loadBuiltInStarter(starterBrowserRows[size_t(row)]);
             return;
@@ -5471,7 +6407,7 @@ private:
         const bool dedicatedDrums=isDedicatedDrumEditor();
         const Rectangle<float> area{0,dedicatedDrums ? 100.f : 0.f,1600,140};
         auto moduleName=studio.productName;
-        if (moduleName.startsWithIgnoreCase("HITMAKER "))
+        if (moduleName.startsWithIgnoreCase("HITMAKR ") || moduleName.startsWithIgnoreCase("HITMAKER "))
             moduleName=moduleName.fromFirstOccurrenceOf(" ",false,false);
         const bool hiHatMaker=dedicatedDrums && isHiHatMaker();
         const auto subtitle=hiHatMaker ? String("HATROLL")
@@ -5674,11 +6610,13 @@ private:
         studio.settings.synthSound=preset.source;
         studio.settings.synthLevel=1000;
         studio.settings.synthPatch=preset.patch;
-        studio.settings.synthRack=preset.rack;
+        auto presetRack=preset.rack;
+        if (studio.workspace==17) preserveForgeEffectSelection(studio.settings.synthRack,presetRack);
+        studio.settings.synthRack=presetRack;
         studio.publishForgeLayers(nullptr);
         bypassSynthExtras();
         studio.matchSynthPresetLevel();
-        synthRackView.sync(studio.settings.synthRack);
+        syncSynthRack(studio.settings.synthRack);
         synthDesigner.sync(studio.settings.synthPatch);
         studio.publish(false);
         synthPatch.setSelectedId(0,dontSendNotification);
@@ -5750,10 +6688,20 @@ private:
     bool showWorkstationFinish() const {
         return studio.workspace>=0 && studio.workspace!=17 && !studio.isDemo() && !rackLayoutActive();
     }
-    Colour workstationAccent() const {
-        if (studio.workspace==8) return isHiHatMaker() ? Colour(0xff25c7ff) : Colour(0xffffaa24);
-        return look.accent;
+    bgp::PluginColors pluginColors;
+    Colour defaultPluginAccent;
+    String activeColorContext;
+    void refreshPluginAccent() {
+        if (studio.workspace==17) return;
+        const bool hats=isHiHatMaker();
+        const auto context=hats ? String("Hi-Hat Maker") : studio.productName;
+        if (activeColorContext!=context) {
+            activeColorContext=context;
+            pluginColors.setContext(context,hats ? Colour(0xff25c7ff) : defaultPluginAccent);
+        }
+        if (look.accent!=pluginColors.accent()) look.setAccent(pluginColors.accent());
     }
+    Colour workstationAccent() const { return look.accent; }
     void panel(Graphics& g,Rectangle<float> box) const {
         if (showWorkstationFinish() || studio.workspace==17) bgp::StudioLook::workstationPanel(g,box,workstationAccent(),forgeChassis,forgeFinish);
         else bgp::StudioLook::metalPanel(g,box,look.accent);
@@ -5858,7 +6806,7 @@ private:
         editRiff.setVisible(synthRiffMode.isVisible());
         importRiff.setVisible(synthRiffMode.isVisible());
         updateChordControls();
-        search.setTextToShowWhenEmpty(showsStarterPage() ? "Search starters..." : synthBrowser ? "Search presets..." : "Search sounds...",Colour(0xffada6a0));
+        search.setTextToShowWhenEmpty(showsKitFolders() ? "Search kits..." : showsStarterPage() ? "Search starters..." : synthBrowser ? "Search presets..." : "Search sounds...",Colour(0xffada6a0));
         if (showsStarterPage()) {
             starterBrowserRows.clear();
             const auto term=search.getText().trim();
@@ -5885,11 +6833,12 @@ private:
                     synthBrowserRows.push_back(builtInPresets+int(i));
             }
         }
+        if (showsKitFolders()) refreshKitRows();
         refreshBrowserSelection(true);
         int row=0;
         for (int i=0;i<int(presets.size());++i) {
             auto& button=presets[size_t(i)];
-            const bool match=showBrowser && !synthBrowser && button.getButtonText().containsIgnoreCase(search.getText());
+            const bool match=showBrowser && !synthBrowser && !showsKitFolders() && button.getButtonText().containsIgnoreCase(search.getText());
             button.setVisible(match);
             if (match) button.setBounds(scaled({22,777+row++*26,191,24}));
             button.setColour(TextButton::buttonColourId,Colour(sound.getSelectedId()==i+1 ? 0xff790c09 : 0xff171717));
@@ -5899,8 +6848,16 @@ private:
     void refreshBrowserSelection(bool refreshContent=false) {
         const ScopedValueSetter<bool> guard(updatingBrowser,true);
         if (refreshContent) {
-            genreBrowser.setName(showsStarterPage() ? "Song starter browser" : isSynthWorkspace() ? "Synth preset browser" : "Genre browser");
+            genreBrowser.setName(showsKitFolders() ? "Drum kit browser" : showsStarterPage() ? "Song starter browser" : isSynthWorkspace() ? "Synth preset browser" : "Genre browser");
             genreBrowser.updateContent();
+        }
+        if (showsKitFolders()) {
+            const auto loaded=std::find_if(kitRows.begin(),kitRows.end(),[this](const auto& item) {
+                return item.kit>=0 && studio.settings.drumSound==0 && kits[size_t(item.kit)].directory==studio.kitFolder;
+            });
+            if (loaded==kitRows.end()) genreBrowser.deselectAllRows();
+            else genreBrowser.selectRow(int(loaded-kitRows.begin()));
+            return;
         }
         if (showsStarterPage()) {
             const int index=studio.synthRiffBank.load()==Studio::songStarterBank ? riffTakeMenu.getSelectedId()-1 : -1;
@@ -5980,10 +6937,12 @@ private:
         studio.settings.synthLevel=1000;
         studio.settings.synthPatch.enabled=false;
         studio.settings.synthPatch.resonator.enabled=false;
-        studio.settings.synthRack={};
+        bgp::SynthRackSettings rack;
+        if (studio.workspace==17) preserveForgeEffectSelection(studio.settings.synthRack,rack);
+        studio.settings.synthRack=rack;
         if (studio.workspace==17) studio.publishForgeLayers(nullptr);
         bypassSynthExtras();
-        synthRackView.sync(studio.settings.synthRack);
+        syncSynthRack(studio.settings.synthRack);
         studio.matchSynthPresetLevel();
         synthDesigner.sync(studio.settings.synthPatch);
         studio.publish(false);
@@ -6022,10 +6981,17 @@ private:
     static bool usesReferenceSample(int tab) { return tab==0 || tab==1 || tab==2 || tab==3 || tab==4 || tab==6 || tab==8 || tab==9 || tab==10 || tab==11; }
 
     void selectTab(int tab,bool stopOnChange=true) {
+        if (tab!=17 && showsStarterPage()) {
+            const int bank=studio.synthRiffBank.exchange(0);
+            if (bank>=Studio::customRiffBank) studio.rememberedForgeStarter.store(bank);
+            studio.previewRiffRoot.store(-1);
+            synthRollToggle.setToggleState(false,dontSendNotification);
+            roll.showRiff(false);
+        }
         if (studio.workspace>=0 && tab!=studio.initialTab() &&
             !(studio.workspace==Studio::melodyWorkspace && (tab==3 || tab==4 || tab==5)) &&
             !(studio.workspace==8 && (tab==9 || tab==10 || tab==12)) &&
-            !(studio.workspace==17 && (tab==soundPromptTab || tab==granularTab))) return;
+            !(studio.workspace==17 && tab==soundPromptTab)) return;
         if (tab==18) {
             if (!pedalView) return;
             if (activeTab==granularTab) {
@@ -6038,6 +7004,7 @@ private:
             return;
         }
         const bool changed=tab!=activeTab;
+        if (changed) roll.clearBarSelection();
         const bool wasGrouped=usesDrumGenreMenu();
         activeTab=tab;
         if (wasGrouped!=usesDrumGenreMenu()) {
@@ -6126,7 +7093,7 @@ private:
             variation.setVisible(false);
         }
         const bool canExportAudio=!isHiHatMaker() && !synthWorkspace && !studio.producesMidi() && !studio.isDemo();
-        const bool canExportMidi=!synthWorkspace && tab!=granularTab && !studio.isDemo();
+        const bool canExportMidi=!synthWorkspace && tab!=19 && tab!=granularTab && !studio.isDemo();
         wave.setVisible(canExportAudio);
         dragAudio.setVisible(canExportAudio);
         dragMidi.setVisible(canExportMidi);
@@ -6149,7 +7116,6 @@ private:
             synthDesignPage.setVisible(true);
             synthPromptPage.setVisible(true);
             synthRollToggle.setVisible(true);
-            synthGranularPage.setToggleState(tab==granularTab,dontSendNotification);
             if (tab==granularTab && !granularView.hasSourceInLayer()) setGranularPresetSource();
         }
         granularView.keyboardActive(tab==granularTab);
@@ -6178,24 +7144,30 @@ private:
             chops.setTempo(tempo.getValue());
             chops.toFront(false);
             syncChopPage();
-            regenerate.setEnabled(false);
-            variation.setEnabled(false);
         }
     }
 
     void syncChopPage() {
         if (activeTab!=19) return;
         const bool flip=chops.isFlipPage();
-        generate.setButtonText(flip ? "GENERATE FLIP" : "GENERATE CHOPS");
+        const bool beatHead=chops.isBeatHeadPage();
+        regenerate.setVisible(false);
+        regenerate.setEnabled(false);
+        variation.setVisible(true);
+        variation.setEnabled(chops.canVaryChops());
+        variation.setButtonText("AUDIO VARIATION");
+        variation.setTooltip(beatHead ? "Roll a different beat drop." : "Change the playback order of the loaded chops.");
+        generate.setButtonText(beatHead ? "ROLL DROP" : flip ? "GENERATE FLIP" : "GENERATE CHOPS");
         generate.setEnabled(chops.hasSample());
-        generate.setTooltip(flip ? "Generate a new arrangement of the loop."
+        generate.setTooltip(beatHead ? "Roll a stack of moves for your beat drop." : flip ? "Generate a new arrangement of the loop."
                                  : "Slice the loaded sample using the selected chopping mode.");
-        status.setText(flip ? "Loop Flip | Generate a variation, then press Play."
-                            : "Sample Chops | Load a sample and play its slices from the pads.",dontSendNotification);
+        status.setText(beatHead ? "Beat Head | Drop in audio, roll or stack moves, then press Play." : flip ? "Loop Flip | Generate a variation, then press Play."
+                            : "Chop Deck | Drop an audio sample and play its slices from the pads.",dontSendNotification);
         if (studio.workspace==19) {
             const auto active=workstationAccent().interpolatedWith(Colours::black,.26f);
             const auto inactive=look.surface(Colour(0xff141716),.5f);
-            nav[19].setColour(TextButton::buttonColourId,flip ? inactive : active);
+            nav[19].setColour(TextButton::buttonColourId,flip || beatHead ? inactive : active);
+            beatHeadTab.setColour(TextButton::buttonColourId,beatHead ? active : inactive);
             loopFlipTab.setColour(TextButton::buttonColourId,flip ? active : inactive);
         }
     }
@@ -6287,11 +7259,14 @@ private:
         if (!settings.keyLocked) settings.key=nextKey;
         if (!settings.scaleLocked) settings.scale=nextScale;
     }
-    bgp::Pattern buildArp(const bgp::Settings& settings,const bgp::Pattern& chords,bool vary) const {
+    int selectedArpSpacing() const {
         constexpr std::array<int,6> divisions{2*bgp::ticksPerStep,bgp::ticksPerStep,bgp::ticksPerTriplet,
             bgp::ticksPerStep/2,bgp::ticksPerTriplet/2,bgp::ticksPerQuarter};
+        return divisions[size_t(jlimit(0,int(divisions.size())-1,arpRate.getSelectedId()-1))];
+    }
+    bgp::Pattern buildArp(const bgp::Settings& settings,const bgp::Pattern& chords,bool vary) const {
         const auto direction=bgp::ArpDirection(jlimit(0,int(bgp::ArpDirection::random),arpDirection.getSelectedId()-1));
-        const auto spacing=divisions[size_t(jlimit(0,int(divisions.size())-1,arpRate.getSelectedId()-1))];
+        const auto spacing=selectedArpSpacing();
         return bgp::makeArpeggio(settings,chords,direction,spacing,vary ? int(settings.seed%24) : 0,vary,
                                  bgp::ArpRhythm(jlimit(0,2,arpRhythm.getSelectedId()-1)));
     }
@@ -6324,6 +7299,7 @@ private:
         }
         auto arpeggio=buildArp(settings,chords,hasArp || variationTake);
         if (arpeggio.empty()) return;
+        snapGeneratedMidi(arpeggio,settings.bars,selectedArpSpacing(),bgp::roleBit(bgp::melody));
         checkpoint();
         studio.settings.seed=settings.seed;
         studio.settings.bars=settings.bars;
@@ -6346,14 +7322,91 @@ private:
         roll.repaint();
     }
 
-    void generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false,bool variationTake=false) {
+    static void varyDrumArrangement(bgp::Pattern& notes,const bgp::Settings& settings) {
+        std::mt19937 random(settings.seed ^ 0x85ebca6bu);
+        const auto pick=[&](int count) { return int(random()%unsigned(count)); };
+        const auto has=[&](int pitch,int tick) {
+            return std::any_of(notes.begin(),notes.end(),[&](const auto& hit) {
+                return hit.role==bgp::drums && hit.pitch==pitch && hit.startTick()==tick;
+            });
+        };
+        const auto add=[&](int pitch,int tick,int velocity) {
+            if (has(pitch,tick)) return;
+            bgp::Note hit{0,1,pitch,jlimit(1,127,velocity*settings.velocity/100),bgp::drums};
+            midiGrid::setStart(hit,tick);
+            resizeMidiGate(hit,bgp::ticksPerStep,settings.bars*bgp::ticksPerBar);
+            notes.push_back(hit);
+        };
+        const bool dembow=settings.genre==bgp::reggaetonGenre;
+        const bool rnb=settings.genre==4 || settings.genre==5;
+        const bool sparse=settings.density<40;
+        constexpr std::array<int,5> accents{46,49,51,45,50};
+        const int voice=accents[size_t(pick(int(accents.size())))];
+        const int tripletBar=pick(std::max(1,settings.bars));
+        const bool tripletFill=!settings.drumTriplets && !dembow && !sparse && pick(3)==0;
+        for (int bar=0;bar<settings.bars;++bar) {
+            const int start=bar*bgp::ticksPerBar;
+            const int end=start+bgp::ticksPerBar;
+            const bool ending=bar%4==3 || bar+1==settings.bars;
+            int backbeat=-1;
+            for (const auto& hit:notes)
+                if (hit.role==bgp::drums && (hit.pitch==38 || hit.pitch==39) &&
+                    hit.startTick()>=start && hit.startTick()<end) backbeat=hit.startTick();
+            if (backbeat>=0 && !dembow && (bar+int(settings.seed%3))%2==0) {
+                if (has(38,backbeat) && !has(39,backbeat)) add(39,backbeat,73+pick(17));
+                else if (has(39,backbeat) && !has(38,backbeat)) add(38,backbeat,69+pick(18));
+                if (!sparse && backbeat>=start+2*bgp::ticksPerStep && pick(2)==0)
+                    add(38,backbeat-(pick(2)+1)*bgp::ticksPerStep,43+pick(13));
+            }
+            const int accentTick=start+(ending ? 12+pick(4) : 6+pick(8))*bgp::ticksPerStep;
+            if (dembow && !sparse && (ending || bar%2==1)) {
+                const int pickup=end-(1+pick(3))*bgp::ticksPerStep;
+                const int percussion=ending && pick(2)==0 ? 45 : 37;
+                add(percussion,pickup,57+pick(13));
+                if (ending && settings.complexity>=61 && pick(2)==0)
+                    add(50,end-bgp::ticksPerStep,62);
+            }
+            if (rnb && backbeat>=0 && ending && !sparse && backbeat+bgp::ticksPerStep<end)
+                add(39,backbeat+bgp::ticksPerStep,46+pick(14));
+            if (!dembow && !sparse && (ending || pick(3)==0)) {
+                if (voice==46) notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& hit) {
+                    return hit.role==bgp::drums && hit.pitch==42 && hit.startTick()==accentTick;
+                }),notes.end());
+                add(voice,accentTick,64+pick(22));
+            }
+            if (!dembow && ending && !sparse && settings.complexity>=65 && voice==45)
+                add(50,std::min(end-bgp::ticksPerStep,accentTick+bgp::ticksPerStep),66);
+            if (tripletFill && bar==tripletBar) {
+                const int beat=end-bgp::ticksPerQuarter;
+                const bool closed=std::any_of(notes.begin(),notes.end(),[&](const auto& hit) {
+                    return hit.role==bgp::drums && hit.pitch==42 && hit.startTick()>=beat && hit.startTick()<end;
+                });
+                if (closed) {
+                    notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& hit) {
+                        return hit.role==bgp::drums && hit.pitch==42 && hit.startTick()>=beat && hit.startTick()<end;
+                    }),notes.end());
+                    for (int part=0;part<3;++part)
+                        add(42,beat+part*bgp::ticksPerTriplet,part==0 ? 86 : 60+pick(15));
+                }
+            } else if (!dembow && !settings.drumTriplets && !sparse && bar%2==1) {
+                const int skip=start+(7+2*pick(4))*bgp::ticksPerStep;
+                notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& hit) {
+                    return hit.role==bgp::drums && hit.pitch==42 && hit.startTick()==skip;
+                }),notes.end());
+            }
+        }
+        std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
+    }
+
+    void generatePattern(uint32_t seedChange,int referenceRole=-1,bool newKey=true,bool referenceArp=false,bool variationTake=false,
+                         bool keepKit=false,bool recordUndo=true) {
         if (studio.workspace==6 && studio.settings.bass808 && referenceRole<0
             && uploadedBassPatterns.getSelectedId()>1 && !uploadedBassFiles.isEmpty()) {
             const int choice=uploadedBassPatterns.getSelectedId();
             const int index=choice==2 ? int((studio.settings.seed+seedChange)%unsigned(uploadedBassFiles.size()))
                                       : choice-3;
             if (isPositiveAndBelow(index,uploadedBassFiles.size()))
-                loadUploadedBassPattern(uploadedBassFiles[index],seedChange);
+                loadUploadedBassPattern(uploadedBassFiles[index],seedChange,true);
             return;
         }
         if (referenceRole<0 && generationMask()==0) return;
@@ -6361,12 +7414,19 @@ private:
             && std::none_of(studio.customSamples.begin(),studio.customSamples.end(),[](const auto& file) {
                 return file!=File{};
             });
-        const int nextFactoryKit=defaultDrumKitForGenre(genre.getSelectedId()-1,
-            usingAutomaticKit ? studio.kitFolder : File{});
-        const bool chooseFactoryDrums=studio.workspace==8 && referenceRole<0 && studio.settings.drumSound==0
-            && (!studio.selectedKit || usingAutomaticKit) && nextFactoryKit>0
-            && kits[size_t(nextFactoryKit-1)].directory!=studio.kitFolder;
-        checkpoint(chooseFactoryDrums);
+        const bool drumTake=studio.workspace==8 && referenceRole<0
+            && (generationMask() & bgp::roleBit(bgp::drums))!=0;
+        const int drumGenre=genre.getSelectedId()-1;
+        const bool keepDrumPalette=(drumGenre==4 || drumGenre==bgp::reggaetonGenre) &&
+            (studio.selectedKit || studio.settings.drumSound>0);
+        int nextFactoryKit=0;
+        std::unique_ptr<bgp::Kit> nextKit;
+        if (!keepKit && drumTake && !keepDrumPalette && (studio.settings.drumSound==0 || studio.settings.drumSound==automaticStockSound)
+            && (!studio.selectedKit || usingAutomaticKit))
+            std::tie(nextFactoryKit,nextKit)=differentFactoryDrumKit(genre.getSelectedId()-1,usingAutomaticKit);
+        const bool stockTake=!keepKit && drumTake && !keepDrumPalette && !nextKit && !studio.selectedKit
+            && (studio.settings.drumSound==0 || studio.settings.drumSound==automaticStockSound);
+        if (recordUndo) checkpoint(nextKit!=nullptr);
         auto& s=studio.settings;
         const int previousKey=s.key, previousScale=s.scale, previousSound=s.sound;
         const int previousBars=s.bars, previousTempo=s.tempo;
@@ -6452,8 +7512,7 @@ private:
             }
         }
         if (referenceRole<0 && !s.drumTriplets && s.genre==28 && s.mask==bgp::roleBit(bgp::drums) &&
-            studio.workspace==8 && (isDustyLoFiKit(studio.kitFolder) ||
-                (chooseFactoryDrums && hasDustyLoFiKit())))
+            studio.workspace==8 && isDustyLoFiKit(nextKit ? kits[size_t(nextFactoryKit-1)].directory : studio.kitFolder))
             bgp::applyHouseMidi(generated,dustyLoFiGroove(),s.bars);
         if (referenceRole==bgp::chords || referenceRole==bgp::bass || referenceArp) {
             auto harmonySettings=s;
@@ -6469,7 +7528,11 @@ private:
                 bgp::fitBassToChords(generated,usedHarmony ? studio.pattern : harmony);
             }
         }
+        if (referenceRole<0 && studio.workspace==8 && (s.mask & bgp::roleBit(bgp::drums)))
+            varyDrumArrangement(generated,s);
         if (referenceRole>=0) applyReferenceGroove(generated,s.bars,s.tempo);
+        if (studio.producesMidi() || studio.workspace==6 || referenceRole>=0)
+            snapGeneratedMidi(generated,s.bars,referenceArp ? selectedArpSpacing() : roll.gridTicks,s.mask & bgp::midiRoles);
         if (linked) {
             if (s.mask & bgp::roleBit(bgp::chords)) {
                 generated.erase(std::remove_if(generated.begin(),generated.end(),
@@ -6496,11 +7559,15 @@ private:
         trimMidiLoop(fullPattern,s.bars);
         const auto available=size_t(maxNotes)-fullPattern.size();
         fullPattern.insert(fullPattern.end(),generated.begin(),generated.begin()+std::min(available,generated.size()));
-        if (chooseFactoryDrums && (s.mask & bgp::roleBit(bgp::drums))) {
+        if (nextKit) {
             factoryKit.setSelectedId(nextFactoryKit,dontSendNotification);
-            loadSelectedKit();
-            if (studio.kitFolder==kits[size_t(nextFactoryKit-1)].directory)
-                automaticKitFolder=studio.kitFolder;
+            loadSelectedKit(std::move(nextKit));
+            automaticKitFolder=studio.kitFolder;
+            automaticStockSound=-1;
+        } else if (stockTake) {
+            automaticStockSound=(s.drumSound+1)%drumSounds.getNumItems();
+            s.drumSound=automaticStockSound;
+            drumSounds.setSelectedId(s.drumSound+1,dontSendNotification);
         }
         studio.publish();
         if (referenceRole>=0 || hasOtherParts || activeTab==5 || activeTab==9) syncSettings();
@@ -6526,6 +7593,7 @@ private:
     std::vector<const bgp::DrumChart*> chartOptions;
     int chartMenuGenre=-1;
     File automaticKitFolder;
+    int automaticStockSound=-1;
 
     bool isHouseGenre() const {
         const auto id=genre.getSelectedId();
@@ -6687,6 +7755,7 @@ private:
         roll.showRiff(false);
         studio.publishCustomRiff(bank);
         studio.synthRiffBank.store(bank);
+        if (studio.workspace==17) studio.rememberedForgeStarter.store(bank);
         synthRiffMode.setSelectedId(bank+1,dontSendNotification);
         updatePhraseControls();
         synthFxToggle.setToggleState(false,dontSendNotification);
@@ -6745,31 +7814,132 @@ private:
         refreshStarterPhrase("Starter transposed "+String(shift)+" semitones");
     }
 
-    void generateStarterVariation() {
+    bool shouldGenerateSelectedBars() const {
+        return roll.isVisible() && roll.hasBarConstraints()
+            && (showsStarterPage() || studio.producesMidi() || studio.workspace==6 || studio.workspace==11);
+    }
+    void generateSelectedBars() {
+        if (!shouldGenerateSelectedBars()) return;
+        const auto replace=roll.barsToGenerate();
+        if (std::none_of(replace.begin(),replace.end(),[](bool value) { return value; })) {
+            status.setText("The selected bars are locked.",dontSendNotification);
+            return;
+        }
+        if (showsStarterPage()) { generateStarterVariation(&replace); return; }
+        auto settings=studio.settings;
+        settings.mask=generationMask() & bgp::midiRoles;
+        if (!settings.mask) return;
+        ++settings.seed;
+        bgp::Pattern generated;
+        const auto& linked=studio.currentLiveHarmony();
+        const auto& chords=linked ? linked->chords : studio.pattern;
+        const bool arp=activeTab==11 && midiGenerator.getSelectedId()==1;
+        if (arp) {
+            settings.mask=bgp::roleBit(bgp::melody);
+            if (std::none_of(chords.begin(),chords.end(),[](const auto& note) { return note.role==bgp::chords; })) {
+                auto harmony=settings;
+                harmony.mask=bgp::roleBit(bgp::chords);
+                generated=buildArp(settings,bgp::generate(harmony),true);
+            } else generated=buildArp(settings,chords,true);
+        } else {
+            generated=bgp::generate(settings,true);
+            if (linked) linked->fitPattern(generated);
+            else if (studio.workspace==6) bgp::fitBassToChords(generated,chords);
+        }
+        if (generated.empty()) return;
+        roll.applyBarScales(generated);
+        snapGeneratedMidi(generated,settings.bars,arp ? selectedArpSpacing() : roll.gridTicks,settings.mask);
+        if (studio.workspace==6) bgp::addBassSlides(settings,generated);
+        auto merged=replaceMidiBars(studio.pattern,generated,settings.bars,settings.mask,replace);
+        if (merged.size()>size_t(maxNotes)) return;
+        checkpoint();
+        studio.settings.seed=settings.seed;
+        studio.pattern=std::move(merged);
+        studio.publish();
+        roll.repaint();
+        generate.hit();
+        status.setText("Regenerated unlocked bars in range.",dontSendNotification);
+    }
+
+    void generateStarterVariation(const MidiBars* replace=nullptr) {
         auto& phrase=studio.userPhrase(studio.synthRiffBank.load());
         if (phrase.notes.empty()) return;
         checkpoint();
         Random random{int64(Random::getSystemRandom().nextInt64())};
-        std::stable_sort(phrase.notes.begin(),phrase.notes.end(),[](auto a,auto b) { return a.startTick()<b.startTick(); });
-        int original=-1,next=0,previous=-1;
-        const int limit=phrase.bars*bgp::ticksPerBar;
-        for (auto& note:phrase.notes) {
-            const int start=note.startTick();
-            if (start!=original) {
-                original=start;
-                // Move chord tones together and keep the original order and pitches.
-                const int push=(random.nextInt(2)==0 ? -1 : 1)*(1+random.nextInt(2))*bgp::ticksPerStep;
-                next=jlimit(std::max(0,previous),limit-1,start+push);
-                previous=next;
+        const int grid=std::max(1,roll.gridTicks);
+        struct Rhythm {
+            std::array<int,6> positions;
+            size_t count;
+        };
+        // Phrase rhythms share a strong beat, with contrasting pickups and rests.
+        constexpr std::array<Rhythm,8> rhythms{{
+            {{{0,4,8,14}},4}, {{{0,3,6,8,12}},5},
+            {{{0,6,8,11,14}},5}, {{{0,4,7,10,12,15}},6},
+            {{{0,2,6,10,14}},5}, {{{0,4,8,11,13,15}},6},
+            {{{0,5,8,12}},4}, {{{0,6,10,12,14}},5}
+        }};
+        bgp::Pattern notes;
+        const auto motif=size_t(random.nextInt(int(rhythms.size())));
+        const auto answer=(motif+1+size_t(random.nextInt(int(rhythms.size())-1)))%rhythms.size();
+        int lastPitch=phrase.root;
+        for (int bar=0;bar<phrase.bars;++bar) {
+            const int begin=bar*bgp::ticksPerBar, end=begin+bgp::ticksPerBar;
+            std::vector<int> tones,original;
+            for (const auto& note:phrase.notes) {
+                const int onset=note.startTick();
+                if (onset>=end || onset+note.durationTicks()<=begin) continue;
+                tones.push_back(note.pitch);
+                if (onset>=begin) original.push_back(onset);
             }
-            note.step=next/bgp::ticksPerStep;
-            note.tickOffset=next%bgp::ticksPerStep;
-            note.gateTicks=jlimit(1,limit-next,note.durationTicks()*(80+random.nextInt(31))/100);
-            note.length=(note.gateTicks+bgp::ticksPerStep-1)/bgp::ticksPerStep;
-            const int accent=4+random.nextInt(17);
-            note.velocity=note.velocity>110 ? note.velocity-accent : std::min(127,note.velocity+accent);
+            if (tones.empty()) continue;
+            std::sort(tones.begin(),tones.end());
+            tones.erase(std::unique(tones.begin(),tones.end()),tones.end());
+            std::sort(original.begin(),original.end());
+            original.erase(std::unique(original.begin(),original.end()),original.end());
+            const auto onsets=[&](const Rhythm& rhythm) {
+                std::vector<int> row;
+                for (size_t i=0;i<rhythm.count;++i) {
+                    const int position=begin+rhythm.positions[i]*bgp::ticksPerStep;
+                    const int last=((end-1)/grid)*grid;
+                    const int tick=std::min(last,((position+grid/2)/grid)*grid);
+                    if (tick<begin) continue;
+                    if (row.empty() || row.back()!=tick) row.push_back(tick);
+                }
+                return row;
+            };
+            const size_t groove=bar%2==0 ? motif : answer;
+            auto row=onsets(rhythms[groove]);
+            if (row==original) {
+                for (size_t alternative=1;alternative<rhythms.size() && row==original;++alternative)
+                    row=onsets(rhythms[(groove+alternative)%rhythms.size()]);
+            }
+            const auto nearest=std::min_element(tones.begin(),tones.end(),[&](int x,int y) {
+                return std::abs(x-lastPitch)<std::abs(y-lastPitch);
+            });
+            const int anchor=int(nearest-tones.begin());
+            constexpr std::array<int,6> rise{0,1,2,1,0,1}, fall{0,-1,-2,-1,0,-1};
+            const auto& contour=bar%2==0 ? rise : fall;
+            for (size_t i=0;i<row.size();++i) {
+                const int onset=row[i];
+                int tone=std::clamp(anchor+contour[i],0,int(tones.size())-1);
+                if (i>0 && tones.size()>1 && tones[size_t(tone)]==lastPitch && i+1<row.size())
+                    tone=(tone+1)%int(tones.size());
+                const int window=(i+1<row.size() ? row[i+1] : end)-onset;
+                const int duration=std::max(1,window*(i+1==row.size() ? 91 : 78)/100);
+                const int velocity=onset%bgp::ticksPerQuarter==0 ? 92 : 78;
+                lastPitch=tones[size_t(tone)];
+                notes.push_back({onset/bgp::ticksPerStep,(duration+bgp::ticksPerStep-1)/bgp::ticksPerStep,
+                                 lastPitch,velocity+random.nextInt(7)-3,bgp::melody,
+                                 onset%bgp::ticksPerStep,duration});
+            }
         }
-        refreshStarterPhrase("New MIDI variation");
+        if (replace) {
+            roll.applyBarScales(notes);
+            notes=replaceMidiBars(phrase.notes,notes,phrase.bars,bgp::roleBit(bgp::melody),*replace);
+        }
+        if (notes.size()>size_t(maxNotes)) return;
+        phrase.notes=std::move(notes);
+        refreshStarterPhrase("New MIDI phrase • rhythm and melody regenerated");
         generate.hit();
     }
 
@@ -6955,7 +8125,7 @@ private:
         std::stable_sort(generated.begin(),generated.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
     }
 
-    void loadChordMidi(const File& file) {
+    void loadChordMidi(const File& file,int role=bgp::chords) {
         const auto reject=[this] {
             status.setText("Choose pitched chord MIDI up to 32 bars.",dontSendNotification);
         };
@@ -6983,7 +8153,7 @@ private:
                                                         : start+bgp::ticksPerStep;
                 if (!std::isfinite(rawEnd) || rawEnd>limit) { reject(); return; }
                 const int end=std::max(start+1,roundToInt(rawEnd));
-                chords.push_back({start/bgp::ticksPerStep,1,note.getNoteNumber(),note.getVelocity(),bgp::chords,
+                chords.push_back({start/bgp::ticksPerStep,1,note.getNoteNumber(),note.getVelocity(),role,
                                   start%bgp::ticksPerStep,end-start});
                 chroma[size_t(note.getNoteNumber()%12)]+=double(note.getVelocity())*(end-start);
                 finalTick=std::max(finalTick,end);
@@ -7055,7 +8225,7 @@ private:
         studio.publishImportedChords();
         syncSettings();
         roll.repaint();
-        status.setText("Loaded chords from "+file.getFileNameWithoutExtension(),dontSendNotification);
+        status.setText("Loaded "+file.getFileNameWithoutExtension(),dontSendNotification);
     }
 
     void loadReference(const File& file) {
@@ -7169,6 +8339,7 @@ private:
         }
         checkpoint();
         studio.settings=settings;
+        snapGeneratedMidi(result,settings.bars,roll.gridTicks,bgp::roleBit(bgp::bass));
         studio.pattern=std::move(result);
         studio.publish();
         syncSettings();
@@ -7200,7 +8371,13 @@ private:
                importSample{"Import WAV / AIFF"}, preview{"Preview Pad"};
     Label libraryTitle, libraryStatus;
     ComboBox factoryKit, samplePad, drumSounds, drumOutput,kitGenre,kitStyle;
-    TextButton generateKit{"Generate Drum Kit"};
+    TextButton generateKit{"Generate Drum Kit"},layeredKits{"Layer Kit"};
+    File layerSourceFolder,lastLayeredFolder;
+    unsigned lockedLayerPads=0;
+    int layerCount=3;
+    float layerBlend=.45f;
+    bool keepLayerLead=false,renderingLayers=false;
+    ComboBox drumGenerateMode;
     void syncPadOutput() {
         const int drum=samplePad.getSelectedId()-1;
         const int chop=chops.selectedPad();
@@ -7221,14 +8398,13 @@ private:
         studio.publish(false);
     }
     Slider drumBar;
-    ComboBox hatVoice,hatRhythm,hatPreset,hatKey,hatScale,drumLaneBank,drumGridSize;
+    ComboBox hatVoice,hatRhythm,hatPreset,hatKey,hatScale,hatOctave,drumLaneRhythm,drumLaneBank,drumGridSize;
     std::array<Slider,4> hatSoundControls;
     static constexpr std::array<const char*,4> hatSoundLabels{"Tune","Reverb","Delay","Level"};
     static constexpr std::array<int bgp::HatSound::*,4> hatSoundFields{
         &bgp::HatSound::tune,&bgp::HatSound::reverb,&bgp::HatSound::delay,&bgp::HatSound::level};
-    TextButton hiHatPatternsTab{"Hi Hat Maker"},loadHatSound{"Load One-Shot"},clearHatSound{"Clear"};
+    TextButton drumMakerTab{"Drums"},hiHatPatternsTab{"Hi Hat Maker"},loadHatSound{"Load One-Shot"},clearHatSound{"Clear"};
     int lastDrumPadBank=1;
-    ToggleButton tripletHats{"Triplet Hats"};
     std::vector<bgp::LibraryKit> kits;
     int workspace = 0;
     bool installingFactory=false;
@@ -7277,6 +8453,7 @@ private:
     }
     void setWorkspace(int page) {
         workspace = page;
+        const bool midiEditor=page==0 && activeTab!=19 && activeTab!=allTogetherTab;
         if (page!=5) roll.showRiff(false);
         for (size_t role=0;role<flexParts.size();++role)
             flexParts[role].setVisible(activeTab==4 && (!studio.producesMidi() || (bgp::midiRoles & bgp::roleBit(int(role)))!=0));
@@ -7284,12 +8461,12 @@ private:
             component->setVisible(activeTab==5);
         for (auto& note : theoryKeys) note.setVisible(page==7);
         for (auto* component : std::initializer_list<Component*>{&roll,&draw,&select,&erase,&quantize,&snap,&grid})
-            component->setVisible((page==0 && activeTab!=allTogetherTab) || (page==5 && synthRollToggle.getToggleState()));
+            component->setVisible(midiEditor || (page==5 && synthRollToggle.getToggleState()));
 
         const bool arrangement=showsStudioArrangement();
         arrangementMode.setVisible(studio.workspace<0 && activeTab==0);
         arrangementMode.setButtonText(arrangement ? "Piano Roll" : "Arrangement");
-        roll.setVisible((page==0 && !arrangement) || (page==5 && synthRollToggle.getToggleState()));
+        roll.setVisible((midiEditor && !arrangement) || (page==5 && synthRollToggle.getToggleState()));
         const bool pitchControlsVisible=roll.isVisible() && activeTab!=allTogetherTab &&
                                          (studio.producesMidi() || studio.workspace==6 || studio.workspace==11 || studio.workspace==17);
         rollPitch.setVisible(pitchControlsVisible);
@@ -7297,7 +8474,7 @@ private:
         applyRollPitch.setVisible(pitchControlsVisible);
 
         for (auto* control : std::initializer_list<Component*>{&draw,&select,&erase,&quantize,&snap,&grid})
-            control->setVisible(!arrangement && ((page==0 && activeTab!=allTogetherTab) ||
+            control->setVisible(!arrangement && (midiEditor ||
                                                  (page==5 && synthRollToggle.getToggleState())));
         const bool layers=showsForgeLayers();
         forgeLayers.setVisible(layers);
@@ -7346,7 +8523,8 @@ private:
         kitGenre.setVisible(page==2);
         kitStyle.setVisible(page==2);
         generateKit.setVisible(page==2);
-        tripletHats.setVisible(activeTab==7 || activeTab==8 || activeTab==9);
+        layeredKits.setVisible(page==2 && studio.workspace==8 && !isHiHatMaker());
+        drumGenerateMode.setVisible(page==2 && studio.workspace==8 && activeTab==8 && !isHiHatMaker());
         drumGrid.setVisible(page==2);
         drumBar.setVisible(page==2);
         drumGridSize.setVisible(page==2);
@@ -7479,17 +8657,16 @@ private:
         }
         updateGenerationHeader();
         for (auto* control : std::initializer_list<Component*>{&linkGroup,&sendLink,&receiveLink})
-            control->setVisible(control->getParentComponent()==this && !hatsSelected);
+            control->setVisible(control->getParentComponent()==this && !hatsSelected && activeTab!=19);
         for (size_t i=0;i<parameters.size();++i)
             parameters[i].setVisible(hatsSelected ? i==2 || i==5 : usesGenerationOptions(activeTab));
         if (drumPage) {
             for (auto& pad : pads) pad.setVisible(showPads);
             for (auto* control : std::initializer_list<Component*>{
                      &libraryTitle,&libraryStatus,&samplePad,&preview,&factoryKit,&loadKit,
-                     &importSample,&drumOutput,&kitGenre,&kitStyle,&generateKit})
+                     &importSample,&drumOutput,&kitGenre,&kitStyle,&generateKit,&layeredKits})
                 control->setVisible(showPads);
         }
-        tripletHats.setVisible(!hatsSelected && (activeTab==7 || activeTab==8 || activeTab==9));
         drumSounds.setVisible(!hatsSelected && (activeTab==8 || activeTab==9));
         for (auto* control : std::initializer_list<Component*>{&sampleDrop,&sampleTempo,&sampleTarget,&sampleGenerate})
             control->setVisible(!hatsSelected && usesReferenceSample(activeTab) && !studio.isDemo());
@@ -7507,8 +8684,14 @@ private:
         loadHatSound.setVisible(hatsSelected);
         clearHatSound.setVisible(hatsSelected);
         clearHatSound.setEnabled(bool(studio.hatOneShot));
-        hiHatPatternsTab.setVisible(drumPage && !hatsSelected);
+        drumGenerateMode.setVisible(showPads && studio.workspace==8 && activeTab==8);
+        drumMakerTab.setVisible(drumPage);
+        hiHatPatternsTab.setVisible(drumPage);
+        drumMakerTab.setToggleState(drumPage && !hatsSelected,dontSendNotification);
+        hiHatPatternsTab.setToggleState(drumPage && hatsSelected,dontSendNotification);
         drumLaneBank.setVisible(drumPage && !hatsSelected);
+        hatOctave.setVisible(drumPage);
+        drumLaneRhythm.setVisible(drumPage && !hatsSelected);
         hatVoice.setVisible(drumPage && hatsSelected);
         hatKey.setVisible(drumPage && hatsSelected);
         hatScale.setVisible(drumPage && hatsSelected);
@@ -7526,14 +8709,31 @@ private:
         drumGrid.gridTicks=midiGrid::selection(drumGridSize);
         drumGrid.repaint();
     }
+    void applyLaneOctave(bgp::Pattern& notes) const {
+        const int octave=hatOctave.getSelectedId();
+        if (octave!=2 && octave!=3) return;
+        for (auto& hit:notes)
+            if (hit.hatMidiPitch>=0)
+                hit.hatMidiPitch=bgp::hatRootMidiPitch+(hit.hatMidiPitch-bgp::hatRootMidiPitch)%12+12*(octave-2);
+    }
     void generateIndividualDrum(int pitch,const char* name,bgp::HatRhythm rhythm) {
         auto settings=studio.settings;
         settings.seed++;
         settings.genre=genre.getSelectedId()-1;
         settings.velocity=int(parameters[5].getValue());
         settings.swing=int(parameters[2].getValue());
-        auto generated=bgp::generateDrumLane(settings,pitch,rhythm);
+        const bool pitched=pitch==42 || pitch==44 || pitch==46 || pitch==49 || pitch==51 || pitch==45 || pitch==50;
+        const bool customRhythm=pitched && drumLaneRhythm.getSelectedId()>1;
+        const bool hat=pitch==42 || pitch==44 || pitch==46;
+        auto generated=customRhythm || hat
+            ? bgp::generateHatPhrase(settings,bgp::HatVoice(bgp::hatSoundLane(pitch)),
+                customRhythm ? bgp::HatRhythm(drumLaneRhythm.getSelectedId()-2) : rhythm,true)
+            : bgp::generateDrumLane(settings,pitch,rhythm);
         if (generated.empty()) return;
+        if (pitched) {
+            bgp::pitchHatPhrase(generated,settings);
+            applyLaneOctave(generated);
+        }
         auto& pattern=studio.pattern;
         const auto matches=[pitch](const auto& hit) { return hit.role==bgp::drums && hit.pitch==pitch; };
         const auto existing=std::count_if(pattern.begin(),pattern.end(),matches);
@@ -7627,6 +8827,7 @@ private:
         settings.velocity=int(parameters[5].getValue());
         auto hats=bgp::generateHatPhrase(settings,voice,rhythm,variation);
         bgp::pitchHatPhrase(hats,settings);
+        applyLaneOctave(hats);
         drumGrid.setHatVoice(voice);
         auto& pattern=studio.pattern;
         const auto isTarget=[&](const auto& note) {
@@ -7647,43 +8848,159 @@ private:
         changeDrumLaneBank(3);
         generate.hit();
         startPlayback(bgp::roleBit(bgp::drums));
-        status.setText(hatVoice.getText()+" | "+hatRhythm.getText(),dontSendNotification);
+        status.setText(hatVoice.getText()+" | "+hatRhythm.getText()+" | Take "+String(settings.seed),dontSendNotification);
     }
     TextButton aiDrums{"AI GENERATE"};
     std::future<bgp::AiDrumResult> pendingAiDrums;
+    std::shared_ptr<WebInputStream> aiDrumStream;
+    int aiOriginalGenre=0;
+    bool aiSelectGenreKit=false;
     std::pair<uint64_t,uint64_t> aiEditVersion{};
     int aiBars=4, aiGenre=0, aiTempo=120;
+    static String normalizedDrumPrompt(const String& text) {
+        String normalized=" ";
+        StringArray words;
+        words.addTokens(text.toLowerCase()," -_&.,/;:!?\\n\\r\\t",{});
+        for (const auto& word:words)
+            if (word.isNotEmpty()) normalized+=word+" ";
+        return normalized;
+    }
+    static int drumPromptGenre(const String& prompt,int fallback) {
+        if (prompt.contains(" dembow ")) return bgp::reggaetonGenre;
+        if (prompt.contains(" hyphy ")) return bgp::hyphyGenre;
+        if (prompt.contains(" dnb ") || prompt.contains(" d n b ")) return 26;
+        if (prompt.contains(" rnb ")) return 4;
+        if (prompt.contains(" hiphop ")) return 0;
+        if (prompt.contains(" lofi ")) return 28;
+        int best=0;
+        for (int i=0;i<bgp::genreCount;++i) {
+            const auto name=normalizedDrumPrompt(bgp::genreNames[size_t(i)]);
+            if (name.length()>best && prompt.contains(name)) { fallback=i; best=name.length(); }
+        }
+        if (best==0) {
+            if (prompt.contains(" trey songz ") || prompt.contains(" kehlani ") || prompt.contains(" usher ")) return 4;
+            if (prompt.contains(" pop smoke ") || prompt.contains(" chief keef ")) return 3;
+            if (prompt.contains(" drake ") || prompt.contains(" dr dre ") || prompt.contains(" 2pac ")) return 0;
+            if (prompt.contains(" a tribe called quest ")) return 2;
+        }
+        return fallback;
+    }
     void openAiDrums() {
         if (pendingAiDrums.valid()) return;
         auto* dialog=new AlertWindow("AI Drum Forge",
-            "Your prompt, genre, tempo and bar count are sent to OpenAI. Your API key is used for this request.",
-                                     MessageBoxIconType::NoIcon, this);
-        dialog->addTextEditor("prompt",{},"Prompt");
-        dialog->addTextEditor("key",{},"OpenAI API key",true);
-        dialog->addButton("Pattern + sounds",2);
+            "Describe the genre, tempo or feel. Generate on this device, or choose optional Cloud AI.",
+            MessageBoxIconType::NoIcon,this);
+        dialog->addTextEditor("prompt",{},"Try: Drake type, drill at 140 BPM, or Trey Songz type");
+        dialog->addButton("Pattern + kit",2);
         dialog->addButton("Pattern only",1);
+        dialog->addButton("Research Online",3);
         dialog->addButton("Cancel",0);
         dialog->enterModalState(true,ModalCallbackFunction::create(
             [safe=Component::SafePointer<Editor>(this),dialog](int choice) {
-                if (!safe || choice==0) return;
-                auto secret=dialog->getTextEditorContents("key").trim();
-                auto prompt=dialog->getTextEditorContents("prompt").trim().substring(0,1500);
-                if (secret.isEmpty() || secret.containsAnyOf("\r\n")) {
-                    safe->status.setText("Enter a valid OpenAI API key.",dontSendNotification);
-                    return;
-                }
-                safe->aiBars=jlimit(1,32,int(safe->bars.getValue()));
-                safe->aiGenre=jlimit(0,bgp::genreCount-1,safe->genre.getSelectedId()-1);
-                safe->aiTempo=jlimit(40,240,roundToInt(safe->tempo.getValue()));
-                const auto genreName=String(bgp::genreNames[size_t(safe->aiGenre)]);
-                safe->aiEditVersion=safe->studio.drumEditVersion();
-                safe->pendingAiDrums=std::async(std::launch::async,
-                    [secret=std::move(secret),prompt=std::move(prompt),genreName,bpm=safe->aiTempo,
-                     count=safe->aiBars,withSounds=choice==2] {
-                        return bgp::requestAiDrums(secret,prompt,genreName,bpm,count,withSounds);
-                    });
-                safe->aiDrums.setEnabled(false);
-                safe->status.setText("Generating AI drums…",dontSendNotification);
+                if (!safe || safe->closingEditor || choice==0) return;
+                const auto prompt=dialog->getTextEditorContents("prompt").trim().substring(0,1500);
+                if (choice==3) safe->openCloudDrums(prompt);
+                else safe->generateDrumsFromPrompt(prompt,choice==2);
+            }),true);
+    }
+    void generateDrumsFromPrompt(const String& text,bool withKit) {
+        const auto prompt=normalizedDrumPrompt(text);
+        const auto word=[&](const char* token) { return prompt.contains(" "+String(token)+" "); };
+        auto settings=studio.settings;
+        const int previous=genre.getSelectedId()-1;
+        settings.genre=drumPromptGenre(prompt,jlimit(0,bgp::genreCount-1,previous));
+        settings.mask=bgp::roleBit(bgp::drums);
+        settings.seed++;
+        settings.bars=jlimit(1,32,int(bars.getValue()));
+        const auto host=studio.hostTempo.load();
+        settings.tempo=host>0 ? roundToInt(host) : settings.genre!=previous ? bgp::genreTempo(settings.genre) : roundToInt(tempo.getValue());
+        if (host<=0) {
+            const auto prefix=prompt.upToFirstOccurrenceOf(" bpm ",false,false).trim();
+            const int bpm=prefix.containsChar(' ') ? prefix.fromLastOccurrenceOf(" ",false,false).getIntValue() : prefix.getIntValue();
+            if (bpm>=40 && bpm<=240) settings.tempo=bpm;
+        }
+        settings.tempo=jlimit(40,240,settings.tempo);
+        if (word("sparse") || word("minimal")) { settings.density=31; settings.complexity=38; }
+        if (word("busy") || word("fills")) { settings.density=76; settings.complexity=78; }
+        if (word("swing") || word("swung")) settings.swing=22;
+        settings.drumTriplets=word("triplet") || word("triplets");
+        auto notes=bgp::generate(settings);
+        if (settings.genre==3 || settings.genre==1) {
+            const auto rhythm=settings.drumTriplets ? bgp::HatRhythm::triplets
+                : word("sparse") || word("minimal") ? bgp::HatRhythm::spaces : bgp::HatRhythm::trapMix;
+            auto hats=bgp::generateHatPhrase(settings,bgp::HatVoice::closed,rhythm,true);
+            notes.erase(std::remove_if(notes.begin(),notes.end(),[](const auto& note) { return note.pitch==42; }),notes.end());
+            notes.insert(notes.end(),hats.begin(),hats.end());
+        }
+        varyDrumArrangement(notes,settings);
+        auto& pattern=studio.pattern;
+        const auto other=std::count_if(pattern.begin(),pattern.end(),[](const auto& note) { return note.role!=bgp::drums; });
+        if (notes.empty() || size_t(other)+notes.size()>size_t(maxNotes)) {
+            status.setText("Could not fit the generated drum pattern.",dontSendNotification);
+            return;
+        }
+        checkpoint(withKit);
+        auto& applied=studio.settings;
+        applied.genre=settings.genre; applied.tempo=settings.tempo; applied.bars=settings.bars;
+        applied.seed=settings.seed; applied.density=settings.density; applied.complexity=settings.complexity;
+        applied.swing=settings.swing; applied.drumTriplets=settings.drumTriplets;
+        pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[](const auto& note) { return note.role==bgp::drums; }),pattern.end());
+        trimMidiLoop(pattern,settings.bars);
+        pattern.insert(pattern.end(),notes.begin(),notes.end());
+        if (withKit) {
+            kitGenre.setSelectedId(settings.genre+1,dontSendNotification);
+            buildDrumKit(false);
+        }
+        studio.publish();
+        syncSettings();
+        drumGrid.repaint();
+        generate.hit();
+        startPlayback(bgp::roleBit(bgp::drums));
+        status.setText(String(bgp::genreNames[size_t(settings.genre)])+" pattern • generated on this device",dontSendNotification);
+    }
+    void startDrumResearch(String secret,String prompt,bool withSounds,bool selectGenreKit=false) {
+        if (closingEditor || pendingAiDrums.valid()) return;
+        if (secret.isEmpty() || secret.containsAnyOf("\r\n")) {
+            status.setText("Connect Cloud AI to research styles online.",dontSendNotification);
+            return;
+        }
+        aiBars=jlimit(1,32,int(bars.getValue()));
+        aiOriginalGenre=jlimit(0,bgp::genreCount-1,genre.getSelectedId()-1);
+        aiGenre=drumPromptGenre(normalizedDrumPrompt(prompt),aiOriginalGenre);
+        const auto host=studio.hostTempo.load();
+        aiTempo=jlimit(40,240,host>0 ? roundToInt(host) : aiGenre!=aiOriginalGenre ? bgp::genreTempo(aiGenre)
+            : roundToInt(tempo.getValue()));
+        aiEditVersion=studio.drumEditVersion();
+        aiSelectGenreKit=selectGenreKit;
+        aiDrumStream=bgp::openDrumResearch(secret,prompt,bgp::genreNames[size_t(aiGenre)],aiTempo,aiBars,withSounds);
+        pendingAiDrums=std::async(std::launch::async,[stream=aiDrumStream,count=aiBars,withSounds] {
+            return bgp::readDrumResearch(*stream,count,withSounds);
+        });
+        aiDrums.setEnabled(false);
+        status.setText("Researching the drum style online…",dontSendNotification);
+    }
+
+    void openCloudDrums(const String& prompt) {
+        if (pendingAiDrums.valid()) return;
+        const auto configured=SystemStats::getEnvironmentVariable("OPENAI_API_KEY",{}).trim();
+        if (configured.isNotEmpty()) {
+            startDrumResearch(configured,prompt,false,true);
+            return;
+        }
+        auto* dialog=new AlertWindow("Connect Cloud AI",
+            "Online research uses an OpenAI connection. Local drum generation works without a key.",
+            MessageBoxIconType::NoIcon,this);
+        dialog->addTextEditor("prompt",prompt,"Style reference");
+        dialog->addTextEditor("key",{},"OpenAI API key",true);
+        dialog->addButton("Research + factory kit",3);
+        dialog->addButton("Research pattern",1);
+        dialog->addButton("Research + synthesize kit",2);
+        dialog->addButton("Cancel",0);
+        dialog->enterModalState(true,ModalCallbackFunction::create(
+            [safe=Component::SafePointer<Editor>(this),dialog](int choice) {
+                if (safe && !safe->closingEditor && choice>0)
+                    safe->startDrumResearch(dialog->getTextEditorContents("key").trim(),
+                        dialog->getTextEditorContents("prompt").trim().substring(0,1500),choice==2,choice==3);
             }),true);
     }
 
@@ -7693,13 +9010,14 @@ private:
         aiDrums.setEnabled(true);
         bgp::AiDrumResult result;
         try { result=pendingAiDrums.get(); }
-        catch (const std::exception&) { result.error="AI generation failed. Try again."; }
+        catch (const std::exception&) { result.error="Online drum generation failed. Try again."; }
+        aiDrumStream.reset();
         if (result.error.isNotEmpty()) {
             status.setText(result.error,dontSendNotification);
             return;
         }
         if (studio.drumEditVersion()!=aiEditVersion || isHiHatMaker()
-            || genre.getSelectedId()!=aiGenre+1 || int(bars.getValue())!=aiBars) {
+            || genre.getSelectedId()!=aiOriginalGenre+1 || int(bars.getValue())!=aiBars) {
             status.setText("Drum settings changed. Generate again to use the new settings.",dontSendNotification);
             return;
         }
@@ -7740,7 +9058,7 @@ private:
                 return;
             }
         }
-        checkpoint(withSounds);
+        checkpoint(withSounds || aiSelectGenreKit);
         if (withSounds) {
             if (!studio.selectedKit) studio.selectedKit=std::make_unique<bgp::Kit>();
             for (auto& [pad,sample]:result.sounds) {
@@ -7748,19 +9066,29 @@ private:
                 studio.customSamples[size_t(pad)]=files[size_t(pad)];
             }
             studio.settings.drumSound=0;
+            updateDrumKitName();
             drumSounds.setSelectedId(1,dontSendNotification);
             studio.publishKit();
         }
         studio.settings.bars=aiBars;
         studio.settings.genre=aiGenre;
         studio.settings.tempo=aiTempo;
+        if (aiSelectGenreKit) {
+            kitGenre.setSelectedId(aiGenre+1,dontSendNotification);
+            kitStyle.setSelectedId(1,dontSendNotification);
+            buildDrumKit(false);
+        }
         pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[this](const auto& note) {
             return note.role==bgp::drums || note.endTick()>aiBars*bgp::ticksPerBar;
         }),pattern.end());
         pattern.insert(pattern.end(),result.notes.begin(),result.notes.end());
         studio.publish();
         drumGrid.repaint();
-        status.setText(withSounds ? "AI pattern and drum sounds created." : "AI pattern created.",dontSendNotification);
+        syncSettings();
+        generate.hit();
+        startPlayback(bgp::roleBit(bgp::drums));
+        status.setText((withSounds || aiSelectGenreKit) ? "Online research complete. Pattern and drum sounds ready."
+                                 : "Online research complete. Drum pattern ready.",dontSendNotification);
     }
 
     static bool isDustyLoFiKit(const juce::File& folder) {
@@ -7832,7 +9160,130 @@ private:
         });
         return found==kits.end() ? 0 : int(found-kits.begin())+1;
     }
-    void buildDrumKit() {
+    std::pair<int,std::unique_ptr<bgp::Kit>> differentFactoryDrumKit(int genreIndex,bool automatic) {
+        const auto prefix=String(kitGenreIndex(genreIndex)+1).paddedLeft('0',2)+" ";
+        const int first=defaultDrumKitForGenre(genreIndex,automatic ? studio.kitFolder : File{});
+        if (first<=0) return {};
+        for (size_t offset=0;offset<kits.size();++offset) {
+            const auto index=(size_t(first-1)+offset)%kits.size();
+            const auto& candidate=kits[index];
+            if (!candidate.name.startsWith(prefix) || candidate.directory==studio.kitFolder) continue;
+            String error;
+            auto loaded=studio.library.readKit(candidate.directory,error);
+            if (!loaded) continue;
+            if (!studio.selectedKit) return {int(index)+1,std::move(loaded)};
+            for (int pitch:{36,38,39,42,46}) {
+                const auto* before=studio.selectedKit->forNote(pitch);
+                const auto* after=loaded->forNote(pitch);
+                if (after && (!before || before->rate!=after->rate || before->mono!=after->mono))
+                    return {int(index)+1,std::move(loaded)};
+            }
+        }
+        return {};
+    }
+
+    void openLayeredKits() {
+        PopupMenu menu,counts,blends;
+        const int pad=samplePad.getSelectedId()-1;
+        for (int count=1;count<=7;++count)
+            counts.addItem(10+count,String(count)+(count==1 ? " layer" : " layers"),true,count==layerCount);
+        constexpr std::array<float,3> blendOptions{.20f,.45f,.75f};
+        for (int i=0;i<int(blendOptions.size());++i)
+            blends.addItem(21+i,String(roundToInt(blendOptions[size_t(i)]*100.f))+"%",true,
+                           layerBlend==blendOptions[size_t(i)]);
+        menu.addItem(1,layerSourceFolder.isDirectory() ? "Source: "+layerSourceFolder.getFileName()+"…" : "Choose one-shot folder…");
+        menu.addSubMenu("Layers",counts);
+        menu.addSubMenu("Supporting layer strength",blends);
+        menu.addItem(3,"Use current pad hit as lead",true,keepLayerLead);
+        const bool hasPad=isPositiveAndBelow(pad,16);
+        const unsigned padMask=hasPad ? 1u<<pad : 0u;
+        menu.addItem(4,hasPad ? "Lock "+samplePad.getText() : "Lock selected pad",hasPad,(lockedLayerPads&padMask)!=0);
+        menu.addItem(5,"Unlock all pads",lockedLayerPads!=0);
+        menu.addSeparator();
+        menu.addItem(2,"Generate layered hits",layerSourceFolder.isDirectory() && !renderingLayers);
+        menu.addItem(6,"Show saved 24-bit WAVs",lastLayeredFolder.isDirectory());
+        auto safe=Component::SafePointer<Editor>(this);
+        menu.showMenuAsync(PopupMenu::Options().withTargetComponent(&layeredKits),[safe,padMask,blendOptions](int item) {
+            if (!safe || safe->closingEditor) return;
+            if (item==1) {
+                safe->chooser=std::make_unique<FileChooser>("Choose a one-shot folder",safe->layerSourceFolder);
+                safe->chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
+                    [safe](const FileChooser& result) {
+                        if (!safe || safe->closingEditor || !result.getResult().isDirectory()) return;
+                        safe->layerSourceFolder=result.getResult();
+                        safe->status.setText("Layer source: "+safe->layerSourceFolder.getFileName(),dontSendNotification);
+                    });
+            } else if (item==2) safe->generateLayeredHits();
+            else if (item==3) safe->keepLayerLead=!safe->keepLayerLead;
+            else if (item==4) safe->lockedLayerPads^=padMask;
+            else if (item==5) safe->lockedLayerPads=0;
+            else if (item==6) safe->lastLayeredFolder.revealToUser();
+            else if (item>=11 && item<=17) safe->layerCount=item-10;
+            else if (item>=21 && item<=23) safe->layerBlend=blendOptions[size_t(item-21)];
+        });
+    }
+
+    void generateLayeredHits() {
+        if (renderingLayers || !layerSourceFolder.isDirectory()) return;
+        const auto destination=bgp::userContentFolder("Sounds").getChildFile("Layered Kits").getChildFile(Uuid().toString());
+        if (destination.createDirectory().failed()) {
+            status.setText("Could not create the layered kit folder",dontSendNotification);
+            return;
+        }
+        std::array<File,16> leads=studio.customSamples;
+        if (studio.kitFolder.isDirectory()) {
+            for (int pad=0;pad<int(leads.size());++pad)
+                if (!leads[size_t(pad)].existsAsFile()) leads[size_t(pad)]=bgp::Library::padFile(studio.kitFolder,pad);
+        }
+        const auto version=studio.drumEditVersion().second;
+        renderingLayers=true;
+        status.setText("Rendering layered drum hits…",dontSendNotification);
+        auto safe=Component::SafePointer<Editor>(this);
+        if (Thread::launch([safe,destination,leads,version,source=layerSourceFolder,locks=lockedLayerPads,
+                            count=layerCount,blend=layerBlend,keep=keepLayerLead] {
+            auto result=std::make_shared<bgp::LayeredDrums>(
+                bgp::renderDrumLayers(source,destination,leads,locks,count,blend,keep));
+            const int rendered=int(std::count_if(result->files.begin(),result->files.end(),
+                                                 [](const File& file) { return file!=File{}; }));
+            if (rendered==0) destination.deleteRecursively();
+            MessageManager::callAsync([safe,destination,version,result,rendered] {
+                if (!safe || safe->closingEditor) return;
+                safe->renderingLayers=false;
+                if (rendered==0) {
+                    safe->status.setText("No matching unlocked drums found. Use named kicks, snares, hats or other one-shots.",dontSendNotification);
+                    return;
+                }
+                safe->lastLayeredFolder=destination;
+                if (safe->studio.drumEditVersion().second!=version) {
+                    safe->status.setText("WAVs saved. The active kit changed while rendering.",dontSendNotification);
+                    return;
+                }
+                safe->checkpoint(true);
+                auto& studio=safe->studio;
+                if (!studio.selectedKit) studio.selectedKit=std::make_unique<bgp::Kit>();
+                for (size_t pad=0;pad<result->files.size();++pad) {
+                    if (result->files[pad]==File{}) continue;
+                    studio.selectedKit->pads[pad]=std::move(result->kit.pads[pad]);
+                    studio.customSamples[pad]=result->files[pad];
+                }
+                studio.settings.drumSound=0;
+                studio.publishKit();
+                studio.publish(false);
+                safe->factoryKit.setSelectedId(0,dontSendNotification);
+                safe->assembledKitName="Layered Kit";
+                safe->updateDrumKitName();
+                safe->drumSounds.setSelectedId(1,dontSendNotification);
+                safe->status.setText(String(rendered)+" layered hits loaded and saved as WAV",dontSendNotification);
+                safe->libraryStatus.setText("Layered Kit · "+String(rendered)+" pads updated",dontSendNotification);
+                safe->repaint();
+            });
+        })) return;
+        renderingLayers=false;
+        destination.deleteRecursively();
+        status.setText("Could not start the layer renderer",dontSendNotification);
+    }
+
+    void buildDrumKit(bool recordUndo=true) {
         const int index=kitGenre.getSelectedId()-1;
         const int style=kitStyle.getSelectedId();
         if (!isPositiveAndBelow(index,int(bgp::genreNames.size()))) return;
@@ -7844,14 +9295,13 @@ private:
             const bool electronic=group.startsWith("41 ") || group=="Analog Drum Machines" ||
                 group=="Indexed Drum Machines";
             const bool live=group.startsWith("42 ") || group=="Live Acoustic";
-            if ((style==1 && group.startsWith(prefix)) || (style==2 && electronic) ||
-                (style==3 && live)) {
+            if ((style==1 && (group.startsWith(prefix) || group.equalsIgnoreCase(genreName))) ||
+                (style==2 && electronic) || (style==3 && live)) {
                 matches.push_back(&kit);
             }
         }
         if (matches.empty()) {
-            libraryStatus.setText("No installed kits for this selection. Locate the sound library or choose a different style.",
-                                  dontSendNotification);
+            applyStockDrumKit(index,style,recordUndo);
             return;
         }
         auto generated=std::make_unique<bgp::Kit>();
@@ -7869,10 +9319,7 @@ private:
                 if (file!=File{}) files.addIfNotAlreadyThere(file);
             }
             if (files.size()>1) files.removeFirstMatchingValue(previous);
-            if (files.isEmpty()) {
-                libraryStatus.setText("No playable library sample for pad "+String(pad+1),dontSendNotification);
-                return;
-            }
+            if (files.isEmpty()) continue;
             auto& sample=generated->pads[size_t(pad)];
             bool different=false;
             while (!files.isEmpty()) {
@@ -7887,17 +9334,15 @@ private:
                     sample.mono!=current->pads[size_t(pad)].mono;
                 if (different) break;
             }
-            if (sources[size_t(pad)]==File{}) {
-                libraryStatus.setText("No readable sample for pad "+String(pad+1),dontSendNotification);
-                return;
-            }
             changed|=different;
         }
         if (!changed) {
-            libraryStatus.setText("No different hits found. Try another genre or kit style.",dontSendNotification);
+            applyStockDrumKit(index,style,recordUndo);
             return;
         }
-        checkpoint(true);
+        if (recordUndo) checkpoint(true);
+        studio.settings.genre=index;
+        genre.setSelectedId(index+1,dontSendNotification);
         studio.selectedKit=std::move(generated);
         studio.customSamples=sources;
         studio.kitFolder=File{};
@@ -7905,24 +9350,45 @@ private:
         studio.publishKit();
         studio.publish(false);
         factoryKit.setSelectedId(0,dontSendNotification);
+        assembledKitName=genreName+" / "+kitStyle.getText()+" Kit";
+        updateDrumKitName();
         drumSounds.setSelectedId(1,dontSendNotification);
-        const auto label=genreName+" / "+kitStyle.getText()+" kit";
-        status.setText("Generated "+label,dontSendNotification);
-        libraryStatus.setText(label,dontSendNotification);
-        if (!studio.playing.load() && !studio.hostSync.load()) triggerPad(samplePad.getSelectedId()-1);
+        status.setText("Generated "+assembledKitName,dontSendNotification);
+        libraryStatus.setText(assembledKitName,dontSendNotification);
+        if (!studio.playing.load() && !studio.hostSync.load()) triggerPad(std::max(0,samplePad.getSelectedId()-1));
         repaint();
     }
 
-    void loadSelectedKit() {
+    void applyStockDrumKit(int genreIndex,int style,bool recordUndo) {
+        if (recordUndo) checkpoint(true);
+        auto& settings=studio.settings;
+        const int previous=settings.drumSound;
+        const int preferred=style==2 ? 2 : style==3 ? 1 : 1+genreIndex%3;
+        settings.drumSound=settings.genre==genreIndex && previous==preferred ? 1+preferred%3 : preferred;
+        settings.genre=genreIndex;
+        genre.setSelectedId(genreIndex+1,dontSendNotification);
+        updateDrumKitName();
+        drumSounds.setSelectedId(settings.drumSound+1,dontSendNotification);
+        studio.publish(false);
+        const auto label=String(bgp::genreNames[size_t(genreIndex)])+" / "+drumSounds.getText();
+        libraryStatus.setText("Built-in kit: "+label,dontSendNotification);
+        status.setText("Built-in kit: "+label,dontSendNotification);
+        if (!studio.playing.load() && !studio.hostSync.load())
+            triggerPad(std::max(0,samplePad.getSelectedId()-1));
+    }
+
+    void loadSelectedKit(std::unique_ptr<bgp::Kit> prepared={}) {
         const int selected=factoryKit.getSelectedId()-1;
         if (!isPositiveAndBelow(selected,int(kits.size()))) return;
         const auto& item=kits[size_t(selected)];
         String error;
-        if (auto loaded=studio.library.readKit(item.directory,error)) {
+        if (auto loaded=prepared ? std::move(prepared) : studio.library.readKit(item.directory,error)) {
             studio.selectedKit=std::move(loaded);
+            assembledKitName.clear();
             studio.settings.drumSound=0;
             studio.kitFolder=item.directory;
             studio.customSamples={};
+            updateDrumKitName();
             drumSounds.setSelectedId(1,dontSendNotification);
             studio.publishKit();
             studio.publish(false);
@@ -7938,23 +9404,50 @@ private:
         }
     }
 
+    String assembledKitName;
+    void updateDrumKitName() {
+        const auto currentFolder=studio.customSamples[0]==File{} ? File{} : studio.customSamples[0].getParentDirectory();
+        const bool hasLayers=std::any_of(studio.customSamples.begin(),studio.customSamples.end(),[](const File& file) {
+            return file!=File{} && file.getParentDirectory().getParentDirectory().getFileName()=="Layered Kits";
+        });
+        const String name=!studio.selectedKit ? "Built-in Classic Kit"
+            : hasLayers ? "Layered Kit"
+            : Studio::isBeatShiftStarterFolder(currentFolder) ? "Starter Kit"
+            : studio.kitFolder.isDirectory() ? studio.kitFolder.getFileName()
+            : assembledKitName.isNotEmpty() ? assembledKitName : "Custom Pad Kit";
+        drumSounds.changeItemText(1,name);
+    }
     void scanLibrary() {
         kits = studio.libraryRoot.isDirectory() ? bgp::Library::scan(studio.libraryRoot) : std::vector<bgp::LibraryKit>{};
         factoryKit.clear(dontSendNotification);
         factoryKit.setTextWhenNothingSelected(kits.empty() ? "Install kits in Library" : "Choose a factory kit");
-        int index = 1;
-        int selected = 0;
-        String group;
-        for (const auto& kit : kits) {
-            if (kit.directory == studio.kitFolder) selected = index;
-            const auto folder=kit.name.upToFirstOccurrenceOf(" / ",false,false);
-            if (folder!=group) {
-                group=folder;
-                factoryKit.addSectionHeading(group);
-            }
-            factoryKit.addItem(kit.name,index++);
+        kitFolders.clear();
+        KitFolder hats{"Hi-Hat Kits",{}};
+        int selected=0;
+        const auto closed=std::find(bgp::Kit::notes.begin(),bgp::Kit::notes.end(),42);
+        for (size_t i=0;i<kits.size();++i) {
+            const auto& kit=kits[i];
+            if (kit.directory==studio.kitFolder) selected=int(i)+1;
+            const auto group=visibleKitFolder(kit.name.upToFirstOccurrenceOf(" / ",false,false));
+            const auto found=std::find_if(kitFolders.begin(),kitFolders.end(),[&](const auto& folder) { return folder.name==group; });
+            if (found==kitFolders.end()) kitFolders.push_back({group,{int(i)}});
+            else found->indices.push_back(int(i));
+            if (closed!=bgp::Kit::notes.end() && !group.equalsIgnoreCase(hats.name) &&
+                bgp::Library::padFile(kit.directory,int(closed-bgp::Kit::notes.begin()))!=File{}) hats.indices.push_back(int(i));
+        }
+        for (const auto& folder:kitFolders) {
+            PopupMenu submenu;
+            for (const int index:folder.indices) submenu.addItem(index+1,kits[size_t(index)].name);
+            factoryKit.getRootMenu()->addSubMenu(folder.name,submenu);
+        }
+        if (!hats.indices.empty()) {
+            const auto all=std::find_if(kitFolders.begin(),kitFolders.end(),[&](const auto& folder) { return folder.name==hats.name; });
+            if (all==kitFolders.end()) kitFolders.push_back(std::move(hats));
+            else all->indices.insert(all->indices.end(),hats.indices.begin(),hats.indices.end());
         }
         factoryKit.setSelectedId(selected,dontSendNotification);
+        if (showsKitFolders()) { refreshKitRows(); refreshBrowserSelection(true); }
+        updateDrumKitName();
         installPrompt.setVisible(activeTab==0 && kits.empty());
         libraryStatus.setText(kits.empty() ? "Install the factory ZIP, or locate an existing library. Built-in sounds are ready."
                              : String(int(kits.size())) + " kits available.",dontSendNotification);
@@ -8135,12 +9628,15 @@ private:
         studio.selectedKit=std::move(kit);
         studio.customSamples=sources;
         studio.settings.drumSound=0;
+        updateDrumKitName();
         drumSounds.setSelectedId(1,dontSendNotification);
         factoryKit.setSelectedId(0,dontSendNotification);
         studio.publishKit();
         studio.publish(false);
         const auto available=bgp::Library::kitAudioFiles(directory,true).size();
-        auto message=directory.getFileName()+" • "+String(count)+" pads loaded";
+        studio.rememberBeatShiftStarter(directory);
+        const auto displayName=Studio::isBeatShiftStarterFolder(directory) ? String("Starter Kit") : directory.getFileName();
+        auto message=displayName+" • "+String(count)+" pads loaded";
         if (available>count) message+=" ("+String(available-count)+" hits without a free matching pad)";
         libraryStatus.setText(message,dontSendNotification);
         status.setText(message,dontSendNotification);
@@ -8149,7 +9645,13 @@ private:
     void chooseSample() {
         const int pad = samplePad.getSelectedId() - 1;
         if (pad < 0 || pad >= 16) return;
-        chooser = std::make_unique<FileChooser>("Import drum sample",bgp::installedInstrumentFolder(),"*.wav;*.aif;*.aiff");
+        auto folder=bgp::installedInstrumentFolder();
+        const auto content=bgp::contentRoot();
+        if (studio.workspace==8 && content!=File{}) {
+            const auto starter=content.getChildFile("Sounds/Starter One-Shots");
+            if (starter.isDirectory()) folder=starter;
+        }
+        chooser = std::make_unique<FileChooser>("Import drum sample",folder,"*.wav;*.aif;*.aiff");
         chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
             [safe=Component::SafePointer<Editor>(this),pad](const FileChooser& fc) {
                 const auto file=fc.getResult();
@@ -8168,12 +9670,16 @@ private:
         studio.selectedKit->pads[size_t(pad)]=std::move(result);
         studio.customSamples[size_t(pad)]=file;
         studio.settings.drumSound=0;
+        updateDrumKitName();
         drumSounds.setSelectedId(1,dontSendNotification);
         studio.publishKit();
         studio.publish(false);
         pads[size_t(pad)].flash();
         libraryStatus.setText("Pad "+String(pad+1)+" loaded "+file.getFileName(),dontSendNotification);
     }
+    TextButton personalLibraryButton{"Library"};
+    std::unique_ptr<bgp::PersonalLibraryView> personalLibrary;
+    bool personalPreview=false;
     TextButton arrangementMode{"Piano Roll"};
     Component mixerBank;
     Viewport mixerViewport;
@@ -8185,7 +9691,7 @@ private:
     std::unique_ptr<SliderParameterAttachment> mixerMasterAttachment;
     struct KitEdit { File folder; std::array<File,16> sources; File automatic; };
     struct Edit { bgp::Settings settings; bgp::Pattern pattern; std::optional<KitEdit> kit; Studio::SynthSource source; std::optional<Studio::UserPhrase> phrase; int phraseBank=0;
-                  std::shared_ptr<const bgp::ForgeLayers> soundLayers; };
+                  std::shared_ptr<const bgp::ForgeLayers> soundLayers; std::array<int,32> harmony; };
     std::vector<Edit> history, future;
     std::optional<KitEdit> captureKit(bool capture) const {
         return capture ? std::optional<KitEdit>{{studio.kitFolder,studio.customSamples,automaticKitFolder}} : std::nullopt;
@@ -8194,13 +9700,18 @@ private:
         if (bank<Studio::customRiffBank) return {};
         return studio.userPhrase(bank);
     }
+    std::array<int,32> captureBarHarmony() const {
+        std::array<int,32> snapshot{};
+        for (size_t i=0;i<snapshot.size();++i) snapshot[i]=studio.barHarmony[i].load();
+        return snapshot;
+    }
     void checkpoint(bool includeKit=false) {
         ++soundEditVersion;
         if (history.size() == 64) history.erase(history.begin());
         const int bank=showsStarterPage() ? studio.synthRiffBank.load() : 0;
         history.push_back({studio.settings,studio.pattern,captureKit(includeKit),
                            studio.workspace==17 ? studio.synthOneShotSnapshot() : Studio::SynthSource{},
-                           captureStarter(bank),bank,studio.forgeLayerSnapshot()});
+                           captureStarter(bank),bank,studio.forgeLayerSnapshot(),captureBarHarmony()});
         future.clear();
     }
     void restoreHistory(std::vector<Edit>& from, std::vector<Edit>& to) {
@@ -8210,7 +9721,8 @@ private:
         const int bank=from.back().phraseBank;
         to.push_back({studio.settings,studio.pattern,captureKit(kit.has_value()),
                       studio.workspace==17 ? studio.synthOneShotSnapshot() : Studio::SynthSource{},
-                      captureStarter(bank),bank,studio.forgeLayerSnapshot()});
+                      captureStarter(bank),bank,studio.forgeLayerSnapshot(),captureBarHarmony()});
+        for (size_t i=0;i<studio.barHarmony.size();++i) studio.barHarmony[i].store(from.back().harmony[i]);
         if (from.back().phrase) {
             studio.userPhrase(bank)=std::move(*from.back().phrase);
             if (bank==studio.synthRiffBank.load()) refreshStarterPhrase("Starter restored");
@@ -8279,7 +9791,7 @@ private:
         uploadedBassPatterns.setVisible(studio.settings.bass808 && !uploadedBassFiles.isEmpty());
     }
 
-    void loadUploadedBassPattern(const File& file,uint32_t seedChange) {
+    void loadUploadedBassPattern(const File& file,uint32_t seedChange,bool onGrid=false) {
         const auto reject=[this] { status.setText("Could not load the selected 808 MIDI.",dontSendNotification); };
         if (file.getSize()<14 || file.getSize()>2*1024*1024) { reject(); return; }
         auto input=file.createInputStream();
@@ -8323,6 +9835,7 @@ private:
         pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[](const auto& note) { return note.role==bgp::bass; }),
                       pattern.end());
         trimMidiLoop(pattern,settings.bars);
+        if (onGrid) snapGeneratedMidi(notes,settings.bars,roll.gridTicks,bgp::roleBit(bgp::bass));
         if (linked) linked->fitPattern(notes);
         pattern.insert(pattern.end(),notes.begin(),notes.end());
         studio.publish();
@@ -8397,12 +9910,11 @@ private:
         synthDesigner.sync(settings.synthPatch);
         showPromptPatch();
         syncPadOutput();
-        synthRackView.sync(settings.synthRack);
+        syncSynthRack(settings.synthRack);
         effectEnable.setToggleState(settings.effects,dontSendNotification);
         effectDrive.setValue(settings.drive,dontSendNotification);
         effectTone.setValue(settings.tone,dontSendNotification);
         drumSounds.setSelectedId(settings.drumSound+1,dontSendNotification);
-        tripletHats.setToggleState(settings.drumTriplets,dontSendNotification);
         hatPreset.setSelectedId(0,dontSendNotification);
         syncHatSound();
         updateDrumGridTiming();
@@ -8488,56 +10000,31 @@ private:
                                                             settings,phrase.notes);
         }
         if (activeTab==19) {
-            const auto [source,bank]=studio.currentChops();
-            if (bank.count<=0) return false;
+            if (!audio) return false;
             const auto host=studio.hostTempo.load();
-            const auto bpm=host>0 ? host : double(studio.settings.tempo);
-            const auto speed=bank.speed(bpm);
-            if (!audio) {
-                MidiMessageSequence notes;
-                notes.addEvent(MidiMessage::tempoMetaEvent(roundToInt(60.e6/bpm)));
-                double position=0;
-                for (int pad=0;pad<bank.count;++pad) {
-                    const double ticks=bank.length(pad)*bpm*960/(60.*bank.source.rate*speed);
-                    notes.addEvent(MidiMessage::noteOn(1,36+pad,uint8(100)),position);
-                    notes.addEvent(MidiMessage::noteOff(1,36+pad),position+std::max(0.01,ticks-0.01));
-                    position+=ticks;
-                }
-                MidiFile midiFile;
-                midiFile.setTicksPerQuarterNote(960);
-                midiFile.addTrack(notes);
-                if (file.existsAsFile() && !file.deleteFile()) return false;
-                auto output=file.createOutputStream();
-                return output && midiFile.writeTo(*output,0);
-            }
-            std::array<int,16> sections{};
-            int frames=0;
-            for (int pad=0;pad<bank.count;++pad)
-                frames+=(sections[size_t(pad)]=int(std::ceil(bank.length(pad)/speed)));
+            const auto rendered=chops.renderChops(host>0 ? host : studio.settings.tempo);
+            if (rendered.mono.empty()) return false;
+            const int frames=int(rendered.mono.size());
             AudioBuffer<float> result(1,frames);
-            int cursor=0;
-            for (int pad=0;pad<bank.count;++pad)
-                for (int sample=0;sample<sections[size_t(pad)];++sample)
-                    result.setSample(0,cursor++,bank.at(pad,sample*speed/bank.source.rate)*studio.masterGain());
+            result.copyFrom(0,0,rendered.mono.data(),frames,studio.masterGain());
             file.deleteFile();
             std::unique_ptr<OutputStream> output=file.createOutputStream();
             if (!output) return false;
             WavAudioFormat format;
             auto writer=format.createWriterFor(output,AudioFormatWriterOptions{}
-                .withSampleRate(bank.source.rate).withNumChannels(1).withBitsPerSample(24));
+                .withSampleRate(rendered.rate).withNumChannels(1).withBitsPerSample(24));
             return writer && writer->writeFromAudioSampleBuffer(result,0,frames);
         }
-        const auto pattern=exportedPattern();
+        auto pattern=exportedPattern();
         if (pattern.empty()) return false;
+        if (!audio && !isHiHatMaker() && studio.workspace==8)
+            for (auto& note:pattern) note.hatMidiPitch=-1;
         const auto path=std::filesystem::u8path(file.getFullPathName().toStdString());
         auto settings=studio.settings;
         if (const auto bpm=studio.hostTempo.load();bpm>0)
             settings.tempo=jlimit(40,240,roundToInt(bpm));
-        if (isHiHatMaker() && audio) {
-            settings.genre=1;
-            settings.drumSound=2;
-            return bgp::exportWave(path,settings,pattern,nullptr,studio.masterGain(),studio.hatOneShot.get());
-        }
+        if (isHiHatMaker() && audio)
+            return bgp::exportWave(path,settings,pattern,studio.selectedKit.get(),studio.masterGain(),studio.hatOneShot.get());
         return audio ? bgp::exportWave(path,settings,pattern,studio.selectedKit.get(),studio.masterGain())
                      : bgp::exportMidi(path,settings,pattern);
     }
@@ -8679,7 +10166,7 @@ private:
     bgp::SampleChopsView chops;
     bgp::GranularView granularView{studio.library};
     bgp::SynthDesigner synthDesigner;
-    TextButton synthDesignPage{"Designer"},synthPromptPage{"Sound Prompt"},synthGranularPage{"Granular"};
+    TextButton synthDesignPage{"Designer"},synthPromptPage{"Sound Prompt"};
     TextEditor soundDescription;
     Label promptResult;
     TextButton aiSound{"Generate with AI"};
@@ -8821,8 +10308,8 @@ private:
         candidate.synthVariation=0;
         candidate.synthLevel=1000;
         candidate.effects=false;
-        candidate.synthRack={};
         character.shapeRack(candidate.synthRack);
+        preserveForgeEffectSelection(studio.settings.synthRack,candidate.synthRack);
         for (uint32_t attempt=0;attempt<3;++attempt) {
             const auto take=seed+attempt*131u;
             if (source==2) {
@@ -8839,10 +10326,7 @@ private:
                 candidate.synthPatch=character.buildSynth(category,synthDesignGenre.getSelectedId()-1,
                                                           take,studio.settings.synthPatch);
             }
-            if (source==4 || (take%4==0 && character.values[Smart::texture]>=35))
-                candidate.synthRack.varyGranular(take,25+character.values[Smart::texture]/2,source==4);
-            else
-                candidate.synthRack.wet[bgp::SynthRackSettings::granular]=0;
+            varyForgeRack(candidate.synthRack,take,25+character.values[Smart::texture]/2);
             const int pitch=category==Smart::bass ? 48 : 60;
             const auto checked=studio.checkPresetLevel(candidate,pitch,false);
             if (checked.gain==0) continue;
@@ -8853,7 +10337,7 @@ private:
             studio.publishForgeLayers(nullptr);
             selectedFactory=-1;
             synthDesigner.sync(candidate.synthPatch);
-            synthRackView.sync(candidate.synthRack);
+            syncSynthRack(candidate.synthRack);
             if (source==2) synthPatch.setSelectedId(candidate.synthSound+1,dontSendNotification);
             refreshBrowserSelection();
             studio.publish(false);
@@ -8886,7 +10370,8 @@ private:
         studio.clearSynthOneShot();
         settings.promptPatch={};
         settings.synthVariation=0;
-        varyGranularRack(seed);
+        varyForgeRack(settings.synthRack,seed);
+        syncSynthRack(settings.synthRack);
         studio.matchSynthPresetLevel();
         synthDesigner.sync(settings.synthPatch);
         refreshBrowserSelection();
@@ -8937,16 +10422,25 @@ private:
         rack.wet[Rack::reverb]=driven ? 40+random.nextInt(14) : wide ? 0 : 9+random.nextInt(11);
         rack.amount[Rack::reverb]=42+random.nextInt(20);
         studio.settings.synthVariation=0;
-        synthRackView.sync(rack);
+        syncSynthRack(rack);
     }
 
-    void varyGranularRack(uint32_t seed) {
-        if (studio.workspace!=17) return;
-        auto& rack=studio.settings.synthRack;
-        const auto wet=rack.wet[bgp::SynthRackSettings::granular];
-        const int mix=wet<37 ? 45+int(seed%22) : 17+int(seed%15);
-        rack.varyGranular(seed,mix);
-        synthRackView.sync(rack);
+    static void varyForgeRack(bgp::SynthRackSettings& rack,uint32_t seed,int grainMix=-1) {
+        using Rack=bgp::SynthRackSettings;
+        Random random{int64(seed)};
+        for (int fx=0;fx<Rack::granular;++fx) {
+            if (!rack.wet[fx]) continue;
+            int amount=16+random.nextInt(69);
+            if (amount==rack.amount[fx]) ++amount;
+            rack.amount[fx]=amount;
+            const int mix=12+random.nextInt(fx==Rack::distortion ? 21 : 35);
+            rack.wet[fx]=mix==rack.wet[fx] ? mix+1 : mix;
+        }
+        if (rack.wet[Rack::granular]) {
+            if (grainMix<0) grainMix=rack.wet[Rack::granular]<35 ? 42+random.nextInt(19) : 22+random.nextInt(11);
+            rack.varyGranular(seed,grainMix,true);
+        }
+        if (rack.atmosphere[3]>0) rack.varyAtmosphere(seed,23+random.nextInt(27));
     }
 
     void varySynthSound() {
@@ -9027,13 +10521,15 @@ private:
         settings.promptPatch={};
         settings.synthPatch=result.patch;
         studio.publishForgeLayers(nullptr);
-        settings.synthRack=result.rack;
+        auto rack=result.rack;
+        if (studio.workspace==17) preserveForgeEffectSelection(settings.synthRack,rack);
+        settings.synthRack=rack;
         settings.synthVariation=0;
         bypassSynthExtras();
         studio.matchSynthPresetLevel();
         studio.publish(false);
         synthDesigner.sync(result.patch);
-        synthRackView.sync(result.rack);
+        syncSynthRack(settings.synthRack);
         refreshBrowserSelection();
         presetWaveform.repaint();
         generate.hit();
@@ -9079,10 +10575,140 @@ private:
     std::shared_ptr<const bgp::ForgeLayers> shownForgeLayers;
     bool forgeLayersShown=false;
     ToggleButton synthFxToggle{"FX Rack"};
-    int rememberedStarterBank=Studio::songStarterBank;
+    class ForgeGrainPanel final : public Component {
+    public:
+        std::function<void(int,int)> onEdit;
+
+        ForgeGrainPanel() {
+            setName("Forge granular effect");
+            const auto setup=[this](Slider& control,const String& name) {
+                addAndMakeVisible(control);
+                control.setName(name);
+                control.setTooltip(name);
+                control.setSliderStyle(Slider::LinearHorizontal);
+                control.setRange(0,100,1);
+                control.setTextBoxStyle(Slider::TextBoxRight,false,36,17);
+                control.setTextValueSuffix("%");
+                control.onValueChange=[this] {
+                    repaint();
+                    if (onEdit) onEdit(int(character.getValue()),int(mix.getValue()));
+                };
+            };
+            setup(character,"Grain character");
+            setup(mix,"Granular mix");
+        }
+
+        void sync(const bgp::SynthRackSettings& rack) {
+            heading=rack.atmosphere[3]>0 ? "GRANULAR  /  ATM "+String(rack.atmosphere[3])+"%" : String("GRANULAR");
+            character.setValue(rack.amount[bgp::SynthRackSettings::granular],dontSendNotification);
+            mix.setValue(rack.wet[bgp::SynthRackSettings::granular],dontSendNotification);
+            repaint();
+        }
+
+        void setAccent(Colour colour) {
+            accent=colour;
+            for (auto* slider : {&character,&mix})
+                slider->setColour(Slider::trackColourId,colour);
+        }
+
+        void resized() override {
+            const auto width=getWidth(), height=getHeight();
+            character.setBounds(width*54/100,height*25/100,width*44/100,height*35/100);
+            mix.setBounds(width*54/100,height*61/100,width*44/100,height*35/100);
+        }
+
+        void paint(Graphics& g) override {
+            const auto area=getLocalBounds().toFloat();
+            g.setColour(Colour(0xff121214));
+            g.fillRoundedRectangle(area,6.f);
+            g.setColour(accent.withAlpha(.65f));
+            g.drawRoundedRectangle(area.reduced(.7f),6.f,1.f);
+            g.setColour(Colour(0xffeee1cb));
+            g.setFont(FontOptions(jlimit(9.f,14.f,area.getHeight()*.20f),Font::bold));
+            g.drawText(heading,area.withHeight(area.getHeight()*.28f).reduced(7.f,0),
+                       Justification::centredLeft);
+            g.setFont(FontOptions(jlimit(8.f,12.f,area.getHeight()*.17f)));
+            g.drawText("Character",area.withX(area.getWidth()*.37f)
+                       .withWidth(area.getWidth()*.17f).withY(area.getHeight()*.25f)
+                       .withHeight(area.getHeight()*.35f),Justification::centredLeft);
+            g.drawText("Mix",area.withX(area.getWidth()*.37f)
+                       .withWidth(area.getWidth()*.17f).withY(area.getHeight()*.61f)
+                       .withHeight(area.getHeight()*.35f),Justification::centredLeft);
+            const Rectangle<float> display{7.f,area.getHeight()*.32f,area.getWidth()*.34f-7.f,area.getHeight()*.58f};
+            g.setColour(Colours::black);
+            g.fillRoundedRectangle(display,3.f);
+            const float centre=display.getCentreY();
+            g.setColour(accent.withAlpha(mix.getValue()>0 ? .85f : .22f));
+            g.drawHorizontalLine(roundToInt(centre),display.getX()+3.f,display.getRight()-3.f);
+            if (mix.getValue()<=0) return;
+            const double grain=character.getValue()/100.;
+            for (int i=0;i<28;++i) {
+                const auto x=display.getX()+4.f+(display.getWidth()-8.f)*float(i)/27.f;
+                const float height=display.getHeight()*.42f*float(std::abs(std::sin(i*(.27+grain*.42))*std::cos(i*.16)));
+                g.drawVerticalLine(roundToInt(x),centre-height,centre+height);
+            }
+        }
+
+    private:
+        Slider character,mix;
+        String heading{"GRANULAR"};
+        Colour accent{0xfff38742};
+    };
+
+    ForgeGrainPanel forgeGrain;
+    TextButton forgeAllFx{"All FX"};
+    std::array<TextButton,bgp::SynthRackSettings::size+1> forgeFx;
     bgp::SynthRackView synthRackView;
     MidiKeyboardState synthKeys;
-    MidiKeyboardComponent synthKeyboard{synthKeys,MidiKeyboardComponent::horizontalKeyboard};
+    bgp::MidiFeedbackKeyboard synthKeyboard{synthKeys};
+    TextButton synthOctaveDown{"Octave -"},synthOctaveUp{"Octave +"};
+    Label synthKeyRange;
+    int synthKeyboardLow=36;
+    std::array<int,128> midiKeyFlash{};
+    void sizeSynthKeyboardKeys() {
+        const auto range=synthKeyboard.getRangeEnd()-synthKeyboard.getRangeStart()+1;
+        int whites=0;
+        for (int pitch=synthKeyboard.getRangeStart();pitch<synthKeyboard.getRangeStart()+range;++pitch)
+            if (!MidiMessage::isMidiNoteBlack(pitch)) ++whites;
+        if (whites>0 && synthKeyboard.getWidth()>0)
+            synthKeyboard.setKeyWidth(std::max(1.f,float(synthKeyboard.getWidth()-1)/whites));
+    }
+    void setSynthKeyboardRange(int low) {
+        synthKeyboardLow=jlimit(0,84,low);
+        const int high=std::min(127,synthKeyboardLow+47);
+        synthKeyboard.setAvailableRange(synthKeyboardLow,high);
+        synthKeyboard.setLowestVisibleKey(synthKeyboardLow);
+        synthKeyboard.setKeyPressBaseOctave(std::min(8,synthKeyboardLow/12+1));
+        synthOctaveDown.setEnabled(synthKeyboardLow>0);
+        synthOctaveUp.setEnabled(synthKeyboardLow<84);
+        synthKeyRange.setText(MidiMessage::getMidiNoteName(synthKeyboardLow,true,true,4)+" – "+
+            MidiMessage::getMidiNoteName(high,true,true,4),dontSendNotification);
+        sizeSynthKeyboardKeys();
+    }
+    void updateMidiKeyDisplay() {
+        bgp::MidiVisualKeys shown{};
+        int newestAttack=-1;
+        for (size_t i=0;i<shown.size();++i) {
+            if (studio.midiKeyAttacks[i].exchange(false,std::memory_order_relaxed)) {
+                midiKeyFlash[i]=3;
+                newestAttack=int(i);
+            }
+            shown[i]=midiKeyFlash[i]>0 || studio.midiHeldChannels[i].load(std::memory_order_relaxed)!=0;
+            if (midiKeyFlash[i]>0) --midiKeyFlash[i];
+        }
+        if (studio.workspace==17 && synthKeyboard.isVisible() && newestAttack>=0) {
+            const auto first=synthKeyboard.getRangeStart(), last=synthKeyboard.getRangeEnd();
+            if ((newestAttack<first || newestAttack>last) &&
+                std::none_of(shown.begin()+first,shown.begin()+last+1,[](bool pressed) { return pressed; })) {
+                const int lowest=newestAttack<first ? newestAttack/12*12 : (newestAttack-36)/12*12;
+                setSynthKeyboardRange(lowest);
+            }
+        }
+        synthKeyboard.showIncomingKeys(shown);
+        roll.showIncomingKeys(shown,newestAttack);
+        drumGrid.showIncomingKeys(shown);
+        granularView.showIncomingKeys(shown);
+    }
 
     void handleNoteOn(MidiKeyboardState*,int,int note,float velocity) override {
         studio.audition.store(bgp::roleBit(bgp::synth));
@@ -9110,7 +10736,7 @@ private:
         &bgp::Settings::bassTune,&bgp::Settings::bassDecay,&bgp::Settings::bassDrive,&bgp::Settings::bassLevel};
     Slider bars, tempo, master;
     std::unique_ptr<SliderParameterAttachment> masterAttachment;
-    TextButton controllerProfiles{"Controller Profiles"},loopFlipTab{"LOOP FLIP"};
+    TextButton controllerProfiles{"Controller Profiles"},loopFlipTab{"LOOP FLIP"},beatHeadTab{"BEAT HEAD"};
     static bool isKompleteKeyboardPort(const String& name) {
         const auto label=name.toLowerCase();
         return (label.contains("komplete kontrol") || label.contains("kontrol s") ||
@@ -9209,6 +10835,8 @@ private:
             status.setText(studio.currentLiveHarmony() ? "Following Chords" : "Chords disconnected",
                            dontSendNotification);
         }
+        if (showsStarterPage() && studio.synthRiffBank.load()==0) synthDesignPage.onClick();
+        updateMidiKeyDisplay();
         const auto drumHits=studio.drumPadHits.exchange(0,std::memory_order_relaxed);
         const auto chopHits=studio.chopPadHits.exchange(0,std::memory_order_relaxed);
         for (size_t pad=0;pad<pads.size();++pad)
@@ -9237,3 +10865,7 @@ void setHitmakerStandaloneAudioDeviceLookup(juce::AudioDeviceManager* (*lookup)(
 }
 
 juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name) { return new Studio(workspace,name); }
+
+void syncHitmakerMidiDisplayForTest(juce::AudioProcessorEditor& editor) {
+    if (auto* hitmaker=dynamic_cast<Editor*>(&editor)) hitmaker->syncMidiDisplayForTest();
+}

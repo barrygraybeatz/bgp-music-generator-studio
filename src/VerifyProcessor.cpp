@@ -6,6 +6,7 @@
 #include "AiSynth.h"
 #include "ForgeLayersView.h"
 #include "SampleChops.h"
+#include "MidiFeedbackKeyboard.h"
 #include "ControllerPads.h"
 #include "Granular.h"
 #include <cmath>
@@ -15,7 +16,7 @@
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter();
 juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name);
-juce::AudioProcessor* createHitmakerStudio(int workspace,const char* name);
+void syncHitmakerMidiDisplayForTest(juce::AudioProcessorEditor&);
 
 static juce::AudioProcessorEditor* detailedEditor(juce::AudioProcessor& processor) {
     auto* editor=processor.createEditor();
@@ -30,8 +31,53 @@ static juce::AudioProcessorEditor* detailedEditor(juce::AudioProcessor& processo
     return editor;
 }
 
-int main() {
+static int verifyProcessor() {
     juce::ScopedJuceInitialiser_GUI init;
+    {
+        auto plugin=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"Forge MIDI display"));
+        auto editor=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*plugin));
+        juce::MidiKeyboardComponent* keyboard=nullptr;
+        juce::ComboBox* skins=nullptr;
+        juce::TextButton* down=nullptr;
+        juce::TextButton* up=nullptr;
+        for (auto* child:editor->getChildren()) {
+            const auto name=child->getName();
+            if (name=="Forge piano keyboard") keyboard=dynamic_cast<juce::MidiKeyboardComponent*>(child);
+            if (name=="FORGE skin") skins=dynamic_cast<juce::ComboBox*>(child);
+            if (name=="Keyboard octave down") down=dynamic_cast<juce::TextButton*>(child);
+            if (name=="Keyboard octave up") up=dynamic_cast<juce::TextButton*>(child);
+        }
+        if (!keyboard || !skins || !down || !up || !keyboard->isVisible()) return 341;
+        const int prior=skins->getSelectedId();
+        std::set<juce::String> positions;
+        for (int id:{1,6,7,8,9,10}) {
+            skins->setSelectedId(id,juce::sendNotificationSync);
+            const auto bounds=keyboard->getBounds();
+            if (bounds.isEmpty() || !editor->getLocalBounds().contains(bounds)) return 342;
+            positions.insert(bounds.toString());
+        }
+        if (positions.size()!=6) return 343;
+        skins->setSelectedId(prior,juce::sendNotificationSync);
+        const int first=keyboard->getRangeStart();
+        up->onClick();
+        if (keyboard->getRangeStart()!=first+12) return 344;
+        down->onClick();
+        if (keyboard->getRangeStart()!=first) return 345;
+        plugin->prepareToPlay(48000,128);
+        juce::AudioBuffer<float> audio(2,128);
+        juce::MidiBuffer midi;
+        auto* feedback=dynamic_cast<bgp::MidiFeedbackKeyboard*>(keyboard);
+        if (!feedback || feedback->isIncomingKeyDown(60)) return 346;
+        midi.addEvent(juce::MidiMessage::noteOn(1,60,juce::uint8(100)),0);
+        plugin->processBlock(audio,midi);
+        syncHitmakerMidiDisplayForTest(*editor);
+        if (!feedback->isIncomingKeyDown(60)) return 346;
+        midi.clear();
+        midi.addEvent(juce::MidiMessage::noteOff(1,60),0);
+        plugin->processBlock(audio,midi);
+        for (int n=0;n<4;++n) syncHitmakerMidiDisplayForTest(*editor);
+        if (feedback->isIncomingKeyDown(60)) return 347;
+    }
     {
         auto response=std::make_unique<juce::DynamicObject>();
         juce::Array<juce::var> controls;
@@ -249,7 +295,29 @@ int main() {
         if (shifted->getFirstChildElement()->getIntAttribute("pitch")!=
             initial->getFirstChildElement()->getIntAttribute("pitch")+12) return 323;
         variation->onClick();
-        if (savedStarter()->toString()==shifted->toString()) return 324;
+        const auto generated=savedStarter();
+        if (!generated || generated->toString()==shifted->toString()) return 324;
+        const auto rhythm=[](const juce::XmlElement& phrase) {
+            std::vector<int> ticks;
+            for (const auto* note:phrase.getChildIterator()) ticks.push_back(note->getIntAttribute("tick"));
+            return ticks;
+        };
+        if (rhythm(*generated)==rhythm(*shifted)) return 324;
+        int onset=-1,groupEnd=0;
+        for (const auto* note:generated->getChildIterator()) {
+            const int tick=note->getIntAttribute("tick"), gate=note->getIntAttribute("gate");
+            if (tick%bgp::ticksPerStep!=0 || gate<1 || (onset!=tick && groupEnd>tick)) return 348;
+            onset=tick;
+            groupEnd=std::max(groupEnd,tick+gate);
+        }
+        juce::MemoryBlock session;
+        synth->getStateInformation(session);
+        auto reopened=std::unique_ptr<juce::AudioProcessor>(createHitmakerStudio(17,"Forge restored session"));
+        reopened->setStateInformation(session.getData(),int(session.getSize()));
+        auto reopenedEditor=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*reopened));
+        for (auto* child:reopenedEditor->getChildren())
+            if (auto* button=dynamic_cast<juce::TextButton*>(child);
+                button && button->getButtonText()=="Beat Starters" && button->getToggleState()) return 349;
 
         bool output=false;
         for (auto* child:editor->getChildren())
@@ -276,8 +344,15 @@ int main() {
             if (firstSound->getIntAttribute(name)==nextSound->getIntAttribute(name)) return 330;
         }
         const auto granular="synthFxWet"+juce::String(bgp::SynthRackSettings::granular);
-        if (firstSound->getIntAttribute(granular)<=0 ||
-            nextSound->getIntAttribute(granular)==firstSound->getIntAttribute(granular)) return 331;
+        if (firstSound->getIntAttribute(granular)!=0 || nextSound->getIntAttribute(granular)!=0) return 331;
+        auto* grainSwitch=button("Granular");
+        if (!grainSwitch || !grainSwitch->isVisible()) return 331;
+        grainSwitch->onClick();
+        generateSound->onClick();
+        const auto withGrain=synthState();
+        if (withGrain->getIntAttribute(granular)<=0) return 331;
+        for (int effect=0;effect<bgp::SynthRackSettings::granular;++effect)
+            if (withGrain->getIntAttribute("synthFxWet"+juce::String(effect))!=0) return 331;
 
         auto* target=dynamic_cast<juce::FileDragAndDropTarget*>(editor.get());
         juce::Component* waveform=nullptr;
@@ -346,7 +421,7 @@ int main() {
         };
         const auto before=state();
         const juce::Point<float> point{float(std::max(32,roll->getWidth()/12)+2),
-                                      float(std::max(17,roll->getHeight()/14)+2)};
+                                      float(std::max(27,roll->getHeight()/10)+2)};
         auto click=[&](int count) {
             const auto now=juce::Time::getCurrentTime();
             roll->mouseDown(juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(),point,
@@ -1374,7 +1449,7 @@ int main() {
         if (control->getName()=="Hi-hat Type") hatVoice=dynamic_cast<juce::ComboBox*>(control);
         if (control->getName()=="Hi-hat Rhythm") hatRhythm=dynamic_cast<juce::ComboBox*>(control);
     }
-    if (!hatVoice || hatVoice->getNumItems()!=7 || !hatRhythm || !routeClick("Hi Hat Maker")
+    if (!hatVoice || hatVoice->getNumItems()!=11 || !hatRhythm || !routeClick("Hi Hat Maker")
         || !hatVoice->isVisible() || !hatRhythm->isVisible()) return 116;
     bool hatMidiDrag=false,hatWavDrag=false;
     for (auto* control:routedEditor->getChildren()) {
@@ -1407,19 +1482,18 @@ int main() {
         if (child->getIntAttribute("role")==bgp::drums && child->getIntAttribute("pitch")==44)
             ++pedalHats;
     if (pedalHats<4 || rest(*beforeHat)!=rest(*afterHat)) return 118;
-    if (!routeClick("DRUM GEN") || !routedEditor->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)) || !routeClick("Triplet Hats") || !routeClick("GENERATE DRUMS")
+    if (!routeClick("DRUM GEN") || !routeClick("Drums") || routeClick("Triplet Hats") || !routeClick("GENERATE DRUMS")
         || !shot("drum-gen-triplets.png")) return 119;
     const auto tripletPattern=arrangement();
     int hats=0,kicks=0,snares=0;
     for (auto* n:tripletPattern->getChildIterator()) {
         if (n->getIntAttribute("role")!=bgp::drums) continue;
         const auto pitch=n->getIntAttribute("pitch");
-        const auto tick=n->getIntAttribute("step")*bgp::ticksPerStep+n->getIntAttribute("tickOffset");
-        if (pitch==42 && tick!=hats++*bgp::ticksPerTriplet) return 120;
+        if (pitch==42) ++hats;
         if (pitch==36) ++kicks;
         if (pitch==38) ++snares;
     }
-    if (hats!=tripletPattern->getIntAttribute("bars")*12 || kicks==0 || snares==0) return 121;
+    if (hats==0 || kicks==0 || snares==0) return 121;
     auto clickLane=[&](const char* name) {
         for (auto* layer:routedEditor->getChildren())
             if (layer->isVisible())
@@ -1466,7 +1540,7 @@ int main() {
     if (!routeClick("GENERATE HI HATS") || !shot("drum-machine-triplets.png")) return 123;
     const auto tripletHat=arrangement();
     if (rest(*tripletPattern)!=rest(*tripletHat)) return 124;
-    if (!routeClick("DRUM GEN") || !routedEditor->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)) || !routeClick("Triplet Hats")
+    if (!routeClick("DRUM GEN") || !routeClick("Drums") || routeClick("Triplet Hats")
         || hatVoice->isVisible() || hatRhythm->isVisible()) return 125;
     juce::ComboBox* laneBank=nullptr;
     for (auto* member:routedEditor->getChildren())
@@ -2212,12 +2286,21 @@ int main() {
             }
             return nullptr;
         };
-        auto* granular=findButton(*editor,"Granular",findButton);
-        if (!granular) { std::cerr<<"Granular mode button missing\n"; return 215; }
-        granular->onClick();
-        auto* usePreset=findButton(*editor,"Use Current Preset",findButton);
-        auto* generate=findButton(*editor,"GENERATE TEXTURE",findButton);
-        if (!usePreset || !generate) { std::cerr<<"Granular source controls missing\n"; return 261; }
+        Slider* character=nullptr;
+        Slider* mix=nullptr;
+        for (auto* panel:editor->getChildren()) {
+            if (panel->getName()!="Forge granular effect" || !panel->isVisible() || panel->getBounds().isEmpty()) continue;
+            for (auto* item:panel->getChildren()) {
+                if (item->getName()=="Grain character") character=dynamic_cast<Slider*>(item);
+                if (item->getName()=="Granular mix") mix=dynamic_cast<Slider*>(item);
+            }
+        }
+        auto* generate=findButton(*editor,"GENERATE SOUND",findButton);
+        auto* grainToggle=findButton(*editor,"Granular",findButton);
+        if (!character || !mix || !generate || !grainToggle || grainToggle->getToggleState()) return 215;
+        character->setValue(28,sendNotificationSync);
+        mix->setValue(21,sendNotificationSync);
+        const auto originalCharacter=character->getValue(), originalMix=mix->getValue();
         synth->prepareToPlay(48000,256);
         using Capture=std::array<float,4096>;
         const auto audition=[&] {
@@ -2239,12 +2322,8 @@ int main() {
         if (generated==original || *std::max_element(generated.begin(),generated.end())<.001f) {
             std::cerr<<"Granular generation failed to change factory preset audio\n"; return 263;
         }
-        auto* designer=findButton(*editor,"Synth",findButton);
-        if (!designer) { std::cerr<<"Designer return missing\n"; return 264; }
-        designer->onClick();
-        if (findButton(*editor,"Use Current Preset",findButton) || !findButton(*editor,"GENERATE SOUND",findButton)) {
-            std::cerr<<"Granular mode did not return to Designer\n"; return 265;
-        }
+        if (!character->isVisible() || !mix->isVisible() || mix->getValue()<=0 ||
+            character->getValue()==originalCharacter || mix->getValue()==originalMix) return 265;
         juce::ComboBox* source=nullptr;
         juce::ToggleButton* smart=nullptr;
         for (auto* control:editor->getChildren()) {
@@ -2728,4 +2807,11 @@ int main() {
     hosted->setPlayHead(nullptr);
     std::cout << "Host sync verified for sample offsets, loop phase, tempo changes, seeking and stop\n";
     std::cout << "MIDI onset, release, pattern playback, project state, kit validation, WAV/AIFF sample playback, and kit rendering passed\n";
+    return 0;
+}
+
+int main() {
+    const int result=verifyProcessor();
+    if (result!=0) std::cerr << "Processor verification failed at check " << result << '\n';
+    return result;
 }

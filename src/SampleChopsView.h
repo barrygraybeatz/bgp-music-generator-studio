@@ -3,7 +3,7 @@
 #include "Library.h"
 #include "DrumPad.h"
 #include "SampleChops.h"
-#include "LoopFlipView.h"
+#include "BeatHeadView.h"
 
 namespace bgp {
 class SampleChopsView : public juce::Component {
@@ -24,6 +24,9 @@ public:
             addAndMakeVisible(*item);
         addAndMakeVisible(openFlip);
         addChildComponent(flipView);
+        addChildComponent(beatHead);
+        beatHead.requestSource=[this] { if (browse.onClick) browse.onClick(); };
+        beatHead.audition=[this](Sample sample) { if (auditionFlip) auditionFlip(std::move(sample)); };
         flipView.audition=[this](Sample sample) { if (auditionFlip) auditionFlip(std::move(sample)); };
         flipView.close=[this] { showFlipPage(false); };
         flipView.requestSource=[this] { if (browse.onClick) browse.onClick(); };
@@ -150,7 +153,7 @@ public:
             finishEdit(last.selected);
         };
         browse.onClick = [this] {
-            chooser = std::make_unique<FileChooser>("Load a sample to chop", bgp::installedInstrumentFolder(), "*.wav;*.aif;*.aiff");
+            chooser = std::make_unique<FileChooser>("Load a sample to chop", sourceFile.getParentDirectory(), "*.wav;*.aif;*.aiff;*.mp3;*.flac;*.ogg");
             const Component::SafePointer<SampleChopsView> safe(this);
             chooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles,
                 [safe](const FileChooser& browser) {
@@ -221,7 +224,7 @@ public:
         const bool decoded=file.isDirectory() ? library.readStemWindow(file,decodedSample,error,offset,mask,available)
                                               : library.readSampleWindow(file,decodedSample,error,offset,seconds);
         if (!decoded) {
-            status.setText(error + " (WAV/AIFF)", juce::dontSendNotification);
+            status.setText(error, juce::dontSendNotification);
             return false;
         }
         bank.source=std::move(decodedSample);
@@ -246,37 +249,80 @@ public:
         flipView.useHeaderTabs(true);
     }
     bool isFlipPage() const { return flipView.isVisible(); }
-    void showFlipPage(bool enabled) {
-        if (enabled==isFlipPage()) return;
-        if (enabled && !extendedFlipSource && sourceFile.existsAsFile()) {
+    bool isBeatHeadPage() const { return beatHead.isVisible(); }
+    void showFlipPage(bool enabled) { showAudioPage(enabled ? 1 : 0); }
+    void showBeatHeadPage() { showAudioPage(2); }
+
+    void showAudioPage(int page) {
+        if (page==(isBeatHeadPage() ? 2 : isFlipPage() ? 1 : 0)) return;
+        if (isBeatHeadPage()) beatHead.stopPreview();
+        if (isFlipPage()) flipView.stopPreview();
+        if (page && !extendedFlipSource && sourceFile.existsAsFile()) {
             juce::String error;
             if (library.readSampleWindow(sourceFile,flipSource,error,bank.sourceOffset,60.)) {
                 extendedFlipSource=true;
                 flipView.setSource(flipSource,bank.sourceBpm);
             }
         }
-        if (!enabled) flipView.stopPreview();
+        if (page==2) refreshBeatHeadSource();
         for (auto* child : getChildren())
-            child->setVisible(child==&flipView ? enabled : !enabled && !(headerTabs && child==&openFlip));
-        if (enabled) flipView.toFront(false);
+            child->setVisible(child==&flipView ? page==1 : child==&beatHead ? page==2
+                              : page==0 && !(headerTabs && child==&openFlip));
+        if (page==1) flipView.toFront(false);
+        if (page==2) beatHead.toFront(false);
         if (pageChanged) pageChanged();
     }
     bool hasSample() const { return !bank.source.mono.empty(); }
+    void resetChopOrder() {
+        for (size_t i = 0; i < chopOrder.size(); ++i) chopOrder[i] = int(i);
+    }
+    bool canVaryChops() const {
+        return hasSample() && (isBeatHeadPage() || isFlipPage() || bank.count > 1);
+    }
+    bool varyChops() {
+        if (!canVaryChops()) return false;
+        if (isBeatHeadPage()) { beatHead.generate(); return true; }
+        if (isFlipPage()) return flipView.varyArrangement();
+        const int first = juce::Random::getSystemRandom().nextInt(bank.count);
+        const int second = (first + 1 + juce::Random::getSystemRandom().nextInt(bank.count - 1)) % bank.count;
+        std::swap(chopOrder[size_t(first)], chopOrder[size_t(second)]);
+        juce::StringArray order;
+        for (int i = 0; i < bank.count; ++i) order.add(juce::String(chopOrder[size_t(i)] + 1));
+        status.setText("Playback order: " + order.joinIntoString(" / "), juce::dontSendNotification);
+        return true;
+    }
+    Sample renderChops(double bpm) {
+        if (isBeatHeadPage()) { beatHead.setTempo(bpm); return beatHead.renderAudio(); }
+        if (isFlipPage()) return flipView.renderAudio();
+        Sample result;
+        if (bank.count <= 0 || bank.source.rate <= 0) return result;
+        result.rate = bank.source.rate;
+        const auto speed = bank.speed(bpm);
+        for (int i = 0; i < bank.count; ++i) {
+            const int pad = chopOrder[size_t(i)];
+            const int frames = int(std::ceil(bank.length(pad) / speed));
+            for (int frame = 0; frame < frames; ++frame)
+                result.mono.push_back(bank.at(pad, frame * speed / result.rate));
+        }
+        return result;
+    }
+    void playChops(double bpm) {
+        if (isBeatHeadPage()) { beatHead.setTempo(bpm); beatHead.playPreview(); return; }
+        if (isFlipPage()) { flipView.playPreview(); return; }
+        if (hasSample() && auditionFlip) auditionFlip(renderChops(bpm));
+    }
     bool generateChops() {
         if (!hasSample()) return false;
+        if (isBeatHeadPage()) { beatHead.generate(); return true; }
         if (flipView.isVisible()) { flipView.generate(); return true; }
         autoChop();
         return true;
     }
-    bool playFlipPreview() {
-        if (!flipView.isVisible()) return false;
-        flipView.playPreview();
-        return true;
-    }
-    void stopFlipPreview() { flipView.stopPreview(); }
+    void stopFlipPreview() { if (isBeatHeadPage()) beatHead.stopPreview(); else flipView.stopPreview(); }
 
     void setTempo(double tempo,bool fromHost=false) {
         flipView.setTempo(tempo,fromHost);
+        beatHead.setTempo(tempo);
         if (fromHost) hostGridTempo=tempo;
         else if (bank.count==0) localGridTempo=tempo;
         followsHost=fromHost;
@@ -294,6 +340,7 @@ public:
 
     void resized() override {
         flipView.setBounds(getLocalBounds());
+        beatHead.setBounds(getLocalBounds());
         const auto scaledHeight=[this](int pixels) {
             return juce::roundToInt(pixels*std::clamp(getHeight()/422.f,.33f,1.25f));
         };
@@ -520,7 +567,7 @@ private:
     void indexCrate(const juce::File& root) {
         crateRoot=root;
         crateFiles.clear();
-        for (const auto& entry:juce::RangedDirectoryIterator(root,true,"*.wav;*.aif;*.aiff"))
+        for (const auto& entry:juce::RangedDirectoryIterator(root,true,"*.wav;*.aif;*.aiff;*.mp3;*.flac;*.ogg"))
             if (entry.getFile().existsAsFile() && crateFiles.size()<20000) crateFiles.add(entry.getFile());
             else if (crateFiles.size()>=20000) break;
         crateFiles.sort();
@@ -538,10 +585,10 @@ private:
         crateResults.setTextWhenNothingSelected(juce::String(crateMatches.size())+" matches");
     }
     void stepCrate(bool random) {
-        if (!crateRoot.isDirectory()) indexCrate(installedInstrumentFolder());
+        
         const int size=crateMatches.size();
         if (!size) {
-            status.setText("Choose a crate folder with WAV or AIFF files.",juce::dontSendNotification);
+            status.setText("Choose a folder containing your audio samples.",juce::dontSendNotification);
             return;
         }
         const auto first=crateSelected+1;
@@ -564,13 +611,26 @@ private:
         return true;
     }
     ChopBank bank;
+    std::array<int,16> chopOrder{};
     Sample flipSource;
     bool extendedFlipSource=false;
     LoopFlipView flipView;
+    BeatHeadView beatHead;
+    void refreshBeatHeadSource() {
+        beatHead.setSource(extendedFlipSource ? &flipSource : &bank.source,bank.sourceBpm,filename);
+    }
     void resetFlipSource() {
+        resetChopOrder();
         flipView.setSource(bank.source,bank.sourceBpm);
         extendedFlipSource=false;
         flipSource={};
+        if (isBeatHeadPage()) {
+            juce::String error;
+            if (sourceFile.existsAsFile())
+                extendedFlipSource=library.readSampleWindow(sourceFile,flipSource,error,bank.sourceOffset,60.);
+            if (extendedFlipSource) flipView.setSource(flipSource,bank.sourceBpm);
+            refreshBeatHeadSource();
+        }
     }
     juce::TextButton openFlip{"Loop Flip"};
     juce::String filename;
@@ -636,6 +696,7 @@ private:
         finishEdit(marker-1);
     }
     void autoChop() {
+        resetChopOrder();
         if (!hasSample()) return;
         const auto mode=ChopMode(juce::jlimit(0,int(ChopMode::tails),method.getSelectedId()-1));
         if (mode==ChopMode::manual && bank.count && bank.mode==ChopMode::manual) return;
@@ -667,7 +728,7 @@ private:
         }
         status.setText(bank.count ? filename+"  •  "+String(bank.count)+" slices  •  "+String(bank.sourceOffset,0)+"s"
                                  : hasSample() ? filename+"  •  No slices found"
-                                               : "Drop a WAV / AIFF or choose a crate folder.",
+                                               : "Drop an audio sample or browse to load one.",
                        dontSendNotification);
         repaint();
     }

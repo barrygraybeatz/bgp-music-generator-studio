@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Assemble the shared HITMAKER content archive used by both installers."""
 import argparse
+import json
 from pathlib import Path, PurePosixPath
 from shutil import copyfileobj
 from tempfile import TemporaryDirectory
@@ -91,16 +92,73 @@ def add_drum_sounds(output, sounds, packs, seen):
     add_entries(output, license_entries(*packs), seen)
 
 
+def add_starter_library(output, source, seen):
+    root = "HITMAKER Starter Libraries"
+    counts = {"kit": 0, "sounds": 0, "midi": 0}
+    kit_pads = set()
+    with ZipFile(source) as archive:
+        for entry in archive.infolist():
+            if entry.is_dir():
+                continue
+            parts = PurePosixPath(entry.filename).parts
+            if parts[0] != root or ".." in parts:
+                raise ValueError(f"Unexpected starter entry {entry.filename}")
+            if parts[1:] == ("START HERE.txt",):
+                continue
+            if parts[1:3] == ("Beat Shift Kits", "Starter Kit") and len(parts) == 4:
+                kind = "kit"
+                target = f"Sounds/Starter/Starter Kit/{parts[-1]}"
+                kit_pads.add(parts[-1].split(" ", 1)[0])
+            elif parts[1] == "Drum Sound Library" and len(parts) == 4:
+                kind = "sounds"
+                target = str(PurePosixPath("Sounds/Starter One-Shots", *parts[2:]))
+            elif parts[1] == "MIDI" and len(parts) >= 4 and parts[2] in ("Chords", "Melody", "Arp"):
+                kind = "midi"
+                target = str(PurePosixPath("MIDIs/Starter Library", *parts[2:]))
+            else:
+                raise ValueError(f"Unexpected starter entry {entry.filename}")
+            data = archive.read(entry)
+            if kind == "midi":
+                valid = target.lower().endswith(".mid") and data.startswith(b"MThd")
+            else:
+                valid = target.lower().endswith(".wav") and data[:4] == b"RIFF" and data[8:12] == b"WAVE"
+            if not valid:
+                raise ValueError(f"Invalid starter file {entry.filename}")
+            add_entries(output, [(target, data)], seen)
+            counts[kind] += 1
+    if counts != {"kit": 6, "sounds": 120, "midi": 473} or kit_pads != {"01", "02", "04", "05", "06", "09"}:
+        raise ValueError(f"Incomplete Starter Library: {counts}")
+    print("Added Starter Kit, 120 starter drum sounds and 473 starter MIDI files")
+
+
+def merged_factory_presets(base, additional):
+    if additional is None:
+        return base
+    entries = json.loads(base)
+    names = {entry["name"].casefold() for entry in entries}
+    for entry in json.loads(additional.read_bytes()):
+        name = entry["name"].casefold()
+        if entry["bank"].startswith(("FORGE Spectrum", "FORGE Juno-style")) and name not in names:
+            entries.append(entry)
+            names.add(name)
+    return json.dumps(entries, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for argument in ("sounds", "instruments", "midis", "uploads", "presets", "output"):
         parser.add_argument(argument, type=Path)
     parser.add_argument("--curated-bank", type=Path)
+    parser.add_argument("--starter-library", type=Path)
+    parser.add_argument("--forge-presets", type=Path)
+    parser.add_argument("--require-starter", action="store_true")
     parser.add_argument("--bass-midi", type=Path)
     parser.add_argument("--drum-patterns", type=Path, nargs="+", default=[])
     parser.add_argument("--drum-sound-packs", type=Path, nargs=3,
                         metavar=("KICKS", "SUB_BASS", "LO_FI"))
     args = parser.parse_args()
+    if args.require_starter and args.starter_library is None:
+        parser.error("--require-starter needs the Starter Library archive")
     recording_folders = set()
     if args.curated_bank:
         with ZipFile(args.curated_bank) as archive:
@@ -124,13 +182,17 @@ def main():
             add_entries(output, drum_midi_entries(args.drum_patterns), seen)
             if args.drum_sound_packs:
                 add_drum_sounds(output, args.sounds, args.drum_sound_packs, seen)
+            if args.starter_library:
+                add_starter_library(output, args.starter_library, seen)
             if args.curated_bank:
                 with ZipFile(args.curated_bank) as archive:
                     for entry in archive.infolist():
                         path = PurePosixPath(entry.filename)
                         if entry.filename == "Presets/Factory Synthesis.json":
-                            name = entry.filename
-                        elif str(path.parent) + "/" in recording_folders and path.suffix == ".wav":
+                            data = merged_factory_presets(archive.read(entry), args.forge_presets)
+                            add_entries(output, [(entry.filename, data)], seen)
+                            continue
+                        if str(path.parent) + "/" in recording_folders and path.suffix == ".wav":
                             name = entry.filename
                         elif len(path.parts) == 2 and path.parts[0] == "Source credits" and path.suffix == ".txt":
                             name = f"Sounds/Recorded Instruments/Source credits/{path.name}"
@@ -144,7 +206,13 @@ def main():
                 if "presets/factory synthesis.json" not in seen or len(recording_folders) != 10:
                     raise ValueError("The curated factory bank is incomplete")
             else:
-                output.write(args.presets, "Presets/Factory Synthesis.json")
+                data = merged_factory_presets(args.presets.read_bytes(), args.forge_presets)
+                add_entries(output, [("Presets/Factory Synthesis.json", data)], seen)
+            font_licenses = Path(__file__).resolve().parents[1] / "assets" / "title-fonts"
+            add_entries(output, (
+                (f"Presets/Licenses/Title Fonts/{license_file.name}", license_file.read_bytes())
+                for license_file in sorted(font_licenses.glob("*-OFL.txt"))
+            ), seen)
             print(f"{len(output.infolist())} files, {sum(f.file_size for f in output.infolist()):,} bytes unpacked")
         staged_output.replace(args.output)
     print(f"{args.output.stat().st_size:,} bytes compressed")

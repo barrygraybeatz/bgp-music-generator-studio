@@ -2,21 +2,106 @@ name: Desktop development builds
 on:
   workflow_dispatch:
     inputs:
+      windows_repack_run:
+        description: Run ID of a successful HITMAKR 1.5 build to export its Windows setup as a single-layer ZIP
+        type: string
+        default: ''
       publish_qa:
         description: Publish the complete Windows and macOS download after both desktop builds pass
+        type: boolean
+        default: false
+      staged_starter:
+        description: Use the verified Starter Library staged for this build
+        type: boolean
+        default: false
+      require_starter:
+        description: Fail if the Starter Kit, one-shots and chord MIDI are unavailable
         type: boolean
         default: false
   pull_request:
 permissions:
   contents: read
 jobs:
+  windows-setup-download:
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_repack_run != '' && github.ref_name == 'hitmaker-variation-update'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Verify the Windows source build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.windows_repack_run }}
+        run: |
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          gh run view "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion,headBranch,jobs |
+            jq -e '.conclusion == "success" and .headBranch == "hitmaker-variation-update" and
+              any(.jobs[]; .name == "desktop (windows-2022)" and .conclusion == "success")'
+      - uses: actions/download-artifact@v4
+        with:
+          name: BGP-Windows-development
+          path: verified-build
+          run-id: ${{ inputs.windows_repack_run }}
+          github-token: ${{ github.token }}
+      - name: Extract and check Windows Setup
+        run: |
+          mkdir windows-setup
+          original=BGP_Music_Generator_Studio_v1.5_Windows_Setup.exe
+          unzip -tq verified-build/BGP_Music_Generator_Studio_Windows_Development.zip
+          unzip -p verified-build/BGP_Music_Generator_Studio_Windows_Development.zip "$original" > windows-setup/HITMAKR-1.5-Windows-Setup.exe
+          test "$(head -c 2 windows-setup/HITMAKR-1.5-Windows-Setup.exe)" = MZ
+          expected=$(awk -v file=BGP_Music_Generator_Studio_Windows_Development.zip '{sub(/\r$/, ""); if ($2 == file) print $1}' verified-build/BGP_Windows_SHA256SUMS.txt)
+          [[ "$expected" =~ ^[[:xdigit:]]{64}$ ]]
+          printf '%s  %s\n' "$expected" verified-build/BGP_Music_Generator_Studio_Windows_Development.zip | sha256sum -c -
+          cd windows-setup
+          sha256sum HITMAKR-1.5-Windows-Setup.exe > SHA256SUMS.txt
+          printf '%s\n' 'Extract All to a regular folder, then run HITMAKR-1.5-Windows-Setup.exe.' > START-HERE.txt
+          sha256sum -c SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKR-1.5-Windows-Setup
+          path: windows-setup/
+          compression-level: 0
+          if-no-files-found: error
+  starter-input:
+    if: github.event_name == 'workflow_dispatch' && inputs.windows_repack_run == '' && inputs.staged_starter && github.ref_name == 'hitmaker-variation-update'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download and verify the Starter Library from the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=hitmakr-starter-build-input
+          [[ $(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft) == true ]]
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern HITMAKER-Starter-Libraries-Sorted.zip
+          printf '%s\n' 'd0f04d79fe2d039c27e9338be9b89a1c685db6e53e08545fca15bd4288584de2  HITMAKER-Starter-Libraries-Sorted.zip' | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-starter-library
+          path: HITMAKER-Starter-Libraries-Sorted.zip
+          compression-level: 0
+          if-no-files-found: error
   content:
+    needs: starter-input
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.windows_repack_run == '') && (needs.starter-input.result == 'success' || needs.starter-input.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: needs.starter-input.result == 'success'
+        with:
+          name: verified-starter-library
+          path: starter-input
       - name: Assemble shared instrument and MIDI content
         env:
           GH_TOKEN: ${{ github.token }}
+          STARTER_LIBRARY_URL: ${{ secrets.HITMAKER_STARTER_LIBRARY_URL }}
+          STARTER_LIBRARY_SHA256: ${{ vars.HITMAKER_STARTER_LIBRARY_SHA256 }}
+          REQUIRE_STARTER: ${{ inputs.require_starter }}
         run: |
           gh release download hitmaker-complete-cb3f210 --pattern BGP_Factory_Sound_Library_v1.0.zip
           curl --fail --location --retry 3 --output HITMAKER-Beat-Starters.zip https://hitmaker-sound-previews.singlekey7.chatgpt.site/HITMAKER-Beat-Starters.zip
@@ -34,8 +119,31 @@ jobs:
           998cd0a7d78fe75d4f08b004ac4b65f70021d9af2cbef86281967919122656a0  HITMAKER-Factory-Presets.zip
           EOF
           mkdir content
-          python tools/package_content.py BGP_Factory_Sound_Library_v1.0.zip HITMAKER-Instrument-Sounds.zip HITMAKER-Beat-Starters.zip assets/synth/HITMAKER-Uploaded-MIDI.zip assets/synth/HITMAKER-Factory-Synthesis.json 'content/HITMAKER Content.zip' --curated-bank HITMAKER-Factory-Presets.zip
+          starter=()
+          if [[ -f starter-input/HITMAKER-Starter-Libraries-Sorted.zip ]]; then
+            starter=(--starter-library starter-input/HITMAKER-Starter-Libraries-Sorted.zip)
+          elif [[ -n "$STARTER_LIBRARY_URL" || -n "$STARTER_LIBRARY_SHA256" ]]; then
+            [[ -n "$STARTER_LIBRARY_URL" && "$STARTER_LIBRARY_SHA256" =~ ^[[:xdigit:]]{64}$ ]]
+            curl --fail --silent --location --retry 3 --output HITMAKER-Starter-Libraries.zip "$STARTER_LIBRARY_URL"
+            printf '%s  %s\n' "$STARTER_LIBRARY_SHA256" HITMAKER-Starter-Libraries.zip | sha256sum -c -
+            starter=(--starter-library HITMAKER-Starter-Libraries.zip)
+          fi
+          if [[ "$REQUIRE_STARTER" == "true" ]]; then starter+=(--require-starter); fi
+          python tools/package_content.py BGP_Factory_Sound_Library_v1.0.zip HITMAKER-Instrument-Sounds.zip HITMAKER-Beat-Starters.zip assets/synth/HITMAKER-Uploaded-MIDI.zip assets/synth/HITMAKER-Factory-Synthesis.json 'content/HITMAKER Content.zip' --curated-bank HITMAKER-Factory-Presets.zip --forge-presets assets/synth/HITMAKER-FORGE-Spectrum-and-Factory.json "${starter[@]}"
           unzip -tq 'content/HITMAKER Content.zip'
+          if [[ "$REQUIRE_STARTER" == "true" ]]; then
+            python - <<'PYVERIFY'
+          from json import loads
+          from zipfile import ZipFile
+          with ZipFile('content/HITMAKER Content.zip') as payload:
+              names = payload.namelist()
+              for prefix, expected in [('Sounds/Starter/Starter Kit/', 6), ('Sounds/Starter One-Shots/', 120), ('MIDIs/Starter Library/Chords/', 473)]:
+                  count = sum(n.startswith(prefix) for n in names)
+                  assert count == expected, (prefix, count)
+              assert len(loads(payload.read('Presets/Factory Synthesis.json'))) == 564
+              print('Verified installed payload: six Starter Kit pads, 120 sounds, 473 chord MIDI files, 564 FORGE presets')
+          PYVERIFY
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: hitmaker-content
@@ -44,6 +152,7 @@ jobs:
           if-no-files-found: error
   desktop:
     needs: content
+    if: ${{ !cancelled() && needs.content.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -97,7 +206,7 @@ jobs:
             Copy-Item -Path "build/Hitmaker${module}_artefacts/Release/VST3/*.vst3" -Destination build/SuiteVST3 -Recurse -ErrorAction Stop
           }
           Compress-Archive -LiteralPath @(
-            'BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe',
+            'BGP_Music_Generator_Studio_v1.5_Windows_Setup.exe',
             "build/HitmakerPedalboard_artefacts/Release/Standalone/HITMAKER Pedalboard.exe",
             "build/HitmakerPedalboard_artefacts/Release/VST3/HITMAKER Pedalboard.vst3",
             'Documentation/Windows-validation.md',
@@ -107,6 +216,15 @@ jobs:
           ) -DestinationPath BGP_Music_Generator_Studio_Windows_Development.zip
           $archive = Get-FileHash BGP_Music_Generator_Studio_Windows_Development.zip -Algorithm SHA256
           "$($archive.Hash.ToLowerInvariant())  $(Split-Path $archive.Path -Leaf)" | Set-Content -Encoding ascii BGP_Windows_SHA256SUMS.txt
+      - name: Archive Windows plugins-only update
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Copy-Item -LiteralPath "build/HitmakerPedalboard_artefacts/Release/VST3/HITMAKER Pedalboard.vst3" -Destination build/SuiteVST3 -Recurse -ErrorAction Stop
+          if (@(Get-ChildItem build/SuiteVST3 -Filter '*.vst3').Count -ne 9) { throw 'Expected nine HITMAKER VST3 plugins' }
+          New-Item -ItemType Directory -Path build/Title-Font-Licenses
+          Copy-Item assets/title-fonts/*-OFL.txt build/Title-Font-Licenses
+          Compress-Archive -LiteralPath @('build/SuiteVST3','build/Title-Font-Licenses') -DestinationPath HITMAKER-Plugins-Only-Windows.zip -ErrorAction Stop
       - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'Windows'
         with:
@@ -116,8 +234,8 @@ jobs:
       - name: Archive macOS bundles
         if: runner.os == 'macOS'
         run: |
-          bash packaging/macos.sh build BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg
-          zip -q BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg
+          bash packaging/macos.sh build BGP_Music_Generator_Studio_v1.5_Mac_Installer.pkg
+          zip -q BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.5_Mac_Installer.pkg
           (
             cd build/HitmakerPedalboard_artefacts/Release/Standalone
             zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" "HITMAKER Pedalboard.app"
@@ -136,6 +254,21 @@ jobs:
           done
           cd build
           zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" SuiteVST3 SuiteAU SuiteStandalone
+          ditto "HitmakerPedalboard_artefacts/Release/VST3/HITMAKER Pedalboard.vst3" "SuiteVST3/HITMAKER Pedalboard.vst3"
+          ditto "HitmakerPedalboard_artefacts/Release/AU/HITMAKER Pedalboard.component" "SuiteAU/HITMAKER Pedalboard.component"
+          vst=(SuiteVST3/*.vst3)
+          au=(SuiteAU/*.component)
+          test "${#vst[@]}" -eq 9
+          test "${#au[@]}" -eq 9
+          mkdir -p Title-Font-Licenses
+          cp "${GITHUB_WORKSPACE}"/assets/title-fonts/*-OFL.txt Title-Font-Licenses/
+          zip -qry "${GITHUB_WORKSPACE}/HITMAKER-Plugins-Only-macOS.zip" SuiteVST3 SuiteAU Title-Font-Licenses
+          unzip -tq "${GITHUB_WORKSPACE}/HITMAKER-Plugins-Only-macOS.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKER-Plugins-Only-${{ runner.os }}
+          path: HITMAKER-Plugins-Only-*.zip
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: BGP-${{ runner.os }}-development
@@ -144,8 +277,50 @@ jobs:
             BGP_Music_Generator_Studio_Windows_Development.zip
             BGP_Windows_SHA256SUMS.txt
           if-no-files-found: error
+  installer-bundle:
+    needs: desktop
+    if: ${{ !cancelled() && needs.desktop.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: BGP-*-development
+          merge-multiple: true
+          path: platform-builds
+      - name: Assemble the all-in-one installer download
+        run: |
+          set -euo pipefail
+          mkdir HITMAKR-1.5
+          unzip -p platform-builds/BGP_Music_Generator_Studio_Windows_Development.zip BGP_Music_Generator_Studio_v1.5_Windows_Setup.exe > HITMAKR-1.5/HITMAKR-1.5-Windows-Setup.exe
+          unzip -p platform-builds/BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.5_Mac_Installer.pkg > HITMAKR-1.5/HITMAKR-1.5-macOS-Installer.pkg
+          cd HITMAKR-1.5
+          test "$(head -c 2 HITMAKR-1.5-Windows-Setup.exe)" = MZ
+          test "$(head -c 4 HITMAKR-1.5-macOS-Installer.pkg)" = xar!
+          cat > START-HERE.txt <<'EOF'
+          HITMAKR Plugin Suite 1.5
+
+          Extract this ZIP, close your DAW and run the installer for your computer.
+          Windows x64: run HITMAKR-1.5-Windows-Setup.exe.
+          macOS (Apple silicon or Intel): open HITMAKR-1.5-macOS-Installer.pkg.
+
+          Each installer installs all nine plugins and the factory content.
+          Windows supports VST3. macOS supports VST3 and Audio Units.
+          The installer also offers the standalone applications.
+          After installing, open your DAW and rescan for plugins if needed.
+          EOF
+          sha256sum *.exe *.pkg > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          zip -0q ../HITMAKR-1.5-All-in-One.zip *.exe *.pkg START-HERE.txt SHA256SUMS.txt
+          cd ..
+          unzip -tq HITMAKR-1.5-All-in-One.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HITMAKR-1.5-All-in-One
+          path: HITMAKR-1.5-All-in-One.zip
+          compression-level: 0
+          if-no-files-found: error
   publish-qa:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_qa && (github.ref_name == 'qa-hitmaker-independent-playback' || github.ref_name == 'hitmaker-desktop-refresh' || github.ref_name == 'main')
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_qa && (github.ref_name == 'qa-hitmaker-independent-playback' || github.ref_name == 'hitmaker-desktop-refresh' || github.ref_name == 'main' || github.ref_name == 'hitmaker-variation-update')
     needs: desktop
     runs-on: ubuntu-latest
     permissions:
@@ -157,6 +332,11 @@ jobs:
           pattern: BGP-*-development
           merge-multiple: true
           path: bundle
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: HITMAKER-Plugins-Only-*
+          merge-multiple: true
+          path: updates
       - name: Download the verified factory library
         env:
           GH_TOKEN: ${{ github.token }}
@@ -167,6 +347,9 @@ jobs:
       - name: Assemble and verify the complete ZIP
         shell: bash
         run: |
+          for platform in Windows macOS; do unzip -tq "updates/HITMAKER-Plugins-Only-$platform.zip"; done
+          unzip -p bundle/BGP_Music_Generator_Studio_Windows_Development.zip BGP_Music_Generator_Studio_v1.5_Windows_Setup.exe > HITMAKER-Windows-Setup.exe
+          unzip -p bundle/BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.5_Mac_Installer.pkg > HITMAKER-macOS-Installer.pkg
           cd bundle
           sha256sum -c BGP_Windows_SHA256SUMS.txt
           rm BGP_Windows_SHA256SUMS.txt
@@ -184,17 +367,21 @@ jobs:
           cd ..
           unzip -tq HITMAKER-Complete-Download.zip
           sha256sum HITMAKER-Complete-Download.zip > HITMAKER-Complete-Download.sha256
+          sha256sum HITMAKER-Windows-Setup.exe HITMAKER-macOS-Installer.pkg updates/HITMAKER-Plugins-Only-*.zip |
+            sed 's|  updates/|  |' > HITMAKER-Installer-SHA256SUMS.txt
       - name: Publish the verified installer bundle
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           cat > QA-RELEASE.md <<'EOF'
-          Download **HITMAKER-Complete-Download.zip** and open **START-HERE.txt** for Windows and Mac installation, DAW scanning, standalone use, and choosing where to install the sounds.
+          Download the installer for your operating system, or choose **HITMAKER-Complete-Download.zip** for both platforms and the guides.
 
-          Windows x64 VST3 and universal macOS VST3/AU installers include optional standalone apps and shared Sounds, Presets, MIDIs and User folders. See START-HERE.txt and the updated instruction PDF for installation and content-folder selection.
+          The Windows x64 installer includes all nine VST3 plugins. The universal macOS installer includes all nine plugins in VST3 and Audio Unit formats. Both installers offer optional standalone apps and include the factory sounds, presets, and MIDI content.
 
-          The release includes the full-window workstation layouts, FORGE MIDI / Song Starters, Chord Anchor auto-link, UnderTone reference-to-808 modes, Chop Deck Loop Flip with per-slice effects, and StompLink Loop Tools with a swappable pedal tray.
+          If your factory content is already installed, use the plugins-only ZIP for your platform to update the DAW plugins without reinstalling the sound library.
+
+          This update includes the new Tone Vault editor and vocal reverb, Beat Head in Chop Deck, optional effect generation in FORGE, and personal library browsers.
 
           [Plugin screenshots and feature guide](https://github.com/${{ github.repository }}/blob/${{ github.sha }}/Documentation/Full-Plugin-Gallery.md).
 
@@ -205,5 +392,9 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "The complete download for this commit is already published."
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title 'HITMAKER Complete Download' --notes-file QA-RELEASE.md HITMAKER-Complete-Download.zip HITMAKER-Complete-Download.sha256 BGP_Factory_Sound_Library_v1.0.zip media/HITMAKER-Synthesizer-Guide.mp4 Documentation/HITMAKER-Synth-Guide.md
+            gh release create "$tag" --target "$GITHUB_SHA" --title 'HITMAKR Music Suite 1.5' --notes-file QA-RELEASE.md \
+              HITMAKER-Complete-Download.zip HITMAKER-Complete-Download.sha256 \
+              HITMAKER-Windows-Setup.exe HITMAKER-macOS-Installer.pkg HITMAKER-Installer-SHA256SUMS.txt \
+              updates/HITMAKER-Plugins-Only-Windows.zip updates/HITMAKER-Plugins-Only-macOS.zip \
+              BGP_Factory_Sound_Library_v1.0.zip media/HITMAKER-Synthesizer-Guide.mp4 Documentation/HITMAKER-Synth-Guide.md
           fi

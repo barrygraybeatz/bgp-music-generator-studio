@@ -26,18 +26,25 @@ done
 content="$build/content/HITMAKER Content.zip"
 mkdir -p "$root/Library/Application Support/HITMAKER"
 ditto -x -k "$content" "$root/Library/Application Support/HITMAKER/Factory Content"
-pkgbuild --root "$root" --identifier com.bgp.musicgeneratorstudio --version 1.0.0 \
+pkgbuild --root "$root" --identifier com.bgp.musicgeneratorstudio --version 1.5.0 \
   --install-location / "$work/HITMAKER-Plugins.pkg"
 pkgbuild --scripts "$(dirname "$0")/macos-scripts" --root "$apps" \
-  --identifier com.bgp.hitmaker.standalone --version 1.0.0 --install-location / "$work/HITMAKER-Standalone.pkg"
+  --identifier com.bgp.hitmaker.standalone --version 1.5.0 --install-location / "$work/HITMAKER-Standalone.pkg"
 
 pkgutil --payload-files "$work/HITMAKER-Plugins.pkg" > "$work/required.txt"
 pkgutil --payload-files "$work/HITMAKER-Standalone.pkg" > "$work/standalone.txt"
 for folder in Sounds MIDIs Presets; do
   grep -F "Library/Application Support/HITMAKER/Factory Content/$folder/" "$work/required.txt" >/dev/null
 done
-grep -F 'Library/Audio/Plug-Ins/VST3/HITMAKER MIDI Generator.vst3' "$work/required.txt" >/dev/null
-grep -F 'Applications/HITMAKER MIDI Generator.app' "$work/standalone.txt" >/dev/null
+for app in "$apps/Applications/"*.app; do
+  icon=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist")
+  case "$icon" in *.icns) ;; *) icon="$icon.icns" ;; esac
+  test -s "$app/Contents/Resources/$icon"
+  grep -F "Applications/${app##*/}" "$work/standalone.txt" >/dev/null
+done
+for plugin in "$root/Library/Audio/Plug-Ins/VST3/"*.vst3 "$root/Library/Audio/Plug-Ins/Components/"*.component; do
+  grep -F "${plugin#"$root"/}" "$work/required.txt" >/dev/null
+done
 if grep -q 'Applications/' "$work/required.txt" || grep -q 'Library/Audio/Plug-Ins/' "$work/standalone.txt" ||
    grep -Eq 'BGP_Music_Generator_Studio\.(app|vst3|component)' "$work/required.txt" "$work/standalone.txt"; then
   echo "Unexpected component payload" >&2

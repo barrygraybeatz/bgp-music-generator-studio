@@ -1,3 +1,4 @@
+#include "StompToneTools.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <cmath>
 #include <iostream>
@@ -81,7 +82,12 @@ static int verifyPedals() {
     fill(0);
     const float dry=audio.getSample(0,27);
     plugin->processBlock(audio,midi);
-    if (audio.getSample(0,27)!=dry) return 25;
+    // Compare the output in float precision after the unity master-gain stage.
+    const float dryOutput=audio.getSample(0,27);
+    if (std::abs(dryOutput-dry)>1.e-6f || !std::isfinite(dryOutput)) {
+        std::cerr<<"Dry bypass expected "<<dry<<", received "<<dryOutput<<'\n';
+        return 25;
+    }
     parameters[0]->setValueNotifyingHost(0);
     parameters[2]->setValueNotifyingHost(parameters[2]->getDefaultValue());
     parameters[36]->setValueNotifyingHost(parameters[36]->getDefaultValue());
@@ -107,11 +113,24 @@ static int verifyPedals() {
                 return button;
         return nullptr;
     };
-    if (!tab("Vocals") || !tab("Factory")) return 38;
+    juce::Button* generateBell=nullptr;
+    for (auto* child:view->getChildren())
+        if (auto* button=dynamic_cast<juce::Button*>(child); button && button->getButtonText()=="Generate Unique Effect")
+            generateBell=button;
+    if (!generateBell) return 45;
+    constexpr std::array<const char*,7> pages{"Pedals","Vocals","Vintage","Master Mix","EQ","Limit/Clip","Basshead"};
+    for (size_t i=0;i<pages.size();++i) {
+        auto* pageButton=tab(pages[i]);
+        if (!pageButton) return 45;
+        pageButton->onClick();
+        if (generateBell->isVisible()!=(i<3)) return 45;
+    }
+    tab("Pedals")->onClick();
+    if (!tab("Vocals") || !tab("Pedals")) return 38;
     tab("Vocals")->onClick();
-    if (presets->getListBoxModel()->getNumRows()!=9) return 39;
+    if (presets->getListBoxModel()->getNumRows()!=26) return 39;
     presets->selectRow(6);
-    if (parameters.size()!=53 || parameters[49]->getValue()<=0 || parameters[50]->getValue()<=0 ||
+    if (parameters.size()!=53+bgp::StompToneTools::count || parameters[49]->getValue()<=0 || parameters[50]->getValue()<=0 ||
         parameters[51]->getValue()<=0 || parameters[52]->getValue()<=0 || parameters[0]->getValue()!=1) return 40;
     juce::MemoryBlock vocalState;
     plugin->getStateInformation(vocalState);
@@ -124,7 +143,7 @@ static int verifyPedals() {
         difference+=std::abs(audio.getSample(0,99)-before);
     }
     if (difference<.01) return 41;
-    tab("Factory")->onClick();
+    tab("Pedals")->onClick();
     if (presets->getListBoxModel()->getNumRows()!=30) return 42;
     presets->selectRow(1);
     if (parameters[49]->getValue()!=0) return 43;
@@ -147,11 +166,13 @@ static int verifyPedals() {
             editor->createComponentSnapshot(editor->getLocalBounds()),*stream)) return 11;
     }
     const auto source=juce::Desktop::getInstance().getMainMouseSource();
-    const int railStart=presets->getRight()+26;
-    const int bellWidth=std::clamp(view->getWidth()*19/100,146,286);
-    const int railWidth=(view->getWidth()-bellWidth-18-railStart)/12;
-    const juce::Point<float> start{float(railStart),158.0f};
-    const juce::Point<float> end{float(railStart+3*railWidth+3),158.0f};
+    std::vector<juce::Component*> visiblePedals;
+    for (auto* child:view->getChildren())
+        if (child->isVisible() && child->getTitle().endsWith(" Engage")) visiblePedals.push_back(child);
+    std::sort(visiblePedals.begin(),visiblePedals.end(),[](auto* a,auto* b) { return a->getX()<b->getX(); });
+    if (visiblePedals.size()!=3) return 13;
+    const auto start=visiblePedals.front()->getBounds().getCentre().toFloat();
+    const auto end=visiblePedals.back()->getBounds().getCentre().toFloat();
     const auto now=juce::Time::getCurrentTime();
     const auto event=[&](juce::Point<float> pos,bool dragged) {
         return juce::MouseEvent(source,pos,juce::ModifierKeys::leftButtonModifier,
@@ -162,15 +183,17 @@ static int verifyPedals() {
     view->mouseUp(event(end,true));
     plugin->getStateInformation(chain);
     const auto reordered=juce::AudioProcessor::getXmlFromBinary(chain.getData(),int(chain.getSize()));
-    if (!reordered || (reordered->getStringAttribute("pedalOrder").getLargeIntValue()&0xffff)!=0x5b86) return 13;
+    if (!reordered || (reordered->getStringAttribute("pedalOrder").getLargeIntValue()&0xffff)!=0xb586) return 13;
     presets->selectRow(0);
     plugin->setStateInformation(chain.getData(),int(chain.getSize()));
     juce::MemoryBlock restored;
     plugin->getStateInformation(restored);
     if (chain!=restored) return 12;
     const auto packed=reordered->getStringAttribute("pedalOrder").getLargeIntValue();
-    const int bellHeight=std::clamp(view->getHeight()*30/100,129,251);
-    const juce::Point<float> thumbnail{float(view->getWidth()-bellWidth+10),float(65+bellHeight+54)};
+    auto* more=tab("More");
+    if (!more || more->getBounds().isEmpty()) return 14;
+    const auto thumbnail=more->getBounds().getCentre().toFloat()
+        +juce::Point<float>{-float(std::clamp(view->getWidth()*19/100,118,331)*.6f),50.f};
     juce::Component* firstEngage=nullptr;
     for (auto* child:view->getChildren())
         if (child->isVisible() && child->getTitle().endsWith(" Engage") &&
@@ -204,7 +227,7 @@ static int verifyPedals() {
             button->onClick();
     if (presets->getSelectedRow()<0 || presets->getSelectedRow()==previousPreset) return 27;
     std::array<float,36> before{};
-    if (parameters.size()!=53 || parameters[48]->getName(32)!="Master Volume") return 22;
+    if (parameters.size()!=53+bgp::StompToneTools::count || parameters[48]->getName(32)!="Master Volume") return 22;
     juce::Slider* volume=nullptr;
     for (auto* control : view->getChildren())
         if (control->getName()=="Master Volume") volume=dynamic_cast<juce::Slider*>(control);
@@ -259,7 +282,13 @@ static int verifyPedals() {
     mono.clear();
     mono.setSample(0,3,0.25f);
     plugin->processBlock(mono,midi);
-    if (mono.getSample(0,3)!=0.25f) return 7;
+    const float monoOutput=mono.getSample(0,3);
+    // The mono path averages equal channels and applies the master gain.
+    // Allow floating-point rounding, while still rejecting any audible level change.
+    if (!std::isfinite(monoOutput) || std::abs(monoOutput-0.25f)>1.e-6f) {
+        std::cerr<<"Mono bypass expected 0.25, received "<<monoOutput<<'\n';
+        return 7;
+    }
     std::cout << "Verified mono and stereo, transparent bypass, all twelve effects and state recall\n";
     return 0;
 }

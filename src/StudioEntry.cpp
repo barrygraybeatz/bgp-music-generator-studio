@@ -4,7 +4,7 @@ juce::AudioProcessor* createHitmakerStudio(int workspace, const char* productNam
 
 #ifndef HITMAKER_WORKSPACE
 #define HITMAKER_WORKSPACE -1
-#define HITMAKER_PRODUCT "HITMAKER Music Generator Suite"
+#define HITMAKER_PRODUCT "HITMAKR Music Generator Suite"
 #endif
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {

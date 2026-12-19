@@ -301,9 +301,10 @@ Pattern generateHatPhrase(const Settings& s,HatVoice voice,HatRhythm rhythm,bool
     Pattern result;
     result.reserve(size_t(s.bars)*stepsPerBar);
     const int pitch=hatVoicePitch(voice);
+    const int take=int(s.seed%4);
     for (int bar=0;bar<s.bars;++bar) {
         const int fillBeat=bar%4==3 ? 3 : 1+pick(3);
-        const int gapBeat=1+(fillBeat+pick(2))%3;
+        const int gapBeat=1+(fillBeat-1+1+pick(2))%3;
         const int accentBeat=pick(4);
         const int phraseAccent=pick(3);
         for (int beat=0;beat<4;++beat) {
@@ -321,13 +322,13 @@ Pattern generateHatPhrase(const Settings& s,HatVoice voice,HatRhythm rhythm,bool
                 case HatRhythm::triplets: figure=fill && (variation || pick(3)==0) ? &tripletRun : &triplets; break;
                 case HatRhythm::trapMix:
                     if (fill) {
-                        const int fillType=pick(4);
+                        const int fillType=(take+bar)%4;
                         if (fillType==0) figure=&tripletRun;
                         else if (fillType==1) figure=&lateTriplet;
                         else if (fillType==2) figure=&rolls[pick(2)][pick(2)];
                         else figure=&doubleHits[pick(2)][pick(2)];
                     } else if (gap) {
-                        figure=variation || pick(2)==0 ? &rest : &spaceChoices[pick(3)];
+                        figure=variation || take==0 || take==2 ? &rest : &spaceChoices[pick(3)];
                     } else if (variation || pick(3)==0) {
                         figure=pick(2) ? &doubleHits[pick(2)][pick(2)] : &stutters[pick(2)][pick(2)];
                     } else figure=pick(3)==0 ? &sixteenths : &eighths;
@@ -350,8 +351,15 @@ Pattern generateHatPhrase(const Settings& s,HatVoice voice,HatRhythm rhythm,bool
                 const int accent=hit==0 ? 88+lift+phraseAccent*4
                     : fast ? 39+(phraseAccent==1 ? (4-hit)*6 : hit*7) : 59+lift/2+phraseAccent*5;
                 const int ghost=hit>0 && (variation || rhythm==HatRhythm::trapMix) && pick(4)==0 ? 16 : 0;
-                const int velocity=std::clamp((accent+pick(21)-10-ghost)*s.velocity/100,1,127);
-                const int gate=std::clamp((next-at)*3/5,1,ticksPerStep);
+                // Alternate accent and gate shapes as well as fill rhythm so adjacent takes
+                // sound different even when the user selects a straight subdivision.
+                const int phrasePush=take==0 ? (hit==0 ? 17 : -12)
+                    : take==1 ? (beat%2==0 ? -9 : 17)
+                    : take==2 ? (fast ? -16 : 8)
+                    : (hit==0 ? -3 : 12);
+                const int velocity=std::clamp((accent+phrasePush+pick(21)-10-ghost)*s.velocity/100,1,127);
+                constexpr int gatePercent[]{45,68,36,80};
+                const int gate=std::clamp((next-at)*gatePercent[take]/100,1,ticksPerStep);
                 const int tick=base+at;
                 result.push_back({tick/ticksPerStep,1,pitch,velocity,drums,tick%ticksPerStep,gate});
             }
@@ -369,6 +377,7 @@ void pitchHatPhrase(Pattern& phrase,const Settings& settings) {
     constexpr int contours[][4]{{0,2,4,1},{0,4,2,5},{0,1,3,5},{0,5,3,1},{0,3,1,4},{0,2,0,4}};
     const int count=int(intervals.size());
     int currentBeat=-1,previous=-1,degree=0,figure=0;
+    const int registerTake=int(settings.seed%4);
     for (auto& hit:phrase) {
         if (hit.role!=drums || hatSoundLane(hit.pitch)<0) continue;
         const int beat=hit.startTick()/ticksPerQuarter;
@@ -376,12 +385,16 @@ void pitchHatPhrase(Pattern& phrase,const Settings& settings) {
             figure=int(random()%std::size(contours));
         if (beat!=currentBeat) {
             currentBeat=beat;
-            degree=contours[figure][beat%4]%count;
+            degree=(contours[figure][beat%4]+(registerTake==3 ? 2 : 0))%count;
         } else if (hit.startTick()-previous<=ticksPerStep/2) {
             // Tight doubles and rolls can climb or fall without moving the main beat.
             degree=(degree+(figure%2==0 ? 1 : count-1))%count;
         }
-        hit.hatMidiPitch=root+intervals[size_t(degree)];
+        const int tuned=root+intervals[size_t(degree)];
+        const bool lift=(registerTake==1 && beat%4==3) ||
+                        (registerTake==2 && previous>=0 && hit.startTick()-previous<=ticksPerStep/2);
+        const int octave=tuned+12<hatRootMidiPitch+hatPianoRollNotes ? 12 : -12;
+        hit.hatMidiPitch=lift ? tuned+octave : tuned;
         previous=hit.startTick();
     }
 }
@@ -897,8 +910,10 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
         constexpr double kickPitch[]{48,40,58,51}, decayScale[]{1,.76,1.49,1.11};
         const double tuning=.92+((style*7)%19)*.009;
         const double color=.72+((style*11)%17)*.035;
-        const double noise=std::sin(tau*(7133+tone*899+style*59)*age
-            +6*std::sin(tau*(1199+tone*137+style*7)*age));
+        const double airLimit=sampleRate<32000. ? sampleRate*.44 : 50000.;
+        const double carrier=std::min(7133.+tone*899+style*59,airLimit*.56);
+        const double modulation=std::min(1199.+tone*137+style*7,airLimit*.055);
+        const double noise=std::sin(tau*carrier*age+6*std::sin(tau*modulation*age));
         double decay,oscillator;
         if (kick || sub) {
             const auto sweep=(sub ? 2.9 : 3.6)*(1-std::exp(-(sub ? 35 : 81)*age));
@@ -915,6 +930,7 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
                 case 42: freq=6200; air=.89; length=75; break;
                 case 46: freq=5300; air=.86; length=15; break;
                 case 49: freq=4300; air=.74; length=9; break;
+                case 51: freq=4750; air=.57; length=7; inharmonic=1.42; break;
                 case 45: freq=96; air=.13; length=17; break;
                 case 50: freq=157; air=.17; length=21; break;
                 case 37: freq=824; air=.31; length=55; inharmonic=2.16; break;
@@ -927,10 +943,41 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
                 case 76: freq=1010; air=.15; length=43; inharmonic=2.73; break;
                 case 44: freq=5700; air=.89; length=62; break;
             }
-            const double phase=tau*freq*tuning*age;
-            const double body=.75*std::sin(phase)+.25*std::sin(phase*inharmonic)*std::exp(-12*age);
+            const double fundamental=std::min(freq*tuning,airLimit*.83);
+            const double phase=tau*fundamental*age;
+            const double partial=std::min(fundamental*inharmonic,airLimit);
+            const double body=.75*std::sin(phase)+.25*std::sin(tau*partial*age)*std::exp(-12*age);
             decay=length*decayScale[tone]*color;
             oscillator=(1-air)*body+air*noise;
+        }
+        if (role==drums && tone>0 && style!=4 && style!=reggaetonGenre) {
+            const auto noiseAt=[](uint32_t position) {
+                position=(position^(position>>16))*0x7feb352du;
+                position=(position^(position>>15))*0x846ca68bu;
+                return double((position^(position>>16))&65535u)/32768.-1.;
+            };
+            const auto frame=uint32_t(age*sampleRate);
+            const double raw=noiseAt(frame);
+            const double air=.58*(raw-noiseAt(frame-1))+.20*noiseAt(frame-2);
+            if (kick || sub) {
+                constexpr double root[]{48.,39.,47.,53.};
+                constexpr double envelope[]{19.,11.,7.5,24.};
+                const double bend=(tone==3 ? 3.9 : 2.7)*(1.-std::exp(-age*(tone==3 ? 82. : 53.)));
+                const double bass=std::sin(tau*(root[tone]*age+bend));
+                const double body=std::tanh(bass*(tone==2 ? 1.85 : 1.35));
+                const double click=(tone==3 ? .24 : .10)*air*std::exp(-age*135.);
+                return .23*velocity*(body*std::exp(-age*envelope[tone])+click);
+            }
+            if (pitch==38) {
+                const double shell=.40*std::sin(tau*(tone==1 ? 162. : 189.)*age)*std::exp(-age*61.);
+                return .23*velocity*(shell+.72*air*std::exp(-age*(tone==3 ? 34. : 27.)));
+            }
+            if (pitch==39) {
+                const double chatter=std::exp(-age*115.)+
+                    (age>.011 ? .72*std::exp(-(age-.011)*135.) : 0.)+
+                    (age>.024 ? .66*std::exp(-(age-.024)*32.) : 0.);
+                return .19*velocity*chatter*(.72*air+.28*noise);
+            }
         }
         return 0.19 * velocity * std::exp(-decay * age) * oscillator;
     }
@@ -1441,30 +1488,30 @@ double drumNoteDuration(const Settings& s,const Note& note,const Sample* pad,dou
 }
 
 double renderDrumNote(const Settings& s,const Note& note,const Sample* pad,double age,double held,double rate) {
+    const int lane=hatLane(note);
+    const auto* shape=lane<0 ? nullptr : &s.hatSounds[size_t(lane)];
+    const double pitchRatio=note.hatMidiPitch<0 ? 1.0 : std::exp2((note.hatMidiPitch-hatRootMidiPitch)/12.0);
+    const double ratio=shape ? shape->ratio()*pitchRatio : 1.0;
     const auto sampleAt=[&](double time) {
         if (time<0) return 0.0;
         const double velocity=note.velocity/127.0;
         return pad ? 0.25*pad->at(time)*velocity
-            : renderVoice(s,note.role,note.pitch,time,std::max(0.0,time-held),velocity,rate,note.slideFrom);
+             : renderVoice(s,note.role,note.pitch,time,std::max(0.0,time-held),velocity,rate/ratio,note.slideFrom);
     };
-    const int lane=hatLane(note);
-    if (lane<0) return sampleAt(age);
-    const auto& shape=s.hatSounds[size_t(lane)];
-    const double pitchRatio=note.hatMidiPitch<0 ? 1.0 : std::exp2((note.hatMidiPitch-hatRootMidiPitch)/12.0);
-    const double ratio=shape.ratio()*pitchRatio;
+    if (!shape) return sampleAt(age);
     double value=sampleAt(age*ratio);
-    if (shape.reverb) {
+    if (shape->reverb) {
         const double early=0.36*sampleAt((age-0.027)*ratio)+0.29*sampleAt((age-0.051)*ratio)
                           +0.22*sampleAt((age-0.083)*ratio)+0.16*sampleAt((age-0.119)*ratio)
                           +0.10*sampleAt((age-0.173)*ratio);
-        value += early*shape.reverb*0.006;
+        value += early*shape->reverb*0.006;
     }
-    if (shape.delay) {
+    if (shape->delay) {
         const double step=60.0/s.tempo*0.24;
         for(int repeat=1;repeat<=3;++repeat)
-            value+=sampleAt((age-step*repeat)*ratio)*shape.delay*0.005/repeat;
+            value+=sampleAt((age-step*repeat)*ratio)*shape->delay*0.005/repeat;
     }
-    return value*shape.level*0.01;
+    return value*shape->level*0.01;
 }
 
 bool exportWave(const std::filesystem::path& path, const Settings& s, const Pattern& pattern, const Kit* kit,float masterGain,const Sample* hatOneShot) {

@@ -19,8 +19,8 @@ constexpr int ticksPerStep = ticksPerQuarter / 4;
 constexpr int ticksPerBar = ticksPerStep * stepsPerBar;
 constexpr int ticksPerTriplet = ticksPerQuarter / 3;
 constexpr int hatRootMidiPitch = 48, hatPianoRollNotes = 24;
-enum class HatVoice { closed, open, pedal, alternating, shaker, cowbell, tambourine, rim };
-inline constexpr std::array<int,8> hatVoicePitches{42,46,44,-1,82,56,54,37};
+enum class HatVoice { closed, open, pedal, alternating, shaker, cowbell, tambourine, rim, crash, ride, lowTom, highTom };
+inline constexpr std::array<int,12> hatVoicePitches{42,46,44,-1,82,56,54,37,49,51,45,50};
 inline int hatVoicePitch(HatVoice voice) {
     const int index=int(voice);
     return index>=0 && index<int(hatVoicePitches.size()) ? hatVoicePitches[size_t(index)] : -1;

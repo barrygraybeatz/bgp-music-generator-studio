@@ -383,14 +383,16 @@ int main(int argc, char** argv) {
     {
         Settings hats;
         for (int key=0;key<12;++key)
-            for (int scale=0;scale<int(scales.size());++scale) {
+            for (int scale=0;scale<int(scales.size());++scale)
+              for (uint32_t seed=1;seed<=4;++seed) {
+                hats.seed=seed;
                 hats.hatKey=key;
                 hats.hatScale=scale;
                 auto phrase=generateHatPhrase(hats,HatVoice::open,HatRhythm::trapMix,true);
                 pitchHatPhrase(phrase,hats);
                 std::set<int> pitches;
                 for (const auto& hit:phrase) {
-                    const int degree=hit.hatMidiPitch-hatRootMidiPitch-key;
+                    const int degree=(hit.hatMidiPitch-hatRootMidiPitch-key+12)%12;
                     if (!valid(hats,hit) || hit.pitch!=46 ||
                         std::find(scales[scale].begin(),scales[scale].end(),degree)==scales[scale].end()) return 254;
                     pitches.insert(hit.hatMidiPitch);
