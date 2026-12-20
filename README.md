@@ -28,15 +28,23 @@ The linked workflow uses Chord Anchor as the automatic chord leader, with Hookli
 
 The current development installers are undergoing verification. The verified download below is the earlier 1.0 release. [Current build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/pull/14/checks)
 
+## Download the latest verified HITMAKR 1.0 build
+
+Sign in to GitHub to download these build artifacts. If the download contains a second ZIP, extract that ZIP before opening the installer.
+
+- [All-in-One installer for Windows and macOS](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/50675069752/artifacts/17386109411)
+- [Windows installer package](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/50675069752/artifacts/17386179046)
+- [macOS installer package](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/50675069752/artifacts/17386517113)
+
 ## Update plugins only
 
-[Download the verified Windows plugins-only ZIP](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49457628883/artifacts/16841072531)
+[Windows plugins-only ZIP](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/50675069752/artifacts/17386900450) · [macOS plugins-only ZIP](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/50675069752/artifacts/17386367227)
 
 Close your DAW and any HITMAKER standalone apps. Extract the ZIP, then copy the nine bundles in `SuiteVST3` over the matching HITMAKER bundles in `C:\Program Files\Common Files\VST3`. Reopen your DAW and rescan VST3. This ZIP contains plugin binaries only. Your installed sounds, presets, MIDI, and standalone apps remain in place.
 
 The macOS plugins-only update will include VST3 and Audio Unit bundles. macOS verification is in progress. [Desktop build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/pull/14)
 
-## Download the latest verified desktop bundle
+## Earlier 1.0 release archive
 
 ### Windows and macOS
 
