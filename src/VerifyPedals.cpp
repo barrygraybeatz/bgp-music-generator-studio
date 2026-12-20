@@ -1,4 +1,5 @@
 #include "StompToneTools.h"
+#include "GeneratedFx.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <cmath>
 #include <iostream>
@@ -130,7 +131,7 @@ static int verifyPedals() {
     tab("Vocals")->onClick();
     if (presets->getListBoxModel()->getNumRows()!=26) return 39;
     presets->selectRow(6);
-    if (parameters.size()!=53+bgp::StompToneTools::count || parameters[49]->getValue()<=0 || parameters[50]->getValue()<=0 ||
+    if (parameters.size()!=53+bgp::StompToneTools::count+1+bgp::GeneratedFx::count+bgp::GeneratedFx::modules || parameters[49]->getValue()<=0 || parameters[50]->getValue()<=0 ||
         parameters[51]->getValue()<=0 || parameters[52]->getValue()<=0 || parameters[0]->getValue()!=1) return 40;
     juce::MemoryBlock vocalState;
     plugin->getStateInformation(vocalState);
@@ -227,7 +228,7 @@ static int verifyPedals() {
             button->onClick();
     if (presets->getSelectedRow()<0 || presets->getSelectedRow()==previousPreset) return 27;
     std::array<float,36> before{};
-    if (parameters.size()!=53+bgp::StompToneTools::count || parameters[48]->getName(32)!="Master Volume") return 22;
+    if (parameters.size()!=53+bgp::StompToneTools::count+1+bgp::GeneratedFx::count+bgp::GeneratedFx::modules || parameters[48]->getName(32)!="Master Volume") return 22;
     juce::Slider* volume=nullptr;
     for (auto* control : view->getChildren())
         if (control->getName()=="Master Volume") volume=dynamic_cast<juce::Slider*>(control);
