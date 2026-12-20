@@ -26,7 +26,7 @@ The linked workflow uses Chord Anchor as the automatic chord leader, with Hookli
 - **StompLink** — Choose a color in StompLink and click Apply to see it immediately. The Vocals tab includes nine editable vocal chains, with compression, de-essing, gate, low cut, and swappable pedals.
 - **Suite colors** — Choose Colors and click Apply. In FORGE, use Skin Maker.
 
-The current development installers are undergoing verification. The verified download below is the earlier 1.0 release. [Current build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/pull/14/checks)
+The current HITMAKR 1.0 build passed the Windows and macOS checks. [Verification run](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/50675069752).
 
 ## Download the latest verified HITMAKR 1.0 build
 
@@ -42,7 +42,7 @@ Sign in to GitHub to download these build artifacts. If the download contains a 
 
 Close your DAW and any HITMAKER standalone apps. Extract the ZIP, then copy the nine bundles in `SuiteVST3` over the matching HITMAKER bundles in `C:\Program Files\Common Files\VST3`. Reopen your DAW and rescan VST3. This ZIP contains plugin binaries only. Your installed sounds, presets, MIDI, and standalone apps remain in place.
 
-The macOS plugins-only update will include VST3 and Audio Unit bundles. macOS verification is in progress. [Desktop build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/pull/14)
+The macOS plugins-only download includes VST3 and Audio Unit bundles.
 
 ## Earlier 1.0 release archive
 
