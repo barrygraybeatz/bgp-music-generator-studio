@@ -762,6 +762,42 @@ static int verifyProcessor() {
             return 206;
         if (!drumClick("Redo") || snapshot()->getStringAttribute("sample0")!=secondKit->getStringAttribute("sample0"))
             return 207;
+        auto choke=snapshot();
+        choke->deleteAllChildElements();
+        choke->setAttribute("tempo",120);
+        const auto addHit=[&](int pitch,int step,int hold) {
+            auto* hit=choke->createNewChildElement("Note");
+            hit->setAttribute("role",bgp::drums);
+            hit->setAttribute("pitch",pitch);
+            hit->setAttribute("step",step);
+            hit->setAttribute("length",1);
+            hit->setAttribute("velocity",110);
+            hit->setAttribute("gateTicks",hold);
+        };
+        addHit(46,0,480);
+        addHit(42,1,120);
+        addHit(35,1,120);
+        addHit(40,1,120);
+        addHit(49,1,120);
+        juce::AudioProcessor::copyXmlToBinary(*choke,restored);
+        drumModule->setStateInformation(restored.getData(),int(restored.getSize()));
+        drumModule->prepareToPlay(8000,2048);
+        if (!drumModule->producesMidi() || !drumClick("Play")) return 207;
+        juce::AudioBuffer<float> rendered(2,2048);
+        juce::MidiBuffer groove;
+        drumModule->processBlock(rendered,groove);
+        int chokeSample=-1,closedSample=-1;
+        std::set<int> hits;
+        for (const auto event:groove) {
+            const auto message=event.getMessage();
+            if (message.getChannel()!=bgp::gmDrumChannel) return 207;
+            if (message.isNoteOn()) {
+                hits.insert(message.getNoteNumber());
+                if (message.getNoteNumber()==42) closedSample=event.samplePosition;
+            }
+            if (message.isNoteOff() && message.getNoteNumber()==46) chokeSample=event.samplePosition;
+        }
+        if (hits!=std::set<int>{36,38,42,46} || closedSample<0 || closedSample!=chokeSample) return 207;
         if (!alternate.deleteRecursively()) return 18;
     }
     auto aiff = directory.getChildFile("Replacement.aiff");
@@ -1611,6 +1647,9 @@ static int verifyProcessor() {
     if (!track || track->getEventTime(0)!=160 || track->getEventTime(1)!=280
         || track->getEventTime(2)!=320 || track->getEventTime(3)!=378
         || track->getEventTime(4)!=400 || track->getEventTime(5)!=458) return 128;
+    for (const auto* event:*track)
+        if ((event->message.isNoteOn() || event->message.isNoteOff()) &&
+            (event->message.getChannel()!=bgp::gmDrumChannel || event->message.getNoteNumber()!=44)) return 128;
     if (!routeClick("DRUM GEN")) return 129;
     auto isolated=arrangement();
     isolated->deleteAllChildElements();
@@ -2095,7 +2134,8 @@ static int verifyProcessor() {
                 button->onClick();
         juce::AudioBuffer<float> signal(2,256);
         juce::MidiBuffer output;
-        chords->processBlock(signal,output);
+        for (int block=0;block<8 && output.isEmpty();++block)
+            chords->processBlock(signal,output);
         if (!chords->producesMidi() || output.isEmpty() || signal.getMagnitude(0,0,256)!=0) return 216;
         synth->processBlock(signal,output);
         if (signal.getMagnitude(0,0,256)<0.001f) return 217;

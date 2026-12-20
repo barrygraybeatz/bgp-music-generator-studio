@@ -18,6 +18,9 @@ constexpr int ticksPerQuarter = 480;
 constexpr int ticksPerStep = ticksPerQuarter / 4;
 constexpr int ticksPerBar = ticksPerStep * stepsPerBar;
 constexpr int ticksPerTriplet = ticksPerQuarter / 3;
+constexpr unsigned drumBeatMask=0x1111u; // 1, 5, 9, 13 in a one-based step grid
+constexpr bool drumOffbeat(int step) { return (step%4)!=0; }
+constexpr int drumSwingTicks(int amount) { return amount>0 ? 10+(amount-1)*20/99 : 0; }
 constexpr int hatRootMidiPitch = 48, hatPianoRollNotes = 24;
 enum class HatVoice { closed, open, pedal, alternating, shaker, cowbell, tambourine, rim, crash, ride, lowTom, highTom };
 inline constexpr std::array<int,12> hatVoicePitches{42,46,44,-1,82,56,54,37,49,51,45,50};
@@ -35,9 +38,22 @@ constexpr unsigned roleBit(int role) { return 1u << role; }
 constexpr unsigned midiRoles = roleBit(chords)|roleBit(melody)|roleBit(counter)|roleBit(bass);
 constexpr unsigned allRoles = (1u << tracks)-1;
 constexpr bool rhythmic(int role) { return role == drums || role == percussion; }
+// Translate internal drum voices to the GM Level 1 percussion map.
+constexpr int gmDrumNote(int pitch) {
+    switch (pitch) {
+        case 35: return 36; // Alternate kick and 808
+        case 40: return 38; // Alternate snare
+        case 41: case 43: return 45; // Floor and low toms
+        case 57: return 49; // Crash 2
+        case 59: return 51; // Ride 2
+        case 82: return 70; // Shaker voice uses GM maracas
+        default: return pitch>=35 && pitch<=81 ? pitch : -1;
+    }
+}
+constexpr int gmDrumChannel=10;
 struct Note {
     int step, length, pitch, velocity, role;
-    int tickOffset=0, gateTicks=0, slideFrom=-1, hatMidiPitch=-1;
+    int tickOffset=0, gateTicks=0, slideFrom=-1, hatMidiPitch=-1, drumTune=0;
     int startTick() const { return step*ticksPerStep+tickOffset; }
     int durationTicks() const { return gateTicks>0 ? gateTicks : length*ticksPerStep; }
     int endTick() const { return startTick()+durationTicks(); }
@@ -89,6 +105,8 @@ struct Settings {
     bool groupMute=false;
     int drumDrive = 35, drumTone = 75;
     bool drumEffects = false, drumTriplets = false;
+    int drumTimeMode=0; // Genre, Half-Time, Standard Time
+    int hatFillMode=0, hatFillTune=0, hatFillRamp=0;
     std::array<int, tracks> gain{100,100,100,100,100,100,75};
     std::array<int, tracks> pan{};
     unsigned muted = 0, solo = 0;
@@ -105,6 +123,8 @@ inline std::array<double,2> padOutputBalance(const Settings& s,int index) {
     return {level*(1.0-std::max(0.0,pan)),level*(1.0+std::min(0.0,pan))};
 }
 using Pattern = std::vector<Note>;
+void shapeDrumGridHit(Note&,const Settings&);
+void limitDrumGridVoices(Pattern&);
 void fitBassToChords(Pattern& bass,const Pattern& chords);
 void addBassSlides(const Settings&,Pattern&);
 enum class ArpDirection { up, down, bounce, insideOut, random };

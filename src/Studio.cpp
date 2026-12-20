@@ -86,7 +86,7 @@ public:
         if (workspace==19) { settings.mask=0; chopWorkspace.store(true); }
         audition.store(workspace<0 ? bgp::midiRoles : settings.mask);
         pattern = workspace==1 ? bgp::generateChordProgression(settings) : bgp::generate(settings);
-        if (producesMidi() || workspace==6 || workspace==11)
+        if (isMidiWorkspace() || workspace==6 || workspace==11)
             snapGeneratedMidi(pattern,settings.bars,generatedGrid.load(),bgp::midiRoles);
         if (workspace==8) loadBeatShiftStarter();
         if (workspace==17) {
@@ -601,8 +601,11 @@ public:
             auto chordSettings=settings;
             chordSettings.tempo=lastChordPlaybackTempo=chordPlaybackTempo();
             performed=bgp::performChordProgression(pattern,chordSettings);
+        } else if (workspace==8) {
+            performed=pattern;
+            bgp::limitDrumGridVoices(performed);
         }
-        const auto& playback=workspace==1 ? performed : pattern;
+        const auto& playback=workspace==1 || workspace==8 ? performed : pattern;
         const SpinLock::ScopedLockType guard(exchange);
         snapshot = settings;
         count = std::min(int(playback.size()), maxNotes);
@@ -739,7 +742,8 @@ private:
 public:
     const String getName() const override { return productName; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return (workspace>=1 && workspace<=5) || workspace==melodyWorkspace; }
+    bool isMidiWorkspace() const { return (workspace>=1 && workspace<=5) || workspace==melodyWorkspace; }
+    bool producesMidi() const override { return isMidiWorkspace() || workspace==8; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 8.0; }
     int getNumPrograms() override { return 1; }
@@ -1149,14 +1153,21 @@ public:
         if (isPositiveAndBelow(theoryNote,128)) {
             keys[theoryNote]={0,0,0.8,false};
         }
-        if (producesMidi() && !JUCEApplicationBase::isStandaloneApp()) {
+        if (isMidiWorkspace() && !JUCEApplicationBase::isStandaloneApp()) {
             renderMidi(buffer,midi,run,hostDriven,scope,stepSize,total,syncedSettings);
             return;
         }
+        const bool outputDrumMidi=workspace==8 && !JUCEApplicationBase::isStandaloneApp();
+        if (outputDrumMidi)
+            collectMidi(run,hostDriven,scope,stepSize,total,buffer.getNumSamples(),bgp::gmDrumChannel,hatVoice);
         // Some hosts submit partial buffers as they disable a channel. MIDI-only
         // processing above remains independent of the audio output layout.
         if (buffer.getNumChannels()<2) {
             buffer.clear();
+            if (outputDrumMidi) {
+                midi.clear();
+                midi.addEvents(generatedMidi,0,buffer.getNumSamples(),0);
+            }
             return;
         }
         if (!run) resetPlayback();
@@ -1345,7 +1356,8 @@ public:
                     }
                 }
                 if (++frame >= total) {
-                    resetPlayback();
+                    frame=0;
+                    first=0;
                     if (!hostDriven && !loop.load()) { run = false; playing.store(false); }
                 }
             }
@@ -1533,6 +1545,10 @@ public:
         cursor.store(run ? int(frame / stepSize) : -1);
         cursorTick.store(run ? int(frame*bgp::ticksPerStep/stepSize) : -1);
         riffCursorTick.store(riffBank && riffRoot>=0 ? int(riffTick) : -1,std::memory_order_relaxed);
+        if (outputDrumMidi) {
+            midi.clear();
+            midi.addEvents(generatedMidi,0,buffer.getNumSamples(),0);
+        }
     }
 
     void getStateInformation(MemoryBlock& data) override {
@@ -1625,6 +1641,10 @@ public:
         xml.setAttribute("hatKey",saved.hatKey);
         xml.setAttribute("hatScale",saved.hatScale);
         xml.setAttribute("drumTriplets",saved.drumTriplets);
+        xml.setAttribute("drumTimeMode",saved.drumTimeMode);
+        xml.setAttribute("hatFillMode",saved.hatFillMode);
+        xml.setAttribute("hatFillTune",saved.hatFillTune);
+        xml.setAttribute("hatFillRamp",saved.hatFillRamp);
         xml.setAttribute("masterVolumeDb",double(masterVolume->get()));
         xml.setAttribute("libraryRoot", root.getFullPathName());
         xml.setAttribute("kitFolder", folder.getFullPathName());
@@ -1712,6 +1732,7 @@ public:
             if (n.gateTicks!=0) child->setAttribute("gateTicks",n.gateTicks);
             if (n.slideFrom>=0) child->setAttribute("slideFrom",n.slideFrom);
             if (n.hatMidiPitch>=0) child->setAttribute("hatMidiPitch",n.hatMidiPitch);
+            if (n.drumTune!=0) child->setAttribute("drumTune",n.drumTune);
         }
         if (pedalboard) pedalboard->save(xml);
         xml.setAttribute("suiteLinkGroup",linkGroup.load());
@@ -1812,6 +1833,11 @@ public:
         restored.tone=xml->getIntAttribute("synthTone",58);
         restored.drumEffects=xml->getBoolAttribute("drumEffects",false);
         restored.drumTriplets=xml->getBoolAttribute("drumTriplets",false);
+        restored.drumTimeMode=jlimit(0,2,xml->getIntAttribute("drumTimeMode"));
+        restored.hatFillMode=jlimit(0,4,xml->getIntAttribute("hatFillMode"));
+        const int tune=xml->getIntAttribute("hatFillTune");
+        restored.hatFillTune=tune<=-2 ? jlimit(-5,-2,tune) : 0;
+        restored.hatFillRamp=jlimit(0,2,xml->getIntAttribute("hatFillRamp"));
         restored.drumSound=xml->getIntAttribute("drumSound",0);
         restored.bassVoicing=xml->getIntAttribute("bassVoicing",workspace==6 ? bgp::automaticGenreBass : -1);
         restored.bass808=xml->getBoolAttribute("bass808",workspace==6 && (restored.bassVoicing==2 || restored.bassVoicing==3));
@@ -1892,7 +1918,7 @@ public:
             bgp::Note n{child->getIntAttribute("step"), child->getIntAttribute("length"),
                         child->getIntAttribute("pitch"), child->getIntAttribute("velocity"),
                         child->getIntAttribute("role"),child->getIntAttribute("tickOffset",0),child->getIntAttribute("gateTicks",0),child->getIntAttribute("slideFrom",-1),
-                        child->getIntAttribute("hatMidiPitch",-1)};
+                        child->getIntAttribute("hatMidiPitch",-1),child->getIntAttribute("drumTune")};
             if (!child->hasTagName("Note") || !bgp::valid(restored,n)) return false;
             notes.push_back(n);
         }
@@ -2168,50 +2194,71 @@ private:
     std::array<MonitorVoice,128> midiMonitorVoices{};
     MonitorVoice midiSoundAudition;
     int midiSoundPitch=60;
-    void renderMidi(AudioBuffer<float>& buffer,MidiBuffer& midi,bool run,bool hostDriven,
-                    unsigned scope,double stepSize,int64_t total,const bgp::Settings& previewSettings) {
-        buffer.clear();
+    int midiFirst=0;
+    std::pair<int64_t,bool> collectMidi(bool run,bool hostDriven,unsigned scope,double stepSize,
+                                      int64_t total,int samples,int channel,int hatVoice=-1) {
+        const bool drumOutput=channel==bgp::gmDrumChannel;
+        auto position=frame;
         generatedMidi.clear();
         const auto silence=[&](int sample) {
             for (size_t pitch=0;pitch<midiGates.size();++pitch) {
                 if (midiGates[pitch])
-                    generatedMidi.addEvent(MidiMessage::noteOff(1,int(pitch)),sample);
+                    generatedMidi.addEvent(MidiMessage::noteOff(channel,int(pitch)),sample);
             }
             midiGates.fill(0);
             nextMidiOff=total;
         };
-        if (midiReset || !run || std::abs(frame-expectedFrame)>1) {
+        const auto toFrame=[stepSize](int tick) { return int64_t(tick*stepSize/bgp::ticksPerStep); };
+        if (midiReset || !run || std::abs(position-expectedFrame)>1) {
             silence(0);
-            first=0;
-            while (first<activeCount && int64_t(active[first].startTick()*stepSize/bgp::ticksPerStep)<frame) ++first;
+            midiFirst=0;
+            while (midiFirst<activeCount && toFrame(active[midiFirst].startTick())<position) ++midiFirst;
             midiReset=false;
         }
-        for (int sample=0;run && sample<buffer.getNumSamples();++sample) {
-            if (frame>=nextMidiOff) {
+        for (int sample=0;run && sample<samples;++sample) {
+            if (position>=nextMidiOff) {
                 nextMidiOff=total;
                 for (size_t pitch=0;pitch<midiGates.size();++pitch) {
                     if (!midiGates[pitch]) continue;
-                    if (midiGates[pitch]<=frame) {
-                        generatedMidi.addEvent(MidiMessage::noteOff(1,int(pitch)),sample);
+                    if (midiGates[pitch]<=position) {
+                        generatedMidi.addEvent(MidiMessage::noteOff(channel,int(pitch)),sample);
                         midiGates[pitch]=0;
                     } else nextMidiOff=std::min(nextMidiOff,midiGates[pitch]);
                 }
             }
-            while (first<activeCount && int64_t(active[first].startTick()*stepSize/bgp::ticksPerStep)<=frame) {
-                const auto& note=active[first++];
+            while (midiFirst<activeCount && toFrame(active[midiFirst].startTick())<=position) {
+                const auto& note=active[midiFirst++];
                 if (!(scope & bgp::roleBit(note.role))) continue;
-                if (midiGates[note.pitch]) generatedMidi.addEvent(MidiMessage::noteOff(1,note.pitch),sample);
-                generatedMidi.addEvent(MidiMessage::noteOn(1,note.pitch,uint8(note.velocity)),sample);
-                midiGates[note.pitch]=std::clamp(int64_t(note.endTick()*stepSize/bgp::ticksPerStep),frame+1,total);
-                nextMidiOff=std::min(nextMidiOff,midiGates[note.pitch]);
+                if (drumOutput && !bgp::rhythmic(note.role)) continue;
+                if (drumOutput && hatVoice>=0 && !bgp::matchesHatVoice(note,bgp::HatVoice(hatVoice))) continue;
+                const int pitch=drumOutput ? bgp::gmDrumNote(note.pitch) : note.pitch;
+                if (pitch<0) continue;
+                if (drumOutput && pitch==42 && midiGates[46]) {
+                    generatedMidi.addEvent(MidiMessage::noteOff(channel,46),sample);
+                    midiGates[46]=0;
+                }
+                if (midiGates[size_t(pitch)]) generatedMidi.addEvent(MidiMessage::noteOff(channel,pitch),sample);
+                generatedMidi.addEvent(MidiMessage::noteOn(channel,pitch,uint8(note.velocity)),sample);
+                midiGates[size_t(pitch)]=std::clamp(toFrame(note.endTick()),position+1,total);
+                nextMidiOff=std::min(nextMidiOff,midiGates[size_t(pitch)]);
             }
-            if (++frame>=total) {
+            if (++position>=total) {
                 silence(sample);
-                resetPlayback();
-                if (!hostDriven && !loop.load()) { run=false; playing.store(false); }
+                position=0;
+                midiFirst=0;
+                if (!hostDriven && !loop.load()) run=false;
             }
         }
-        expectedFrame=run ? frame : -1;
+        expectedFrame=run ? position : -1;
+        return {position,run};
+    }
+    void renderMidi(AudioBuffer<float>& buffer,MidiBuffer& midi,bool run,bool hostDriven,
+                    unsigned scope,double stepSize,int64_t total,const bgp::Settings& previewSettings) {
+        buffer.clear();
+        const auto [position,stillRunning]=collectMidi(run,hostDriven,scope,stepSize,total,buffer.getNumSamples(),1);
+        frame=position;
+        if (run && !stillRunning) playing.store(false);
+        run=stillRunning;
         const bool monitor=monitorMidiSound.load();
         if (!monitor) midiMonitorVoices={};
         if (const int pitch=previewMidiSound.exchange(-1); isPositiveAndBelow(pitch,128)) {
@@ -3950,7 +3997,7 @@ public:
         sound.onChange = [this] {
             studio.settings.sound = sound.getSelectedId()-1;
             studio.publish(false);
-            if (studio.producesMidi() || studio.workspace==11) {
+            if (studio.isMidiWorkspace() || studio.workspace==11) {
                 soundLock.setToggleState(true,dontSendNotification);
                 const int pitch=60+std::clamp(studio.settings.key,0,11);
                 if (studio.workspace==11 || JUCEApplicationBase::isStandaloneApp()) studio.theoryPreview.store(pitch);
@@ -3972,6 +4019,17 @@ public:
             knob.setRange(lows[i],highs[i],1);
             knob.setTextBoxStyle(Slider::TextBoxBelow,false,64,19);
             if (i != 6) knob.setTextValueSuffix("%");
+            if (i==2 && studio.workspace==8) {
+                knob.setTextValueSuffix({});
+                knob.textFromValueFunction=[](double value) {
+                    return value>0 ? String(bgp::drumSwingTicks(int(value)))+" ticks" : String("Genre");
+                };
+                knob.valueFromTextFunction=[](const String& value) {
+                    const int ticks=value.getIntValue();
+                    return ticks<=0 ? 0.0 : double(jlimit(1,100,1+((ticks-10)*99+19)/20));
+                };
+                knob.setTooltip("Use the genre default, or delay even-numbered 16th-note steps by 10–30 ticks when generating drums.");
+            }
             addAndMakeVisible(knob);
         }
         parameters[6].onValueChange = [this] { octaveMenu.setSelectedId(int(parameters[6].getValue()),dontSendNotification); };
@@ -3994,7 +4052,7 @@ public:
         };
         addChildComponent(drumGridSize);
         drumGridSize.setName("Drum Grid Size");
-        midiGrid::populate(drumGridSize,1);
+        midiGrid::populate(drumGridSize,2);
         drumGridSize.onChange=[this] { updateDrumGridTiming(); };
         setTool(Roll::draw);
         sampleDrop.onClick = [this] { chooseReferenceSample(); };
@@ -4246,6 +4304,30 @@ public:
             else if (pitch==46) rhythm=bgp::HatRhythm::offbeats;
             generateIndividualDrum(pitch,name,rhythm);
         };
+        for (auto* menu : {&drumTime,&hatFill,&hatFillPitch,&hatFillRamp}) addChildComponent(*menu);
+        drumTime.setName("Drum timing mode");
+        drumTime.addItemList({"Genre Backbeat","Half-Time","Standard Time"},1);
+        drumTime.setTooltip("Half-Time puts the backbeat on step 17. Standard Time uses steps 9 and 25. Generate to apply.");
+        drumTime.onChange=[this] {
+            checkpoint();
+            studio.settings.drumTimeMode=std::max(0,drumTime.getSelectedId()-1);
+            studio.publish(false);
+        };
+        hatFill.setName("Hi-hat fill interval");
+        hatFill.addItemList({"Fills Off","32nds / 2 Bars","32nds / 4 Bars","Triplets / 2 Bars","Triplets / 4 Bars"},1);
+        hatFillPitch.setName("Hi-hat fill pitch");
+        hatFillPitch.addItemList({"Roll Pitch Off","Roll -2 st","Roll -3 st","Roll -4 st","Roll -5 st"},1);
+        hatFillPitch.setTooltip("Pitch down the built-in sample on roll hits. General MIDI still uses the selected hat voice.");
+        hatFillRamp.setName("Hi-hat fill velocity");
+        hatFillRamp.addItemList({"Alternate Ramp","Ramp Up","Ramp Down"},1);
+        const auto updateHatFill=[this] {
+            checkpoint();
+            studio.settings.hatFillMode=std::max(0,hatFill.getSelectedId()-1);
+            studio.settings.hatFillTune=hatFillPitch.getSelectedId()>1 ? -hatFillPitch.getSelectedId() : 0;
+            studio.settings.hatFillRamp=std::max(0,hatFillRamp.getSelectedId()-1);
+            studio.publish(false);
+        };
+        hatFill.onChange=hatFillPitch.onChange=hatFillRamp.onChange=updateHatFill;
         drumGrid.setName("Drum Sequencer");
         addChildComponent(drumBar);
         drumBar.setName("Drum Grid Bar");
@@ -4566,7 +4648,7 @@ public:
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
         if (studio.workspace==1) generate.setTooltip("Build an in-key progression from fixed chord intervals.");
-        else if (!studio.isDemo() && (studio.producesMidi() || studio.workspace==6 || studio.workspace==11)) {
+        else if (!studio.isDemo() && (studio.isMidiWorkspace() || studio.workspace==6 || studio.workspace==11)) {
             generate.setTooltip("Generate MIDI. Right-click for optional Cloud AI setup.");
             generate.onOptions=[this] { openMidiConnection(); };
         }
@@ -5462,7 +5544,7 @@ public:
         if (studio.workspace==8) return Kind::drums;
         if (studio.workspace==17) return Kind::oneShots;
         if (studio.workspace==19) return Kind::samples;
-        if (studio.producesMidi() || studio.workspace==6 || studio.workspace==11) return Kind::midi;
+        if (studio.isMidiWorkspace() || studio.workspace==6 || studio.workspace==11) return Kind::midi;
         return std::nullopt;
     }
 
@@ -5749,7 +5831,8 @@ public:
             put(dragMidi,{767,12,131,43}); put(dragAudio,{904,12,130,43});
             put(hatKey,{1040,12,90,43}); put(hatScale,{1136,12,139,43});
             put(drumGridSize,{1281,12,116,43}); put(hatRhythm,{1403,12,173,43});
-            put(drumGrid,{424,66,1152,358});
+            put(hatFill,{425,60,190,33}); put(hatFillPitch,{623,60,145,33}); put(hatFillRamp,{777,60,156,33});
+            put(drumGrid,{424,102,1152,322});
         } else {
             put(factoryKit,{424,13,220,43}); put(loadKit,{650,13,89,43});
             put(parameters[2],{771,8,112,51}); put(tempo,{918,13,104,43});
@@ -5757,7 +5840,7 @@ public:
             put(drumMakerTab,{1186,13,115,43}); put(hiHatPatternsTab,{1307,13,126,43});
             put(drumGridSize,{1439,13,137,43});
             put(hatOctave,{425,57,120,25});
-            put(drumLaneRhythm,{551,57,127,25});
+            put(drumLaneRhythm,{551,57,127,25}); put(drumTime,{685,58,175,26});
             for (int i=0;i<16;++i)
                 put(pads[size_t(i)],{425+(i%4)*62,75+(3-i/4)*86,55,78});
             put(drumGrid,{683,67,892,357});
@@ -6028,7 +6111,7 @@ public:
             footer+="   |   "+String(int(bars.getValue()))+" BARS";
         }
         caption(g,footer,{30,956,790,31},17,Justification::centredLeft);
-        caption(g,studio.isDemo() ? "FREE DEMO" : studio.producesMidi() ? "MIDI OUT" : "V1.5",{1380,956,188,31},17,Justification::centredRight);
+        caption(g,studio.isDemo() ? "FREE DEMO" : studio.isMidiWorkspace() ? "MIDI OUT" : "V1.5",{1380,956,188,31},17,Justification::centredRight);
         if (workspace==1 || (workspace==2 && !hats)) {
             g.addTransform(layoutTransform().inverted());
             drawWaveform(g);
@@ -6219,10 +6302,12 @@ public:
             put(drumBar,1370,484,188,30);
             for (size_t i=0;i<hatSoundControls.size();++i)
                 put(hatSoundControls[i],112+int(i)*290,833,194,32);
-            put(drumGrid,34,590,1524,224);
+            put(hatFill,34,575,190,29); put(hatFillPitch,234,575,145,29); put(hatFillRamp,389,575,156,29);
+            put(drumGrid,34,609,1524,205);
         } else if (workspace==2) {
             put(drumGrid,641,705,919,162);
             put(drumLaneBank,1045,621,267,29);
+            put(drumTime,850,621,181,29);
             put(drumGridSize,790,662,195,30);
             put(hatOctave,991,662,185,30);
             put(drumLaneRhythm,1182,662,235,30);
@@ -7025,7 +7110,7 @@ private:
         }
     }
     unsigned scopeForTab() const {
-        if (studio.producesMidi() && (activeTab==4 || activeTab==5))
+        if (studio.isMidiWorkspace() && (activeTab==4 || activeTab==5))
             return activeTab==4 ? studio.settings.flexMask & bgp::midiRoles : bgp::midiRoles;
         if ((studio.workspace==Studio::melodyWorkspace && activeTab==2) || studio.isDemo()) return bgp::roleBit(bgp::melody);
         if (studio.workspace==3 || (studio.workspace==Studio::melodyWorkspace && activeTab==3)) return Studio::hybridRoles;
@@ -7044,7 +7129,7 @@ private:
     }
 
     unsigned playbackScope() const {
-        if (studio.producesMidi()) return scopeForTab() & bgp::midiRoles;
+        if (studio.isMidiWorkspace()) return scopeForTab() & bgp::midiRoles;
         if (activeTab==13) return studio.audition.load();
         return activeTab==5 || activeTab==7 ? bgp::midiRoles : scopeForTab();
     }
@@ -7234,7 +7319,7 @@ private:
             regenerate.setVisible(false);
             variation.setVisible(false);
         }
-        const bool canExportAudio=!isHiHatMaker() && !synthWorkspace && !studio.producesMidi() && !studio.isDemo();
+        const bool canExportAudio=!isHiHatMaker() && !synthWorkspace && !studio.isMidiWorkspace() && !studio.isDemo();
         const bool canExportMidi=!synthWorkspace && tab!=19 && tab!=granularTab && !studio.isDemo();
         wave.setVisible(canExportAudio);
         dragAudio.setVisible(canExportAudio);
@@ -7316,7 +7401,7 @@ private:
 
     unsigned generationMask() const {
         const unsigned masks[]{bgp::midiRoles,1,2,7,8,16,32};
-        if (activeTab==4) return studio.producesMidi() ? studio.settings.flexMask & bgp::midiRoles : studio.settings.flexMask;
+        if (activeTab==4) return studio.isMidiWorkspace() ? studio.settings.flexMask & bgp::midiRoles : studio.settings.flexMask;
         const auto scope=scopeForTab();
         return scope==bgp::midiRoles && activeTab!=5 ? masks[jlimit(0,6,mode.getSelectedId()-1)] : scope;
     }
@@ -7469,14 +7554,14 @@ private:
         const auto pick=[&](int count) { return int(random()%unsigned(count)); };
         const auto has=[&](int pitch,int tick) {
             return std::any_of(notes.begin(),notes.end(),[&](const auto& hit) {
-                return hit.role==bgp::drums && hit.pitch==pitch && hit.startTick()==tick;
+                return hit.role==bgp::drums && hit.pitch==pitch && hit.step==tick/bgp::ticksPerStep;
             });
         };
         const auto add=[&](int pitch,int tick,int velocity) {
-            if (has(pitch,tick)) return;
-            bgp::Note hit{0,1,pitch,jlimit(1,127,velocity*settings.velocity/100),bgp::drums};
+            if (tick<0 || tick%bgp::ticksPerStep || !bgp::drumOffbeat(tick/bgp::ticksPerStep) || has(pitch,tick)) return;
+            bgp::Note hit{0,1,pitch,velocity,bgp::drums};
             midiGrid::setStart(hit,tick);
-            resizeMidiGate(hit,bgp::ticksPerStep,settings.bars*bgp::ticksPerBar);
+            bgp::shapeDrumGridHit(hit,settings);
             notes.push_back(hit);
         };
         const bool dembow=settings.genre==bgp::reggaetonGenre;
@@ -7484,8 +7569,6 @@ private:
         const bool sparse=settings.density<40;
         constexpr std::array<int,5> accents{46,49,51,45,50};
         const int voice=accents[size_t(pick(int(accents.size())))];
-        const int tripletBar=pick(std::max(1,settings.bars));
-        const bool tripletFill=!settings.drumTriplets && !dembow && !sparse && pick(3)==0;
         for (int bar=0;bar<settings.bars;++bar) {
             const int start=bar*bgp::ticksPerBar;
             const int end=start+bgp::ticksPerBar;
@@ -7493,7 +7576,7 @@ private:
             int backbeat=-1;
             for (const auto& hit:notes)
                 if (hit.role==bgp::drums && (hit.pitch==38 || hit.pitch==39) &&
-                    hit.startTick()>=start && hit.startTick()<end) backbeat=hit.startTick();
+                    hit.startTick()>=start && hit.startTick()<end) backbeat=hit.step*bgp::ticksPerStep;
             if (backbeat>=0 && !dembow && (bar+int(settings.seed%3))%2==0) {
                 if (has(38,backbeat) && !has(39,backbeat)) add(39,backbeat,73+pick(17));
                 else if (has(39,backbeat) && !has(38,backbeat)) add(38,backbeat,69+pick(18));
@@ -7511,32 +7594,21 @@ private:
             if (rnb && backbeat>=0 && ending && !sparse && backbeat+bgp::ticksPerStep<end)
                 add(39,backbeat+bgp::ticksPerStep,46+pick(14));
             if (!dembow && !sparse && (ending || pick(3)==0)) {
-                if (voice==46) notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& hit) {
-                    return hit.role==bgp::drums && hit.pitch==42 && hit.startTick()==accentTick;
+                if (voice==46 && bgp::drumOffbeat(accentTick/bgp::ticksPerStep)) notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& hit) {
+                    return hit.role==bgp::drums && hit.pitch==42 && hit.step==accentTick/bgp::ticksPerStep;
                 }),notes.end());
                 add(voice,accentTick,64+pick(22));
             }
             if (!dembow && ending && !sparse && settings.complexity>=65 && voice==45)
                 add(50,std::min(end-bgp::ticksPerStep,accentTick+bgp::ticksPerStep),66);
-            if (tripletFill && bar==tripletBar) {
-                const int beat=end-bgp::ticksPerQuarter;
-                const bool closed=std::any_of(notes.begin(),notes.end(),[&](const auto& hit) {
-                    return hit.role==bgp::drums && hit.pitch==42 && hit.startTick()>=beat && hit.startTick()<end;
-                });
-                if (closed) {
-                    notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& hit) {
-                        return hit.role==bgp::drums && hit.pitch==42 && hit.startTick()>=beat && hit.startTick()<end;
-                    }),notes.end());
-                    for (int part=0;part<3;++part)
-                        add(42,beat+part*bgp::ticksPerTriplet,part==0 ? 86 : 60+pick(15));
-                }
-            } else if (!dembow && !settings.drumTriplets && !sparse && bar%2==1) {
+            if (!dembow && !sparse && bar%2==1) {
                 const int skip=start+(7+2*pick(4))*bgp::ticksPerStep;
                 notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& hit) {
-                    return hit.role==bgp::drums && hit.pitch==42 && hit.startTick()==skip;
+                    return hit.role==bgp::drums && hit.pitch==42 && hit.step==skip/bgp::ticksPerStep;
                 }),notes.end());
             }
         }
+        bgp::limitDrumGridVoices(notes);
         std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
     }
 
@@ -7593,7 +7665,7 @@ private:
             return (s.mask & bgp::roleBit(n.role))==0;
         });
         if (hasOtherParts) {
-            if (!studio.producesMidi() && studio.workspace!=6) s.bars=previousBars;
+            if (!studio.isMidiWorkspace() && studio.workspace!=6) s.bars=previousBars;
             if (referenceRole<0) s.tempo=previousTempo;
         }
         if (!(s.mask & bgp::midiRoles)) {
@@ -7657,9 +7729,6 @@ private:
                 }
             }
         }
-        if (referenceRole<0 && !s.drumTriplets && s.genre==28 && s.mask==bgp::roleBit(bgp::drums) &&
-            studio.workspace==8 && isDustyLoFiKit(nextKit ? kits[size_t(nextFactoryKit-1)].directory : studio.kitFolder))
-            bgp::applyHouseMidi(generated,dustyLoFiGroove(),s.bars);
         if (referenceRole==bgp::chords || referenceRole==bgp::bass || referenceArp) {
             auto harmonySettings=s;
             harmonySettings.mask=bgp::roleBit(bgp::chords);
@@ -7677,7 +7746,7 @@ private:
         if (referenceRole<0 && studio.workspace==8 && (s.mask & bgp::roleBit(bgp::drums)))
             varyDrumArrangement(generated,s);
         if (referenceRole>=0) applyReferenceGroove(generated,s.bars,s.tempo);
-        if (studio.producesMidi() || studio.workspace==6 || referenceRole>=0)
+        if (studio.isMidiWorkspace() || studio.workspace==6 || referenceRole>=0)
             snapGeneratedMidi(generated,s.bars,referenceArp ? selectedArpSpacing() : roll.gridTicks,s.mask & bgp::midiRoles);
         if (linked) {
             if (s.mask & bgp::roleBit(bgp::chords)) {
@@ -7990,7 +8059,7 @@ private:
 
     bool shouldGenerateSelectedBars() const {
         return roll.isVisible() && roll.hasBarConstraints()
-            && (showsStarterPage() || studio.producesMidi() || studio.workspace==6 || studio.workspace==11);
+            && (showsStarterPage() || studio.isMidiWorkspace() || studio.workspace==6 || studio.workspace==11);
     }
     void generateSelectedBars() {
         if (!shouldGenerateSelectedBars()) return;
@@ -8589,6 +8658,7 @@ private:
     }
     Slider drumBar;
     ComboBox hatVoice,hatRhythm,hatPreset,hatKey,hatScale,hatOctave,drumLaneRhythm,drumLaneBank,drumGridSize;
+    ComboBox drumTime,hatFill,hatFillPitch,hatFillRamp;
     std::array<Slider,4> hatSoundControls;
     static constexpr std::array<const char*,4> hatSoundLabels{"Tune","Reverb","Delay","Level"};
     static constexpr std::array<int bgp::HatSound::*,4> hatSoundFields{
@@ -8646,7 +8716,7 @@ private:
         const bool midiEditor=page==0 && activeTab!=19 && activeTab!=allTogetherTab;
         if (page!=5) roll.showRiff(false);
         for (size_t role=0;role<flexParts.size();++role)
-            flexParts[role].setVisible(activeTab==4 && (!studio.producesMidi() || (bgp::midiRoles & bgp::roleBit(int(role)))!=0));
+            flexParts[role].setVisible(activeTab==4 && (!studio.isMidiWorkspace() || (bgp::midiRoles & bgp::roleBit(int(role)))!=0));
         for (auto* component : std::initializer_list<Component*>{&primaryStyle,&secondaryStyle,&styleBlend})
             component->setVisible(activeTab==5);
         for (auto& note : theoryKeys) note.setVisible(page==7);
@@ -8658,7 +8728,7 @@ private:
         arrangementMode.setButtonText(arrangement ? "Piano Roll" : "Arrangement");
         roll.setVisible((midiEditor && !arrangement) || (page==5 && synthRollToggle.getToggleState()));
         const bool pitchControlsVisible=roll.isVisible() && activeTab!=allTogetherTab &&
-                                         (studio.producesMidi() || studio.workspace==6 || studio.workspace==11 || studio.workspace==17);
+                                         (studio.isMidiWorkspace() || studio.workspace==6 || studio.workspace==11 || studio.workspace==17);
         rollPitch.setVisible(pitchControlsVisible);
         rollOctave.setVisible(pitchControlsVisible);
         applyRollPitch.setVisible(pitchControlsVisible);
@@ -8828,9 +8898,9 @@ private:
             control->setVisible(showHeader);
         keyLock.setVisible(showHeader && studio.workspace!=1);
         scaleLock.setVisible(showHeader && studio.workspace!=1);
-        sound.setVisible((showHeader && studio.workspace!=6) || studio.producesMidi());
-        monitorMidi.setVisible(studio.producesMidi() && !JUCEApplicationBase::isStandaloneApp());
-        const bool hasMidiLength=studio.producesMidi() || studio.workspace==6 || studio.workspace==11;
+        sound.setVisible((showHeader && studio.workspace!=6) || studio.isMidiWorkspace());
+        monitorMidi.setVisible(studio.isMidiWorkspace() && !JUCEApplicationBase::isStandaloneApp());
+        const bool hasMidiLength=studio.isMidiWorkspace() || studio.workspace==6 || studio.workspace==11;
         midiLoopLength.setVisible(hasMidiLength);
         for (auto* button : {&midiFourBars,&midiEightBars,&midiDownOctave,&midiUpOctave})
             button->setVisible(hasMidiLength && roll.isVisible());
@@ -8867,7 +8937,7 @@ private:
         updateHatAudition();
         dragMidi.setTooltip(hatsSelected ? "Drag the selected hi-hat pattern to your DAW as MIDI, or click to save."
                                         : "Hold and drag the current pattern to your DAW, or click to save MIDI.");
-        const bool showAudio=!isSynthWorkspace() && !studio.producesMidi() && !studio.isDemo();
+        const bool showAudio=!isSynthWorkspace() && !studio.isMidiWorkspace() && !studio.isDemo();
         wave.setVisible(showAudio && !hatsSelected);
         dragAudio.setVisible(showAudio);
         dragAudio.setButtonText(hatsSelected ? "DRAG WAV" : "DRAG AUDIO");
@@ -8882,6 +8952,8 @@ private:
         drumMakerTab.setToggleState(drumPage && !hatsSelected,dontSendNotification);
         hiHatPatternsTab.setToggleState(drumPage && hatsSelected,dontSendNotification);
         drumLaneBank.setVisible(drumPage && !hatsSelected);
+        drumTime.setVisible(drumPage && !hatsSelected && studio.workspace==8);
+        for (auto* menu : {&hatFill,&hatFillPitch,&hatFillRamp}) menu->setVisible(drumPage && hatsSelected);
         hatOctave.setVisible(drumPage);
         drumLaneRhythm.setVisible(drumPage && !hatsSelected);
         hatVoice.setVisible(drumPage && hatsSelected);
@@ -9160,7 +9232,7 @@ private:
 
     bool usesCloudMidiGeneration() const {
         return !studio.isDemo() && studio.workspace!=1 && activeTab!=13 && activeTab!=19 &&
-            (studio.producesMidi() || studio.workspace==6 || studio.workspace==11) &&
+            (studio.isMidiWorkspace() || studio.workspace==6 || studio.workspace==11) &&
             cloudGenerationConnected();
     }
 
@@ -9295,6 +9367,30 @@ private:
             status.setText("Drum settings changed. Generate again to use the new settings.",dontSendNotification);
             return;
         }
+        if (!aiKitOnly) {
+            auto foundation=studio.settings;
+            foundation.bars=aiBars;
+            foundation.genre=aiGenre;
+            foundation.tempo=aiTempo;
+            foundation.mask=bgp::roleBit(bgp::drums);
+            foundation.seed=0;
+            foundation.swing=int(parameters[2].getValue());
+            auto anchored=bgp::generate(foundation);
+            std::vector<std::array<bool,128>> used(size_t(aiBars*bgp::stepsPerBar));
+            for (const auto& note:anchored) used[size_t(note.step)][size_t(note.pitch)]=true;
+            for (auto note:result.notes) {
+                const int step=roundToInt(double(note.startTick())/bgp::ticksPerStep);
+                if (!isPositiveAndBelow(step,int(used.size())) || !bgp::drumOffbeat(step)
+                    || used[size_t(step)][size_t(note.pitch)]) continue;
+                used[size_t(step)][size_t(note.pitch)]=true;
+                midiGrid::setStart(note,step*bgp::ticksPerStep);
+                resizeMidiGate(note,std::min(note.durationTicks(),bgp::ticksPerStep),aiBars*bgp::ticksPerBar);
+                bgp::shapeDrumGridHit(note,foundation);
+                anchored.push_back(note);
+            }
+            bgp::limitDrumGridVoices(anchored);
+            result.notes=std::move(anchored);
+        }
         auto& pattern=studio.pattern;
         const auto remaining=std::count_if(pattern.begin(),pattern.end(),[](const auto& note) {
             return note.role!=bgp::drums;
@@ -9355,6 +9451,7 @@ private:
         studio.settings.bars=aiBars;
         studio.settings.genre=aiGenre;
         studio.settings.tempo=aiTempo;
+        studio.settings.swing=int(parameters[2].getValue());
         pattern.erase(std::remove_if(pattern.begin(),pattern.end(),[this](const auto& note) {
             return note.role==bgp::drums || note.endTick()>aiBars*bgp::ticksPerBar;
         }),pattern.end());
@@ -9376,24 +9473,6 @@ private:
         return std::any_of(kits.begin(),kits.end(),[](const auto& kit) {
             return isDustyLoFiKit(kit.directory);
         });
-    }
-    static const bgp::HouseGroove& dustyLoFiGroove() {
-        // Four bars reconstructed from repeated transients in the 73 BPM showcase.
-        static const bgp::HouseGroove groove{"Dusty Lo-Fi Groove",4,{
-            {30,36,106}, {46,42,58}, {260,42,72}, {480,38,102}, {480,39,60},
-            {741,42,72}, {891,36,106}, {906,42,58}, {1016,36,106}, {1031,42,58},
-            {1440,38,102}, {1440,39,60}, {1465,42,72}, {1710,42,72}, {1960,36,106},
-            {1976,42,58}, {2175,42,72}, {2400,38,102}, {2400,39,60}, {2655,42,72},
-            {2806,36,106}, {2821,42,58}, {2921,36,106}, {2936,42,58}, {3135,42,72},
-            {3360,38,102}, {3360,39,60}, {3615,42,72}, {3776,36,106}, {3780,42,58},
-            {3871,36,106}, {3886,42,58}, {4100,42,72}, {4320,38,102}, {4320,39,60},
-            {4580,42,72}, {4731,36,106}, {4746,42,58}, {4856,36,106}, {4871,42,58},
-            {5280,38,102}, {5280,39,60}, {5550,42,72}, {5801,36,106}, {5816,42,58},
-            {6015,42,72}, {6240,38,102}, {6240,39,60}, {6495,42,72}, {6646,36,106},
-            {6661,42,58}, {6760,36,106}, {6776,42,58}, {6975,42,72}, {7200,38,102},
-            {7200,39,60}, {7455,42,72}, {7616,36,106}, {7620,42,58}
-        }};
-        return groove;
     }
     static int kitGenreIndex(int genreIndex) {
         if (genreIndex==bgp::detroitGenre) return 1;
@@ -10172,6 +10251,10 @@ private:
         scale.setSelectedId(studio.settings.scale + 1,dontSendNotification);
 
         const auto& settings = studio.settings;
+        drumTime.setSelectedId(settings.drumTimeMode+1,dontSendNotification);
+        hatFill.setSelectedId(settings.hatFillMode+1,dontSendNotification);
+        hatFillPitch.setSelectedId(settings.hatFillTune==0 ? 1 : -settings.hatFillTune,dontSendNotification);
+        hatFillRamp.setSelectedId(settings.hatFillRamp+1,dontSendNotification);
         hatVoice.setSelectedId(int(settings.hatVoice)+1,dontSendNotification);
         drumGrid.setHatVoice(settings.hatVoice);
         updateHatAudition();
@@ -10259,8 +10342,6 @@ private:
                          [voice](const auto& note) {
                              return bgp::matchesHatVoice(note,voice);
                          });
-            for (auto& note:selected)
-                if (note.hatMidiPitch<0) note.hatMidiPitch=bgp::hatRootMidiPitch;
             return selected;
         }
         std::copy_if(studio.pattern.begin(),studio.pattern.end(),std::back_inserter(selected),
@@ -10295,8 +10376,6 @@ private:
         }
         auto pattern=exportedPattern();
         if (pattern.empty()) return false;
-        if (!audio && !isHiHatMaker() && studio.workspace==8)
-            for (auto& note:pattern) note.hatMidiPitch=-1;
         const auto path=std::filesystem::u8path(file.getFullPathName().toStdString());
         auto settings=studio.settings;
         if (const auto bpm=studio.hostTempo.load();bpm>0)
