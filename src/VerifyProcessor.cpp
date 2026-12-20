@@ -2169,7 +2169,10 @@ static int verifyProcessor() {
         if (follower.key!=5 || follower.tempo!=124) return 223;
         bgp::Pattern melody{{0,4,54,96,bgp::melody},{1,3,54,96,bgp::melody}};
         context->fitPattern(melody);
-        if (melody[0].pitch!=53 || melody[1].pitch!=54) return 224;
+        if (melody[0].pitch!=53 || melody[1].pitch!=54) {
+            std::cerr << "Suite Link melody pitches: " << melody[0].pitch << ", " << melody[1].pitch << '\n';
+            return 224;
+        }
     }
     {
         std::unique_ptr<juce::AudioProcessor> leader(createHitmakerStudio(1,"Chords Auto Link Test"));
@@ -2247,7 +2250,10 @@ static int verifyProcessor() {
                         opened=true;
                         break;
                     }
-                if (!opened) return 224;
+                if (!opened) {
+                    std::cerr << "Screenshot tab missing: " << item.product << " / " << item.tab << '\n';
+                    return 224;
+                }
             }
             if (item.workspace==19) {
                 if (auto* files=dynamic_cast<juce::FileDragAndDropTarget*>(editor.get()))
@@ -2257,7 +2263,10 @@ static int verifyProcessor() {
             target.deleteFile();
             auto stream=target.createOutputStream();
             if (!stream || !juce::PNGImageFormat().writeImageToStream(
-                editor->createComponentSnapshot(editor->getLocalBounds()),*stream)) return 224;
+                editor->createComponentSnapshot(editor->getLocalBounds()),*stream)) {
+                std::cerr << "Screenshot write failed: " << item.file << '\n';
+                return 224;
+            }
             if (item.workspace==19) {
                 auto* flip=findButton(*editor,"Loop Flip");
                 if (!flip || !flip->isEnabled()) return 215;
@@ -2435,13 +2444,22 @@ static int verifyProcessor() {
         const auto editor=std::unique_ptr<juce::AudioProcessorEditor>(detailedEditor(*module));
         for (auto* item : editor->getChildren()) {
             if (!item->isVisible()) continue;
-            if (item->getName()=="Genre" || item->getName()=="Scale") return 224;
+            if (item->getName()=="Genre" || item->getName()=="Scale") {
+                std::cerr << "Unexpected header control in workspace " << workspace << ": " << item->getName() << '\n';
+                return 224;
+            }
             if (workspace==8)
                 if (const auto* button=dynamic_cast<juce::TextButton*>(item); button &&
                     button->isVisible() && (button->getButtonText()=="DRUM GEN" || button->getButtonText()=="PERCUSSION"
-                                           || button->getButtonText()=="DRUM MACHINE")) return 224;
+                                           || button->getButtonText()=="DRUM MACHINE")) {
+                    std::cerr << "Unexpected drum header tab: " << button->getButtonText() << '\n';
+                    return 224;
+                }
             if (auto* button=dynamic_cast<juce::ToggleButton*>(item); button &&
-                (button->getButtonText()=="Lock Key" || button->getButtonText()=="Lock Scale")) return 224;
+                (button->getButtonText()=="Lock Key" || button->getButtonText()=="Lock Scale")) {
+                std::cerr << "Unexpected harmony lock in workspace " << workspace << ": " << button->getButtonText() << '\n';
+                return 224;
+            }
         }
     }
     for (const auto workspace : {1,2}) {
@@ -2474,10 +2492,19 @@ static int verifyProcessor() {
         }
         const juce::StringArray expectedKeys{"C","C# / Db","D","D# / Eb","E","F",
                                              "F# / Gb","G","G# / Ab","A","A# / Bb","B / Cb"};
-        if (!keyMenu || keyMenu->getNumItems()!=expectedKeys.size()) return 224;
+        if (!keyMenu || keyMenu->getNumItems()!=expectedKeys.size()) {
+            std::cerr << "Unexpected key count in workspace " << workspace << ": "
+                      << (keyMenu ? keyMenu->getNumItems() : -1) << '\n';
+            return 224;
+        }
         for (int pitchClass=0;pitchClass<expectedKeys.size();++pitchClass)
             if (keyMenu->getItemText(pitchClass)!=expectedKeys[pitchClass] ||
-                keyMenu->getItemId(pitchClass)!=pitchClass+1) return 224;
+                keyMenu->getItemId(pitchClass)!=pitchClass+1) {
+                std::cerr << "Unexpected key entry in workspace " << workspace << " at " << pitchClass
+                          << ": " << keyMenu->getItemText(pitchClass) << " (id "
+                          << keyMenu->getItemId(pitchClass) << ")\n";
+                return 224;
+            }
         auto snapshot=[&] {
             juce::MemoryBlock data;
             generator->getStateInformation(data);
