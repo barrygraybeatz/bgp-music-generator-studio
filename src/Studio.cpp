@@ -7907,7 +7907,7 @@ private:
                                  bgp::ArpRhythm(jlimit(0,2,arpRhythm.getSelectedId()-1)));
     }
 
-    void generateMidiArp(bool newKey=true,bool variationTake=false) {
+    void generateMidiArp(bool =true,bool variationTake=false) {
         if (studio.heldArp.load()) {
             status.setText("Hold a chord on your MIDI keyboard.",dontSendNotification);
             return;
@@ -7927,8 +7927,9 @@ private:
         ++settings.seed;
         if (fresh) {
             settings.mask=bgp::roleBit(bgp::chords);
-            if (newKey) randomizeTonality(settings);
-            chords=bgp::generate(settings,variationTake);
+            settings.complexity=50;
+            chords=bgp::isChordScale(settings.scale) ? bgp::generateChordProgression(settings)
+                : bgp::generate(settings,variationTake);
         } else if (!linked) {
             chords.erase(std::remove_if(chords.begin(),chords.end(),
             [](const auto& note) { return note.role!=bgp::chords; }),chords.end());
@@ -8034,7 +8035,9 @@ private:
             s.genre=drumGenre;
             s.tempo=dawBpm>0 ? jlimit(40,240,roundToInt(dawBpm)) : int(tempo.getValue());
         }
-        if (!linked && studio.workspace!=1 && newKey && referenceRole<0 && ((s.mask & keyChangingRoles) || unaccompaniedBass))
+        if (!linked && studio.workspace!=1 && studio.workspace!=6 &&
+            !(studio.workspace==Studio::melodyWorkspace && activeTab==2) &&
+            newKey && referenceRole<0 && ((s.mask & keyChangingRoles) || unaccompaniedBass))
             randomizeTonality(s);
         if (studio.workspace==17 && activeTab==17 && newKey) {
             varySynthSound();
