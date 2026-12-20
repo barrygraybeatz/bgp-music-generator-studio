@@ -2385,7 +2385,7 @@ double renderVoice(const Settings& s,int role,int pitch,double age,double releas
         return value*(s.bassLevel/100.0);
     }
     const auto& designer=perNotePatch ? *perNotePatch : s.synthPatch;
-    if (role==synth && designer.enabled && designer.resonator.enabled)
+    if (role==synth && designer.enabled && (designer.category.active() || designer.resonator.enabled))
         return designer.render(440.*std::exp2((pitch-69)/12.),age,release,velocity,rate,phaseAge,s.tempo);
     const int preset=role==synth ? s.synthSound : role==drums ? s.drumSound : s.sound;
     const bool previewInstrument=role==chords || role==melody || role==counter;
@@ -2479,7 +2479,11 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     const auto mix=mixFor(s);
     const bool rackEnabled=s.synthRack.enabled();
     SynthRack synthRack;
-    if (rackEnabled) { synthRack.prepare(rate); synthRack.configure(s.synthRack); }
+    if (rackEnabled) {
+        synthRack.prepare(rate);
+        synthRack.configure(s.synthRack);
+        synthRack.setEighthDelay(s.synthPatch.enabled && s.synthPatch.category.kind==CategorySynth::lead,s.tempo);
+    }
     std::array<MixerRack,masterChannel+1> inserts;
     for (int channel=0;channel<=masterChannel;++channel) {
         const auto& config=s.channelFx[channel];
@@ -2555,6 +2559,14 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
             }
             const auto& note=event.note;
             const double age=double(frame-event.start)/rate;
+            if (note.role==synth && s.synthPatch.enabled && s.synthPatch.category.active()) {
+                const double hz=440.*std::exp2((note.pitch-69)/12.);
+                for (int side=0;side<2;++side)
+                    channels[event.channel][size_t(side)]+=s.synthPatch.renderCategory(hz,age,
+                        std::max(0.,age-event.held),note.velocity/127.,rate,-1,side*2-1)*mix[synth][size_t(side)];
+                ++it;
+                continue;
+            }
             const double sample=rhythmic(note.role) ? renderDrumNote(s,note,event.sample,age,event.held,rate)
                 : renderVoice(s,note.role,note.pitch,age,std::max(0.0,age-event.held),note.velocity/127.0,rate,note.slideFrom);
             for (size_t c=0;c<2;++c) channels[event.channel][c]+=sample*mix[note.role][c];

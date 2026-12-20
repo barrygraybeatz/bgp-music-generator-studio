@@ -40,7 +40,7 @@ public:
         atmosphere.prepare(rate);
         slots[SynthRackSettings::chorus].line.resize(size_t(rate*0.026)+3);
         slots[SynthRackSettings::flanger].line.resize(size_t(rate*0.007)+3);
-        slots[SynthRackSettings::delay].line.resize(size_t(rate*0.63)+3);
+        slots[SynthRackSettings::delay].line.resize(size_t(rate*0.82)+3);
         slots[SynthRackSettings::reverb].line.resize(size_t(rate*0.084)+3);
         slots[SynthRackSettings::granular].line.resize(size_t(rate*0.30)+3);
         reset();
@@ -55,6 +55,9 @@ public:
         }
     }
     void configure(const SynthRackSettings& settings) { config=settings; }
+    void setEighthDelay(bool enabled,double bpm) {
+        eighthDelay=enabled ? 30./std::max(40.,bpm) : 0.;
+    }
     Stereo process(Stereo signal) {
         using S=SynthRackSettings;
         constexpr double tau=6.283185307179586;
@@ -112,7 +115,7 @@ public:
                         y=0.6*x+feedback[c];
                         break;
                     case S::delay:
-                        y=read(slot,sampleRate*(0.065+amount*0.52)*(1+c*0.07),c);
+                        y=read(slot,sampleRate*(eighthDelay>0 ? eighthDelay : (0.065+amount*0.52)*(1+c*0.07)),c);
                         feedback[c]=y*0.43;
                         break;
                     case S::reverb:
@@ -170,6 +173,6 @@ private:
     SynthRackSettings config;
     Atmosphere atmosphere;
     std::array<Slot,SynthRackSettings::size> slots;
-    double sampleRate=44100;
+    double sampleRate=44100,eighthDelay=0.;
 };
 }

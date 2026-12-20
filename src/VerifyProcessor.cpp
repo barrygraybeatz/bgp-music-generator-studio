@@ -1993,21 +1993,23 @@ static int verifyProcessor() {
         if (control->getName()=="Sound description")
             if (auto* description=dynamic_cast<juce::TextEditor*>(control))
                 if (description->isVisible() && description->getWidth()<editor->getWidth()/2)
-                    description->setText("Trap flute sound with bells",false);
+                    description->setText("airy flute",false);
     if (!click("GENERATE SOUND")) return 198;
     plugin->processBlock(routedAudio,midi);
     if (routedAudio.getMagnitude(0,0,256)<0.0001f) return 199;
     plugin->getStateInformation(state);
     patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
-    if (!patch || patch->getIntAttribute("promptFirst")!=requested.first ||
-        patch->getIntAttribute("promptSecond")!=requested.second) return 203;
-    const int promptVariation=patch->getIntAttribute("promptVariation");
-    if (!click("GENERATE SOUND")) return 222;
+    if (!patch || patch->getIntAttribute("customSynthCategory",-1)!=bgp::CategorySynth::flute ||
+        patch->getIntAttribute("customSynthModifiers")!=bgp::CategorySynth::airy) return 203;
+    const int promptVariation=patch->getIntAttribute("customSynthCategoryVariation");
+    const auto promptSeed=patch->getStringAttribute("customSynthCategorySeed");
+    if (!click("Regenerate Variation")) return 222;
     plugin->getStateInformation(state);
     patch=juce::AudioProcessor::getXmlFromBinary(state.getData(),int(state.getSize()));
-    if (!patch || patch->getIntAttribute("promptVariation")==promptVariation ||
-        patch->getIntAttribute("promptFirst")!=requested.first || patch->getIntAttribute("promptSecond")!=requested.second)
-        return 223;
+    if (!patch || patch->getIntAttribute("customSynthCategoryVariation")!=promptVariation+1 ||
+        patch->getStringAttribute("customSynthCategorySeed")!=promptSeed ||
+        patch->getIntAttribute("customSynthCategory")!=bgp::CategorySynth::flute ||
+        patch->getIntAttribute("customSynthModifiers")!=bgp::CategorySynth::airy) return 223;
     if (!click("MIXER")) return 204;
     juce::Viewport* console=nullptr;
     for (auto* control : editor->getChildren())

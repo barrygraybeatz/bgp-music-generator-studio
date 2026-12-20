@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include "Resonator.h"
+#include "CategorySynth.h"
 
 namespace bgp {
 struct SynthPatch {
@@ -13,10 +14,30 @@ struct SynthPatch {
         "Sine","Saw","Triangle","Square","Supersaw","FM","Morph Wavetable","Phase Distortion","Additive Organ"};
     inline static constexpr std::array<int, size> defaults{1,2,35,7,65,10,150,75,180,20,25,0,0,0,-12,5,0,1,70,0,0,0,0,0};
     inline static constexpr std::array<int, size> minimum{0,0,0,-50,0,1,1,0,5,1,0,0,0,0,-50,1,0,0,1,0,0,0,0,0};
-    inline static constexpr std::array<int, size> maximum{shapeCount-1,shapeCount-1,100,50,100,500,1000,100,1000,200,100,1,shapeCount-1,100,50,200,100,1,200,100,1,3,3,3};
+    inline static constexpr std::array<int, size> maximum{shapeCount-1,shapeCount-1,100,50,100,1500,2000,100,2500,200,100,1,shapeCount-1,100,50,200,100,1,200,100,1,3,3,3};
     std::array<int, size> values = defaults;
     bool enabled = false;
     Resonator resonator;
+    CategorySynth category;
+
+    static SynthPatch categorySound(CategorySynth::Kind type,uint32_t seed,unsigned modifiers=0,unsigned variation=0) {
+        SynthPatch patch;
+        patch.enabled=true;
+        patch.category=CategorySynth::make(type,seed,modifiers,variation);
+        const auto& recipe=patch.category;
+        auto& v=patch.values;
+        v[attack]=recipe.attackMs; v[decay]=recipe.decayMs;
+        v[sustain]=recipe.sustain; v[release]=recipe.releaseMs;
+        v[cutoff]=50;
+        v[detune]=int(recipe.spread);
+        v[blend]=int(30+recipe.color*45);
+        v[waveA]=type==CategorySynth::ep || type==CategorySynth::bell ? fm
+                 : type==CategorySynth::bass ? (recipe.alternate ? sine : saw)
+                 : type==CategorySynth::fx ? sine : saw;
+        v[waveB]=type==CategorySynth::lead || type==CategorySynth::strings ? square : sine;
+        v[lfoDepth]=0;
+        return patch;
+    }
 
     SynthPatch generateResonator(uint32_t seed) const {
         auto result=*this;
@@ -68,6 +89,7 @@ struct SynthPatch {
 
     SynthPatch randomized(uint32_t seed,int amount) const {
         if (resonator.enabled) return generateResonator(seed);
+        if (category.active()) return categorySound(category.kind,category.seed,category.modifiers,category.variation+1);
         auto result=*this;
         const auto depth=std::clamp(amount,0,100)*.01;
         const auto vary=[&](Control control,int span) {
@@ -104,6 +126,7 @@ struct SynthPatch {
     }
 
     SynthPatch contrastingVariation(uint32_t seed) const {
+        if (category.active()) return categorySound(category.kind,category.seed,category.modifiers,category.variation+1);
         if (resonator.enabled) return generateResonator(seed);
         auto result=randomized(seed,90);
         const auto unit=[seed](Control c) { return (randomBipolar(seed ^ 0xb227319au,uint32_t(c))+1.0)*.5; };
@@ -359,7 +382,14 @@ struct SynthPatch {
 
     double tail() const { return resonator.enabled ? resonator.tail() : values[release] / 1000.0; }
 
+    double renderCategory(double hz,double age,double released,double velocity,double rate,double phaseAge,int side) const {
+        const auto cutoffHz=category.cutoff*std::exp2((values[cutoff]-50)/32.);
+        return category.render(hz,age,released,velocity,rate,phaseAge,side,cutoffHz,
+            values[attack],values[decay],values[sustain],values[release]);
+    }
+
     double render(double hz, double age, double releaseAge, double velocity, double sampleRate,double phaseAge=-1,double bpm=120.) const {
+        if (category.active()) return renderCategory(hz,age,releaseAge,velocity,sampleRate,phaseAge,0);
         if (resonator.enabled) return resonator.render(hz,age,releaseAge,velocity,sampleRate,bpm);
         double amp = 1.0, sweep = 0.0;
         for (size_t i=0;i<rateControls.size();++i) {

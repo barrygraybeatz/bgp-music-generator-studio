@@ -14,6 +14,7 @@
 #include "ControllerPads.h"
 #include "PedalboardView.h"
 #include "SuiteLink.h"
+#include "CategoryPrompt.h"
 #include "DrumVoiceBank.h"
 #include "Library.h"
 #include "PersonalLibraryView.h"
@@ -28,7 +29,6 @@
 #include "SynthDesigner.h"
 #include "SynthRackView.h"
 #include "GranularView.h"
-#include "SoundPrompt.h"
 #include "SmartPreset.h"
 #include "MixerStrip.h"
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -955,6 +955,8 @@ public:
         const double dawBpm=bgp::dawTempo(hostPosition);
         hostTempo.store(dawBpm,std::memory_order_relaxed);
         const double tempo=dawBpm>0 ? dawBpm : activeSettings.tempo;
+        synthRack.setEighthDelay(activeSettings.synthPatch.enabled &&
+            activeSettings.synthPatch.category.kind==bgp::CategorySynth::lead,tempo);
         bgp::Settings syncedSettings=activeSettings;
         syncedSettings.tempo=roundToInt(tempo);
         const auto& drumPlaybackSettings=dawBpm>0 ? syncedSettings : activeSettings;
@@ -1469,6 +1471,13 @@ public:
                             for (size_t c=0;c<2;++c) roles[bgp::synth][c]+=stereo[c]*mix[bgp::synth][c];
                             continue;
                         }
+                        if (n.role==bgp::synth && activeSettings.synthPatch.enabled && activeSettings.synthPatch.category.active()) {
+                            const auto hz=440.*std::exp2((n.pitch-69)/12.);
+                            for (size_t c=0;c<2;++c)
+                                roles[bgp::synth][c]+=activeSettings.synthPatch.renderCategory(hz,age,released,
+                                    n.velocity/127.,rate,-1,int(c)*2-1)*mix[bgp::synth][c];
+                            continue;
+                        }
                         auto sample = shapedHat ? bgp::renderDrumNote(drumPlaybackSettings,n,pad,age,held,rate)
                                           : pad ? 0.25 * pad->at(age) * n.velocity / 127.0
                                           : recorded && n.role==bgp::synth ? recorded->play(n.pitch,age,released,n.velocity/127.0)
@@ -1527,10 +1536,18 @@ public:
                 const bool modulated=motion || (keyboardRole==bgp::synth && (key.pitchRatio!=1 || key.motionStart>0));
                 const bool playRecording=recorded && keyboardRole==bgp::synth && !patch;
                 const bool voiceIsLayered=layeredSynth && keyboardRole==bgp::synth;
-                const auto stereo=voiceIsLayered
+                const auto& voicePatch=patch ? *patch : activeSettings.synthPatch;
+                const bool categoryVoice=keyboardRole==bgp::synth && voicePatch.enabled && voicePatch.category.active();
+                auto stereo=voiceIsLayered
                     ? activeForgeLayers->render(pitch,key.age,key.release,key.velocity,modulated ? key.phaseAge : -1,rate,tempo)
                     : std::array<double,2>{};
-                const auto sample = voiceIsLayered ? 0 : playRecording ? recorded->play(pitch,modulated ? key.phaseAge : key.age,key.release,key.velocity)
+                if (categoryVoice && !voiceIsLayered) {
+                    const double hz=440.*std::exp2((pitch-69)/12.);
+                    for (size_t c=0;c<2;++c)
+                        stereo[c]=voicePatch.renderCategory(hz,key.age,key.release,key.velocity,rate,
+                            modulated ? key.phaseAge : -1,int(c)*2-1);
+                }
+                const auto sample = voiceIsLayered || categoryVoice ? 0 : playRecording ? recorded->play(pitch,modulated ? key.phaseAge : key.age,key.release,key.velocity)
                     : usePromptSamples && keyboardRole==bgp::synth && !patch ? renderPrompt(pitch,key.age,key.release,key.velocity,modulated ? key.phaseAge : -1)
                     : bgp::renderVoice(syncedSettings,keyboardRole,pitch,key.age,key.release,key.velocity,rate,-1,
                                                 modulated ? key.phaseAge : -1,patch);
@@ -1547,9 +1564,16 @@ public:
                 const int pitch=synthPreviewPitch.load(std::memory_order_relaxed);
                 constexpr double gate=.65;
                 const auto released=std::max(0.0,synthPreviewAge-gate);
-                const auto stereo=layeredSynth ? activeForgeLayers->render(pitch,synthPreviewAge,released,.72,-1,rate,tempo)
+                auto stereo=layeredSynth ? activeForgeLayers->render(pitch,synthPreviewAge,released,.72,-1,rate,tempo)
                                                : std::array<double,2>{};
-                const auto sample=layeredSynth ? 0 : recorded ? recorded->play(pitch,synthPreviewAge,released,.72)
+                const auto& previewPatch=activeSettings.synthPatch;
+                const bool categoryVoice=previewPatch.enabled && previewPatch.category.active();
+                if (categoryVoice && !layeredSynth) {
+                    const double hz=440.*std::exp2((pitch-69)/12.);
+                    for (size_t c=0;c<2;++c)
+                        stereo[c]=previewPatch.renderCategory(hz,synthPreviewAge,released,.72,rate,-1,int(c)*2-1);
+                }
+                const auto sample=layeredSynth || categoryVoice ? 0 : recorded ? recorded->play(pitch,synthPreviewAge,released,.72)
                     : usePromptSamples ? renderPrompt(pitch,synthPreviewAge,released,.72)
                     : bgp::renderVoice(syncedSettings,bgp::synth,pitch,synthPreviewAge,released,.72,rate);
                 for (size_t c=0;c<2;++c) roles[bgp::synth][c]+=(sample+stereo[c])*mix[bgp::synth][c];
@@ -1823,6 +1847,13 @@ public:
         xml.setAttribute("synthVariation",saved.synthVariation);
         xml.setAttribute("synthLevel",saved.synthLevel);
         xml.setAttribute("customSynthEnabled",saved.synthPatch.enabled);
+        if (saved.synthPatch.category.active()) {
+            const auto& category=saved.synthPatch.category;
+            xml.setAttribute("customSynthCategory",int(category.kind));
+            xml.setAttribute("customSynthCategorySeed",String::toHexString(category.seed));
+            xml.setAttribute("customSynthModifiers",int(category.modifiers));
+            xml.setAttribute("customSynthCategoryVariation",int(category.variation));
+        }
         for (int i=0;i<bgp::SynthPatch::size;++i)
             xml.setAttribute("customSynth"+String(i),saved.synthPatch.values[size_t(i)]);
         const auto& resonator=saved.synthPatch.resonator;
@@ -1963,6 +1994,12 @@ public:
         for (int i=0;i<bgp::SynthPatch::size;++i)
             restored.synthPatch.values[size_t(i)]=jlimit(bgp::SynthPatch::minimum[i],bgp::SynthPatch::maximum[i],
                 xml->getIntAttribute("customSynth"+String(i),bgp::SynthPatch::defaults[i]));
+        const int category=xml->getIntAttribute("customSynthCategory",-1);
+        if (category>=0 && category<int(bgp::CategorySynth::count))
+            restored.synthPatch.category=bgp::CategorySynth::make(bgp::CategorySynth::Kind(category),
+                uint32_t(xml->getStringAttribute("customSynthCategorySeed").getHexValue64()),
+                unsigned(jlimit(0,255,xml->getIntAttribute("customSynthModifiers"))),
+                unsigned(jlimit(0,10000000,xml->getIntAttribute("customSynthCategoryVariation"))));
         auto& resonator=restored.synthPatch.resonator;
         resonator.enabled=xml->getBoolAttribute("customSynthResonator",false);
         resonator.locks=jlimit(0,7,xml->getIntAttribute("customSynthResonatorLocks"));
@@ -3780,14 +3817,13 @@ public:
         addChildComponent(promptResult);
         addChildComponent(aiSound);
         aiSound.setTooltip("Use OpenAI to design an editable patch from any description.");
-        aiSound.onClick=[this] { requestPromptPatch(); };
-        soundDescription.onTextChange=[this] { ++soundEditVersion; };
+        aiSound.setButtonText("Generate Sound");
+        aiSound.onClick=[this] { buildPromptSound(); };
+        addChildComponent(promptVariationButton);
+        promptVariationButton.onClick=[this] { varyPromptCategory(); };
         soundDescription.setName("Sound description");
         soundDescription.setTextToShowWhenEmpty("Try: trap flute sound with bells",Colour(0xffada6a0));
-        soundDescription.onReturnKey=[this] {
-            if (studio.workspace==17 || soundApiKey.isNotEmpty()) requestPromptPatch();
-            else buildPromptSound();
-        };
+        soundDescription.onReturnKey=[this] { buildPromptSound(); };
         promptResult.setColour(Label::textColourId,Colour(0xfff4d697));
         promptResult.setText("Describe a sound, then press Generate Sound.",dontSendNotification);
         addChildComponent(starterLength);
@@ -3895,6 +3931,7 @@ public:
         synthDesigner.onEdit = [this](const bgp::SynthPatch& patch) {
             if (patch.enabled && patch.resonator.enabled) selectedFactory=-1;
             studio.settings.synthPatch = patch;
+            if (patch.resonator.enabled) studio.settings.synthPatch.category={};
             if (patch.enabled) studio.settings.promptPatch={};
             studio.publish(false);
         };
@@ -3959,6 +3996,12 @@ public:
         for (auto* name:bgp::SynthPatch::soundTypeNames)
             synthDesignType.addItem(name,synthDesignType.getNumItems()+1);
         synthDesignGenre.setSelectedId(1,dontSendNotification);
+        if (studio.workspace==17) {
+            synthDesignType.addSectionHeading("Procedural DSP Categories");
+            for (int i=0;i<int(bgp::CategorySynth::count);++i)
+                synthDesignType.addItem(bgp::CategorySynth::names[size_t(i)],dspCategoryBase+i);
+            synthDesignType.onChange=[this] { updateCategoryGenerateLabel(); };
+        }
         synthDesignType.setSelectedId(bgp::SynthPatch::keysSound+1,dontSendNotification);
         if (studio.workspace==17) {
             setupForgeSkins();
@@ -5078,8 +5121,7 @@ public:
                 return;
             }
             if (activeTab == soundPromptTab) {
-                if (studio.workspace==17 || soundApiKey.isNotEmpty()) requestPromptPatch();
-                else buildPromptSound();
+                buildPromptSound();
                 return;
             }
             if (activeTab == granularTab) {
@@ -5285,10 +5327,8 @@ public:
         closePersonalLibrary();
         stopTimer();
         if (forgeSkinDialog) forgeSkinDialog->exitModalState(0);
-        if (aiSoundStream) aiSoundStream->cancel();
         if (aiDrumStream) aiDrumStream->cancel();
         if (aiMidiStream) aiMidiStream->cancel();
-        aiSoundConnection.reset();
         chooser.reset();
         granularView.shutdown();
         chops.shutdown();
@@ -6125,6 +6165,7 @@ public:
             }
             put(soundDescription,312,300,858,46); put(aiSound,1180,300,200,46);
             put(promptResult,312,356,858,90);
+            put(promptVariationButton,1180,356,200,38);
         }
         if (showsForgeLayers()) {
             for (auto* control:std::initializer_list<Component*>{&presetWaveform,&synthPatch,&synthRegen,
@@ -6544,6 +6585,7 @@ public:
         synthPromptPage.setBounds(scaled({400,470,159,28}));
         aiSound.setBounds(scaled({882,566,165,36}));
         promptResult.setBounds(scaled({248,615,950,34}));
+        promptVariationButton.setBounds(scaled({1200,615,250,34}));
         synthKeyboard.setKeyWidth(std::max(14.0f,synthKeyboard.getWidth()/29.0f));
         synthRollToggle.setBounds(scaled(studio.workspace==17 ? Rectangle<int>{1341,470,129,28} : Rectangle<int>{1175,431,124,28}));
         auto put = [this](Component& c,int x,int y,int w,int h) { c.setBounds(scaled({x,y,w,h})); };
@@ -9158,6 +9200,7 @@ private:
         synthPromptPage.setColour(TextButton::buttonColourId,Colour(page==8 ? 0xff790c09 : 0xff171717));
         soundDescription.setVisible(page==8);
         promptResult.setVisible(page==8);
+        promptVariationButton.setVisible(page==8);
         aiSound.setVisible(page==8);
         synthKeyboard.setVisible(page==8 || synthDesigner.isVisible() || synthRackView.isVisible() || layers);
         if (!synthKeyboard.isVisible()) synthKeys.allNotesOff(0);
@@ -10490,7 +10533,6 @@ private:
         return snapshot;
     }
     void checkpoint(bool includeKit=false) {
-        ++soundEditVersion;
         if (history.size() == 64) history.erase(history.begin());
         const int bank=showsStarterPage() ? studio.synthRiffBank.load() : 0;
         history.push_back({studio.settings,studio.pattern,captureKit(includeKit),
@@ -10500,7 +10542,6 @@ private:
     }
     void restoreHistory(std::vector<Edit>& from, std::vector<Edit>& to) {
         if (from.empty()) return;
-        ++soundEditVersion;
         const auto kit=from.back().kit;
         const int bank=from.back().phraseBank;
         to.push_back({studio.settings,studio.pattern,captureKit(kit.has_value()),
@@ -10746,6 +10787,10 @@ private:
         polyRandom.setValue(settings.polyRandom,dontSendNotification);
         portamento.setToggleState(settings.pitchMotion.enabled,dontSendNotification);
         synthVoiceModes[size_t(settings.synthVoiceMode)].setToggleState(true,dontSendNotification);
+        if (studio.workspace==17 && settings.synthPatch.enabled && settings.synthPatch.category.active()) {
+            synthDesignType.setSelectedId(dspCategoryBase+int(settings.synthPatch.category.kind),dontSendNotification);
+            updateCategoryGenerateLabel();
+        }
         (settings.rhythmicChords ? midiRhythmChords : midiFullChords).setToggleState(true,dontSendNotification);
         (settings.pluckMelody ? midiPluck : midiLead).setToggleState(true,dontSendNotification);
         for (size_t i=0;i<pitchControls.size();++i)
@@ -10979,13 +11024,10 @@ private:
     bgp::SynthDesigner synthDesigner;
     TextButton synthDesignPage{"Designer"},synthPromptPage{"Sound Prompt"};
     TextEditor soundDescription;
+    inline static constexpr int dspCategoryBase=100;
+    TextButton promptVariationButton{"Regenerate Variation"};
     Label promptResult;
     TextButton aiSound{"Generate with AI"};
-    std::unique_ptr<AlertWindow> aiSoundConnection;
-    std::shared_ptr<WebInputStream> aiSoundStream;
-    std::future<bgp::AiSynthResult> pendingAiSound;
-    String soundApiKey;
-    uint64_t soundEditVersion=0,requestedSoundVersion=0;
 
     void setGranularPresetSource() {
         const auto name=selectedFactory>=builtInPresets
@@ -11015,7 +11057,6 @@ private:
         bank->layers[size_t(index)]=layer;
         shownForgeLayers=bank;
         studio.publishForgeLayers(std::move(bank));
-        ++soundEditVersion;
     }
 
     void chooseForgeLayerFile(int index,bool saveTable) {
@@ -11165,7 +11206,82 @@ private:
         status.setText("Preview level too low. Try another sound source.",dontSendNotification);
     }
 
+    void updateCategoryGenerateLabel() {
+        const int category=synthDesignType.getSelectedId()-dspCategoryBase;
+        synthRegen.setButtonText(isPositiveAndBelow(category,int(bgp::CategorySynth::count))
+            ? "Generate "+String(bgp::CategorySynth::names[size_t(category)])+" Sound" : "Regenerate Sound");
+    }
+
+    void applyCategorySound(bgp::CategorySynth::Kind type,uint32_t seed,unsigned modifiers=0,unsigned variation=0) {
+        using C=bgp::CategorySynth;
+        using Rack=bgp::SynthRackSettings;
+        checkpoint();
+        studio.clearSynthOneShot();
+        studio.publishForgeLayers(nullptr);
+        selectedFactory=-1;
+        auto& settings=studio.settings;
+        settings.promptPatch={};
+        settings.synthVariation=0;
+        settings.polyRandom=0;
+        settings.synthPatch=bgp::SynthPatch::categorySound(type,seed,modifiers,variation);
+        const auto& category=settings.synthPatch.category;
+        settings.effects=false;
+        settings.synthVoiceMode=category.mono() ? (type==C::bass ? 1 : 2) : 0;
+        if (type==C::lead) {
+            settings.pitchMotion.enabled=true;
+            settings.pitchMotion.glideMs=modifiers ? 35 : 30;
+            settings.pitchMotion.holdCents=0;
+            settings.pitchMotion.range=0;
+        } else settings.pitchMotion.enabled=false;
+        auto rack=Rack{};
+        const int space=int(category.space*15);
+        const auto wet=[&](Rack::Effect effect,int level,int amount) {
+            rack.wet[effect]=std::max(rack.wet[effect],level);
+            rack.amount[effect]=amount;
+        };
+        switch (type) {
+            case C::ep: wet(Rack::chorus,16+space,35+space); break;
+            case C::bell: wet(Rack::reverb,25+space,54+space); break;
+            case C::pluck: wet(Rack::reverb,12+space/2,32+space); break;
+            case C::strings: wet(Rack::chorus,17+space,40); wet(Rack::reverb,34+space,73); break;
+            case C::pad: wet(Rack::reverb,40+space,81); wet(Rack::delay,20+space,62); break;
+            case C::lead: wet(Rack::delay,20+space,45); break;
+            case C::fx: wet(Rack::reverb,29+space,72); break;
+            case C::flute: wet(Rack::reverb,14+space,52); break;
+            default: break;
+        }
+        if (modifiers&C::airy) { wet(Rack::eq,18,66); wet(Rack::reverb,28+space,70); }
+        if (modifiers&C::lush) { wet(Rack::chorus,32+space,73); wet(Rack::reverb,42+space,81); wet(Rack::delay,25+space,68); }
+        settings.synthRack=rack;
+        settings.synthLevel=1000;
+        studio.matchSynthPresetLevel();
+        studio.publish();
+        synthDesigner.sync(settings.synthPatch);
+        syncSynthRack(settings.synthRack);
+        for (size_t i=0;i<synthVoiceModes.size();++i)
+            synthVoiceModes[i].setToggleState(i==size_t(settings.synthVoiceMode),dontSendNotification);
+        portamento.setToggleState(settings.pitchMotion.enabled,dontSendNotification);
+        if (studio.workspace==17) {
+            synthDesignType.setSelectedId(dspCategoryBase+int(type),dontSendNotification);
+            updateCategoryGenerateLabel();
+        }
+        refreshBrowserSelection();
+        presetWaveform.repaint();
+        if (!studio.playing.load() && !studio.hostSync.load()) {
+            studio.audition.store(bgp::roleBit(bgp::synth));
+            studio.synthPreviewPitch.store(type==C::bass ? 43 : 60);
+            studio.previewSynth.store(true);
+        }
+        status.setText(String(C::names[size_t(type)])+" · Procedural DSP",dontSendNotification);
+        generate.hit();
+    }
+
     void generateSynthSound() {
+        const int category=synthDesignType.getSelectedId()-dspCategoryBase;
+        if (isPositiveAndBelow(category,int(bgp::CategorySynth::count))) {
+            applyCategorySound(bgp::CategorySynth::Kind(category),uint32_t(Random::getSystemRandom().nextInt()));
+            return;
+        }
         if (smartPresets.getToggleState()) { generateSmartSound(); return; }
         checkpoint();
         studio.publishForgeLayers(nullptr);
@@ -11274,103 +11390,40 @@ private:
         }
     }
 
-    void requestPromptPatch() {
-        if (pendingAiSound.valid()) return;
-        const auto description=soundDescription.getText().trim().substring(0,1500);
-        if (description.isEmpty()) {
-            promptResult.setText("Describe the sound you want to generate.",dontSendNotification);
-            return;
-        }
-        if (soundApiKey.isEmpty()) {
-            if (aiSoundConnection && aiSoundConnection->isCurrentlyModal()) return;
-            aiSoundConnection=std::make_unique<AlertWindow>("AI Sound Prompt",
-                "Your description and current patch controls are sent to OpenAI. Enter your API key to generate.",MessageBoxIconType::NoIcon,this);
-            aiSoundConnection->addTextEditor("key",{},"OpenAI API key",true);
-            aiSoundConnection->addButton("Generate",1);
-            aiSoundConnection->addButton("Cancel",0);
-            const Component::SafePointer<Editor> safe(this);
-            aiSoundConnection->enterModalState(true,ModalCallbackFunction::create([safe](int choice) {
-                if (!safe || safe->closingEditor || choice!=1) return;
-                auto key=safe->aiSoundConnection->getTextEditorContents("key").trim();
-                if (key.isEmpty() || key.containsAnyOf("\r\n")) {
-                    safe->promptResult.setText("Enter a valid OpenAI API key.",dontSendNotification);
-                    return;
-                }
-                safe->soundApiKey=std::move(key);
-                safe->requestPromptPatch();
-            }));
-            return;
-        }
-        requestedSoundVersion=soundEditVersion;
-        aiSound.setEnabled(false);
-        promptResult.setText("Designing a synth patch…",dontSendNotification);
-        aiSoundStream=bgp::makeAiSynthRequest(soundApiKey,description,studio.settings.synthPatch);
-        pendingAiSound=std::async(std::launch::async,[stream=aiSoundStream] { return bgp::readAiSynth(*stream); });
-    }
-
-    void finishPromptPatch() {
-        if (!pendingAiSound.valid() || pendingAiSound.wait_for(std::chrono::seconds(0))!=std::future_status::ready)
-            return;
-        aiSound.setEnabled(true);
-        bgp::AiSynthResult result;
-        try { result=pendingAiSound.get(); }
-        catch (const std::exception&) { result.error="AI sound generation failed. Try again."; }
-        aiSoundStream.reset();
-        if (result.error.isNotEmpty()) {
-            promptResult.setText(result.error,dontSendNotification);
-            if (result.error=="OpenAI rejected the API key.") soundApiKey.clear();
-            return;
-        }
-        if (requestedSoundVersion!=soundEditVersion || activeTab!=soundPromptTab) {
-            promptResult.setText("The sound or prompt changed. Generate again to apply the new settings.",dontSendNotification);
-            return;
-        }
-        checkpoint();
-        studio.clearSynthOneShot();
-        selectedFactory=-1;
-        auto& settings=studio.settings;
-        settings.promptPatch={};
-        settings.synthPatch=result.patch;
-        studio.publishForgeLayers(nullptr);
-        auto rack=result.rack;
-        if (studio.workspace==17) preserveForgeEffectSelection(settings.synthRack,rack);
-        settings.synthRack=rack;
-        settings.synthVariation=0;
-        bypassSynthExtras();
-        studio.matchSynthPresetLevel();
-        studio.publish(false);
-        synthDesigner.sync(result.patch);
-        syncSynthRack(settings.synthRack);
-        refreshBrowserSelection();
-        presetWaveform.repaint();
-        generate.hit();
-        promptResult.setText("AI patch ready. Play the keys or open the Synth page to edit it.",dontSendNotification);
-    }
-
     void buildPromptSound() {
-        auto parsed=bgp::interpretSoundPrompt(soundDescription.getText());
-        if (!parsed.active()) {
-            promptResult.setText("Select Generate with AI to design a patch from this description.",dontSendNotification);
+        const auto text=soundDescription.getText().trim();
+        if (text.isEmpty()) {
+            promptResult.setText("Describe a sound, then press Generate Sound.",dontSendNotification);
             return;
         }
-        checkpoint();
-        const auto& previous=studio.settings.promptPatch;
-        if (previous.first==parsed.first && previous.second==parsed.second && previous.blend==parsed.blend)
-            parsed.variation=(previous.variation+1)%16;
-        studio.settings.promptPatch=parsed;
-        studio.settings.synthLevel=1000;
-        studio.settings.synthPatch.enabled=false;
-        studio.settings.synthPatch.resonator.enabled=false;
-        studio.matchSynthPresetLevel();
-        synthDesigner.sync(studio.settings.synthPatch);
-        studio.publish(false);
-        studio.audition.store(bgp::roleBit(bgp::synth));
-        studio.previewSynth.store(true);
-        generate.hit();
+        const auto parsed=bgp::CategoryPrompt::parse(text.toStdString());
+        applyCategorySound(parsed.kind,parsed.seed,parsed.modifiers);
         showPromptPatch();
     }
+    void varyPromptCategory() {
+        const auto category=studio.settings.synthPatch.category;
+        const auto text=soundDescription.getText().trim();
+        if (!studio.settings.synthPatch.enabled || !category.active() ||
+            (text.isNotEmpty() && bgp::CategoryPrompt::parse(text.toStdString()).seed!=category.seed)) {
+            buildPromptSound();
+            return;
+        }
+        applyCategorySound(category.kind,category.seed,category.modifiers,category.variation+1);
+        showPromptPatch();
+    }
+
     void showPromptPatch() {
         presetWaveform.repaint();
+        const auto& category=studio.settings.synthPatch.category;
+        if (studio.settings.synthPatch.enabled && category.active()) {
+            using C=bgp::CategorySynth;
+            String label=C::names[size_t(category.kind)];
+            constexpr std::array<const char*,8> adjectives{"Airy","Warm","Lo-fi","Dark","Bright","Gritty","Plucky","Lush"};
+            for (size_t i=0;i<adjectives.size();++i)
+                if (category.modifiers & (1u<<i)) label+=" · "+String(adjectives[i]);
+            promptResult.setText(label+" · Variation "+String(int(category.variation)+1),dontSendNotification);
+            return;
+        }
         const auto& patch=studio.settings.promptPatch;
         if (!patch.active()) {
             promptResult.setText("Describe a sound, then press Generate Sound.",dontSendNotification);
@@ -11638,7 +11691,6 @@ private:
         if (showsForgeLayers()) showForgeLayers();
         finishAiDrums();
         finishAiMidi();
-        finishPromptPatch();
         finishFactoryOperation();
         if (shownLiveUpdate!=studio.liveUpdate) {
             shownLiveUpdate=studio.liveUpdate;

@@ -1,3 +1,4 @@
+#include "CategoryPrompt.h"
 #include "DrumVoiceBank.h"
 #include "Engine.h"
 #include "FactoryDrumCharts.h"
@@ -811,6 +812,38 @@ int main(int argc, char** argv) {
             if (variants.size()!=5) return 25;
         }
         std::cout << "Procedural drums, 16-voice playback, sampler choke, limiter and genre kits verified\n";
+    }
+    {
+        using C=CategorySynth;
+        const auto flute=CategoryPrompt::parse("AIRY flute");
+        const auto ep=CategoryPrompt::parse("warm lo-fi electric piano");
+        const auto sub=CategoryPrompt::parse("gritty distorted 808");
+        const auto pad=CategoryPrompt::parse("dark dreamy");
+        if (flute.kind!=C::flute || flute.modifiers!=C::airy ||
+            ep.kind!=C::ep || ep.modifiers!=(C::warm|C::loFi) ||
+            sub.kind!=C::bass || sub.modifiers!=C::gritty ||
+            !C::make(sub.kind,sub.seed,sub.modifiers).alternate ||
+            pad.kind!=C::pad || pad.modifiers!=(C::dark|C::lush)) return 25;
+        const auto original=C::make(pad.kind,pad.seed,pad.modifiers);
+        const auto variant=C::make(pad.kind,pad.seed,pad.modifiers,1);
+        if (original.kind!=variant.kind || original.modifiers!=variant.modifiers ||
+            original.cutoff!=variant.cutoff || original.spread==variant.spread ||
+            std::abs(original.spread-variant.spread)>original.spread*.101) return 25;
+        for (int category=0;category<C::count;++category) {
+            Settings instrument;
+            instrument.synthPatch=SynthPatch::categorySound(C::Kind(category),3288+unsigned(category));
+            if (!valid(instrument)) return 25;
+            double energy=0.;
+            for (const auto rate:{44100.,48000.,96000.})
+                for (int n=0;n<rate;n+=41) {
+                    const auto result=renderVoice(instrument,synth,category==C::bass ? 36 : 60,
+                        n/rate,0.,.85,rate);
+                    if (!std::isfinite(result) || std::abs(result)>1.) return 25;
+                    energy+=result*result;
+                }
+            if (energy<.001) return 25;
+        }
+        std::cout << "Offline prompt rules and all procedural synth categories verified\n";
     }
     std::cout << "Verified 80 shared bass patches, percussion for all genres, and Drill glide\n";
     Sample pulse;
