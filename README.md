@@ -1,6 +1,6 @@
 # HITMAKER MUSIC SUITE 1.0
 
-The current HITMAKR development update adds revoiced FORGE presets and offline sound prompts, rule-based genre generation, 32-pad Chop Deck slicing and DSP stem isolation, and offline six-module FX chains in Tone Vault. [Feature guide](Documentation/Feature-Update.md) · [Windows and macOS build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/50627140606).
+The current HITMAKR development update adds revoiced FORGE presets and offline sound prompts, rule-based genre generation, 32-pad Chop Deck slicing and DSP stem isolation, and offline six-module FX chains in Tone Vault. [Feature guide](Documentation/Feature-Update.md) · [Windows and macOS build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/pull/14/checks).
 
 
 The full-window editors keep the familiar HITMAKER controls and add engraved glass Generate bells, graphite panels, and a distinct accent color for each plugin.
@@ -26,7 +26,7 @@ The linked workflow uses Chord Anchor as the automatic chord leader, with Hookli
 - **StompLink** — Choose a color in StompLink and click Apply to see it immediately. The Vocals tab includes nine editable vocal chains, with compression, de-essing, gate, low cut, and swappable pedals.
 - **Suite colors** — Choose Colors and click Apply. In FORGE, use Skin Maker.
 
-The current development installers are undergoing verification. The verified download below is the earlier 1.0 release. [Current build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/50627140606)
+The current development installers are undergoing verification. The verified download below is the earlier 1.0 release. [Current build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/pull/14/checks)
 
 ## Update plugins only
 
