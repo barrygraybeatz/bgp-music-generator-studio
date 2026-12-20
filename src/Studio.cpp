@@ -99,6 +99,7 @@ public:
         }
         publish();
         if (workspace==1) {
+            if (lastChordPlaybackTempo!=chordPlaybackTempo()) publish();
             const std::lock_guard<std::mutex> lock(chordLeadersMutex);
             if (chordLeaders.empty()) bgp::SuiteLink::automaticLocation().deleteFile();
             chordLeaders.push_back(this);
@@ -590,10 +591,18 @@ public:
         return {chordRecorded.begin(),chordRecorded.begin()+chordRecordCount};
     }
 
+    int chordPlaybackTempo() const {
+        const auto bpm=hostTempo.load();
+        return bpm>0 ? jlimit(40,240,roundToInt(bpm)) : settings.tempo;
+    }
     void publish(bool restart = true) {
-        const auto performed=workspace==1 && settings.chordPerformance!=0
-            ? bgp::performChordProgression(pattern,settings) : bgp::Pattern{};
-        const auto& playback=workspace==1 && settings.chordPerformance!=0 ? performed : pattern;
+        bgp::Pattern performed;
+        if (workspace==1) {
+            auto chordSettings=settings;
+            chordSettings.tempo=lastChordPlaybackTempo=chordPlaybackTempo();
+            performed=bgp::performChordProgression(pattern,chordSettings);
+        }
+        const auto& playback=workspace==1 ? performed : pattern;
         const SpinLock::ScopedLockType guard(exchange);
         snapshot = settings;
         count = std::min(int(playback.size()), maxNotes);
@@ -651,7 +660,7 @@ private:
     inline static std::mutex chordLeadersMutex;
     inline static std::vector<Studio*> chordLeaders;
     std::optional<bgp::SuiteLink> sentHarmony, followedHarmony;
-    int liveHeartbeat=0;
+    int liveHeartbeat=0, lastChordPlaybackTempo=0;
     std::atomic<bool> rejoinLiveLink{false};
 
     void timerCallback() override {
@@ -10285,7 +10294,6 @@ private:
             return writer && writer->writeFromAudioSampleBuffer(result,0,frames);
         }
         auto pattern=exportedPattern();
-        if (studio.workspace==1) pattern=bgp::performChordProgression(pattern,studio.settings);
         if (pattern.empty()) return false;
         if (!audio && !isHiHatMaker() && studio.workspace==8)
             for (auto& note:pattern) note.hatMidiPitch=-1;
@@ -10293,6 +10301,7 @@ private:
         auto settings=studio.settings;
         if (const auto bpm=studio.hostTempo.load();bpm>0)
             settings.tempo=jlimit(40,240,roundToInt(bpm));
+        if (studio.workspace==1) pattern=bgp::performChordProgression(pattern,settings);
         if (isHiHatMaker() && audio)
             return bgp::exportWave(path,settings,pattern,studio.selectedKit.get(),studio.masterGain(),studio.hatOneShot.get());
         return audio ? bgp::exportWave(path,settings,pattern,studio.selectedKit.get(),studio.masterGain())

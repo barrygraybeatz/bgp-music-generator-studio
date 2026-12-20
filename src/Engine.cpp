@@ -429,12 +429,21 @@ Pattern generateChordProgression(const Settings& settings) {
         major7{{0,4,7,11},4}, minor7{{0,3,7,10},4},
         dominant7{{0,4,7,10},4}, sus2{{0,2,7},3};
     constexpr std::array<ChordType,6> dictionary{major,minor,major7,minor7,dominant7,sus2};
-    constexpr int phrase[][4]{{0,3,4,0},{0,5,3,4},{0,4,5,3},{0,2,3,4},
-        {0,2,5,4},{0,3,1,4},{0,5,1,3},{0,6,3,4},
-        {0,4,1,5},{0,5,2,4},{0,1,4,0},{0,6,5,6},
-        {0,2,4,5},{0,3,5,1},{0,4,6,3},{0,1,5,4}};
+    constexpr int templates[2][5][4]{
+        {{0,4,5,3}, // I–V–vi–IV
+         {1,4,0,5}, // ii–V–I–vi
+         {0,5,1,4}, // I–vi–ii–V
+         {0,3,4,0}, // I–IV–V–I
+         {5,3,0,4}}, // vi–IV–I–V
+        {{0,5,2,6}, // i–VI–III–VII
+         {0,6,5,6}, // i–VII–VI–VII
+         {0,3,5,6}, // i–iv–VI–VII
+         {0,3,4,0}, // i–iv–v–i
+         {5,6,0,0}} // VI–VII–i–i
+    };
     const auto& scale=scales[size_t(settings.scale)];
-    const int phraseIndex=(genres[size_t(settings.genre)].progression+settings.seed%16)%16;
+    const unsigned firstTemplate=(genres[size_t(settings.genre)].progression+settings.seed)%5;
+    const unsigned nextTemplate=1+(settings.seed/5)%4;
     const bool extended=(settings.complexity<0 ? settings.density : settings.complexity)>=60;
     constexpr int basicOrder[]{0,1,5,2,3,4};
     constexpr int advancedOrder[]{2,3,4,5,0,1};
@@ -442,22 +451,18 @@ Pattern generateChordProgression(const Settings& settings) {
     std::vector<int> previous;
     Pattern result;
     for (int bar=0;bar<settings.bars;++bar) {
-        const int preferred=phrase[(phraseIndex+(bar/4)*5)%16][bar%4];
+        const int degree=scale[size_t(templates[settings.scale][(firstTemplate+unsigned(bar/4)*nextTemplate)%5][bar%4])];
+        const unsigned choice=(settings.seed+unsigned(bar)*3u)%8u;
+        const int first=choice<4 ? 0 : int(choice)-3;
         const ChordType* chosen=nullptr;
-        int degree=0;
-        for (size_t offset=0;offset<scale.size() && !chosen;++offset) {
-            degree=scale[(size_t(preferred)+offset)%scale.size()];
-            const unsigned choice=(settings.seed+unsigned(bar)*3u)%8u;
-            const int first=choice<4 ? 0 : int(choice)-3;
-            for (size_t i=0;i<dictionary.size();++i) {
-                const auto type=order[(size_t(first)+i)%dictionary.size()];
-                const auto& shape=dictionary[size_t(type)];
-                if (std::all_of(shape.intervals.begin(),shape.intervals.begin()+shape.size,[&](int interval) {
-                    return std::find(scale.begin(),scale.end(),(degree+interval)%12)!=scale.end();
-                })) {
-                    chosen=&shape;
-                    break;
-                }
+        for (size_t i=0;i<dictionary.size();++i) {
+            const auto type=order[(size_t(first)+i)%dictionary.size()];
+            const auto& shape=dictionary[size_t(type)];
+            if (std::all_of(shape.intervals.begin(),shape.intervals.begin()+shape.size,[&](int interval) {
+                return std::find(scale.begin(),scale.end(),(degree+interval)%12)!=scale.end();
+            })) {
+                chosen=&shape;
+                break;
             }
         }
         if (!chosen) continue;
@@ -489,7 +494,6 @@ Pattern generateChordProgression(const Settings& settings) {
 }
 
 Pattern performChordProgression(const Pattern& source,const Settings& settings) {
-    if (settings.chordPerformance==0) return source;
     std::map<int,Pattern> attacks;
     Pattern result;
     for (const auto& note:source) {
@@ -498,6 +502,9 @@ Pattern performChordProgression(const Pattern& source,const Settings& settings) 
     }
     const auto add=[&](Note note,int tick,int end,int velocity) {
         if (tick>=end) return;
+        const unsigned variation=(settings.seed*13u+unsigned(tick)*7u+unsigned(note.pitch)*11u)%21u;
+        const double delay=(10+variation)*settings.tempo*ticksPerQuarter/60000.0;
+        tick+=std::min(end-tick-1,int(std::lround(delay)));
         note.step=tick/ticksPerStep;
         note.tickOffset=tick%ticksPerStep;
         note.gateTicks=end-tick;
@@ -515,17 +522,26 @@ Pattern performChordProgression(const Pattern& source,const Settings& settings) 
             return a.endTick()<b.endTick();
         })->endTick();
         const auto next=std::next(attack);
-        if (next!=attacks.end()) end=std::min(end,next->first*ticksPerStep);
+        if (next!=attacks.end()) {
+            const auto firstNote=std::min_element(next->second.begin(),next->second.end(),[](auto a,auto b) {
+                return a.startTick()<b.startTick();
+            });
+            end=std::min(end,firstNote->startTick()-1);
+        }
         std::sort(tones.begin(),tones.end(),[&](auto a,auto b) {
             return settings.chordPerformance==2 && settings.strumDirection==2 ? a.pitch>b.pitch : a.pitch<b.pitch;
         });
-        if (settings.chordPerformance==1) {
+        if (settings.chordPerformance==0) {
+            for (const auto tone:tones)
+                add(tone,tone.startTick(),std::min(end,tone.endTick()),tone.velocity);
+        } else if (settings.chordPerformance==1) {
             const auto& hits=stabSteps[(settings.genre+start/ticksPerBar)%4];
-            for (int hit:hits)
-                for (auto tone:tones) {
-                    const int tick=start+hit*ticksPerStep;
-                    add(tone,tick,std::min({end,tone.endTick(),tick+2*ticksPerStep}),tone.velocity-(hit ? 10 : 0));
-                }
+            for (size_t i=0;i<std::size(hits);++i) {
+                const int tick=start+hits[i]*ticksPerStep;
+                const int nextHit=i+1<std::size(hits) ? start+hits[i+1]*ticksPerStep-1 : end;
+                for (const auto tone:tones)
+                    add(tone,tick,std::min({end,nextHit,tone.endTick(),tick+2*ticksPerStep}),tone.velocity-(i ? 10 : 0));
+            }
         } else if (settings.chordPerformance==2) {
             const int spacing=std::max(1,settings.strumMs*settings.tempo*ticksPerQuarter/60000);
             for (size_t i=0;i<tones.size();++i)
@@ -539,6 +555,31 @@ Pattern performChordProgression(const Pattern& source,const Settings& settings) 
         }
     }
     std::stable_sort(result.begin(),result.end(),[](auto a,auto b) { return a.startTick()<b.startTick(); });
+    // Imported clips can contain duplicate or overlapping notes on one pitch.
+    std::array<int,128> last;
+    last.fill(-1);
+    for (size_t i=0;i<result.size();++i) {
+        auto& note=result[i];
+        if (note.role!=chords) continue;
+        auto& index=last[size_t(note.pitch)];
+        if (index>=0) {
+            auto& prior=result[size_t(index)];
+            const int separation=note.startTick()-prior.startTick();
+            if (separation==0) {
+                note.velocity=std::max(note.velocity,prior.velocity);
+                note.gateTicks=std::max(note.durationTicks(),prior.durationTicks());
+                note.length=(note.gateTicks+ticksPerStep-1)/ticksPerStep;
+                prior.velocity=0;
+            } else if (prior.endTick()>=note.startTick()) {
+                prior.gateTicks=std::max(1,separation-1);
+                prior.length=(prior.gateTicks+ticksPerStep-1)/ticksPerStep;
+            }
+        }
+        index=int(i);
+    }
+    result.erase(std::remove_if(result.begin(),result.end(),[](const auto& note) {
+        return note.velocity==0;
+    }),result.end());
     return result;
 }
 
