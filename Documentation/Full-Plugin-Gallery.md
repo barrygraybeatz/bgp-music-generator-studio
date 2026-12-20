@@ -15,6 +15,8 @@ These screenshots were captured from the working full-window plugin editors.
 
 ## Chop Deck and Tone Vault
 
+The images below show the existing layouts. The current development update adds controls for 32-pad chopping, genre flips and stem export in Chop Deck, and the six-module FX Chain panel in Tone Vault. [Updated controls and workflows](Feature-Update.md).
+
 ![Chop Deck and earlier FX editor](images/workstation/HITMAKER-Renamed-Plugins-3.jpg)
 
 ## Tone Vault

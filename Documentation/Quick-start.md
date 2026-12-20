@@ -56,6 +56,12 @@ Keep variations for the current editor session and save or drag out a WAV.
 Tone Vault: Insert on an audio track. Select a preset, toggle pedals or drag
 from the tray onto the chain. Loop Tools can load a loop, shuffle up to
 eight active pedals, chop, transpose, reverse the tail, and export WAV.
+In the current development update, use Isolate 4 Stems to solo or export
+parts of a loaded sample. Chop Deck supports 32 pads and four-bar MIDI flips.
+In Tone Vault, open FX Chain for category presets or offline text prompts.
+Check the desktop build before installing this update:
+https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/50627140606
+
 
 The full plugin gallery is available in Documentation/Full-Plugin-Gallery.md
 on GitHub. The release page includes SHA-256 checksums.

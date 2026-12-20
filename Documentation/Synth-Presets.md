@@ -1,5 +1,8 @@
 # Synth Presets and Instrument Sounds
 
+The development factory bank refresh revoices close matches across built-in sounds and the packaged factory and Spectrum collections. The audit compares envelope and spectral fingerprints at three pitches. Recorded sounds are checked separately when their files are available.
+
+
 In Synthesizer, open the category menu to browse the grouped factory banks or select Expansion Banks for installed add-ons. All Preset Banks searches across the library.
 
 HITMAKER Synthesizer includes 225 built-in presets and supports the 1,600-patch Factory Synthesis expansion through **Install Bank**.

@@ -2,17 +2,18 @@
 
 These features are in the development branch. Use the build status to check Windows and macOS availability before downloading for a session.
 
-## Cloud MIDI and drums
+## MIDI and drum generation
 
-Generate, Regen MIDI, and Variation work immediately with the built-in generator. With a configured Cloud AI connection, the dedicated MIDI plugins request a new phrase from OpenAI. The prompt includes the selected genre, timing grid, editable bars, scale pitch classes, and available chord context. The plugin checks the response before applying it and preserves locked bars. Load and play existing MIDI without a cloud connection.
-
-Beat Shift's drum sequencer Generate can request a groove, a kit, or both. The model writes the hit timing, pad assignments, and velocity. For a kit, it supplies drum synthesis settings and the plugin renders and saves the WAVs locally. The Hi-Hat Maker and Layer Kit remain separate tools.
-
-Use an existing OPENAI_API_KEY environment setting or right-click Generate to open optional MIDI connection settings. A key entered in the dialog stays in that editor session. Generating sends musical settings and relevant MIDI note information to OpenAI. It does not send audio files.
+- **Chord Anchor** maps genre progression templates to the selected root and scale, with inversion-based voice leading, optional extensions, and strum timing.
+- **Arp Relay** plays the active chord one note at a time with selectable note order and clock division.
+- **Hookline** uses scale motion, chord tones and rests for top-line phrases. **UnderTone** follows chord roots, with kick-aware phrasing, density and glide controls.
+- **Beat Shift** uses genre profiles with binary and triplet grids, General MIDI output, velocity accents, swing, hi-hat choke, and four-bar fills. Use Density for off-beat detail and Linear Mode for alternating hits. Load a kit or use procedural drum voices.
 
 ## FORGE
 
 The top FX row controls both what you hear and what Generate varies. A fresh instance starts dry. Enable one or more effects, or use **All FX** to switch the whole set on or off. Granular and Atmosphere each have their own switch. Factory preset selection keeps the current FX selection.
+
+Factory preset changes focus on audible differences. Close matches were revoiced in the built-in instrument sounds, the factory synthesis bank, and the Spectrum and Juno-style collection. The offline Text-to-Instrument workflow combines an instrument type with modifiers such as airy, warm, plucky, or gritty.
 
 ## Personal Library
 
@@ -26,7 +27,9 @@ In Beat Shift, open **Layer Kit** and select a folder of named drum one-shots. C
 
 ## Chop Deck, Loop Flip, and Beat Head
 
-- **Chop Deck** slices audio onto performance pads.
+- **Chop Deck** maps up to 32 slices to MIDI notes 36–67. Choose grid, transients, weighted offsets, or manual points. Markers snap near zero crossings and slices fade at both edges. Per-pad pitch, reverse, cutoff, gain, and pan are editable. Mono mode chokes the previous pad over 5 ms. Polyphonic mode lets tails overlap.
+- **Generate Chop Flip** builds four-bar Boom Bap/Jazz, Trap/Drill, R&B/Soul, or House patterns. Click **Export Chop MIDI** to save or drag it into a DAW. MIDI carries pad notes and timing. The audio preview also applies genre-specific pitch, reverse, and filter moves.
+- **Isolate 4 Stems** analyzes the loaded window in the background and creates separate Vocals, Drums, Bass, and Other WAVs. Solo, mute, or adjust gains before running Transient Slices and Auto Chop again. DSP isolation can leave bleed. Drag **Export Active Stems** or click it to save the selected WAVs.
 - **Loop Flip** rearranges a loop and provides individual slice edits.
 - **Beat Head** takes the audio before a drop. Set the source BPM and choose one, two, or four bars. Stack Reverse, Chop, Stutter, Pitch Down, Tape Stop, Drum Accents and a reverb, or hit Roll. Drum Accents uses transients in low, mid and high frequency ranges. Press Play to audition and use Drag WAV or Save WAV to export a mono file at the selected bar length and session tempo.
 
@@ -46,6 +49,8 @@ Tone Vault puts the violet Generate bell above the right-hand swap drawer. Searc
 | Basshead | 20 | Weight, Bite, Punch, Presence, Glue and Clip |
 
 The Vocals reverb offers Room, Plate and Hall, plus Clean, Vintage and Lush colors. Turn up Reverb Mix to hear it. Ducking keeps the tail lower while the vocal is active. Tempo Sync follows the host BPM for pre-delay and decay timing. Every processing tab has a live graph. The EQ tab also has draggable EQ bands.
+
+Open **FX Chain** from the preset browser for the filter, saturation, dynamics, modulation, delay and reverb modules. Each has bypass and dry/wet controls. Choose an FX category and generate a chain, or enter an offline prompt such as “wide stadium vocal.” Delay sync follows host tempo.
 
 ## Installer content assembly
 

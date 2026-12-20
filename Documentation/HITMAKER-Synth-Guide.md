@@ -35,6 +35,8 @@ Open **MIDI / Song Starters** to search the starter bank. Select a phrase and pr
 
 ## Browse and create sounds
 
+The factory refresh revoices close matches in the built-in instruments and the installed Factory, Spectrum, and Juno-style banks. Sound Prompt works offline. Combine an instrument with descriptors, such as “airy flute,” “warm lo-fi electric piano,” or “gritty 808.”
+
 - The **Sampled** badge identifies a preset with recorded instrument zones loaded from **Sounds**. The **Synth** badge identifies a preset played by the synth engine. The Factory Synthesis expansion patches use the synth engine. The waveform panel shows the selected sample or the synthesized signal before effects.
 - **Sound Prompt** builds a playable sound from the instruments and qualities you enter. Try “hip-hop flute” or “warm electric piano.” Play the result from your MIDI keyboard or preview it in the plugin.
 - **Regenerate Sound** changes the current sound. **Synth Designer** lets you build a patch with three oscillators, modulation and an amplitude envelope. Choose among analog waveforms, FM and wavetable sources. Enable the custom patch to hear the designer settings.
