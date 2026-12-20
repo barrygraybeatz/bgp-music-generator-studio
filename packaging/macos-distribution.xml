@@ -16,6 +16,6 @@
           start_selected="true">
     <pkg-ref id="com.bgp.hitmaker.standalone"/>
   </choice>
-  <pkg-ref id="com.bgp.musicgeneratorstudio" version="1.5.0">HITMAKER-Plugins.pkg</pkg-ref>
-  <pkg-ref id="com.bgp.hitmaker.standalone" version="1.5.0">HITMAKER-Standalone.pkg</pkg-ref>
+  <pkg-ref id="com.bgp.musicgeneratorstudio" version="1.0.0">HITMAKER-Plugins.pkg</pkg-ref>
+  <pkg-ref id="com.bgp.hitmaker.standalone" version="1.0.0">HITMAKER-Standalone.pkg</pkg-ref>
 </installer-gui-script>

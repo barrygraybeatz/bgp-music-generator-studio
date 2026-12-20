@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       windows_repack_run:
-        description: Run ID of a successful HITMAKR 1.5 build to export its Windows setup as a single-layer ZIP
+        description: Run ID of a successful HITMAKR 1.0 build to export its Windows setup as a single-layer ZIP
         type: string
         default: ''
       publish_qa:
@@ -47,20 +47,20 @@ jobs:
       - name: Extract and check Windows Setup
         run: |
           mkdir windows-setup
-          original=BGP_Music_Generator_Studio_v1.5_Windows_Setup.exe
+          original=BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe
           unzip -tq verified-build/BGP_Music_Generator_Studio_Windows_Development.zip
-          unzip -p verified-build/BGP_Music_Generator_Studio_Windows_Development.zip "$original" > windows-setup/HITMAKR-1.5-Windows-Setup.exe
-          test "$(head -c 2 windows-setup/HITMAKR-1.5-Windows-Setup.exe)" = MZ
+          unzip -p verified-build/BGP_Music_Generator_Studio_Windows_Development.zip "$original" > windows-setup/HITMAKR-1.0-Windows-Setup.exe
+          test "$(head -c 2 windows-setup/HITMAKR-1.0-Windows-Setup.exe)" = MZ
           expected=$(awk -v file=BGP_Music_Generator_Studio_Windows_Development.zip '{sub(/\r$/, ""); if ($2 == file) print $1}' verified-build/BGP_Windows_SHA256SUMS.txt)
           [[ "$expected" =~ ^[[:xdigit:]]{64}$ ]]
           printf '%s  %s\n' "$expected" verified-build/BGP_Music_Generator_Studio_Windows_Development.zip | sha256sum -c -
           cd windows-setup
-          sha256sum HITMAKR-1.5-Windows-Setup.exe > SHA256SUMS.txt
-          printf '%s\n' 'Extract All to a regular folder, then run HITMAKR-1.5-Windows-Setup.exe.' > START-HERE.txt
+          sha256sum HITMAKR-1.0-Windows-Setup.exe > SHA256SUMS.txt
+          printf '%s\n' 'Extract All to a regular folder, then run HITMAKR-1.0-Windows-Setup.exe.' > START-HERE.txt
           sha256sum -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: HITMAKR-1.5-Windows-Setup
+          name: HITMAKR-1.0-Windows-Setup
           path: windows-setup/
           compression-level: 0
           if-no-files-found: error
@@ -206,7 +206,7 @@ jobs:
             Copy-Item -Path "build/Hitmaker${module}_artefacts/Release/VST3/*.vst3" -Destination build/SuiteVST3 -Recurse -ErrorAction Stop
           }
           Compress-Archive -LiteralPath @(
-            'BGP_Music_Generator_Studio_v1.5_Windows_Setup.exe',
+            'BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe',
             "build/HitmakerPedalboard_artefacts/Release/Standalone/HITMAKER Pedalboard.exe",
             "build/HitmakerPedalboard_artefacts/Release/VST3/HITMAKER Pedalboard.vst3",
             'Documentation/Windows-validation.md',
@@ -234,8 +234,8 @@ jobs:
       - name: Archive macOS bundles
         if: runner.os == 'macOS'
         run: |
-          bash packaging/macos.sh build BGP_Music_Generator_Studio_v1.5_Mac_Installer.pkg
-          zip -q BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.5_Mac_Installer.pkg
+          bash packaging/macos.sh build BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg
+          zip -q BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg
           (
             cd build/HitmakerPedalboard_artefacts/Release/Standalone
             zip -qry "${GITHUB_WORKSPACE}/BGP-macOS-development.zip" "HITMAKER Pedalboard.app"
@@ -290,18 +290,18 @@ jobs:
       - name: Assemble the all-in-one installer download
         run: |
           set -euo pipefail
-          mkdir HITMAKR-1.5
-          unzip -p platform-builds/BGP_Music_Generator_Studio_Windows_Development.zip BGP_Music_Generator_Studio_v1.5_Windows_Setup.exe > HITMAKR-1.5/HITMAKR-1.5-Windows-Setup.exe
-          unzip -p platform-builds/BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.5_Mac_Installer.pkg > HITMAKR-1.5/HITMAKR-1.5-macOS-Installer.pkg
-          cd HITMAKR-1.5
-          test "$(head -c 2 HITMAKR-1.5-Windows-Setup.exe)" = MZ
-          test "$(head -c 4 HITMAKR-1.5-macOS-Installer.pkg)" = xar!
+          mkdir HITMAKR-1.0
+          unzip -p platform-builds/BGP_Music_Generator_Studio_Windows_Development.zip BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe > HITMAKR-1.0/HITMAKR-1.0-Windows-Setup.exe
+          unzip -p platform-builds/BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg > HITMAKR-1.0/HITMAKR-1.0-macOS-Installer.pkg
+          cd HITMAKR-1.0
+          test "$(head -c 2 HITMAKR-1.0-Windows-Setup.exe)" = MZ
+          test "$(head -c 4 HITMAKR-1.0-macOS-Installer.pkg)" = xar!
           cat > START-HERE.txt <<'EOF'
-          HITMAKR Plugin Suite 1.5
+          HITMAKR Plugin Suite 1.0
 
           Extract this ZIP, close your DAW and run the installer for your computer.
-          Windows x64: run HITMAKR-1.5-Windows-Setup.exe.
-          macOS (Apple silicon or Intel): open HITMAKR-1.5-macOS-Installer.pkg.
+          Windows x64: run HITMAKR-1.0-Windows-Setup.exe.
+          macOS (Apple silicon or Intel): open HITMAKR-1.0-macOS-Installer.pkg.
 
           Each installer installs all nine plugins and the factory content.
           Windows supports VST3. macOS supports VST3 and Audio Units.
@@ -310,13 +310,13 @@ jobs:
           EOF
           sha256sum *.exe *.pkg > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
-          zip -0q ../HITMAKR-1.5-All-in-One.zip *.exe *.pkg START-HERE.txt SHA256SUMS.txt
+          zip -0q ../HITMAKR-1.0-All-in-One.zip *.exe *.pkg START-HERE.txt SHA256SUMS.txt
           cd ..
-          unzip -tq HITMAKR-1.5-All-in-One.zip
+          unzip -tq HITMAKR-1.0-All-in-One.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: HITMAKR-1.5-All-in-One
-          path: HITMAKR-1.5-All-in-One.zip
+          name: HITMAKR-1.0-All-in-One
+          path: HITMAKR-1.0-All-in-One.zip
           compression-level: 0
           if-no-files-found: error
   publish-qa:
@@ -348,8 +348,8 @@ jobs:
         shell: bash
         run: |
           for platform in Windows macOS; do unzip -tq "updates/HITMAKER-Plugins-Only-$platform.zip"; done
-          unzip -p bundle/BGP_Music_Generator_Studio_Windows_Development.zip BGP_Music_Generator_Studio_v1.5_Windows_Setup.exe > HITMAKER-Windows-Setup.exe
-          unzip -p bundle/BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.5_Mac_Installer.pkg > HITMAKER-macOS-Installer.pkg
+          unzip -p bundle/BGP_Music_Generator_Studio_Windows_Development.zip BGP_Music_Generator_Studio_v1.0_Windows_Setup.exe > HITMAKER-Windows-Setup.exe
+          unzip -p bundle/BGP-macOS-development.zip BGP_Music_Generator_Studio_v1.0_Mac_Installer.pkg > HITMAKER-macOS-Installer.pkg
           cd bundle
           sha256sum -c BGP_Windows_SHA256SUMS.txt
           rm BGP_Windows_SHA256SUMS.txt
@@ -392,7 +392,7 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "The complete download for this commit is already published."
           else
-            gh release create "$tag" --target "$GITHUB_SHA" --title 'HITMAKR Music Suite 1.5' --notes-file QA-RELEASE.md \
+            gh release create "$tag" --target "$GITHUB_SHA" --title 'HITMAKR Music Suite 1.0' --notes-file QA-RELEASE.md \
               HITMAKER-Complete-Download.zip HITMAKER-Complete-Download.sha256 \
               HITMAKER-Windows-Setup.exe HITMAKER-macOS-Installer.pkg HITMAKER-Installer-SHA256SUMS.txt \
               updates/HITMAKER-Plugins-Only-Windows.zip updates/HITMAKER-Plugins-Only-macOS.zip \

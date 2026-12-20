@@ -26,10 +26,10 @@ done
 content="$build/content/HITMAKER Content.zip"
 mkdir -p "$root/Library/Application Support/HITMAKER"
 ditto -x -k "$content" "$root/Library/Application Support/HITMAKER/Factory Content"
-pkgbuild --root "$root" --identifier com.bgp.musicgeneratorstudio --version 1.5.0 \
+pkgbuild --root "$root" --identifier com.bgp.musicgeneratorstudio --version 1.0.0 \
   --install-location / "$work/HITMAKER-Plugins.pkg"
 pkgbuild --scripts "$(dirname "$0")/macos-scripts" --root "$apps" \
-  --identifier com.bgp.hitmaker.standalone --version 1.5.0 --install-location / "$work/HITMAKER-Standalone.pkg"
+  --identifier com.bgp.hitmaker.standalone --version 1.0.0 --install-location / "$work/HITMAKER-Standalone.pkg"
 
 pkgutil --payload-files "$work/HITMAKER-Plugins.pkg" > "$work/required.txt"
 pkgutil --payload-files "$work/HITMAKER-Standalone.pkg" > "$work/standalone.txt"

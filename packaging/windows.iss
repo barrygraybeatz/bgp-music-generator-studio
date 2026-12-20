@@ -1,12 +1,12 @@
 [Setup]
 AppId=BGP.MusicGeneratorStudio
 AppName=HITMAKER Music Generator Suite
-AppVersion=1.5.0
+AppVersion=1.0.0
 AppPublisher=B-G-P
 DefaultDirName={autopf}\B-G-P Music Generator Studio
 DefaultGroupName=HITMAKER Music Generator Suite
 OutputDir=..
-OutputBaseFilename=BGP_Music_Generator_Studio_v1.5_Windows_Setup
+OutputBaseFilename=BGP_Music_Generator_Studio_v1.0_Windows_Setup
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin

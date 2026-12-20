@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $product = 'BGP_Music_Generator_Studio'
-$installer = (Resolve-Path "${product}_v1.5_Windows_Setup.exe").Path
+$installer = (Resolve-Path "${product}_v1.0_Windows_Setup.exe").Path
 $report = (New-Item -ItemType Directory -Force 'build/windows-validation').FullName
 $installDir = Join-Path $env:RUNNER_TEMP 'BGP-Studio-install-test'
 $installerLog = Join-Path $report 'installer.log'
