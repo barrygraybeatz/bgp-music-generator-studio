@@ -1,3 +1,5 @@
+#include "GeneratedFx.h"
+#include "ChopFlipMidi.h"
 #include "CategoryPrompt.h"
 #include "DrumVoiceBank.h"
 #include "Engine.h"
@@ -844,6 +846,87 @@ int main(int argc, char** argv) {
             if (energy<.001) return 25;
         }
         std::cout << "Offline prompt rules and all procedural synth categories verified\n";
+    }
+    {
+        ChopBank bank;
+        bank.source.rate=48000;
+        bank.source.mono.resize(96000);
+        for (size_t i=0;i<bank.source.mono.size();++i)
+            bank.source.mono[i]=float(std::sin(i*3.141592653589793/80));
+        bank.slice(ChopMode::even,32,120);
+        if (bank.count!=32) return 234;
+        for (int i=1;i<bank.count;++i) {
+            const auto edge=bank.edges[i];
+            if (bank.source.mono[edge]*bank.source.mono[edge-1]>0 || bank.at(i,0)!=0 ||
+                std::abs(bank.at(i,(bank.length(i)-1)/48000.))>1e-6) return 235;
+        }
+        std::array<ChopVoice,4> voices{};
+        startChopVoice(voices,{0,-1,0,1},false,48000);
+        startChopVoice(voices,{31,-1,0,1},false,48000);
+        if (voices[0].choke!=240 || voices[1].pad!=31) return 236;
+        for (int frame=0;frame<240;++frame) voices[0].next(bank,48000,1);
+        if (voices[0].pad!=-1) return 237;
+        startChopVoice(voices,{3,-1,0,1},true,48000);
+        if (voices[1].choke!=-1) return 238;
+        for (int genre=0;genre<4;++genre) {
+            const auto hits=makeChopFlip(bank,genre,1);
+            if (hits.empty() || hits.back().tick>=7680 || hits.back().tick<5760) return 239;
+            for (size_t i=1;i<hits.size();++i)
+                if (hits[i-1].tick>=hits[i].tick || hits[i].pad<0 || hits[i].pad>=32) return 240;
+        }
+        bank.slice(ChopMode::lazy,32,120);
+        if (bank.count!=16 || bank.edges[1]==6000) return 241;
+        std::cout<<"32 chop pads, zero-crossing fades, 5 ms choke and four genre profiles verified\n";
+    }
+    {
+        using Fx=GeneratedFx;
+        const auto tape=Fx::parse("underwater lo-fi tape");
+        const auto vocal=Fx::parse("wide stadium vocal");
+        const auto punch=Fx::parse("crunchy tight drum bus");
+        if (tape.values[Fx::filterHigh]>900 || tape.values[Fx::modulationType]!=2 ||
+            vocal.values[Fx::room]<=85 || vocal.values[Fx::reverbMix]<=45 ||
+            punch.values[Fx::ratio]<6 || punch.values[Fx::reverbMix]>10 ||
+            tape.values!=Fx::parse("underwater lo-fi tape").values) return 25;
+        Fx effects;
+        for (const double rate:{44100.,48000.,96000.}) {
+            effects.prepare(rate);
+            auto bypass=Fx::preset(1);
+            bypass.bypass.fill(true);
+            effects.configure(bypass,120.);
+            if (effects.process({.125,-.375})!=Fx::Stereo{.125,-.375}) return 25;
+            for (int i=0;i<6;++i) {
+                effects.configure(Fx::preset(i,3),112.+i*13.);
+                double difference=0.;
+                for (int frame=0;frame<20480;++frame) {
+                    const double input=.55*std::sin(frame*.035)+.25*std::sin(frame*.61);
+                    const auto channels=effects.process({input,input*.67});
+                    for (const double output:channels)
+                        if (!std::isfinite(output) || std::abs(Fx::limit(output*30.))>1.) return 25;
+                    difference+=std::abs(channels[0]-input);
+                }
+                if (difference<.1) return 25;
+            }
+        }
+        for (const int bpm:{90,120,150}) {
+            effects.prepare(48000);
+            Fx::Preset echo{Fx::defaults(),{}};
+            echo.values[Fx::delayMix]=100;
+            echo.values[Fx::division]=2;
+            echo.values[Fx::feedback]=40;
+            echo.values[Fx::pingPong]=1;
+            effects.configure(echo,bpm);
+            for (int frame=0;frame<48000;++frame) effects.process({});
+            effects.process({1.,0.});
+            const int duration=int(48000*60./bpm*.75);
+            double first=0.,second=0.;
+            for (int frame=1;frame<=2*duration+8;++frame) {
+                const auto channels=effects.process({});
+                if (std::abs(frame-duration)<=3) first=std::max(first,std::abs(channels[0]));
+                if (std::abs(frame-2*duration)<=3) second=std::max(second,std::abs(channels[1]));
+            }
+            if (first<.65 || second<.05) return 25;
+        }
+        std::cout << "Six DSP modules, offline FX prompts, tempo-synced ping-pong and output limiting verified\n";
     }
     std::cout << "Verified 80 shared bass patches, percussion for all genres, and Drill glide\n";
     Sample pulse;

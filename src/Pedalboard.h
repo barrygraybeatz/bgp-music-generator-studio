@@ -1,4 +1,5 @@
 #pragma once
+#include "GeneratedFx.h"
 #include "StompToneTools.h"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <array>
@@ -63,13 +64,41 @@ private:
             add(toneParameters[i]=new juce::AudioParameterFloat(
                 {"stompTone_"+juce::String(spec.id),1},spec.name,juce::NormalisableRange<float>{0.f,1.f},spec.initial));
         }
+        add(chainEnabled=new juce::AudioParameterBool({"generatedFxEnabled",1},"Generated FX Chain",false));
+        for (size_t i=0;i<chainValues.size();++i) {
+            const auto& spec=GeneratedFx::specs[i];
+            const bool discrete=i==GeneratedFx::filterMode || i==GeneratedFx::modulationType ||
+                i==GeneratedFx::division || i==GeneratedFx::pingPong || i==GeneratedFx::crushBits;
+            add(chainValues[i]=new juce::AudioParameterFloat({"generatedFxValue"+juce::String(int(i)),1},
+                juce::String("Chain ")+spec.label,
+                juce::NormalisableRange<float>{float(spec.low),float(spec.high),discrete ? 1.f : 0.f},float(spec.initial)));
+        }
+        for (size_t i=0;i<chainBypass.size();++i)
+            add(chainBypass[i]=new juce::AudioParameterBool({"generatedFxBypass"+juce::String(int(i)),1},
+                juce::String(GeneratedFx::moduleNames[i])+" Bypass",false));
+
     }
 
     std::vector<std::unique_ptr<juce::AudioProcessorParameter>> offlineParameters;
 
 public:
+    juce::AudioParameterBool& generatedChainEnabled() const { return *chainEnabled; }
+    juce::AudioParameterFloat& generatedControl(GeneratedFx::Control index) const { return *chainValues[size_t(index)]; }
+    juce::AudioParameterBool& generatedModuleBypass(GeneratedFx::Module index) const { return *chainBypass[size_t(index)]; }
+
+    void loadGeneratedChain(const GeneratedFx::Preset& preset) {
+        for (size_t i=0;i<chainValues.size();++i)
+            chainValues[i]->setValueNotifyingHost(chainValues[i]->convertTo0to1(float(preset.values[i])));
+        for (size_t i=0;i<chainBypass.size();++i)
+            chainBypass[i]->setValueNotifyingHost(preset.bypass[i] ? 1.f : 0.f);
+        chainEnabled->setValueNotifyingHost(1.f);
+    }
+
     void prepare(double sampleRate) {
         rate=sampleRate;
+        generatedFx.prepare(rate);
+        chainBlend.reset(rate,.025);
+        chainBlend.setCurrentAndTargetValue(chainEnabled->get() ? 1. : 0.);
         toneTools.prepare(sampleRate);
         vocalLow={};
         vocalCutLow={};
@@ -122,6 +151,7 @@ public:
         "Copper Eclipse","Sidewalk Echo","Silver Current","Tape Eclipse","Violet Decay"};
 
     void loadPreset(int index) {
+        chainEnabled->setValueNotifyingHost(0.f);
         constexpr std::array<std::array<int,4>,presetNames.size()> combinations{{
             {{0,1,6,7}}, {{4,5,7,10}}, {{2,3,8,9}}, {{5,6,8,11}}, {{4,6,7,-1}}, {{1,3,6,-1}}, {{0,5,7,-1}}, {{1,4,10,7}}, {{2,9,11,-1}},
             {{1,5,6,-1}}, {{3,8,11,7}}, {{2,4,10,-1}}, {{5,8,6,-1}}, {{0,11,7,-1}}, {{1,3,9,10}},
@@ -161,6 +191,7 @@ public:
     }
 
     void loadVocalPreset(int index) {
+        chainEnabled->setValueNotifyingHost(0.f);
         struct Recipe {
             float comp,ess,gate,cut;
             std::array<int,3> pedals;
@@ -203,6 +234,7 @@ public:
     }
 
     void rollChain(juce::Random& random) {
+        chainEnabled->setValueNotifyingHost(0.f);
         const auto previous=order();
         const std::array<size_t,3> picks{
             size_t(random.nextInt(3)),size_t(3+random.nextInt(3)),size_t(6+random.nextInt(6))};
@@ -285,6 +317,7 @@ public:
             toneParameters[i]->setValueNotifyingHost(StompToneTools::parameters[i].initial);
     }
     void loadTrackingPreset() {
+        chainEnabled->setValueNotifyingHost(0.f);
         loadVocalPreset(0);
         for (auto* pedal:engage) pedal->setValueNotifyingHost(0.f);
         vocalComp->setValueNotifyingHost(.29f);
@@ -295,6 +328,11 @@ public:
     }
 
     void beginBlock(double bpm=0) {
+        GeneratedFx::Preset generated;
+        for (size_t i=0;i<chainValues.size();++i) generated.values[i]=chainValues[i]->get();
+        for (size_t i=0;i<chainBypass.size();++i) generated.bypass[i]=chainBypass[i]->get();
+        generatedFx.configure(generated,bpm);
+        chainBlend.setTargetValue(chainEnabled->get() ? 1. : 0.);
         const double beat=bpm>0 ? 60.0/bpm : 0.0;
         constexpr std::array<double,6> beatDivisions{0.125,0.25,1.0/3.0,0.5,0.75,1.0};
         auto syncedSeconds=[&](double amount,double maximum) {
@@ -426,6 +464,11 @@ public:
         if (hasWetSignal)
             for (auto& channel:signal) channel*=trim;
         signal=toneTools.post(signal);
+        const double chain=chainBlend.getNextValue();
+        if (chain>0.) {
+            const auto generated=generatedFx.process(input);
+            for (size_t c=0;c<signal.size();++c) signal[c]+=chain*(generated[c]-signal[c]);
+        }
         for (size_t channel=0;channel<signal.size();++channel)
             signal[channel]=input[channel]+wet*(signal[channel]-input[channel]);
         return signal;
@@ -444,6 +487,9 @@ public:
 
     void save(juce::XmlElement& xml,bool includeOutput=true) const {
         xml.setAttribute("fxPresetTrim",presetTrim.load());
+        xml.setAttribute(chainEnabled->getParameterID(),chainEnabled->get());
+        for (const auto* parameter:chainValues) xml.setAttribute(parameter->getParameterID(),double(parameter->get()));
+        for (const auto* parameter:chainBypass) xml.setAttribute(parameter->getParameterID(),parameter->get());
         for (auto* parameter:vocalParameters())
             xml.setAttribute(parameter->getParameterID(),double(parameter->get()));
         for (auto* parameter:toneParameters)
@@ -456,6 +502,15 @@ public:
         }
     }
     void restore(const juce::XmlElement& xml,bool includeOutput=true) {
+        for (size_t i=0;i<chainValues.size();++i) {
+            const auto& spec=GeneratedFx::specs[i];
+            const auto value=xml.getDoubleAttribute(chainValues[i]->getParameterID(),spec.initial);
+            chainValues[i]->setValueNotifyingHost(chainValues[i]->convertTo0to1(
+                float(std::isfinite(value) ? std::clamp(value,spec.low,spec.high) : spec.initial)));
+        }
+        for (auto* parameter:chainBypass)
+            parameter->setValueNotifyingHost(xml.getBoolAttribute(parameter->getParameterID()) ? 1.f : 0.f);
+        chainEnabled->setValueNotifyingHost(xml.getBoolAttribute(chainEnabled->getParameterID()) ? 1.f : 0.f);
         for (auto* parameter:vocalParameters()) {
             const auto value=xml.getDoubleAttribute(parameter->getParameterID(),0.);
             parameter->setValueNotifyingHost(std::isfinite(value) ? float(std::clamp(value,0.,1.)) : 0.f);
@@ -496,6 +551,11 @@ private:
     std::array<juce::AudioParameterFloat*,StompToneTools::count> toneParameters{};
     std::array<std::atomic<float>,2> outputPeaks{};
     StompToneTools toneTools;
+    GeneratedFx generatedFx;
+    juce::AudioParameterBool* chainEnabled=nullptr;
+    std::array<juce::AudioParameterBool*,GeneratedFx::modules> chainBypass{};
+    std::array<juce::AudioParameterFloat*,GeneratedFx::count> chainValues{};
+    juce::SmoothedValue<double> chainBlend{0.};
     static void vary(juce::RangedAudioParameter& parameter,float low,float high,juce::Random& random) {
         auto value=low+(high-low)*random.nextFloat();
         if (std::abs(value-parameter.getValue())<0.035f)

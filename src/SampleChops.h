@@ -5,17 +5,43 @@
 #include <vector>
 
 namespace bgp {
-enum class ChopMode { even, transients, beats, eighths, sixteenths, triplets, bars, halfNotes, thirtySeconds, quarterTriplets, manual, twoBar, fourBar, oneShots, tails };
+enum class ChopMode { even, transients, beats, eighths, sixteenths, triplets, bars, halfNotes, thirtySeconds, quarterTriplets, manual, twoBar, fourBar, oneShots, tails, lazy };
 
 struct ChopBank {
     Sample source;
-    std::array<size_t, 17> edges{};
-    std::array<bool, 16> reverse{};
+    std::array<size_t, 33> edges{};
+    std::array<bool, 32> reverse{};
+    struct Pad {
+        float pitch=0, cutoff=20000, gain=1, pan=0;
+    };
+    std::array<Pad,32> pads{};
+    bool polyphonic=false;
+    float sensitivity=.5f;
     int count = 0;
+
+    size_t snap(size_t frame, size_t low, size_t high) const noexcept {
+        frame=std::clamp(frame,low,high);
+        const auto radius=size_t(std::max(1.,source.rate*.003));
+        const auto crosses=[&](size_t i) {
+            if (i==0 || i>=source.mono.size()) return true;
+            const auto a=source.mono[i-1], b=source.mono[i];
+            return b==0 || (a<0 && b>0) || (a>0 && b<0);
+        };
+        for (size_t distance=0;distance<=radius;++distance) {
+            if (distance<=frame-low && crosses(frame-distance)) return frame-distance;
+            if (distance<=high-frame && crosses(frame+distance)) return frame+distance;
+        }
+        return frame;
+    }
+
+    void snapEdges() {
+        for (int i=1;i<count;++i)
+            edges[i]=snap(edges[i],edges[i-1]+1,edges[i+1]-1);
+    }
     ChopMode mode=ChopMode::even;
     int requestedCount=16;
     double gridBpm=120.;
-    std::array<size_t,16> takeStart{}, takeEnd{};
+    std::array<size_t,32> takeStart{}, takeEnd{};
     int sourceBpm=0, pitchSemitones=0;
     int windowSeconds=10;
     double sourceOffset=0;
@@ -51,14 +77,16 @@ struct ChopBank {
 
     bool splitAt(size_t frame) {
         const int pad=padAt(frame);
-        if (pad<0 || count==16 || frame==edges[size_t(pad)]) return false;
+        if (pad<0 || count==32 || frame==edges[size_t(pad)]) return false;
         const auto index=size_t(pad);
         const bool preserveTake=(mode==ChopMode::oneShots || mode==ChopMode::tails) && takeEnd[index]>0;
         const auto first=start(pad), last=end(pad);
+        frame=snap(frame,edges[index]+1,edges[index+1]-1);
         if (preserveTake && (frame<=first || frame>=last)) return false;
         for (int i=count;i>pad;--i) {
             edges[size_t(i+1)]=edges[size_t(i)];
             reverse[size_t(i)]=reverse[size_t(i-1)];
+            pads[i]=pads[i-1];
             takeStart[size_t(i)]=takeStart[size_t(i-1)];
             takeEnd[size_t(i)]=takeEnd[size_t(i-1)];
         }
@@ -79,6 +107,7 @@ struct ChopBank {
         for (int i=marker;i<count;++i) edges[size_t(i)]=edges[size_t(i+1)];
         for (int i=marker;i+1<count;++i) {
             reverse[size_t(i)]=reverse[size_t(i+1)];
+            pads[i]=pads[i+1];
             takeStart[size_t(i)]=takeStart[size_t(i+1)];
             takeEnd[size_t(i)]=takeEnd[size_t(i+1)];
         }
@@ -90,10 +119,11 @@ struct ChopBank {
     void slice(ChopMode method, int requested, double bpm) {
         const auto frames = source.mono.size();
         mode=method;
-        requestedCount=std::clamp(requested,1,16);
+        requestedCount=std::clamp(requested,1,32);
         gridBpm=std::isfinite(bpm) ? std::clamp(bpm,1.,1000.) : 120.;
-        count=int(std::min<size_t>(frames,method==ChopMode::manual ? 1 : requestedCount));
+        count=int(std::min<size_t>(frames,method==ChopMode::manual ? 1 : method==ChopMode::lazy ? 16 : requestedCount));
         reverse.fill(false);
+        pads.fill({});
         takeStart.fill(0);
         takeEnd.fill(0);
         edges.fill(0);
@@ -112,6 +142,7 @@ struct ChopBank {
                 edges[size_t(++count)]=std::min(frames,edge);
                 if (edge>=frames) break;
             }
+            snapEdges();
             return;
         }
         for (int i=1;i<count;++i) edges[size_t(i)]=frames*size_t(i)/size_t(count);
@@ -119,7 +150,12 @@ struct ChopBank {
             isolateRegions(method==ChopMode::tails);
             return;
         }
-        if (method!=ChopMode::transients || count<2) return;
+        if (method==ChopMode::lazy && frames>=32) {
+            constexpr double weights[]{.0,.21,-.12,.29,-.22,.16,-.09,.25};
+            for (int i=1;i<count;++i)
+                edges[i]=size_t((i+weights[i%8])*frames/count);
+        }
+        if (method!=ChopMode::transients || count<2) { snapEdges(); return; }
 
         // Pick actual attacks across the whole source, even when they fall far from an even split.
         struct Attack { size_t frame; double rise; };
@@ -129,10 +165,10 @@ struct ChopBank {
         for (size_t first=0;first<frames;first+=hop) {
             const auto last=std::min(frames,first+hop);
             double envelope=0;
-            for (size_t i=first;i<last;++i) envelope+=std::abs(source.mono[i]);
-            envelope/=double(last-first);
+            for (size_t i=first;i<last;++i) envelope+=double(source.mono[i])*source.mono[i];
+            envelope=std::sqrt(envelope/double(last-first));
             const auto rise=envelope-previous;
-            if (first>0 && rise>.002 && rise>previous*.18) {
+            if (first>0 && rise>(.012-.011*sensitivity) && rise>previous*(.40-.35*sensitivity)) {
                 auto attack=first;
                 const float onsetThreshold=float(std::max(.002,previous+.002));
                 while (attack+1<last && std::abs(source.mono[attack])<onsetThreshold) ++attack;
@@ -152,17 +188,10 @@ struct ChopBank {
             if (markers.size()==size_t(count+1)) break;
             if (fits(attack.frame)) markers.push_back(attack.frame);
         }
-        if (markers.size()==2) return;
-        for (int i=1;i<count && markers.size()<size_t(count+1);++i)
-            if (fits(edges[size_t(i)])) markers.push_back(edges[size_t(i)]);
         std::sort(markers.begin(),markers.end());
-        while (markers.size()<size_t(count+1)) {
-            auto next=markers.begin()+1;
-            for (auto it=next;it!=markers.end();++it)
-                if (*it-*(it-1)>*next-*(next-1)) next=it;
-            markers.insert(next,*(next-1)+(*next-*(next-1))/2);
-        }
+        count=int(markers.size())-1;
         std::copy(markers.begin(),markers.end(),edges.begin());
+        snapEdges();
     }
 
     void isolateRegions(bool tails) {
@@ -213,16 +242,19 @@ struct ChopBank {
         }
     }
 
-    float at(int pad, double age) const noexcept {
+    float at(int pad, double age, double playbackRate=1, bool flip=false) const noexcept {
         if (pad<0 || pad>=count || !std::isfinite(age) || age<0) return 0;
         const auto index = size_t(pad);
         const auto firstFrame=start(pad), endFrame=end(pad);
         const auto length=endFrame-firstFrame;
         const auto offset = age * source.rate;
         if (offset >= double(length)) return 0;
-        const auto position = reverse[index] ? double(endFrame - 1) - offset
+        const auto position = (reverse[index] != flip) ? double(endFrame - 1) - offset
                                              : double(firstFrame) + offset;
-        const auto fade = std::min(1.0, std::min(offset + 1, double(length) - offset) / (source.rate * 0.002));
+        const auto fadeIn=std::clamp(age/(.005*playbackRate),0.,1.);
+        const auto remaining=(double(length-1)-offset)/source.rate;
+        const auto fadeOut=std::clamp(remaining/(.010*playbackRate),0.,1.);
+        const auto fade=fadeIn*fadeOut;
         // Keep interpolation inside the selected slice.
         const auto frame = std::clamp(position, double(firstFrame), double(endFrame - 1));
         const auto first = size_t(frame);

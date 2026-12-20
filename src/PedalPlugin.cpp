@@ -59,8 +59,8 @@ public:
             }
             const auto gain=board.nextOutputGain();
             const auto leftSignal=right ? signal[0]+previewLeft : (signal[0]+signal[1]+previewLeft+previewRight)*.5;
-            left[i]=float(std::clamp(leftSignal*gain,-1.,1.));
-            if (right) right[i]=float(std::clamp((signal[1]+previewRight)*gain,-1.,1.));
+            left[i]=float(bgp::GeneratedFx::limit(leftSignal*gain));
+            if (right) right[i]=float(bgp::GeneratedFx::limit((signal[1]+previewRight)*gain));
             peaks[0]=std::max(peaks[0],std::abs(left[i]));
             peaks[1]=std::max(peaks[1],std::abs(right ? right[i] : left[i]));
         }

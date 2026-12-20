@@ -1,6 +1,7 @@
 #pragma once
 #include "PluginColors.h"
 #include "Pedalboard.h"
+#include "GeneratedFxPanel.h"
 #include "StompToneView.h"
 #include "PedalLoopView.h"
 #include "ContentLocation.h"
@@ -29,6 +30,23 @@ public:
             trayOffset=trayOffset==0 ? 3 : 0;
             drawerPage.setButtonText(trayOffset==0 ? "More" : "Back");
             repaint(rackBounds());
+        };
+        addAndMakeVisible(generatedChain);
+        generatedChain.setTooltip("Generate or edit a six-module effects chain, including offline text prompts.");
+        addChildComponent(chainViewport);
+        addChildComponent(closeChain);
+        chainViewport.setScrollBarsShown(true,true);
+        generatedChain.onClick=[this] {
+            if (!chainViewport.getViewedComponent())
+                chainViewport.setViewedComponent(new GeneratedFxPanel(this->board),true);
+            chainViewport.setVisible(true);
+            closeChain.setVisible(true);
+            chainViewport.toFront(false);
+            closeChain.toFront(true);
+        };
+        closeChain.onClick=[this] {
+            chainViewport.setVisible(false);
+            closeChain.setVisible(false);
         };
         addAndMakeVisible(presets);
         addAndMakeVisible(factoryTab);
@@ -393,6 +411,10 @@ public:
     }
 
     void resized() override {
+        const auto chainArea=getLocalBounds().reduced(12).withTrimmedTop(42);
+        chainViewport.setBounds(chainArea.withSizeKeepingCentre(std::min(800,chainArea.getWidth()),
+                                                                 std::min(675,chainArea.getHeight())));
+        closeChain.setBounds(chainViewport.getRight()-88,chainViewport.getY()-30,88,26);
         look.setFullWindowFinish(!compact);
         back.setBounds(21,22,120,29);
         colorPicker.setBounds(compact ? getWidth()-105 : 14,14,67,24);
@@ -419,7 +441,9 @@ public:
             takeTab(vocalTab,6);
             for (size_t i=0;i<toneTabs.size();++i) takeTab(toneTabs[i],int(toneTabs.size()-i));
         }
-        auto actions=browser.removeFromBottom(63);
+        auto actions=browser.removeFromBottom(92);
+        generatedChain.setBounds(actions.removeFromTop(26).reduced(0,1));
+        actions.removeFromTop(3);
         randomPreset.setBounds(actions.removeFromTop(27));
         actions.removeFromTop(5);
         savePreset.setBounds(actions.removeFromLeft((actions.getWidth()-6)/2));
@@ -1504,6 +1528,8 @@ private:
     HitmakerGenerateButton roll;
     juce::ToggleButton compare;
     juce::Random random;
+    juce::TextButton generatedChain{"FX Chain"},closeChain{"Close FX Chain"};
+    juce::Viewport chainViewport;
     int page=0, trayOffset=0, dragSlot=-1, targetSlot=-1;
     bool dragFromRack=false, dragging=false;
     juce::Point<int> dragPoint;

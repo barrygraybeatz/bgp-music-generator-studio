@@ -2,7 +2,9 @@
 #include "ContentLocation.h"
 #include "Library.h"
 #include "DrumPad.h"
-#include "SampleChops.h"
+#include "ChopFlipMidi.h"
+#include "SampleAnalysis.h"
+#include "ExportDragButton.h"
 #include "BeatHeadView.h"
 
 namespace bgp {
@@ -107,7 +109,7 @@ public:
         method.addItemList({"Even slices", "Transient slices", "Quarter-note grid", "Eighth-note grid",
                             "Sixteenth-note grid", "Eighth-note triplets", "Bar grid", "Half-note grid",
                             "Thirty-second-note grid", "Quarter-note triplets", "Manual markers",
-                            "2-bar phrases", "4-bar phrases", "Vocal / one-shot regions", "Decay tails"}, 1);
+                            "2-bar phrases", "4-bar phrases", "Vocal / one-shot regions", "Decay tails", "Lazy / Offset (16)"}, 1);
         method.setName("Slice method");
         windowSize.setName("Sample window length");
         for (int seconds : {10,30,60}) windowSize.addItem(String(seconds)+" s window",seconds);
@@ -126,8 +128,60 @@ public:
         method.setSelectedId(1);
         sliceHelp.setText("Double-click to split • Drag to trim • Right-click a marker to merge",dontSendNotification);
         setName("Sample slicer");
-        for (int n=1;n<=16;++n) count.addItem(String(n) + (n==1 ? " pad" : " pads"), n);
+        for (int n=1;n<=32;++n) count.addItem(String(n) + (n==1 ? " pad" : " pads"), n);
         count.setSelectedId(16);
+        for (auto* item:std::initializer_list<Component*>{&flipGenre,&generateFlip,&exportFlip,&poly,&sensitivity,&detectTempo})
+            addAndMakeVisible(item);
+        flipGenre.addItemList({"Boom Bap / Jazz","Trap / Drill","R&B / Soul","House / Filter"},1);
+        flipGenre.setSelectedId(1);
+        flipGenre.onChange=[this] { flipGenerated=false; };
+        generateFlip.onClick=[this] {
+            if (!bank.count) return;
+            ++flipVariation;
+            flipGenerated=true;
+            playChops(followsHost ? hostGridTempo : localGridTempo);
+        };
+        exportFlip.onClick=[this] { saveFlipMidi(); };
+        exportFlip.exportDrag=[this] {
+            if (!flipGenerated || !bank.count) return;
+            const auto file=File::getSpecialLocation(File::tempDirectory)
+                .getNonexistentChildFile("Chop Flip",".mid");
+            if (writeFlipMidi(file))
+                DragAndDropContainer::performExternalDragDropOfFiles({file.getFullPathName()},false,&exportFlip);
+        };
+        detectTempo.onClick=[this,timing] {
+            if (!hasSample()) return;
+            const auto detected=analyseSample(bank.source).tempo;
+            if (detected<40 || detected>240) {
+                status.setText("Enter the source BPM to enable tempo match.",juce::dontSendNotification);
+                return;
+            }
+            sourceTempo.setValue(detected,juce::dontSendNotification);
+            matchTempo.setToggleState(true,juce::dontSendNotification);
+            timing();
+        };
+        poly.onClick=[this] { bank.polyphonic=poly.getToggleState(); if (publish && hasSample()) publish(bank); };
+        sensitivity.setRange(0,100,1);
+        sensitivity.setValue(50,dontSendNotification);
+        sensitivity.setTextValueSuffix("% threshold sensitivity");
+        sensitivity.setTextBoxStyle(Slider::TextBoxLeft,false,128,20);
+        sensitivity.onValueChange=[this] { bank.sensitivity=float(sensitivity.getValue()/100); };
+        const std::array<const char*,4> names{"Pitch","Cutoff","Gain","Pan"};
+        const std::array<double,4> lo{-12,80,0,-1},hi{12,20000,2,1},step{1,1,.01,.01};
+        for (size_t i=0;i<padSettings.size();++i) {
+            auto& control=padSettings[i];
+            addAndMakeVisible(control);
+            control.setName(names[i]);
+            control.setTextValueSuffix(" "+String(names[i]));
+            control.setRange(lo[i],hi[i],step[i]);
+            if (i==1) control.setSkewFactorFromMidPoint(3000);
+            control.setTextBoxStyle(Slider::TextBoxLeft,false,72,20);
+            control.onValueChange=[this,i] {
+                if (selected<0 || selected>=bank.count) return;
+                bank.pads[selected].*padFields[i]=float(padSettings[i].getValue());
+                if (publish) publish(bank);
+            };
+        }
         count.setName("Chop pad count");
         count.onChange=[this] { resized(); };
         bpm.setName("Slice grid tempo");
@@ -143,6 +197,7 @@ public:
             edits.pop_back();
             bank.edges=last.edges;
             bank.reverse=last.reverse;
+            bank.pads=last.padSounds;
             bank.takeStart=last.starts;
             bank.takeEnd=last.ends;
             bank.count=last.count;
@@ -168,14 +223,14 @@ public:
             if (publish) publish(bank);
             refresh();
         };
-        for (int i = 0; i < 16; ++i) {
+        for (int i = 0; i < 32; ++i) {
             auto& pad = pads[size_t(i)];
             pad.number = i + 1;
             pad.onClick = [this, i] {
                 selected = i;
                 if (selectedPadChanged) selectedPadChanged();
                 refresh();
-                trigger(i);
+                if (trigger) trigger(i);
                 pads[size_t(i)].flash();
             };
             addAndMakeVisible(pad);
@@ -186,6 +241,7 @@ public:
 
     void shutdown() {
         chooser.reset();
+        midiChooser.reset();
         flipView.shutdown();
     }
 
@@ -195,6 +251,9 @@ public:
     void restoreBank(const ChopBank& saved,const juce::File& file) {
         bank=saved;
         edits.clear();
+        flipGenerated=false;
+        poly.setToggleState(bank.polyphonic,juce::dontSendNotification);
+        sensitivity.setValue(bank.sensitivity*100,juce::dontSendNotification);
         if (!bank.source.mono.empty()) {
             localGridTempo=bank.gridBpm;
             syncSliceControls();
@@ -298,11 +357,33 @@ public:
         if (bank.count <= 0 || bank.source.rate <= 0) return result;
         result.rate = bank.source.rate;
         const auto speed = bank.speed(bpm);
+        if (flipGenerated) {
+            const auto genre=flipGenre.getSelectedId()-1;
+            const auto hits=makeChopFlip(bank,genre,flipVariation);
+            const auto framesPerTick=result.rate*60./std::clamp(bpm,40.,300.)/480.;
+            result.mono.resize(size_t(std::llround(7680*framesPerTick)));
+            std::array<ChopVoice,32> voices{};
+            size_t next=0;
+            for (size_t frame=0;frame<result.mono.size();++frame) {
+                while (next<hits.size() && size_t(std::llround(hits[next].tick*framesPerTick))<=frame) {
+                    const auto& hit=hits[next++];
+                    startChopVoice(voices,{hit.pad,-1,0,hit.velocity/127.f,0,hit.transpose,hit.pickup,hit.cutoff},
+                                   genre==2 || bank.polyphonic,result.rate);
+                }
+                for (auto& voice:voices) if (voice.pad>=0) {
+                    const auto stereo=voice.next(bank,result.rate,speed);
+                    result.mono[frame]+=(stereo[0]+stereo[1])*.4f;
+                }
+                const auto endFade=std::min(1.,(result.mono.size()-1-frame)/(.010*result.rate));
+                result.mono[frame]=std::tanh(result.mono[frame])*float(endFade);
+            }
+            return result;
+        }
         for (int i = 0; i < bank.count; ++i) {
             const int pad = chopOrder[size_t(i)];
             const int frames = int(std::ceil(bank.length(pad) / speed));
             for (int frame = 0; frame < frames; ++frame)
-                result.mono.push_back(bank.at(pad, frame * speed / result.rate));
+                result.mono.push_back(bank.at(pad, frame * speed / result.rate,speed));
         }
         return result;
     }
@@ -381,26 +462,35 @@ public:
         windowSize.setBounds(editRow.removeFromLeft(editRow.getWidth()/5).reduced(2,1));
         pitch.setBounds(editRow.removeFromLeft(editRow.getWidth()/5).reduced(2,1));
         sliceHelp.setBounds(editRow.reduced(5,0));
+        auto flipRow=area.removeFromTop(scaledHeight(29));
+        const int unitFlip=flipRow.getWidth()/7;
+        for (auto* item:std::initializer_list<juce::Component*>{&flipGenre,&generateFlip,&exportFlip,&poly,&detectTempo})
+            item->setBounds(flipRow.removeFromLeft(unitFlip).reduced(2));
+        sensitivity.setBounds(flipRow.reduced(2));
+        auto padRowSettings=area.removeFromTop(scaledHeight(27));
+        const int settingWidth=padRowSettings.getWidth()/4;
+        for (auto& control:padSettings) control.setBounds(padRowSettings.removeFromLeft(settingWidth).reduced(2));
         if (rackLayout) {
-            const int columns=std::max(8,bank.count);
+            const int columns=bank.count>16 ? 16 : std::max(8,bank.count);
             auto padRow=area.removeFromBottom(scaledHeight(53));
             waveform=area.reduced(3,scaledHeight(5));
-            for (int i=0;i<16;++i) {
-                const int left=padRow.getX()+padRow.getWidth()*i/columns;
-                const int right=padRow.getX()+padRow.getWidth()*(i+1)/columns;
-                pads[size_t(i)].setBounds(i<columns ? juce::Rectangle<int>(left,padRow.getY(),right-left,padRow.getHeight()).reduced(scaledHeight(3))
+            for (int i=0;i<32;++i) {
+                const int left=padRow.getX()+padRow.getWidth()*(i%columns)/columns;
+                const int right=padRow.getX()+padRow.getWidth()*(i%columns+1)/columns;
+                pads[size_t(i)].setBounds(i<(bank.count>16 ? 32 : columns) ? juce::Rectangle<int>(left,padRow.getY()+padRow.getHeight()*(i/columns)/2,right-left,padRow.getHeight()/(bank.count>16 ? 2 : 1)).reduced(scaledHeight(3))
                                                    : juce::Rectangle<int>());
             }
             return;
         }
-        const int pitch = std::min(area.getHeight() / 4, area.getWidth() / 8);
-        auto padArea = area.removeFromLeft(pitch * 4 + 14).withTrimmedRight(14);
+        const int columns=bank.count>16 ? 8 : 4;
+        const int pitch = std::min(area.getHeight() / 4, area.getWidth() / (columns*2));
+        auto padArea = area.removeFromLeft(pitch * columns + 14).withTrimmedRight(14);
         waveform = area.reduced(3, 8);
-        for (int i = 0; i < 16; ++i) {
-            const int column = i % 4, rowFromBottom = i / 4;
+        for (int i = 0; i < 32; ++i) {
+            const int column = i % columns, rowFromBottom = i / columns;
             const int x = padArea.getX() + column * pitch;
             const int y = padArea.getY() + (3 - rowFromBottom) * pitch;
-            pads[size_t(i)].setBounds(juce::Rectangle<int>(x, y, pitch, pitch).reduced(std::max(2, pitch / 16)));
+            pads[size_t(i)].setBounds(i<columns*4 ? juce::Rectangle<int>(x, y, pitch, pitch).reduced(std::max(2, pitch / 16)) : juce::Rectangle<int>());
         }
     }
 
@@ -496,7 +586,7 @@ public:
         const auto i=size_t(dragging);
         const auto upper=dragging==bank.count ? bank.source.mono.size() : bank.edges[i+1]-1;
         const auto lower=i>0 ? bank.edges[i-1]+1 : 0;
-        const auto edge=std::clamp(frameAt(e.x),lower,upper);
+        const auto edge=bank.snap(frameAt(e.x),lower,upper);
         if (edge==bank.edges[i]) return;
         if (i>0) bank.takeEnd[i-1]=0;
         if (i<size_t(bank.count)) bank.takeEnd[i]=0;
@@ -611,7 +701,7 @@ private:
         return true;
     }
     ChopBank bank;
-    std::array<int,16> chopOrder{};
+    std::array<int,32> chopOrder{};
     Sample flipSource;
     bool extendedFlipSource=false;
     LoopFlipView flipView;
@@ -636,12 +726,60 @@ private:
     juce::String filename;
     juce::Rectangle<int> waveform;
     std::unique_ptr<juce::FileChooser> chooser;
-    std::array<DrumPad, 16> pads;
+    std::array<DrumPad, 32> pads;
     juce::TextButton browse{"Drop / Browse Sample"}, chop{"Auto Chop"};
     juce::TextButton merge{"Merge Left"},undoSlice{"Undo Slice Edit"};
     juce::Label sliceHelp;
     juce::ComboBox method, count, windowSize;
-    juce::Slider pitch;
+    juce::Slider pitch, sensitivity;
+    juce::ComboBox flipGenre;
+    juce::TextButton generateFlip{"Generate Chop Flip"},detectTempo{"Detect BPM"};
+    ExportDragButton exportFlip{"Export Chop MIDI"};
+    juce::ToggleButton poly{"Polyphonic"};
+    std::array<juce::Slider,4> padSettings;
+    static constexpr std::array<float ChopBank::Pad::*,4> padFields{
+        &ChopBank::Pad::pitch,&ChopBank::Pad::cutoff,&ChopBank::Pad::gain,&ChopBank::Pad::pan};
+    unsigned flipVariation=0;
+    bool flipGenerated=false;
+    std::unique_ptr<juce::FileChooser> midiChooser;
+
+    bool writeFlipMidi(const juce::File& file) const {
+        using namespace juce;
+        const auto hits=makeChopFlip(bank,flipGenre.getSelectedId()-1,flipVariation);
+        if (hits.empty()) return false;
+        MidiMessageSequence sequence;
+        const auto add=[&](MidiMessage message,int tick) {
+            message.setTimeStamp(tick);
+            sequence.addEvent(message);
+        };
+        const auto tempo=std::clamp(followsHost ? hostGridTempo : localGridTempo,40.,300.);
+        add(MidiMessage::tempoMetaEvent(int(std::round(60000000./tempo))),0);
+        for (size_t i=0;i<hits.size();++i) {
+            const auto& hit=hits[i];
+            const int end=i+1<hits.size() ? hits[i+1].tick : 7680;
+            add(MidiMessage::noteOn(1,36+hit.pad,uint8(hit.velocity)),hit.tick);
+            add(MidiMessage::noteOff(1,36+hit.pad),std::min(hit.tick+119,end-1));
+        }
+        add(MidiMessage::endOfTrack(),7680);
+        MidiFile midi;
+        midi.setTicksPerQuarterNote(480);
+        midi.addTrack(sequence);
+        FileOutputStream output(file);
+        return output.openedOk() && output.setPosition(0) && output.truncate().wasOk() && midi.writeTo(output);
+    }
+
+    void saveFlipMidi() {
+        using namespace juce;
+        if (!flipGenerated || !bank.count) return;
+        midiChooser=std::make_unique<FileChooser>("Save chop pattern",
+            File::getSpecialLocation(File::userDocumentsDirectory).getChildFile("Chop Flip.mid"),"*.mid");
+        const Component::SafePointer<SampleChopsView> safe(this);
+        midiChooser->launchAsync(FileBrowserComponent::saveMode | FileBrowserComponent::canSelectFiles |
+            FileBrowserComponent::warnAboutOverwriting,[safe](const FileChooser& chooser) {
+                if (safe && chooser.getResult()!=File{} && !safe->writeFlipMidi(chooser.getResult().withFileExtension(".mid")))
+                    safe->status.setText("Could not export chop MIDI.",dontSendNotification);
+            });
+    }
     juce::Slider bpm;
     juce::ToggleButton reverse{"Reverse Pad"};
     juce::Label status;
@@ -652,9 +790,10 @@ private:
         return size_t(std::clamp(x-waveform.getX(),0,waveform.getWidth())) * bank.source.mono.size() / size_t(waveform.getWidth());
     }
     struct SliceEdit {
-        std::array<size_t,17> edges;
-        std::array<bool,16> reverse;
-        std::array<size_t,16> starts,ends;
+        std::array<size_t,33> edges;
+        std::array<bool,32> reverse;
+        std::array<ChopBank::Pad,32> padSounds;
+        std::array<size_t,32> starts,ends;
         int count,requested,selected;
         ChopMode mode;
         double tempo;
@@ -665,7 +804,7 @@ private:
     bool followsHost=false;
 
     SliceEdit captureEdit() const {
-        return {bank.edges,bank.reverse,bank.takeStart,bank.takeEnd,bank.count,bank.requestedCount,
+        return {bank.edges,bank.reverse,bank.pads,bank.takeStart,bank.takeEnd,bank.count,bank.requestedCount,
                 selected,bank.mode,bank.gridBpm};
     }
     void remember(const SliceEdit& before) {
@@ -697,8 +836,9 @@ private:
     }
     void autoChop() {
         resetChopOrder();
+        flipGenerated=false;
         if (!hasSample()) return;
-        const auto mode=ChopMode(juce::jlimit(0,int(ChopMode::tails),method.getSelectedId()-1));
+        const auto mode=ChopMode(juce::jlimit(0,int(ChopMode::lazy),method.getSelectedId()-1));
         if (mode==ChopMode::manual && bank.count && bank.mode==ChopMode::manual) return;
         if (bank.count) remember(captureEdit());
         bank.slice(mode,count.getSelectedId(),bpm.getValue());
@@ -710,6 +850,13 @@ private:
     void refresh() {
         using namespace juce;
         chop.setEnabled(hasSample());
+        generateFlip.setEnabled(bank.count>0);
+        detectTempo.setEnabled(hasSample());
+        for (size_t i=0;i<padSettings.size();++i) {
+            padSettings[i].setEnabled(selected>=0 && selected<bank.count);
+            if (selected>=0 && selected<bank.count)
+                padSettings[i].setValue(bank.pads[selected].*padFields[i],dontSendNotification);
+        }
         merge.setEnabled(selected>0 && selected<bank.count);
         undoSlice.setEnabled(!edits.empty());
         openFlip.setEnabled(bank.count!=0);
@@ -718,7 +865,7 @@ private:
         nextWindow.setEnabled(hasSample());
         pitch.setEnabled(hasSample());
         reverse.setToggleState(selected >= 0 && bank.reverse[size_t(selected)], dontSendNotification);
-        for (int i = 0; i < 16; ++i) {
+        for (int i = 0; i < 32; ++i) {
             auto& pad = pads[size_t(i)];
             pad.voice = i >= bank.count ? "Empty" : bank.reverse[size_t(i)] ? "Reverse" : "Slice";
             pad.setButtonText("Pad " + String(i + 1) + " " + pad.voice);

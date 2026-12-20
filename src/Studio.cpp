@@ -896,7 +896,7 @@ public:
                 if (chopRevision != appliedChops) {
                     activeChops.swap(pendingChops);
                     appliedChops = chopRevision;
-                    chopPad = queuedChop = -1;
+                    chopVoices={};
                 }
                 if (synthOneShotRevision!=appliedSynthOneShot) {
                     activeSynthOneShot.swap(pendingSynthOneShot);
@@ -989,31 +989,10 @@ public:
             lastStop=stopped;
         }
         const bool chopMode = chopWorkspace.load();
-        if (!chopMode || stopped != chopStop) { chopPad=-1; queuedChop=-1; }
-        const auto chopPpq=hostPosition && hostPosition->getIsPlaying() ? hostPosition->getPpqPosition() : Optional<double>{};
-        if (!chopPpq && queuedChop>=0) {
-            startChop(queuedChop,queuedChopVelocity);
-            queuedChop=-1;
-        }
+        if (!chopMode || stopped != chopStop) chopVoices={};
         const auto chopRate=activeChops ? activeChops->speed(tempo) : 1.0;
-        const auto triggerChop=[&](int pad,float velocity,int offset) {
-            if (!activeChops || !isPositiveAndBelow(pad,activeChops->count)) return;
-            if (!activeChops->sourceBpm || !chopPpq || !std::isfinite(*chopPpq)) {
-                queuedChop=-1;
-                startChop(pad,velocity);
-                return;
-            }
-            const double beatsPerSample=tempo/(rate*60.);
-            const double position=*chopPpq+offset*beatsPerSample;
-            queuedChopBeat=std::ceil(position-1.e-7);
-            queuedChop=pad;
-            queuedChopVelocity=velocity;
-        };
-        chopStop = stopped;
-        if (chopMode && requestedChop>=0) {
-            queuedChop=-1;
-            startChop(requestedChop,1.f);
-        }
+        chopStop=stopped;
+        if (chopMode && requestedChop>=0) startChop(requestedChop,1.f);
         const auto* recorded=!activeSettings.synthPatch.enabled && !activeSettings.promptPatch.active() &&
             activeSettings.synthVariation==0 ? (activeSynthOneShot ? activeSynthOneShot.get() :
                 activeRecorded ? &(*activeRecorded)[size_t(activeSettings.synthSound)] : nullptr) : nullptr;
@@ -1355,7 +1334,7 @@ public:
                                 ? controllerFirstPad.load() : 36;
                             const int pad=pitch-root;
                             if (activeChops && isPositiveAndBelow(pad,activeChops->count)) chopHits|=1u<<pad;
-                            triggerChop(pad,m.data[2]/127.f,i);
+                            startChop(pad,m.data[2]/127.f);
                         }
                     }
                     if (kind==144 && m.data[2] && !chopMode && !granularKeys) {
@@ -1629,20 +1608,14 @@ public:
                     if (voice.age>=bgp::GranularTexture::duration || voice.release>=0.24) voice={};
                 }
             }
-            if (queuedChop>=0 && chopPpq && *chopPpq+i*tempo/(rate*60.)+1.e-7>=queuedChopBeat) {
-                startChop(queuedChop,queuedChopVelocity);
-                queuedChop=-1;
-            }
-            if (chopPad >= 0) {
-                if (chopAge==0) chopHits|=1u<<chopPad;
-                const auto signal = activeChops->at(chopPad, chopAge) * chopVelocity * 0.8f;
-                const auto destination=activeSettings.chopOutput[size_t(chopPad)];
+            for (auto& voice:chopVoices) {
+                if (voice.pad<0) continue;
+                if (voice.age==0) chopHits|=1u<<voice.pad;
+                const auto destination=voice.pad<16 ? activeSettings.chopOutput[size_t(voice.pad)] : 0;
                 auto& bus=destination ? padChops[destination] : value;
-                bus[0]+=signal;
-                bus[1]+=signal;
-                chopAge += chopRate / rate;
-                if (chopAge*activeChops->source.rate>=double(activeChops->length(chopPad)))
-                    chopPad = -1;
+                const auto signal=voice.next(*activeChops,rate,chopRate);
+                bus[0]+=signal[0]*.8f;
+                bus[1]+=signal[1]*.8f;
             }
             if ((chopMode || activeLibraryPreview) && activeLoopFlip && loopFlipAge*activeLoopFlip->rate<double(activeLoopFlip->mono.size())) {
                 const auto sample=activeLoopFlip->at(loopFlipAge);
@@ -1711,9 +1684,12 @@ public:
         bgp::Pattern notes;
         notes.reserve(maxNotes);
         File root, folder, sampleSource, hatSource, synthSource;
-        std::array<size_t,17> sliceEdges{};
+        std::array<size_t,33> sliceEdges{};
         unsigned sliceReverse=0;
-        std::array<size_t,16> sliceStarts{},sliceEnds{};
+        std::array<bgp::ChopBank::Pad,32> slicePads{};
+        bool slicePoly=false;
+        float sliceSensitivity=.5f;
+        std::array<size_t,32> sliceStarts{},sliceEnds{};
         int sliceSourceBpm=0,sliceMode=0,sliceRequested=16,slicePitch=0,sliceWindow=10;
         double sliceGridBpm=120.;
         double sliceSourceOffset=0;
@@ -1733,6 +1709,9 @@ public:
                 const auto& chops=chopRevision==appliedChops ? activeChops : pendingChops;
                 if (chops) {
                     sliceEdges=chops->edges;
+                    slicePads=chops->pads;
+                    slicePoly=chops->polyphonic;
+                    sliceSensitivity=chops->sensitivity;
                     sliceStarts=chops->takeStart;
                     sliceEnds=chops->takeEnd;
                     sliceSourceBpm=chops->sourceBpm;
@@ -1750,6 +1729,18 @@ public:
             notes.assign(pending.begin(), pending.begin() + count);
         }
         XmlElement xml("BGPProject");
+        if (sliceCount>0) {
+            xml.setAttribute("slicePoly",slicePoly);
+            xml.setAttribute("sliceSensitivity",double(sliceSensitivity));
+            for (int pad=0;pad<sliceCount;++pad) {
+                const auto& sound=slicePads[pad];
+                xml.setAttribute("sliceTune"+String(pad),double(sound.pitch));
+                xml.setAttribute("sliceCutoff"+String(pad),double(sound.cutoff));
+                xml.setAttribute("sliceGain"+String(pad),double(sound.gain));
+                xml.setAttribute("slicePan"+String(pad),double(sound.pan));
+            }
+        }
+
         if (synthSource!=File{}) xml.setAttribute("synthOneShotFile",synthSource.getFullPathName());
         xml.setAttribute("version", 1);
         xml.setAttribute("hostSync", hostSync.load());
@@ -2155,7 +2146,7 @@ public:
             const auto source=restoreFile("chopSource");
             bgp::ChopBank bank;
             String error;
-            const int count=jlimit(0,16,xml->getIntAttribute("sliceCount"));
+            const int count=jlimit(0,32,xml->getIntAttribute("sliceCount"));
             const auto offset=xml->getDoubleAttribute("sliceSourceOffset",0);
             bank.stemMask=unsigned(jlimit(0,15,xml->getIntAttribute("sliceStemMask",15)));
             const int savedWindow=xml->getIntAttribute("sliceWindow",10);
@@ -2166,8 +2157,10 @@ public:
             if (decoded) {
                 bank.sourceOffset=std::max(0.,offset);
                 bank.count=count;
-                bank.mode=bgp::ChopMode(jlimit(0,int(bgp::ChopMode::tails),xml->getIntAttribute("sliceMode")));
-                bank.requestedCount=jlimit(1,16,xml->getIntAttribute("sliceRequested",count));
+                bank.polyphonic=xml->getBoolAttribute("slicePoly");
+                bank.sensitivity=float(jlimit(0.,1.,xml->getDoubleAttribute("sliceSensitivity",.5)));
+                bank.mode=bgp::ChopMode(jlimit(0,int(bgp::ChopMode::lazy),xml->getIntAttribute("sliceMode")));
+                bank.requestedCount=jlimit(1,32,xml->getIntAttribute("sliceRequested",count));
                 bank.pitchSemitones=jlimit(-24,24,xml->getIntAttribute("slicePitch"));
                 const auto savedGridBpm=xml->getDoubleAttribute("sliceGridBpm",120.);
                 if (std::isfinite(savedGridBpm)) bank.gridBpm=jlimit(1.,1000.,savedGridBpm);
@@ -2182,6 +2175,11 @@ public:
                 const int sourceBpm=xml->getIntAttribute("sliceSourceBpm",0);
                 if (sourceBpm>=40 && sourceBpm<=240) bank.sourceBpm=sourceBpm;
                 for (int pad=0;pad<bank.count;++pad) {
+                    auto& sound=bank.pads[pad];
+                    sound.pitch=float(jlimit(-12.,12.,xml->getDoubleAttribute("sliceTune"+String(pad),0)));
+                    sound.cutoff=float(jlimit(80.,20000.,xml->getDoubleAttribute("sliceCutoff"+String(pad),20000)));
+                    sound.gain=float(jlimit(0.,2.,xml->getDoubleAttribute("sliceGain"+String(pad),1)));
+                    sound.pan=float(jlimit(-1.,1.,xml->getDoubleAttribute("slicePan"+String(pad),0)));
                     const auto first=xml->getIntAttribute("sliceStart"+String(pad),-1);
                     const auto last=xml->getIntAttribute("sliceEnd"+String(pad),-1);
                     if (first>=0 && last>first) bank.setTake(pad,size_t(first),size_t(last));
@@ -2346,8 +2344,7 @@ private:
     }
     uint64_t chopRevision = 0, appliedChops = 0;
     unsigned chopStop = 0;
-    int chopPad = -1;
-    double chopAge = 0, queuedChopBeat=0;
+    std::array<bgp::ChopVoice,32> chopVoices{};
     std::unique_ptr<bgp::Sample> pendingLoopFlip,activeLoopFlip;
     bool pendingLibraryPreview=false,activeLibraryPreview=false;
     File synthOneShotFile;
@@ -2355,15 +2352,10 @@ private:
     uint64_t synthOneShotRevision=0,appliedSynthOneShot=0;
     uint64_t loopFlipRevision=0,appliedLoopFlip=0;
     double loopFlipAge=0;
-    int queuedChop=-1;
-    float queuedChopVelocity=1;
-    float chopVelocity = 1;
 
     void startChop(int pad, float velocity) noexcept {
         if (!activeChops || !isPositiveAndBelow(pad, activeChops->count)) return;
-        chopPad = pad;
-        chopAge = 0;
-        chopVelocity = velocity;
+        bgp::startChopVoice(chopVoices,{pad,-1,0,velocity},activeChops->polyphonic,rate);
     }
     uint64_t kitRevision = 0, appliedKit = 0;
     File publishedRoot, publishedFolder;
@@ -9058,9 +9050,9 @@ private:
         const int drum=samplePad.getSelectedId()-1;
         const int chop=chops.selectedPad();
         drumOutput.setEnabled(drum>=0);
-        chops.output.setEnabled(chop>=0);
+        chops.output.setEnabled(chop>=0 && chop<16);
         drumOutput.setSelectedId(drum>=0 ? studio.settings.drumOutput[drum]+1 : 1,dontSendNotification);
-        chops.output.setSelectedId(chop>=0 ? studio.settings.chopOutput[chop]+1 : 1,dontSendNotification);
+        chops.output.setSelectedId(chop>=0 && chop<16 ? studio.settings.chopOutput[chop]+1 : 1,dontSendNotification);
     }
     void setPadOutput(bool chopping) {
         const int pad=chopping ? chops.selectedPad() : samplePad.getSelectedId()-1;
