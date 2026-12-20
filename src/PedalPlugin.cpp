@@ -7,7 +7,7 @@ public:
     PedalProcessor() : AudioProcessor(BusesProperties()
         .withInput("Input",AudioChannelSet::stereo(),true)
         .withOutput("Output",AudioChannelSet::stereo(),true)) {}
-    const String getName() const override { return "HITMAKER StompLink"; }
+    const String getName() const override { return "HITMAKR Tone Vault"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
@@ -30,6 +30,10 @@ public:
         const auto tempo=head ? bgp::dawTempo(head->getPosition()) : 0.0;
         hostTempo.store(tempo);
         board.beginBlock(tempo);
+        const bool generated=board.generatedChainEnabled().get();
+        const auto outputSample=[generated](double signal) {
+            return float(generated ? bgp::GeneratedFx::limit(signal) : std::clamp(signal,-1.,1.));
+        };
         {
             const SpinLock::ScopedTryLockType lock(previewLock);
             if (lock.isLocked() && previewChanged) {
@@ -40,6 +44,7 @@ public:
         }
         auto* left=audio.getWritePointer(0);
         auto* right=audio.getNumChannels()>1 ? audio.getWritePointer(1) : nullptr;
+        std::array<float,2> peaks{};
         for (int i=0;i<audio.getNumSamples();++i) {
             const auto signal=board.process({left[i],right ? right[i] : left[i]});
             float previewLeft=0,previewRight=0;
@@ -58,9 +63,12 @@ public:
             }
             const auto gain=board.nextOutputGain();
             const auto leftSignal=right ? signal[0]+previewLeft : (signal[0]+signal[1]+previewLeft+previewRight)*.5;
-            left[i]=float(std::clamp(leftSignal*gain,-1.,1.));
-            if (right) right[i]=float(std::clamp((signal[1]+previewRight)*gain,-1.,1.));
+            left[i]=outputSample(leftSignal*gain);
+            if (right) right[i]=outputSample((signal[1]+previewRight)*gain);
+            peaks[0]=std::max(peaks[0],std::abs(left[i]));
+            peaks[1]=std::max(peaks[1],std::abs(right ? right[i] : left[i]));
         }
+        board.publishOutputPeaks(peaks);
     }
     bool hasEditor() const override { return true; }
     AudioProcessorEditor* createEditor() override {

@@ -1,5 +1,8 @@
 # HITMAKER plugin gallery
 
+The current development update adds selective FX generation, personal libraries, Beat Head, and vocal reverb. [Read the updated controls and workflows](Feature-Update.md).
+
+
 These screenshots were captured from the working full-window plugin editors.
 
 ## FORGE, Live Link, Hookline and Chord Anchor
@@ -10,9 +13,41 @@ These screenshots were captured from the working full-window plugin editors.
 
 ![Arp Relay, UnderTone, Beat Shift and HatRoll](images/workstation/HITMAKER-Renamed-Plugins-2.jpg)
 
-## Chop Deck and StompLink
+## Chop Deck and Tone Vault
 
-![Chop Deck and StompLink](images/workstation/HITMAKER-Renamed-Plugins-3.jpg)
+![Chop Deck and earlier FX editor](images/workstation/HITMAKER-Renamed-Plugins-3.jpg)
+
+## Tone Vault
+
+Seven full-size captures from the native editor.
+
+### Pedals
+
+![Tone Vault Pedals tab](images/workstation/HITMAKER-Tone-Vault-Pedals.png)
+
+### Vocals
+
+![Tone Vault Vocals tab](images/workstation/HITMAKER-Tone-Vault-Vocals.png)
+
+### Vintage
+
+![Tone Vault Vintage tab](images/workstation/HITMAKER-Tone-Vault-Vintage.png)
+
+### Master Mix
+
+![Tone Vault Master Mix tab](images/workstation/HITMAKER-Tone-Vault-Master-Mix.png)
+
+### EQ
+
+![Tone Vault EQ tab](images/workstation/HITMAKER-Tone-Vault-EQ.png)
+
+### Limit/Clip
+
+![Tone Vault Limit/Clip tab](images/workstation/HITMAKER-Tone-Vault-Limit-Clip.png)
+
+### Basshead
+
+![Tone Vault Basshead tab](images/workstation/HITMAKER-Tone-Vault-Basshead.png)
 
 ## FORGE MIDI / Song Starters
 

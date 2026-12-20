@@ -7,12 +7,21 @@ class HitmakerGenerateButton final : public juce::TextButton, private juce::Time
 public:
     HitmakerGenerateButton() : TextButton("GENERATE MIDI") {}
 
+    std::function<void()> onOptions;
+
+    void mouseDown(const juce::MouseEvent& event) override {
+        if (event.mods.isPopupMenu() && onOptions) { onOptions(); return; }
+        juce::TextButton::mouseDown(event);
+    }
+
     void setAccent(juce::Colour colour) {
         if (accent==colour) return;
         accent=colour;
         tintedArtwork={};
         repaint();
     }
+
+    void useVaultMount() { vaultMount=true; repaint(); }
 
     void hit() {
         pulseStart=juce::Time::getMillisecondCounterHiRes();
@@ -105,6 +114,27 @@ private:
         g.setOpacity(1.f);
         g.setImageResamplingQuality(Graphics::highResamplingQuality);
         g.drawImage(hardware,rim);
+        if (vaultMount) {
+            const auto ring=rim.reduced(diameter*.028f);
+            ColourGradient metal(Colour(0xffe6bf85),ring.getTopLeft(),Colour(0xff503219),ring.getBottomRight(),false);
+            metal.addColour(.40,Colour(0xff785232));
+            metal.addColour(.57,Colour(0xffc59b60));
+            g.setGradientFill(metal);
+            g.drawEllipse(ring,diameter*.031f);
+            g.setColour(Colour(0xfff0cc91));
+            g.drawEllipse(ring.expanded(diameter*.014f),std::max(1.f,diameter*.004f));
+            for (int i=0;i<8;++i) {
+                const auto point=centre.getPointOnCircumference(ring.getWidth()*.50f,float(i)*0.7853982f);
+                const float screw=std::max(2.2f,diameter*.009f);
+                const auto head=Rectangle<float>(screw*2.f,screw*2.f).withCentre(point);
+                g.setColour(Colour(0xff4b3020));
+                g.fillEllipse(head.expanded(.7f));
+                g.setColour(Colour(0xffd8b483));
+                g.fillEllipse(head);
+                g.setColour(Colour(0xff65503c));
+                g.drawLine({point.translated(-screw*.55f,screw*.45f),point.translated(screw*.55f,-screw*.45f)},1.f);
+            }
+        }
         const auto elapsed=Time::getMillisecondCounterHiRes()-pulseStart;
         const auto pulse=pulseStart>=0 ? float(std::max(0.0,1.0-elapsed/440.0)) : 0.f;
         if (hover || pulse>0) {
@@ -121,6 +151,7 @@ private:
     mutable juce::Image tintedArtwork;
     juce::Colour accent{0xffbb1825};
     double pulseStart=-1;
+    bool vaultMount=false;
 
     void timerCallback() override {
         if (juce::Time::getMillisecondCounterHiRes()-pulseStart>=440) {

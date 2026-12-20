@@ -1,16 +1,20 @@
 [View all HITMAKER plugins at full size](Documentation/Full-Plugin-Gallery.md)
 
+### Chop Deck stem isolation
+
+Load a sample in Sample Chops and click **Isolate 4 Stems**. The background DSP worker creates Vocals, Drums, Bass, and Other. Use the toggles, solo menu, and gain controls to shape the active mix. Choose Transient Slices and click **Auto Chop** to detect attacks in that mix. Click **Export Active Stems** or drag that button to export the selected stereo WAVs. DSP isolation uses frequency, stereo position, and transients, so stems can contain bleed.
+
 ## Desktop Workstation Edition
 
-HITMAKER includes **FORGE**, **Live Link**, **Hookline**, **Chord Anchor**, **Arp Relay**, **UnderTone**, **Beat Shift**, **Chop Deck**, and **StompLink**. **HatRoll** is the hi-hat editor in Beat Shift.
+HITMAKER includes **FORGE**, **Live Link**, **Hookline**, **Chord Anchor**, **Arp Relay**, **UnderTone**, **Beat Shift**, **Chop Deck**, and **Tone Vault**. **HatRoll** is the hi-hat editor in Beat Shift.
 
 [See the updated plugin windows](Documentation/Full-Plugin-Gallery.md) · [Read the installation and feature guide](Documentation/QA-START-HERE.txt) · [Read the FORGE guide](Documentation/HITMAKER-Synth-Guide.md)
 
 ![The HITMAKER FORGE, Live Link, Hookline and Chord Anchor editors](Documentation/images/workstation/HITMAKER-Renamed-Plugins-1.jpg)
 
-The full-window editors combine the familiar control layout with engraved glass Generate buttons, graphite panels, and individual plugin colors. Live Link puts the audio reference above the piano roll. Chord Anchor shows the pitches in each bar. Chop Deck uses a green waveform, and StompLink has a two-column pedal tray with a highlighted replacement target.
+The full-window editors combine the familiar control layout with engraved glass Generate buttons, graphite panels, and individual plugin colors. Live Link puts the audio reference above the piano roll. Chord Anchor shows the pitches in each bar. Chop Deck uses a green waveform, and Tone Vault has a two-column pedal tray with a highlighted replacement target.
 
-The newest workflow uses Chord Anchor as the automatic chord leader, with Hookline, Arp Relay, UnderTone and Live Link following it. FORGE has a dedicated Song Starters editor. Chop Deck adds Loop Flip and per-slice effects. StompLink adds swappable pedals and Loop Tools.
+Chord Anchor leads the automatic harmony link to Hookline, Arp Relay, UnderTone and Live Link. The current development update adds role-specific personal libraries, selective FX generation in FORGE, a Beat Head tab in Chop Deck, and seven processing tabs in Tone Vault. [Read the update guide](Documentation/Feature-Update.md).
 
 
 [Watch the silent HITMAKER suite promo](https://raw.githubusercontent.com/barrygraybeatz/bgp-music-generator-studio/main/media/HITMAKER-Live-Promo-Impact-Silent.mp4)
@@ -154,7 +158,7 @@ Chords and Arp already have separate entries. The original MIDI Generator remain
 | [Arp](Documentation/images/suite/arp.jpg) | Generates arpeggios from existing chords or from scratch, with built-in sound. |
 | [Bassline 808](Documentation/images/suite/bass.jpg) | Separate Bassline and [808](Documentation/images/suite/808.jpg) tabs, shared genre presets, and automatic Drill slides. |
 | [Drum Machine](Documentation/images/suite/drums.jpg) | Plays 16 pads, imports samples, and generates drum grooves and triplet hi-hats. |
-| [Sampler](Documentation/images/suite/sampler.jpg) | Auto-chops WAV or AIFF into playable slices on 16 pads. |
+| [Sampler](Documentation/images/suite/sampler.jpg) | Chops WAV and AIFF across up to 32 MIDI pads and exports four-bar genre flips as MIDI. |
 | [Synthesizer](Documentation/images/suite/synth-current.jpg) | Plays built-in patches and creates new timbres with the synth controls and Sound Prompt. |
 | [Pedalboard](Documentation/images/suite/fx.jpg) | Processes external audio and creates effect chains with per-effect wet/dry and strength. |
 

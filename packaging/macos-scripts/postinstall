@@ -11,7 +11,7 @@ for name in 'HITMAKER Pedalboard' 'HITMAKER MIDI Generator' 'HITMAKER Melody Gen
   app="/Applications/$name.app"
   [[ -d "$app" ]] || continue
   case "$name" in
-    'HITMAKER Pedalboard') name='HITMAKER FX Generator' ;;
+    'HITMAKER Pedalboard') name='HITMAKER Tone Vault' ;;
   esac
   [[ ! -e "$home/Desktop/$name.app" && ! -L "$home/Desktop/$name.app" ]] || continue
   sudo -u "$user" /bin/ln -sh "$app" "$home/Desktop/$name.app" || true

@@ -34,7 +34,7 @@ struct SuiteLink {
     bool matches(const SuiteLink& other) const {
         const auto context=[](const Settings& s) { return std::tie(s.key,s.scale,s.tempo,s.genre,s.bars); };
         const auto note=[](const Note& n) {
-            return std::tie(n.step,n.length,n.pitch,n.velocity,n.tickOffset,n.gateTicks);
+            return std::tie(n.step,n.length,n.pitch,n.velocity,n.tickOffset,n.gateTicks,n.chordRoot);
         };
         return context(settings)==context(other.settings) && chords.size()==other.chords.size()
             && std::equal(chords.begin(),chords.end(),other.chords.begin(),
@@ -83,6 +83,7 @@ struct SuiteLink {
             child->setAttribute("velocity",note.velocity);
             child->setAttribute("offset",note.tickOffset);
             child->setAttribute("gate",note.gateTicks);
+            child->setAttribute("root",note.chordRoot);
         }
         juce::TemporaryFile temporary(file);
         return message.writeTo(temporary.getFile()) && temporary.overwriteTargetFileWithTemporary();
@@ -102,11 +103,54 @@ struct SuiteLink {
         for (const auto* child : message->getChildWithTagNameIterator("Chord")) {
             Note note{child->getIntAttribute("step"),child->getIntAttribute("length"),
                 child->getIntAttribute("pitch"),child->getIntAttribute("velocity"),bgp::chords,
-                child->getIntAttribute("offset"),child->getIntAttribute("gate")};
+                child->getIntAttribute("offset"),child->getIntAttribute("gate"),-1,-1,0,
+                child->getIntAttribute("root",-1)};
             if (!valid(s,note)) return {};
             link.chords.push_back(note);
         }
         return link;
     }
 };
+struct Kick808Link {
+    juce::String owner;
+    int bars=0, mode=0;
+    std::vector<int> kicks;
+
+    static juce::File location() {
+        return SuiteLink::automaticLocation().withFileExtension(".kick.xml");
+    }
+    bool operator==(const Kick808Link& other) const {
+        return owner==other.owner && bars==other.bars && mode==other.mode && kicks==other.kicks;
+    }
+    bool send() const {
+        const auto file=location();
+        if (!file.getParentDirectory().createDirectory()) return false;
+        juce::XmlElement xml("HitmakerKick808");
+        xml.setAttribute("owner",owner);
+        xml.setAttribute("bars",bars);
+        xml.setAttribute("mode",mode);
+        for (const auto tick:kicks) xml.createNewChildElement("Kick")->setAttribute("tick",tick);
+        juce::TemporaryFile temp(file);
+        return xml.writeTo(temp.getFile()) && temp.overwriteTargetFileWithTemporary();
+    }
+    static std::optional<Kick808Link> receive() {
+        const auto file=location();
+        if (!file.existsAsFile() || file.getSize()>64000) return {};
+        const auto xml=juce::parseXML(file);
+        if (!xml || !xml->hasTagName("HitmakerKick808")) return {};
+        Kick808Link link;
+        link.owner=xml->getStringAttribute("owner");
+        link.bars=xml->getIntAttribute("bars");
+        link.mode=xml->getIntAttribute("mode");
+        if (link.owner.isEmpty() || link.bars<1 || link.bars>32 || link.mode<0 || link.mode>2
+            || xml->getNumChildElements()>2048) return {};
+        for (const auto* item:xml->getChildWithTagNameIterator("Kick")) {
+            const int tick=item->getIntAttribute("tick",-1);
+            if (tick<0 || tick>=link.bars*ticksPerBar || (!link.kicks.empty() && tick<=link.kicks.back())) return {};
+            link.kicks.push_back(tick);
+        }
+        return link;
+    }
+};
+
 }

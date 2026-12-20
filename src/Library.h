@@ -25,6 +25,7 @@ public:
     static juce::Result installFactoryArchive(const juce::File& archive, const juce::File& destination);
     static std::vector<LibraryKit> scan(const juce::File& root);
     static juce::Array<juce::File> kitAudioFiles(const juce::File& directory,bool includeSubfolders);
+    static int padForName(const juce::String& name);
     static juce::File padFile(const juce::File& directory,int pad);
     std::unique_ptr<Kit> readKit(const juce::File& directory, juce::String& error);
     std::unique_ptr<Kit> readUserKit(const juce::File& directory, std::array<juce::File,16>& sources,

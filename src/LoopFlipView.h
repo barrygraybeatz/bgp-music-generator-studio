@@ -24,8 +24,11 @@ public:
         mode.addItemList({"Resample","Stretch","Pitch","Grain"},1);
         mode.setSelectedId(1);
         takes.setTextWhenNothingSelected("Saved Variations");
-        effect.addItemList({"Effect Off","Drive","Bit Crush","Echo","Room"},1);
-        effect.setSelectedId(1);
+        effect.addItemList({"Effect Off","Drive","Bit Crush","Delay","Reverb","Granular",
+                            "Stutter 1/8","Stutter 1/8T","Stutter 1/16","Chorus","Flanger","Compression","Filter Sweep"},1);
+        effect.setSelectedId(1, dontSendNotification);
+        effect.setName("Selected chop effect");
+        sliders[16].setEnabled(false);
         for (size_t i=0;i<sliders.size();++i) {
             auto& s=sliders[i];
             s.setName(names[i]);
@@ -34,7 +37,7 @@ public:
             addAndMakeVisible(s);
         }
         setSlider(0,40,240,120,.01); setSlider(1,40,240,120,.01);
-        setSlider(2,0,100,55); setSlider(3,0,100,25); setSlider(4,0,100,30);
+        setSlider(2,0,100,55); setSlider(3,0,100,25); setSlider(4,0,100,0);
         setSlider(5,0,100,25); setSlider(6,0,100,40);
         setSlider(7,-24,24,0); setSlider(8,-45,45,0); setSlider(9,5,100,100);
         setSlider(10,1,8,1); setSlider(11,0,100,0); setSlider(12,0,100,0);
@@ -45,6 +48,7 @@ public:
         mode.onChange=[this] { editStep(); };
         for (auto* s : std::array<Slider*,2>{&sliders[0],&sliders[1]}) s->onValueChange=[this] { repaint(); };
         bars.onChange=[this] { repaint(); };
+        tight.onClick=[this] { repaint(); };
         slices.onChange=[this] { selected=std::min(selected,slices.getSelectedId()-1); syncStep(); repaint(); };
         back.onClick=[this] {
             if (headerTabs) { if (requestSource) requestSource(); }
@@ -129,6 +133,32 @@ public:
     }
     void shutdown() { chooser.reset(); stopPreview(); }
     void generate() { if (flip.onClick) flip.onClick(); }
+    bool varyArrangement() {
+        if (!source || source->mono.empty()) return false;
+        std::vector<int> candidates;
+        for (int i=0;i<engine.settings.slices;++i) {
+            const auto& step=engine.pattern[size_t(i)];
+            if (!step.locked && !step.rest) candidates.push_back(i);
+        }
+        if (candidates.empty()) return false;
+        checkpoint();
+        auto& random=juce::Random::getSystemRandom();
+        const int first=candidates[size_t(random.nextInt(int(candidates.size())))];
+        auto& step=engine.pattern[size_t(first)];
+        candidates.erase(std::remove_if(candidates.begin(),candidates.end(),[&](int i) {
+            return engine.pattern[size_t(i)].slice==step.slice;
+        }),candidates.end());
+        if (candidates.empty()) {
+            step.repeat=step.repeat==2 ? 3 : 2;
+        } else {
+            auto& other=engine.pattern[size_t(candidates[size_t(random.nextInt(int(candidates.size())))])];
+            std::swap(step.slice,other.slice);
+        }
+        syncStep();
+        repaint();
+        return true;
+    }
+    Sample renderAudio() { return render(); }
     void playPreview() {
         if (!source || source->mono.empty() || !audition) return;
         audition(render());
@@ -159,7 +189,7 @@ public:
         layout(area.removeFromTop(27),{&back,&align,&half,&twice,&useSource,&sync,&bars,&slices,&tight});
         layout(area.removeFromTop(28),{&sliders[0],&sliders[1],&flip,&play,&stop,&original,&undo,&redo,&keep,&takes});
         input=area.removeFromTop(std::max(25,area.getHeight()/5)).reduced(1);
-        timeline=area.removeFromTop(std::max(28,area.getHeight()/4)).reduced(1);
+        timeline=area.removeFromTop(std::min(100,std::max(54,area.getHeight()/3))).reduced(1);
         layout(area.removeFromBottom(25),{&reverse,&rest,&lock,&solo,&mode,&effect,&save,&drag,&print});
         layout(area.removeFromTop(area.getHeight()/2),{&sliders[2],&sliders[3],&sliders[4],&sliders[5],&sliders[6],
             &sliders[13],&sliders[14],&sliders[15]});
@@ -195,25 +225,39 @@ public:
         g.setColour(Colour(0xffe6ffa2));
         g.drawVerticalLine(marker,float(input.getY()),float(input.getBottom()));
         g.drawText("Beat 1",marker+3,input.getY(),48,14,Justification::centredLeft);
-        const int count=std::max(1,slices.getSelectedId());
-        for (int i=0;i<count;++i) {
+        auto preview=engine;
+        updateSettings(preview.settings);
+        const auto cut=preview.chopLayout(*source);
+        for (int i=0;i<cut.count;++i) {
             const auto& step=engine.pattern[size_t(i)];
-            const auto tile=timeline.withX(timeline.getX()+i*timeline.getWidth()/count)
-                .withWidth(timeline.getWidth()/count).reduced(1);
-            g.setColour(Colour(i==selected ? 0xff345432 : 0xff18261a)); g.fillRect(tile);
+            const auto tile=chopPadBounds(i,cut.count).reduced(1);
+            g.setColour(Colour(i==selected ? 0xff345432 : 0xff18261a));
+            g.fillRect(tile);
             g.setColour(Colour(step.locked ? 0xffffd57b : 0xffb5e898));
-            const auto name=step.rest ? String("Rest") : String(step.slice+1)+(step.reverse ? " R" : "");
-            g.drawFittedText(name,tile.reduced(1).withTrimmedBottom(step.effect ? 12 : 0),Justification::centred,1);
-            if (step.effect && !step.rest) {
+            if (step.rest) {
+                g.drawFittedText("Rest",tile.reduced(1),Justification::centred,1);
+                continue;
+            }
+            const int assigned=std::clamp(step.slice,0,cut.count-1);
+            const auto label=String(assigned+1)+(step.reverse ? " R" : "");
+            auto body=tile.reduced(3,2);
+            g.drawFittedText(label,body.removeFromTop(12),Justification::centred,1);
+            const auto frame=[&](int edge) {
+                return std::min(audio.size(),size_t(std::floor(
+                    std::max(0.,cut.start+cut.edges[size_t(edge)])*source->rate)));
+            };
+            drawChopWave(g,body.withTrimmedBottom(3),audio,frame(assigned),frame(assigned+1),step.reverse);
+            if (step.effect) {
                 g.setColour(Colour(0xff84fc78));
-                g.fillRect(tile.withY(tile.getBottom()-4).withHeight(2).reduced(2,0));
+                g.fillRect(tile.withY(tile.getBottom()-3).withHeight(1).reduced(2,0));
             }
         }
     }
     void mouseDown(const juce::MouseEvent& event) override {
         if (input.contains(event.getPosition())) mouseDrag(event);
-        if (!timeline.contains(event.getPosition())) return;
-        dragStep=selected=std::clamp((event.x-timeline.getX())*slices.getSelectedId()/timeline.getWidth(),0,slices.getSelectedId()-1);
+        const int pad=chopPadAt(event.getPosition());
+        if (pad<0) return;
+        dragStep=selected=pad;
         syncStep(); repaint();
     }
     void mouseDrag(const juce::MouseEvent& event) override {
@@ -224,8 +268,8 @@ public:
     }
     void mouseUp(const juce::MouseEvent& event) override {
         const int from=std::exchange(dragStep,-1);
-        if (from<0 || !timeline.contains(event.getPosition())) return;
-        const int to=std::clamp((event.x-timeline.getX())*slices.getSelectedId()/timeline.getWidth(),0,slices.getSelectedId()-1);
+        const int to=chopPadAt(event.getPosition());
+        if (from<0 || to<0) return;
         if (to==from || engine.pattern[size_t(from)].locked || engine.pattern[size_t(to)].locked) return;
         checkpoint();
         std::swap(engine.pattern[size_t(from)],engine.pattern[size_t(to)]);
@@ -254,6 +298,45 @@ private:
         "Slice Pitch","Nudge ms","Gate","Repeat","Filter","Tape Stop","Tune","Fine","Level dB","Slice FX Mix"};
     std::unique_ptr<juce::FileChooser> chooser;
 
+    juce::Rectangle<int> chopPadBounds(int index,int count) const {
+        const int rows=count>=16 ? 2 : 1;
+        const int columns=count/rows;
+        const int column=index%columns, row=index/columns;
+        const int x=timeline.getX()+column*timeline.getWidth()/columns;
+        const int y=timeline.getY()+row*timeline.getHeight()/rows;
+        return {x,y,timeline.getX()+(column+1)*timeline.getWidth()/columns-x,
+                    timeline.getY()+(row+1)*timeline.getHeight()/rows-y};
+    }
+
+    int chopPadAt(juce::Point<int> position) const {
+        if (!source || source->mono.empty() || !timeline.contains(position)) return -1;
+        const int count=slices.getSelectedId();
+        for (int i=0;i<count;++i)
+            if (chopPadBounds(i,count).contains(position)) return i;
+        return -1;
+    }
+
+    static void drawChopWave(juce::Graphics& g,juce::Rectangle<int> box,
+                             const std::vector<float>& samples,size_t start,size_t end,bool reverse) {
+        if (box.isEmpty() || start>=end) return;
+        const size_t length=end-start, width=size_t(box.getWidth());
+        const auto mid=float(box.getCentreY());
+        const float scale=box.getHeight()*.46f;
+        for (size_t x=0;x<width;++x) {
+            const size_t bin=reverse ? width-1-x : x;
+            const size_t first=start+bin*length/width;
+            const size_t last=std::max(first+1,start+(bin+1)*length/width);
+            float low=0.f,high=0.f;
+            const auto stride=std::max<size_t>(1,(last-first)/32);
+            for (size_t f=first;f<last;f+=stride) {
+                low=std::min(low,samples[f]);
+                high=std::max(high,samples[f]);
+            }
+            g.drawVerticalLine(box.getX()+int(x),mid-std::min(1.f,high)*scale-.5f,
+                mid-std::max(-1.f,low)*scale+.5f);
+        }
+    }
+
     static void layout(juce::Rectangle<int> row,std::initializer_list<juce::Component*> items) {
         int left=int(items.size());
         for (auto* item : items) {
@@ -268,8 +351,8 @@ private:
     }
     float value(size_t i) const { return float(sliders[i].getValue()); }
     float amount(size_t i) const { return value(i)*.01f; }
-    void readSettings() {
-        auto& s=engine.settings;
+    void readSettings() { updateSettings(engine.settings); }
+    void updateSettings(LoopFlip::Settings& s) const {
         s.sourceBpm=value(0); s.targetBpm=value(1);
         s.bars=bars.getSelectedId()==17 ? 0 : bars.getSelectedId();
         s.slices=slices.getSelectedId(); s.tight=tight.getToggleState();
@@ -312,6 +395,7 @@ private:
         mode.setSelectedId(s.mode+1,dontSendNotification);
         effect.setSelectedId(s.effect+1,dontSendNotification);
         sliders[16].setValue(s.effectMix*100,dontSendNotification);
+        sliders[16].setEnabled(s.effect!=0);
         for (auto [button,on]:std::array{std::pair{&reverse,s.reverse},std::pair{&rest,s.rest},std::pair{&lock,s.locked}})
             button->setToggleState(on,dontSendNotification);
         const std::array values{s.pitch,s.nudge*1000,s.gate*100,float(s.repeat),s.filter*100,s.tape*100};
@@ -321,7 +405,11 @@ private:
         checkpoint();
         auto& s=engine.pattern[size_t(selected)];
         s.mode=mode.getSelectedId()-1; s.pitch=value(7); s.nudge=value(8)*.001f; s.gate=amount(9);
-        s.repeat=int(value(10)); s.filter=amount(11); s.tape=amount(12); s.effect=effect.getSelectedId()-1; s.effectMix=amount(16);
+        s.repeat=int(value(10)); s.filter=amount(11); s.tape=amount(12);
+        s.effect=std::max(0,effect.getSelectedId()-1);
+        s.effectMix=amount(16);
+        sliders[16].setEnabled(s.effect!=0);
+        repaint();
     }
     juce::TextButton print{"Print & Re-Chop"};
     Sample render() {

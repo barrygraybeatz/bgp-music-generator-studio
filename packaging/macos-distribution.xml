@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">
   <title>HITMAKER Plugin Suite</title>
-  <options customize="always" require-scripts="false"/>
+  <options customize="allow" require-scripts="false"/>
   <choices-outline>
     <line choice="plugins"/>
     <line choice="standalone"/>
@@ -12,7 +12,7 @@
     <pkg-ref id="com.bgp.musicgeneratorstudio"/>
   </choice>
   <choice id="standalone" title="Standalone HITMAKER apps"
-          description="Optional apps for using the suite outside a DAW."
+          description="Included in the standard installation. Use these apps outside a DAW."
           start_selected="true">
     <pkg-ref id="com.bgp.hitmaker.standalone"/>
   </choice>

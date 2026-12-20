@@ -17,15 +17,22 @@ constexpr int stepsPerBar = 16;
 constexpr int ticksPerQuarter = 480;
 constexpr int ticksPerStep = ticksPerQuarter / 4;
 constexpr int ticksPerBar = ticksPerStep * stepsPerBar;
+constexpr int drumStepsPerBar=32;
+constexpr int ticksPerDrumStep=ticksPerBar/drumStepsPerBar;
 constexpr int ticksPerTriplet = ticksPerQuarter / 3;
+constexpr unsigned drumBeatMask=0x1111u; // 1, 5, 9, 13 in a one-based step grid
+constexpr bool drumOffbeat(int step) { return (step%4)!=0; }
+constexpr int drumSwingPercent(int amount) { return 50+std::max(0,amount-1)*15/99; }
+constexpr int drumSwingTicks(int amount) { return amount>1 ? 10+(amount-2)*20/98 : 0; }
 constexpr int hatRootMidiPitch = 48, hatPianoRollNotes = 24;
-enum class HatVoice { closed, open, pedal, alternating, shaker, cowbell, tambourine, rim };
-inline constexpr std::array<int,8> hatVoicePitches{42,46,44,-1,82,56,54,37};
+enum class HatVoice { closed, open, pedal, alternating, shaker, cowbell, tambourine, rim, crash, ride, lowTom, highTom };
+inline constexpr std::array<int,12> hatVoicePitches{42,46,44,-1,82,56,54,37,49,51,45,50};
 inline int hatVoicePitch(HatVoice voice) {
     const int index=int(voice);
     return index>=0 && index<int(hatVoicePitches.size()) ? hatVoicePitches[size_t(index)] : -1;
 }
 inline int hatSoundLane(int pitch) {
+    if (pitch==47) pitch=50;
     for (size_t i=0;i<hatVoicePitches.size();++i)
         if (hatVoicePitches[i]==pitch && pitch>=0) return int(i);
     return -1;
@@ -35,9 +42,25 @@ constexpr unsigned roleBit(int role) { return 1u << role; }
 constexpr unsigned midiRoles = roleBit(chords)|roleBit(melody)|roleBit(counter)|roleBit(bass);
 constexpr unsigned allRoles = (1u << tracks)-1;
 constexpr bool rhythmic(int role) { return role == drums || role == percussion; }
+// Translate internal drum voices to the GM Level 1 percussion map.
+constexpr int gmDrumNote(int pitch) {
+    switch (pitch) {
+        case 35: return 36; // Alternate kick and 808
+        case 40: return 38; // Alternate snare
+        case 41: case 43: return 45; // Floor and low toms
+        case 57: return 49; // Crash 2
+        case 59: return 51; // Ride 2
+        case 44: return 42; // Pedal articulation uses the permitted closed-hat voice.
+        case 48: case 50: return 47;
+        case 36: case 37: case 38: case 39: case 42: case 45: case 46: case 47: case 49: case 51:
+            return pitch;
+        default: return -1;
+    }
+}
+constexpr int gmDrumChannel=10;
 struct Note {
     int step, length, pitch, velocity, role;
-    int tickOffset=0, gateTicks=0, slideFrom=-1, hatMidiPitch=-1;
+    int tickOffset=0, gateTicks=0, slideFrom=-1, hatMidiPitch=-1, drumTune=0, chordRoot=-1;
     int startTick() const { return step*ticksPerStep+tickOffset; }
     int durationTicks() const { return gateTicks>0 ? gateTicks : length*ticksPerStep; }
     int endTick() const { return startTick()+durationTicks(); }
@@ -61,6 +84,10 @@ struct Settings {
     int polyRandom=0;
     int synthVoiceMode=0;
     int strumDirection=0,strumMs=18;
+    int chordPerformance=0;
+    bool chordBassRoot=false;
+    int arpOctaves=1, arpGate=75, arpSwingPercent=50;
+    bool arpGenreProfile=false;
     int swing = 0, groove = 0, humanize = 0, randomness = 0;
     uint32_t seed = 1;
     unsigned mask = allRoles, flexMask = midiRoles;
@@ -72,10 +99,15 @@ struct Settings {
     SynthRackSettings synthRack;
     bool effects = false;
     int drumSound=0, bassVoicing=-1;
+    uint32_t drumKitTake=0;
+    std::array<int,16> drumPadVolume{100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100};
+    std::array<int,16> drumPadPitch{},drumPadPan{};
+    std::array<int,16> drumPadDecay{100,100,100,100,100,100,100,100,100,100,100,100,100,100,100,100};
     std::array<HatSound,hatVoicePitches.size()> hatSounds{};
     int hatKey=0, hatScale=0;
     HatVoice hatVoice=HatVoice::closed;
-    bool bass808=false;
+    bool bass808=false, bassRuleGlide=false;
+    int bassRhythmDensity=1;
     int bassSlideMode=0,bassSlideMs=125;
     int bassTune=0,bassDecay=100,bassDrive=0,bassLevel=100;
     std::array<int,16> drumOutput{}, chopOutput{};
@@ -88,6 +120,11 @@ struct Settings {
     bool groupMute=false;
     int drumDrive = 35, drumTone = 75;
     bool drumEffects = false, drumTriplets = false;
+    bool drumLinear=false;
+    int drumGridSteps=0; // 0 follows the genre profile
+    int kick808Lock=0; // Off, Layer, Leave Space
+    int drumTimeMode=0; // Genre, Half-Time, Standard Time
+    int hatFillMode=0, hatFillTune=0, hatFillRamp=0;
     std::array<int, tracks> gain{100,100,100,100,100,100,75};
     std::array<int, tracks> pan{};
     unsigned muted = 0, solo = 0;
@@ -104,10 +141,23 @@ inline std::array<double,2> padOutputBalance(const Settings& s,int index) {
     return {level*(1.0-std::max(0.0,pan)),level*(1.0+std::min(0.0,pan))};
 }
 using Pattern = std::vector<Note>;
+int drumProfileSwing(int genre);
+int drumGridStepsFor(const Settings&);
+inline double samplesPerSequencerTick(double sampleRate,double bpm) {
+    return sampleRate*60.0/(bpm*ticksPerQuarter);
+}
+void shapeDrumGridHit(Note&,const Settings&);
+void applyKick808Lock(Pattern&,const Settings&,const std::vector<int>& kicks,int mode);
+void limitDrumGridVoices(Pattern&);
+void applyDrumLinearMode(Pattern&,const Settings&);
 void fitBassToChords(Pattern& bass,const Pattern& chords);
 void addBassSlides(const Settings&,Pattern&);
-enum class ArpDirection { up, down, bounce, insideOut, random };
+enum class ArpDirection { up, down, bounce, insideOut, random, orderPlayed, bounceInclusive, converge, diverge, pedal };
 enum class ArpRhythm { straight, syncopated, stutter };
+int arpVoiceIndex(ArpDirection,int count,int index,int previous,unsigned choice);
+int expandArpPool(std::array<int,128>& notes,int count,int octaves,bool playedOrder);
+Pattern generateTopLine(const Settings&,const Pattern& harmony);
+Pattern generateRootBass(const Settings&,const Pattern& harmony,const std::vector<int>& kicks={});
 Pattern makeArpeggio(const Settings&,const Pattern&,ArpDirection,int spacingTicks,int startTone=0,bool varyPhrase=false,ArpRhythm rhythm=ArpRhythm::straight);
 extern const std::array<const char*, 28> scaleNames;
 extern const std::array<std::vector<int>, 28> scales;
@@ -204,6 +254,9 @@ Pattern generateHatPhrase(const Settings&,HatVoice,HatRhythm,bool variation=fals
 void pitchHatPhrase(Pattern&,const Settings&);
 Pattern generateDrumLane(const Settings&,int pitch,HatRhythm);
 Pattern generate(const Settings&, bool midiVariation=false);
+constexpr bool isChordScale(int scale) { return scale==0 || scale==1 || scale==2 || scale==7 || scale==10; }
+Pattern generateChordProgression(const Settings&);
+Pattern performChordProgression(const Pattern&,const Settings&);
 bool rearrangeMidi(Pattern&, int bars, unsigned mask=midiRoles);
 extern const std::array<const char*,10> styleNames;
 void applyTypeBeatStyle(Settings&);
@@ -222,7 +275,7 @@ using Mix = std::array<std::array<double,2>,tracks>;
 Mix mixFor(const Settings&);
 bool exportMidi(const std::filesystem::path&, const Settings&, const Pattern&);
 bool exportWave(const std::filesystem::path&, const Settings&, const Pattern&, const Kit* = nullptr, float masterGain = 1.0f, const Sample* hatOneShot = nullptr);
-double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre = 0, int sound = -1, int variation = 0, const SynthPatch* designer = nullptr, double sampleRate = 44100,double phaseAge = -1);
+double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre = 0, int sound = -1, int variation = 0, const SynthPatch* designer = nullptr, double sampleRate = 44100,double phaseAge = -1,bool forgeVoicing = true);
 double renderVoiceTail(const Settings&,int role,double fallback);
 double renderVoice(const Settings& settings,int role,int pitch,double age,double release,double velocity,double rate,int slideFrom=-1,double phaseAge=-1,const SynthPatch* perNotePatch=nullptr);
 }

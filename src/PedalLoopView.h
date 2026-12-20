@@ -103,7 +103,7 @@ public:
         stop.onClick=[this] { if (audition) audition({}); };
         save.onClick=[this] {
             if (source.audio.getNumSamples()==0) return;
-            chooser=std::make_unique<FileChooser>("Save processed loop",installedInstrumentFolder().getChildFile("StompLink Loop.wav"),"*.wav");
+            chooser=std::make_unique<FileChooser>("Save processed loop",installedInstrumentFolder().getChildFile("Tone Vault Loop.wav"),"*.wav");
             Component::SafePointer<PedalLoopView> safe(this);
             chooser->launchAsync(FileBrowserComponent::saveMode|FileBrowserComponent::canSelectFiles|FileBrowserComponent::warnAboutOverwriting,
                 [safe](const FileChooser& dialog) {
@@ -115,7 +115,7 @@ public:
         drag.exportDrag=[this] {
             auto folder=File::getSpecialLocation(File::tempDirectory).getChildFile("HITMAKER Drag Exports");
             if (folder.createDirectory().failed()) { reportSave(false); return; }
-            auto file=folder.getNonexistentChildFile("HITMAKER-StompLink",".wav",false);
+            auto file=folder.getNonexistentChildFile("HITMAKER-Tone-Vault",".wav",false);
             if (!write(file) || !DragAndDropContainer::performExternalDragDropOfFiles({file.getFullPathName()},false,&drag)) {
                 file.deleteFile();
                 status.setText("Drag unavailable here. Use Save WAV.",dontSendNotification);
