@@ -17,10 +17,12 @@ constexpr int stepsPerBar = 16;
 constexpr int ticksPerQuarter = 480;
 constexpr int ticksPerStep = ticksPerQuarter / 4;
 constexpr int ticksPerBar = ticksPerStep * stepsPerBar;
+constexpr int drumStepsPerBar=32;
+constexpr int ticksPerDrumStep=ticksPerBar/drumStepsPerBar;
 constexpr int ticksPerTriplet = ticksPerQuarter / 3;
 constexpr unsigned drumBeatMask=0x1111u; // 1, 5, 9, 13 in a one-based step grid
 constexpr bool drumOffbeat(int step) { return (step%4)!=0; }
-constexpr int drumSwingTicks(int amount) { return amount>0 ? 10+(amount-1)*20/99 : 0; }
+constexpr int drumSwingTicks(int amount) { return amount>1 ? 10+(amount-2)*20/98 : 0; }
 constexpr int hatRootMidiPitch = 48, hatPianoRollNotes = 24;
 enum class HatVoice { closed, open, pedal, alternating, shaker, cowbell, tambourine, rim, crash, ride, lowTom, highTom };
 inline constexpr std::array<int,12> hatVoicePitches{42,46,44,-1,82,56,54,37,49,51,45,50};
@@ -105,6 +107,8 @@ struct Settings {
     bool groupMute=false;
     int drumDrive = 35, drumTone = 75;
     bool drumEffects = false, drumTriplets = false;
+    int drumGridSteps=0; // 0 follows the genre profile
+    int kick808Lock=0; // Off, Layer, Leave Space
     int drumTimeMode=0; // Genre, Half-Time, Standard Time
     int hatFillMode=0, hatFillTune=0, hatFillRamp=0;
     std::array<int, tracks> gain{100,100,100,100,100,100,75};
@@ -123,7 +127,13 @@ inline std::array<double,2> padOutputBalance(const Settings& s,int index) {
     return {level*(1.0-std::max(0.0,pan)),level*(1.0+std::min(0.0,pan))};
 }
 using Pattern = std::vector<Note>;
+int drumProfileSwing(int genre);
+int drumGridStepsFor(const Settings&);
+inline double samplesPerSequencerTick(double sampleRate,double bpm) {
+    return sampleRate*60.0/(bpm*ticksPerQuarter);
+}
 void shapeDrumGridHit(Note&,const Settings&);
+void applyKick808Lock(Pattern&,const Settings&,const std::vector<int>& kicks,int mode);
 void limitDrumGridVoices(Pattern&);
 void fitBassToChords(Pattern& bass,const Pattern& chords);
 void addBassSlides(const Settings&,Pattern&);

@@ -622,7 +622,7 @@ int main(int argc, char** argv) {
         const auto kickPositions=[](const Pattern& groove) {
             std::vector<int> steps;
             for (const auto& hit:groove)
-                if (hit.pitch==36 && hit.velocity>=105) steps.push_back(hit.step);
+                if (hit.pitch==36 && !drumOffbeat(hit.step)) steps.push_back(hit.step);
             return steps;
         };
         if (!check(first) || !check(second) || kickPositions(first)!=kickPositions(second)) return 95;
@@ -669,6 +669,53 @@ int main(int argc, char** argv) {
                 ++tuned;
             }
             if (tuned!=kit.bars/period*hits) return 25;
+        }
+    }
+    {
+        Settings settings;
+        settings.mask=roleBit(drums);
+        settings.swing=1; // straight, bypass the genre default
+        for (const auto [genre,steps] : {std::pair{2,16},std::pair{1,32},std::pair{29,12},std::pair{3,24}}) {
+            settings.genre=genre;
+            if (drumGridStepsFor(settings)!=steps) return 25;
+        }
+        settings.genre=0;
+        for (const int steps:{16,32,12,24}) {
+            settings.drumGridSteps=steps;
+            const int spacing=ticksPerBar/steps;
+            const auto groove=generate(settings);
+            for (const auto& hit:groove)
+                if (hit.startTick()%spacing!=0 || !valid(settings,hit)) return 25;
+            for (const auto bpm:{90.,140.}) {
+                const auto samples=samplesPerSequencerTick(48000.,bpm);
+                if (std::abs(samples*spacing*steps-48000.*240./bpm)>.01) return 25;
+            }
+        }
+        settings.drumGridSteps=0;
+        settings.bass808=true;
+        const std::vector<int> kicks{24,183,960,1304};
+        const Pattern original{{0,12,36,92,bass},{12,4,43,89,bass}};
+        auto layered=original;
+        applyKick808Lock(layered,settings,kicks,1);
+        if (layered.size()!=kicks.size()) return 25;
+        for (size_t i=0;i<layered.size();++i)
+            if (!valid(settings,layered[i]) || layered[i].startTick()!=kicks[i] ||
+                (i+1<layered.size() && layered[i].endTick()>kicks[i+1])) return 25;
+        auto spaced=original;
+        applyKick808Lock(spaced,settings,kicks,2);
+        for (const auto& note:spaced) {
+            if (!valid(settings,note)) return 25;
+            for (int kick:kicks) {
+                const int step=kick/ticksPerDrumStep*ticksPerDrumStep;
+                if (note.startTick()<step+ticksPerDrumStep && note.endTick()>step) return 25;
+            }
+        }
+        if (spaced.empty()) return 25;
+        for (int genre=0;genre<genreCount;++genre) {
+            settings.mask=roleBit(drums);
+            settings.genre=genre;
+            for (const auto& hit:generate(settings))
+                if (hit.pitch==36 && (hit.velocity<115 || hit.velocity>127)) return 25;
         }
     }
     std::cout << "Verified 80 shared bass patches, percussion for all genres, and Drill glide\n";

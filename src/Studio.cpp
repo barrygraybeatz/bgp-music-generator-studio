@@ -112,6 +112,7 @@ public:
 
     ~Studio() override {
         stopTimer();
+        if (workspace==8) clearKickLink();
         if (workspace!=1) return;
         const std::lock_guard<std::mutex> lock(chordLeadersMutex);
         if (!chordLeaders.empty() && chordLeaders.front()==this)
@@ -591,6 +592,19 @@ public:
         return {chordRecorded.begin(),chordRecorded.begin()+chordRecordCount};
     }
 
+    bgp::Pattern performed808(const bgp::Pattern& source) const {
+        auto result=source;
+        if (workspace!=6 || !settings.bass808 || !followedKickLink) return result;
+        std::vector<int> kicks;
+        const int end=settings.bars*bgp::ticksPerBar;
+        for (int offset=0;offset<end;offset+=followedKickLink->bars*bgp::ticksPerBar)
+            for (int tick:followedKickLink->kicks)
+                if (offset+tick<end) kicks.push_back(offset+tick);
+        bgp::applyKick808Lock(result,settings,kicks,followedKickLink->mode);
+        if (followedKickLink->mode==1) bgp::addBassSlides(settings,result);
+        return result;
+    }
+
     int chordPlaybackTempo() const {
         const auto bpm=hostTempo.load();
         return bpm>0 ? jlimit(40,240,roundToInt(bpm)) : settings.tempo;
@@ -604,8 +618,12 @@ public:
         } else if (workspace==8) {
             performed=pattern;
             bgp::limitDrumGridVoices(performed);
+            publishKickLink(performed);
+        } else if (workspace==6 && settings.bass808 && followedKickLink) {
+            performed=performed808(pattern);
         }
-        const auto& playback=workspace==1 || workspace==8 ? performed : pattern;
+        const auto& playback=workspace==1 || workspace==8 || (workspace==6 && settings.bass808 && followedKickLink)
+            ? performed : pattern;
         const SpinLock::ScopedLockType guard(exchange);
         snapshot = settings;
         count = std::min(int(playback.size()), maxNotes);
@@ -660,6 +678,29 @@ private:
             chordRecordPosition=std::min(double(chordRecordEnd),chordRecordPosition+(frames-originSample)*ticksPerSample);
     }
 
+    const String kickLinkOwner=Uuid().toString();
+    std::optional<bgp::Kick808Link> sentKickLink,followedKickLink;
+    Time kickLinkTimestamp;
+    int kickLinkHeartbeat=0;
+
+    void clearKickLink() {
+        if (sentKickLink) {
+            const auto current=bgp::Kick808Link::receive();
+            if (current && current->owner==kickLinkOwner) bgp::Kick808Link::location().deleteFile();
+            sentKickLink.reset();
+        }
+    }
+    void publishKickLink(const bgp::Pattern& playback) {
+        if (settings.kick808Lock==0) { clearKickLink(); return; }
+        bgp::Kick808Link next{kickLinkOwner,settings.bars,settings.kick808Lock,{}};
+        for (const auto& note:playback)
+            if (note.role==bgp::drums && bgp::gmDrumNote(note.pitch)==36 && bgp::valid(settings,note))
+                next.kicks.push_back(note.startTick());
+        std::sort(next.kicks.begin(),next.kicks.end());
+        next.kicks.erase(std::unique(next.kicks.begin(),next.kicks.end()),next.kicks.end());
+        if ((!sentKickLink || !(*sentKickLink==next)) && next.send()) sentKickLink=std::move(next);
+    }
+
     inline static std::mutex chordLeadersMutex;
     inline static std::vector<Studio*> chordLeaders;
     std::optional<bgp::SuiteLink> sentHarmony, followedHarmony;
@@ -667,6 +708,23 @@ private:
     std::atomic<bool> rejoinLiveLink{false};
 
     void timerCallback() override {
+        if (workspace==8 && sentKickLink && ++kickLinkHeartbeat>=5) {
+            kickLinkHeartbeat=0;
+            const auto current=bgp::Kick808Link::receive();
+            if (current && current->owner==kickLinkOwner)
+                bgp::Kick808Link::location().setLastModificationTime(Time::getCurrentTime());
+        } else if (workspace==6) {
+            const auto stamp=bgp::Kick808Link::location().getLastModificationTime();
+            const bool expired=Time::getCurrentTime().toMilliseconds()-stamp.toMilliseconds()>4000;
+            if (stamp!=kickLinkTimestamp || (expired && followedKickLink)) {
+                kickLinkTimestamp=stamp;
+                const auto next=expired ? std::nullopt : bgp::Kick808Link::receive();
+                if (bool(next)!=bool(followedKickLink) || (next && !(*next==*followedKickLink))) {
+                    followedKickLink=next;
+                    if (settings.bass808) publish();
+                }
+            }
+        }
         if (rejoinLiveLink.exchange(false)) followedHarmony.reset();
         const auto file=bgp::SuiteLink::automaticLocation();
         if (workspace==1) {
@@ -1131,7 +1189,7 @@ public:
         const double riffTempo=dawBpm>0 ? dawBpm : riffBank>=customRiffBank ? activeRiffTiming[1]
             : riffBank ? bgp::genreTempo(riffBank-1) : tempo;
         const auto riffTicksPerSample=riffTempo*bgp::ticksPerQuarter/(60.0*rate);
-        const double stepSize = rate * 15.0 / tempo;
+        const double stepSize=bgp::samplesPerSequencerTick(rate,tempo)*bgp::ticksPerStep;
         const int64_t total = std::max<int64_t>(1, std::llround(stepSize * steps));
         if (hostDriven != wasHostDriven) resetPlayback();
         wasHostDriven = hostDriven;
@@ -1139,6 +1197,10 @@ public:
             const auto target = std::min(total - 1, int64_t(std::llround(hostStep * stepSize)));
             if (target < frame || tempo != lastTempo) first = 0;
             frame = target;
+        } else if (run && lastTempo>0 && tempo!=lastTempo) {
+            frame=std::min(total-1,int64_t(std::llround(frame*lastTempo/tempo)));
+            first=0;
+            midiReset=true;
         }
         lastTempo = tempo;
         unsigned drumHits=0,chopHits=0;
@@ -1642,6 +1704,8 @@ public:
         xml.setAttribute("hatScale",saved.hatScale);
         xml.setAttribute("drumTriplets",saved.drumTriplets);
         xml.setAttribute("drumTimeMode",saved.drumTimeMode);
+        xml.setAttribute("drumGridSteps",saved.drumGridSteps);
+        xml.setAttribute("kick808Lock",saved.kick808Lock);
         xml.setAttribute("hatFillMode",saved.hatFillMode);
         xml.setAttribute("hatFillTune",saved.hatFillTune);
         xml.setAttribute("hatFillRamp",saved.hatFillRamp);
@@ -1834,6 +1898,9 @@ public:
         restored.drumEffects=xml->getBoolAttribute("drumEffects",false);
         restored.drumTriplets=xml->getBoolAttribute("drumTriplets",false);
         restored.drumTimeMode=jlimit(0,2,xml->getIntAttribute("drumTimeMode"));
+        const int drumSteps=xml->getIntAttribute("drumGridSteps");
+        if (drumSteps==12 || drumSteps==16 || drumSteps==24 || drumSteps==32) restored.drumGridSteps=drumSteps;
+        restored.kick808Lock=jlimit(0,2,xml->getIntAttribute("kick808Lock"));
         restored.hatFillMode=jlimit(0,4,xml->getIntAttribute("hatFillMode"));
         const int tune=xml->getIntAttribute("hatFillTune");
         restored.hatFillTune=tune<=-2 ? jlimit(-5,-2,tune) : 0;
@@ -4021,14 +4088,17 @@ public:
             if (i != 6) knob.setTextValueSuffix("%");
             if (i==2 && studio.workspace==8) {
                 knob.setTextValueSuffix({});
-                knob.textFromValueFunction=[](double value) {
-                    return value>0 ? String(bgp::drumSwingTicks(int(value)))+" ticks" : String("Genre");
+                knob.textFromValueFunction=[this](double value) {
+                    return value>0 ? String(50.0+bgp::drumSwingTicks(int(value))/2.4,1)+"%"
+                        : String(bgp::drumProfileSwing(std::max(0,genre.getSelectedId()-1)))+"% (Genre)";
                 };
                 knob.valueFromTextFunction=[](const String& value) {
-                    const int ticks=value.getIntValue();
-                    return ticks<=0 ? 0.0 : double(jlimit(1,100,1+((ticks-10)*99+19)/20));
+                    const double percent=value.getDoubleValue();
+                    const int ticks=roundToInt((percent-50)*2.4);
+                    if (value.containsIgnoreCase("Genre")) return 0.0;
+                    return ticks<=0 ? 1.0 : double(jlimit(2,100,2+((ticks-10)*98+19)/20));
                 };
-                knob.setTooltip("Use the genre default, or delay even-numbered 16th-note steps by 10–30 ticks when generating drums.");
+                knob.setTooltip("50% is straight. 60% delays the off subdivision by 24 MIDI ticks.");
             }
             addAndMakeVisible(knob);
         }
@@ -4052,8 +4122,19 @@ public:
         };
         addChildComponent(drumGridSize);
         drumGridSize.setName("Drum Grid Size");
-        midiGrid::populate(drumGridSize,2);
-        drumGridSize.onChange=[this] { updateDrumGridTiming(); };
+        if (studio.workspace==8) {
+            drumGridSize.addItemList({"Auto Grid","16 Steps","32 Steps","12 Triplet","24 Triplet"},1);
+            drumGridSize.setSelectedId(1,dontSendNotification);
+            drumGridSize.setTooltip("Auto follows the genre. Choose a binary or triplet grid to override it.");
+        } else midiGrid::populate(drumGridSize,2);
+        drumGridSize.onChange=[this] {
+            if (studio.workspace==8) {
+                checkpoint();
+                studio.settings.drumGridSteps=drumGridChoices[size_t(jlimit(0,4,drumGridSize.getSelectedId()-1))];
+                studio.publish(false);
+            }
+            updateDrumGridTiming();
+        };
         setTool(Roll::draw);
         sampleDrop.onClick = [this] { chooseReferenceSample(); };
         sampleDrop.setButtonText("Browse or drop audio / MIDI");
@@ -4304,7 +4385,7 @@ public:
             else if (pitch==46) rhythm=bgp::HatRhythm::offbeats;
             generateIndividualDrum(pitch,name,rhythm);
         };
-        for (auto* menu : {&drumTime,&hatFill,&hatFillPitch,&hatFillRamp}) addChildComponent(*menu);
+        for (auto* menu : {&drumTime,&kick808Lock,&hatFill,&hatFillPitch,&hatFillRamp}) addChildComponent(*menu);
         drumTime.setName("Drum timing mode");
         drumTime.addItemList({"Genre Backbeat","Half-Time","Standard Time"},1);
         drumTime.setTooltip("Half-Time puts the backbeat on step 17. Standard Time uses steps 9 and 25. Generate to apply.");
@@ -4312,6 +4393,14 @@ public:
             checkpoint();
             studio.settings.drumTimeMode=std::max(0,drumTime.getSelectedId()-1);
             studio.publish(false);
+        };
+        kick808Lock.setName("Kick/808 Lock");
+        kick808Lock.addItemList({"808 Lock Off","Layer with Kick","Leave Kick Space"},1);
+        kick808Lock.setTooltip("Shares kick timing with Undertone's 808 mode in the same DAW process.");
+        kick808Lock.onChange=[this] {
+            checkpoint();
+            studio.settings.kick808Lock=std::max(0,kick808Lock.getSelectedId()-1);
+            studio.publish();
         };
         hatFill.setName("Hi-hat fill interval");
         hatFill.addItemList({"Fills Off","32nds / 2 Bars","32nds / 4 Bars","Triplets / 2 Bars","Triplets / 4 Bars"},1);
@@ -4399,6 +4488,10 @@ public:
         mode.setSelectedId(1);
         updateGenreMenu();
         genre.onChange = [this] {
+            if (studio.workspace==8) {
+                parameters[2].updateText();
+                updateDrumGridTiming();
+            }
             studio.settings.genre=std::max(0,genre.getSelectedId()-1);
             updateHouseMidiVisibility();
             const int selectedGenre=genre.getSelectedId()-1;
@@ -5840,7 +5933,7 @@ public:
             put(drumMakerTab,{1186,13,115,43}); put(hiHatPatternsTab,{1307,13,126,43});
             put(drumGridSize,{1439,13,137,43});
             put(hatOctave,{425,57,120,25});
-            put(drumLaneRhythm,{551,57,127,25}); put(drumTime,{685,58,175,26});
+            put(drumLaneRhythm,{551,57,127,25}); put(drumTime,{685,58,175,26}); put(kick808Lock,{868,58,181,26});
             for (int i=0;i<16;++i)
                 put(pads[size_t(i)],{425+(i%4)*62,75+(3-i/4)*86,55,78});
             put(drumGrid,{683,67,892,357});
@@ -6307,7 +6400,7 @@ public:
         } else if (workspace==2) {
             put(drumGrid,641,705,919,162);
             put(drumLaneBank,1045,621,267,29);
-            put(drumTime,850,621,181,29);
+            put(drumTime,850,621,181,29); put(kick808Lock,1419,662,141,30);
             put(drumGridSize,790,662,195,30);
             put(hatOctave,991,662,185,30);
             put(drumLaneRhythm,1182,662,235,30);
@@ -8658,7 +8751,7 @@ private:
     }
     Slider drumBar;
     ComboBox hatVoice,hatRhythm,hatPreset,hatKey,hatScale,hatOctave,drumLaneRhythm,drumLaneBank,drumGridSize;
-    ComboBox drumTime,hatFill,hatFillPitch,hatFillRamp;
+    ComboBox drumTime,kick808Lock,hatFill,hatFillPitch,hatFillRamp;
     std::array<Slider,4> hatSoundControls;
     static constexpr std::array<const char*,4> hatSoundLabels{"Tune","Reverb","Delay","Level"};
     static constexpr std::array<int bgp::HatSound::*,4> hatSoundFields{
@@ -8953,6 +9046,7 @@ private:
         hiHatPatternsTab.setToggleState(drumPage && hatsSelected,dontSendNotification);
         drumLaneBank.setVisible(drumPage && !hatsSelected);
         drumTime.setVisible(drumPage && !hatsSelected && studio.workspace==8);
+        kick808Lock.setVisible(drumTime.isVisible());
         for (auto* menu : {&hatFill,&hatFillPitch,&hatFillRamp}) menu->setVisible(drumPage && hatsSelected);
         hatOctave.setVisible(drumPage);
         drumLaneRhythm.setVisible(drumPage && !hatsSelected);
@@ -8969,8 +9063,15 @@ private:
         hatPreset.setVisible(drumPage && hatsSelected);
         for (auto& control:hatSoundControls) control.setVisible(drumPage && hatsSelected);
     }
+    inline static constexpr std::array<int,5> drumGridChoices{0,16,32,12,24};
     void updateDrumGridTiming() {
-        drumGrid.gridTicks=midiGrid::selection(drumGridSize);
+        if (studio.workspace==8) {
+            auto context=studio.settings;
+            if (genre.getSelectedId()>0) context.genre=genre.getSelectedId()-1;
+            const int steps=bgp::drumGridStepsFor(context);
+            drumGrid.gridTicks=bgp::ticksPerBar/steps;
+            drumGridSize.changeItemText(1,"Auto • "+String(steps));
+        } else drumGrid.gridTicks=midiGrid::selection(drumGridSize);
         drumGrid.repaint();
     }
     void applyLaneOctave(bgp::Pattern& notes) const {
@@ -10251,7 +10352,13 @@ private:
         scale.setSelectedId(studio.settings.scale + 1,dontSendNotification);
 
         const auto& settings = studio.settings;
+        if (studio.workspace==8) {
+            auto found=std::find(drumGridChoices.begin(),drumGridChoices.end(),settings.drumGridSteps);
+            drumGridSize.setSelectedId(int(found-drumGridChoices.begin())+1,dontSendNotification);
+            updateDrumGridTiming();
+        }
         drumTime.setSelectedId(settings.drumTimeMode+1,dontSendNotification);
+        kick808Lock.setSelectedId(settings.kick808Lock+1,dontSendNotification);
         hatFill.setSelectedId(settings.hatFillMode+1,dontSendNotification);
         hatFillPitch.setSelectedId(settings.hatFillTune==0 ? 1 : -settings.hatFillTune,dontSendNotification);
         hatFillRamp.setSelectedId(settings.hatFillRamp+1,dontSendNotification);
@@ -10375,6 +10482,7 @@ private:
             return writer && writer->writeFromAudioSampleBuffer(result,0,frames);
         }
         auto pattern=exportedPattern();
+        if (studio.workspace==6) pattern=studio.performed808(pattern);
         if (pattern.empty()) return false;
         const auto path=std::filesystem::u8path(file.getFullPathName().toStdString());
         auto settings=studio.settings;

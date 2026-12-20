@@ -109,4 +109,46 @@ struct SuiteLink {
         return link;
     }
 };
+struct Kick808Link {
+    juce::String owner;
+    int bars=0, mode=0;
+    std::vector<int> kicks;
+
+    static juce::File location() {
+        return SuiteLink::automaticLocation().withFileExtension(".kick.xml");
+    }
+    bool operator==(const Kick808Link& other) const {
+        return owner==other.owner && bars==other.bars && mode==other.mode && kicks==other.kicks;
+    }
+    bool send() const {
+        const auto file=location();
+        if (!file.getParentDirectory().createDirectory()) return false;
+        juce::XmlElement xml("HitmakerKick808");
+        xml.setAttribute("owner",owner);
+        xml.setAttribute("bars",bars);
+        xml.setAttribute("mode",mode);
+        for (const auto tick:kicks) xml.createNewChildElement("Kick")->setAttribute("tick",tick);
+        juce::TemporaryFile temp(file);
+        return xml.writeTo(temp.getFile()) && temp.overwriteTargetFileWithTemporary();
+    }
+    static std::optional<Kick808Link> receive() {
+        const auto file=location();
+        if (!file.existsAsFile() || file.getSize()>64000) return {};
+        const auto xml=juce::parseXML(file);
+        if (!xml || !xml->hasTagName("HitmakerKick808")) return {};
+        Kick808Link link;
+        link.owner=xml->getStringAttribute("owner");
+        link.bars=xml->getIntAttribute("bars");
+        link.mode=xml->getIntAttribute("mode");
+        if (link.owner.isEmpty() || link.bars<1 || link.bars>32 || link.mode<1 || link.mode>2
+            || xml->getNumChildElements()>2048) return {};
+        for (const auto* item:xml->getChildWithTagNameIterator("Kick")) {
+            const int tick=item->getIntAttribute("tick",-1);
+            if (tick<0 || tick>=link.bars*ticksPerBar || (!link.kicks.empty() && tick<=link.kicks.back())) return {};
+            link.kicks.push_back(tick);
+        }
+        return link;
+    }
+};
+
 }
