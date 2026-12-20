@@ -30,6 +30,10 @@ public:
         const auto tempo=head ? bgp::dawTempo(head->getPosition()) : 0.0;
         hostTempo.store(tempo);
         board.beginBlock(tempo);
+        const bool generated=board.generatedChainEnabled().get();
+        const auto outputSample=[generated](double signal) {
+            return float(generated ? bgp::GeneratedFx::limit(signal) : std::clamp(signal,-1.,1.));
+        };
         {
             const SpinLock::ScopedTryLockType lock(previewLock);
             if (lock.isLocked() && previewChanged) {
@@ -59,8 +63,8 @@ public:
             }
             const auto gain=board.nextOutputGain();
             const auto leftSignal=right ? signal[0]+previewLeft : (signal[0]+signal[1]+previewLeft+previewRight)*.5;
-            left[i]=float(bgp::GeneratedFx::limit(leftSignal*gain));
-            if (right) right[i]=float(bgp::GeneratedFx::limit((signal[1]+previewRight)*gain));
+            left[i]=outputSample(leftSignal*gain);
+            if (right) right[i]=outputSample((signal[1]+previewRight)*gain);
             peaks[0]=std::max(peaks[0],std::abs(left[i]));
             peaks[1]=std::max(peaks[1],std::abs(right ? right[i] : left[i]));
         }
