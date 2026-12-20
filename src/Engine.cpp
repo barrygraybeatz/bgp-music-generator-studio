@@ -1496,7 +1496,7 @@ double tapeVoice(int patch,double frequency,double age,double release,double vel
     return .085*velocity*sample;
 }
 }
-double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre, int sound, int variation, const SynthPatch* designer,double sampleRate,double phaseAge) {
+double voice(int role, int pitch, double age, double releaseAge, double velocity, int genre, int sound, int variation, const SynthPatch* designer,double sampleRate,double phaseAge,bool forgeVoicing) {
     constexpr double tau = 6.283185307179586;
     if (rhythmic(role)) {
         const int tone=role==drums ? std::clamp(sound,0,3) : 0;
@@ -1822,6 +1822,62 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
             if (character==2) sample+=harmonicSafe*.15*swell*std::sin(3*phase);
             if (character==3) sample=.68*sample+.20*std::sin(phase*(1+.0012+style*.00021));
             envelope=std::min(1.0,age*(69+style%13*8))*(.38+.62*std::exp(-(2+.13*style)*age));
+        }
+    }
+    if (role==synth && forgeVoicing && ((patch>=57 && patch<=65) ||
+                                      (patch>=genreBassStart && patch<tapePresetStart))) {
+        const bool sub=patch>=genre808Start;
+        const int style=patch>=genreBassStart ? patch-(sub ? genre808Start : genreBassStart) : patch-57;
+        // Keep the root intact while assigning distinct attacks, overtones and decay contours.
+        const double timeScale=(sub ? .70 : .85)+.075*((style*17)%13);
+        const double articulation=age*timeScale;
+        const double hit=std::exp(-articulation*(9+3*(style%6)));
+        const double sustain=std::exp(-articulation*(.4+.5*((style*3)%7)));
+        const auto overtone=[&](int harmonic,double offset=0.) {
+            return frequencies[pitch]*harmonic<sampleRate*.46 ? std::sin(harmonic*phase+offset) : 0.;
+        };
+        const double accent=.09+.024*((style*7)%11+style/5);
+        switch (style%5) {
+            case 0: sample+=accent*hit*(overtone(2)+.7*overtone(5)); break;
+            case 1: sample+=accent*sustain*(overtone(3)-.45*overtone(7)); break;
+            case 2: sample+=accent*(.35+hit)*(overtone(4)+.65*overtone(6)); break;
+            case 3: sample+=accent*(1-hit)*(.7*overtone(2)+overtone(6)); break;
+            case 4: sample+=accent*(.25+.75*sustain)*(overtone(5)-.6*overtone(8)); break;
+        }
+        const double body=.48+.105*((style*7)%5);
+        if (sub) {
+            envelope=std::min(1.,age*(160+12*(style%4)))*
+                (body*std::exp(-articulation*(1.+.55*(style/5)))+
+                 (1-body)*std::exp(-articulation*(5.+2.1*(style%7))));
+        } else {
+            envelope*=body+(1-body)*std::exp(-articulation*(4.+1.3*(style%8)));
+        }
+    }
+    if (role==synth && forgeVoicing) {
+        const auto partial=[&](double harmonic) {
+            return frequencies[pitch]*harmonic<sampleRate*.46 ? std::sin(phase*harmonic) : 0.;
+        };
+        switch (patch) {
+            case 15: // Soft grand: slower hammer and a cleaner, longer sounding board.
+                sample=.90*fundamental+.12*partial(2.003)*std::exp(-3*age);
+                envelope=(1-std::exp(-95*age))*(.40+.60*std::exp(-1.6*age));
+                break;
+            case 18: // Muted upright: felt knocks followed by a short string decay.
+                sample=.71*sample+.20*partial(4.07)*std::exp(-125*age);
+                envelope*=std::exp(-5.8*age);
+                break;
+            case 19: sample=.86*fundamental-.19*partial(3.021)*std::exp(-6*age); break;
+            case 25: sample=.76*sample+.24*partial(2.006); envelope*=1-std::exp(-19*age); break;
+            case 33: envelope*=.78+.22*std::sin(tau*8.2*age); break;
+            case 44: sample=.73*sample+.23*partial(2.006); envelope*=1-std::exp(-13*age); break;
+            case 45: sample+=.27*(partial(5)-.4*partial(8)); envelope*=.24+.76*std::exp(-8*age); break;
+            case 69: envelope*=std::exp(-7.5*age); break;
+            case 73: sample=std::clamp(sample*1.8,-.77,.77); break;
+            case 75: envelope*=1-std::exp(-30*age); break;
+            case 79: sample=.74*sample+.24*partial(3); envelope*=1-std::exp(-39*age); break;
+            case 80: sample=.90*fundamental+.09*partial(2); envelope*=1-std::exp(-11*age); break;
+            case 81: sample=.62*sample+.34*partial(3)+.14*partial(5)*std::exp(-3*age); break;
+            case 87: sample=.60*sample+.32*partial(7)+.20*partial(11); break;
         }
     }
     if (role==synth && variation>0 && patch!=2) {
@@ -2329,7 +2385,7 @@ double matchBuiltInVoice(int role,int preset,int pitch,double target) {
     constexpr int frames=2400;
     double power=0,peak=0;
     for (int i=0;i<frames;++i) {
-        const double sample=voice(role,pitch,i/rate,0,1,0,preset,0,nullptr,rate);
+        const double sample=voice(role,pitch,i/rate,0,1,0,preset,0,nullptr,rate,-1,false);
         power+=sample*sample;
         peak=std::max(peak,std::abs(sample));
     }
@@ -2379,7 +2435,7 @@ double renderVoice(const Settings& s,int role,int pitch,double age,double releas
         }
         if (s.bassTune!=0) phaseAge*=std::exp2(s.bassTune/1200.0);
         const int preset=bassPresetFor(s);
-        auto value=voice(synth,pitch,age,release,velocity,s.genre,preset,0,nullptr,rate,phaseAge)*bassPresetTrim(preset);
+        auto value=voice(synth,pitch,age,release,velocity,s.genre,preset,0,nullptr,rate,phaseAge,false)*bassPresetTrim(preset);
         if (s.bassDecay!=100) value*=std::exp(-age*(100-s.bassDecay)*.12);
         if (s.bassDrive>0) value=std::tanh(value*(1.0+s.bassDrive*.05));
         return value*(s.bassLevel/100.0);

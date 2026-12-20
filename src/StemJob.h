@@ -68,8 +68,8 @@ private:
             files[stem]=folder.getChildFile(String(stemNames[stem])+".wav");
             std::unique_ptr<OutputStream> stream=files[stem].createOutputStream();
             if (!stream) { error="Could not open a stem WAV."; return; }
-            std::unique_ptr<AudioFormatWriter> writer(wav.createWriterFor(stream.get(),rate,2,32,{},0));
-            if (writer) stream.release();
+            auto writer=wav.createWriterFor(stream,AudioFormatWriterOptions{}
+                .withSampleRate(rate).withNumChannels(2).withBitsPerSample(32));
             if (!writer || !writer->writeFromAudioSampleBuffer(audio[stem],0,frames)) {
                 error="Could not write a stem WAV.";
                 return;

@@ -254,9 +254,12 @@ struct ChopBank {
         if (offset >= double(length)) return 0;
         const auto position = (reverse[index] != flip) ? double(endFrame - 1) - offset
                                              : double(firstFrame) + offset;
-        const auto fadeIn=std::clamp(age/(.005*playbackRate),0.,1.);
-        const auto remaining=(double(length-1)-offset)/source.rate;
-        const auto fadeOut=std::clamp(remaining/(.010*playbackRate),0.,1.);
+        const auto sliceTime=double(length-1)/source.rate;
+        const auto fadeInTime=std::min(.005*playbackRate,std::max(1./source.rate,sliceTime/3));
+        const auto fadeOutTime=std::min(.010*playbackRate,std::max(1./source.rate,sliceTime*2/3));
+        const auto fadeIn=std::clamp(age/fadeInTime,0.,1.);
+        const auto remaining=sliceTime-offset/source.rate;
+        const auto fadeOut=std::clamp(remaining/fadeOutTime,0.,1.);
         const auto fade=fadeIn*fadeOut;
         // Keep interpolation inside the selected slice.
         const auto frame = std::clamp(position, double(firstFrame), double(endFrame - 1));

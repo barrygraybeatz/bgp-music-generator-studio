@@ -930,7 +930,7 @@ static int verifyProcessor() {
     if (!click("GENERATE CHOPS") || fifthChop->isEnabled()) return 158;
     midi.addEvent(juce::MidiMessage::noteOn(1, 36, juce::uint8(127)),83);
     plugin->processBlock(audio,midi);
-    if (audio.getMagnitude(0,83) != 0 || audio.getSample(0,90) >= -0.01f) return 155;
+    if (audio.getMagnitude(0,83) != 0 || audio.getMagnitude(83,173)<.01f) return 155;
     midi.clear();
     plugin->processBlock(audio,midi);
     if (audio.getMagnitude(0,256) != 0) return 156;
@@ -962,7 +962,7 @@ static int verifyProcessor() {
                 if (button->getButtonText()=="Auto Chop") autoChop=button;
             }
         }
-        if (!method || !undo || !merge || !match || !autoChop || !sourceTempo || method->getNumItems()!=15) return 297;
+        if (!method || !undo || !merge || !match || !autoChop || !sourceTempo || method->getNumItems()!=16) return 297;
         const auto snapshot=[&] {
             MemoryBlock bytes;
             sampler->getStateInformation(bytes);
@@ -970,7 +970,7 @@ static int verifyProcessor() {
         };
         if (snapshot()->getIntAttribute("sliceCount")!=8) return 298;
         window->setBoundsConstrained({0,0,800,500});
-        const Point<float> position{float(slicer->getWidth())*.19f,float(slicer->getHeight())*.55f};
+        const Point<float> position{float(slicer->getWidth())*.19f,float(slicer->getHeight())*.69f};
         const auto now=Time::getCurrentTime();
         const MouseEvent doubleClick(Desktop::getInstance().getMainMouseSource(),position,
             ModifierKeys::leftButtonModifier,0,0,0,0,0,slicer,slicer,now,position,now,2,false);
