@@ -3972,7 +3972,7 @@ public:
         addChildComponent(drumGenerateMode);
         drumGenerateMode.setName("Drum Generate mode");
         drumGenerateMode.addItemList({"Groove only","Kit only","Kit + Groove"},1);
-        drumGenerateMode.setSelectedId(3,dontSendNotification);
+        drumGenerateMode.setSelectedId(1,dontSendNotification);
         drumGenerateMode.setTooltip("Choose what the Generate bell changes: the groove, kit sounds, or both.");
         addChildComponent(generateKit);
         addChildComponent(layeredKits);
@@ -3989,7 +3989,7 @@ public:
         kitStyle.setSelectedId(1,dontSendNotification);
         generateKit.setTooltip("Build a fresh 16-pad kit from the installed sound library.");
         generateKit.onClick=[this] {
-            if (studio.workspace==8) openCloudDrums("Design a new kit for the selected genre.",true,false,true);
+            if (studio.workspace==8 && cloudGenerationConnected()) openCloudDrums("Design a new kit for the selected genre.",true,false,true);
             else buildDrumKit();
         };
         addChildComponent(drumGrid);
@@ -4454,14 +4454,33 @@ public:
         };
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
+        if (!studio.isDemo() && (studio.producesMidi() || studio.workspace==6 || studio.workspace==11)) {
+            generate.setTooltip("Generate MIDI. Right-click for optional Cloud AI setup.");
+            generate.onOptions=[this] { openMidiConnection(); };
+        }
         generate.onClick = [this] {
             if (isHiHatMaker()) { generateHatLanes(); return; }
             if (activeTab==13) return;
             if (usesCloudMidiGeneration()) { requestAiMidi("Compose a new phrase."); return; }
             if (studio.workspace==8 && activeTab==8) {
                 const int mode=drumGenerateMode.getSelectedId();
-                openCloudDrums("Create an original, genre-authentic groove with rhythmic changes over the bars.",
-                               mode!=1,false,mode==2);
+                if (cloudGenerationConnected()) {
+                    openCloudDrums("Create an original, genre-authentic groove with rhythmic changes over the bars.",
+                                   mode!=1,false,mode==2);
+                    return;
+                }
+                if (mode==2) {
+                    buildDrumKit();
+                    generate.hit();
+                    return;
+                }
+                if (mode==3 && generationMask()!=0) {
+                    checkpoint(true);
+                    buildDrumKit(false);
+                    generatePattern(1,-1,false,false,false,true,false);
+                    return;
+                }
+                generatePattern(1,-1,false,false,false,true);
                 return;
             }
             if (shouldGenerateSelectedBars()) { generateSelectedBars(); return; }
@@ -4490,7 +4509,7 @@ public:
         };
         regenerate.onClick = [this] {
             if (usesCloudMidiGeneration()) { requestAiMidi("Recompose the phrase, using a new rhythm and motif."); return; }
-            if (studio.workspace==8 && activeTab==8 && !isHiHatMaker() && !shouldGenerateSelectedBars()) {
+            if (studio.workspace==8 && activeTab==8 && !isHiHatMaker() && cloudGenerationConnected()) {
                 openCloudDrums("Recompose the groove with a new rhythmic pocket.",false,false); return;
             }
             if (activeTab==19) return;
@@ -4517,7 +4536,7 @@ public:
         };
         variation.onClick = [this] {
             if (usesCloudMidiGeneration()) { requestAiMidi("Write a distinct variation that develops the existing motif."); return; }
-            if (studio.workspace==8 && activeTab==8 && !isHiHatMaker() && !shouldGenerateSelectedBars()) {
+            if (studio.workspace==8 && activeTab==8 && !isHiHatMaker() && cloudGenerationConnected()) {
                 openCloudDrums("Create a fresh variation with different fills and accents in this genre.",false,false); return;
             }
             if (activeTab==19) {
@@ -8962,27 +8981,51 @@ private:
     uint64_t aiMidiRevision=0;
     int aiMidiTab=0;
 
+    String currentCloudGenerationKey() const {
+        return cloudGenerationKey.isNotEmpty() ? cloudGenerationKey
+            : SystemStats::getEnvironmentVariable("OPENAI_API_KEY",{}).trim();
+    }
+
+    bool cloudGenerationConnected() const {
+        const auto key=currentCloudGenerationKey();
+        return key.isNotEmpty() && !key.containsAnyOf("\r\n");
+    }
+
     bool usesCloudMidiGeneration() const {
         return !studio.isDemo() && activeTab!=13 && activeTab!=19 &&
-            (studio.producesMidi() || studio.workspace==6 || studio.workspace==11);
+            (studio.producesMidi() || studio.workspace==6 || studio.workspace==11) &&
+            cloudGenerationConnected();
     }
 
     void requestAiMidi(const String& instruction) {
+        if (!pendingAiMidi.valid()) startAiMidi(currentCloudGenerationKey(),instruction);
+    }
+
+    void openMidiConnection() {
         if (pendingAiMidi.valid()) return;
-        const auto key=cloudGenerationKey.isNotEmpty() ? cloudGenerationKey
-            : SystemStats::getEnvironmentVariable("OPENAI_API_KEY",{}).trim();
-        if (key.isNotEmpty()) { startAiMidi(key,instruction); return; }
-        auto* dialog=new AlertWindow("Connect Cloud AI",
-            "Connect OpenAI to generate MIDI in the current key. Your key is kept in this editor session.",
+        auto* dialog=new AlertWindow("MIDI Generation",
+            "Generate works on this device. Connect Cloud AI here if you want the cloud model for this editor session.",
             MessageBoxIconType::NoIcon,this);
         dialog->addTextEditor("key",{},"OpenAI API key",true);
-        dialog->addButton("Connect and generate",1);
-        dialog->addButton("Cancel",0);
+        dialog->addButton("Connect Cloud AI",1);
+        if (cloudGenerationKey.isNotEmpty()) dialog->addButton("Forget session key",2);
+        dialog->addButton("Close",0);
         dialog->enterModalState(true,ModalCallbackFunction::create(
-            [safe=Component::SafePointer<Editor>(this),dialog,instruction](int choice) {
-                if (!safe || safe->closingEditor || choice!=1) return;
-                safe->cloudGenerationKey=dialog->getTextEditorContents("key").trim();
-                safe->startAiMidi(safe->cloudGenerationKey,instruction);
+            [safe=Component::SafePointer<Editor>(this),dialog](int choice) {
+                if (!safe || safe->closingEditor || choice==0) return;
+                if (choice==2) {
+                    safe->cloudGenerationKey.clear();
+                    safe->status.setText(safe->cloudGenerationConnected() ? "Using the configured Cloud AI connection."
+                        : "Generating on this device.",dontSendNotification);
+                    return;
+                }
+                const auto key=dialog->getTextEditorContents("key").trim();
+                if (key.isEmpty() || key.containsAnyOf("\r\n")) {
+                    safe->status.setText("Enter a valid Cloud AI key or use the built-in generator.",dontSendNotification);
+                    return;
+                }
+                safe->cloudGenerationKey=key;
+                safe->status.setText("Cloud AI key set for this editor. Press Generate to try it.",dontSendNotification);
             }),true);
     }
 

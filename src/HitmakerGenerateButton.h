@@ -7,6 +7,13 @@ class HitmakerGenerateButton final : public juce::TextButton, private juce::Time
 public:
     HitmakerGenerateButton() : TextButton("GENERATE MIDI") {}
 
+    std::function<void()> onOptions;
+
+    void mouseDown(const juce::MouseEvent& event) override {
+        if (event.mods.isPopupMenu() && onOptions) { onOptions(); return; }
+        juce::TextButton::mouseDown(event);
+    }
+
     void setAccent(juce::Colour colour) {
         if (accent==colour) return;
         accent=colour;
