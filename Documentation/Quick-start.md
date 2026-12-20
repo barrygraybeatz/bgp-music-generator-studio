@@ -1,5 +1,9 @@
 # HITMAKER quick start
 
+## Current development update
+
+In Chop Deck, click **Isolate 4 Stems**, audition the selected stems, then use **Export Active Stems** for stereo WAVs. **Generate Chop Flip** and **Export Chop MIDI** build and export a four-bar pad pattern. In Tone Vault, open **FX Chain** for offline text prompts and category presets. [Desktop build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/50627140606).
+
 The current development update adds selective FX generation in FORGE, personal libraries, Beat Head in Chop Deck, and new processing tabs and vocal reverb in the FX plugin. [Read the feature guide](Feature-Update.md).
 
 

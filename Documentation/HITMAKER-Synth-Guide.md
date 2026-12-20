@@ -1,5 +1,9 @@
 # HITMAKER FORGE
 
+## Factory preset refresh
+
+Close matches were revoiced across the built-in instruments and installed synthesis, Spectrum, and Juno-style presets. Offline Sound Prompt combines instrument types and modifiers. Try “airy flute,” “warm lo-fi electric piano,” or “gritty 808.”
+
 ## Select effects for Generate
 
 FORGE opens with its effect switches off in a fresh instance. Turn on any combination of Distortion, Chorus, Phaser, Flanger, Delay, Reverb, EQ, Compressor, Granular, and Atmosphere. Generate designs a fresh instrument sound and varies the settings of effects that are on. Use **All FX** to enable the full set and use it again to turn the set off. The FX Rack still provides amount, mix, and order controls. The **Library** browser opens your folder of one-shots.
@@ -13,7 +17,7 @@ FORGE opens on Synth with Beat Starters inactive. The on-screen keyboard shows i
 
 In Beat Starters, choose **Generate MIDI** to create a grid-aligned variation. Right-click the piano-roll header to select or lock bars. Choose **Skin Maker → Apply** to preview a layout or background. Use **Save Skin** to recall it later.
 
-The latest Windows test build passed installer and plugin checks. The macOS job is queued. The published 1.0 bundle is an earlier build. [Build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213)
+This older Windows test build is retained for existing installations. The 1.0 bundle is the earlier release. [Build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213)
 
 ## FORGE Spectrum and Juno-style presets
 

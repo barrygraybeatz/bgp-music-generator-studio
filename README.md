@@ -1,6 +1,6 @@
 # HITMAKER MUSIC SUITE 1.0
 
-The current development update adds selective FX generation in FORGE, personal libraries, Beat Head in Chop Deck, and new processing tabs and vocal reverb in the FX plugin. [Read the feature guide](Documentation/Feature-Update.md).
+The current HITMAKR development update adds revoiced FORGE presets and offline sound prompts, rule-based genre generation, 32-pad Chop Deck slicing and DSP stem isolation, and offline six-module FX chains in Tone Vault. [Feature guide](Documentation/Feature-Update.md) · [Windows and macOS build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/50627140606).
 
 
 The full-window editors keep the familiar HITMAKER controls and add engraved glass Generate bells, graphite panels, and a distinct accent color for each plugin.
@@ -26,7 +26,7 @@ The linked workflow uses Chord Anchor as the automatic chord leader, with Hookli
 - **StompLink** — Choose a color in StompLink and click Apply to see it immediately. The Vocals tab includes nine editable vocal chains, with compression, de-essing, gate, low cut, and swappable pedals.
 - **Suite colors** — Choose Colors and click Apply. In FORGE, use Skin Maker.
 
-The latest Windows test build passed installer and plugin checks. The macOS job is queued. The published 1.0 bundle is an earlier build. [Windows test build](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213/artifacts/16839377967) · [Build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/49453457213)
+The current development installers are undergoing verification. The verified download below is the earlier 1.0 release. [Current build status](https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/50627140606)
 
 ## Update plugins only
 
@@ -67,7 +67,7 @@ Drop a WAV, AIFF, or MIDI file into MIDI Generator. Review the estimated Major o
 
 ## Chop Deck sampling
 
-Chop Deck starts empty. Load or drop a WAV, AIFF, MP3, FLAC, or OGG to chop and preview. Use Audio Variation to change the playback order, then export WAV. Controller notes can trigger pads. Loop Flip shows each chop’s waveform and has separate effects that start off. The latest Windows test build passed installer and plugin checks. The macOS job is queued. The published 1.0 bundle is an earlier build.
+The current development branch adds 32 MIDI pads, zero-crossing edits, micro-fades, choke and polyphonic playback, and four-bar genre flips. Use **Isolate 4 Stems** for Vocals, Drums, Bass and Other. Use **Export Active Stems** for stereo WAVs and **Export Chop MIDI** for the flip's pad triggers. [Chop Deck workflow](Documentation/Feature-Update.md#chop-deck-loop-flip-and-beat-head).
 
 ## Standalone MIDI controllers
 

@@ -1,5 +1,7 @@
 # HITMAKER MUSIC SUITE 1.0 gallery
 
+The 1.0 screenshots below are an archive. The current development build adds stem isolation and genre flips in Chop Deck plus the FX Chain panel in Tone Vault. [See the current feature guide](Feature-Update.md).
+
 The current development update adds selective FX generation in FORGE, personal libraries, Beat Head in Chop Deck, and new processing tabs and vocal reverb in the FX plugin. [Read the feature guide](Feature-Update.md).
 
 

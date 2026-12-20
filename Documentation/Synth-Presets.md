@@ -1,5 +1,7 @@
 # Synth Presets and Instrument Sounds
 
+The current factory preset refresh revoices close matches across the built-in instruments and the installed factory and Spectrum preset sets. [Current feature guide](Feature-Update.md#forge).
+
 In Synthesizer, open the category menu to browse the grouped factory banks or select the installed factory preset banks. All Preset Banks searches across the library.
 
 HITMAKER Synthesizer includes 225 built-in presets and supports the 1,600-patch Factory Synthesis preset bank through **Install Bank**.
