@@ -8,19 +8,22 @@ struct ChopVoice {
     float velocity=0, state=0;
     int transpose=0;
     bool pickup=false;
-    float filterOverride=0;
+    float filterOverride=0, rightState=0;
 
     std::array<float,2> next(const ChopBank& bank,double rate,double speed) {
         const auto& sound=bank.pads[pad];
         const auto playback=speed*std::exp2((sound.pitch+transpose)/12.);
-        const auto input=bank.at(pad,age,playback,pickup);
         const auto cutoff=std::min<double>(filterOverride>0 ? filterOverride : sound.cutoff,rate*.45);
-        state+=float(-std::expm1(-6.283185307179586*cutoff/rate))*(input-state);
+        const auto coefficient=float(-std::expm1(-6.283185307179586*cutoff/rate));
+        const auto left=bank.at(pad,age,playback,pickup,0);
+        const auto right=bank.stereoSource ? bank.at(pad,age,playback,pickup,1) : left;
+        state+=coefficient*(left-state);
+        rightState+=coefficient*(right-rightState);
         const auto fade=choke<0 ? 1.f : float(choke)/float(std::max(1.,std::round(rate*.005)));
-        const auto signal=state*sound.gain*velocity*fade;
+        const auto gain=sound.gain*velocity*fade;
         age+=playback/rate;
         if ((choke>=0 && --choke<=0) || age*bank.source.rate>=bank.length(pad)) pad=-1;
-        return {signal*std::sqrt(1.f-sound.pan),signal*std::sqrt(1.f+sound.pan)};
+        return {state*gain*std::sqrt(1.f-sound.pan),rightState*gain*std::sqrt(1.f+sound.pan)};
     }
 };
 

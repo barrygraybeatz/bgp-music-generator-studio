@@ -896,6 +896,8 @@ public:
                 if (chopRevision != appliedChops) {
                     activeChops.swap(pendingChops);
                     appliedChops = chopRevision;
+                    chopFadeTail=lastChopOutput;
+                    chopFadeRemaining=int(std::max(1.,std::round(rate*.005)));
                     chopVoices={};
                 }
                 if (synthOneShotRevision!=appliedSynthOneShot) {
@@ -989,7 +991,11 @@ public:
             lastStop=stopped;
         }
         const bool chopMode = chopWorkspace.load();
-        if (!chopMode || stopped != chopStop) chopVoices={};
+        if (!chopMode || stopped != chopStop) {
+            chopVoices={};
+            chopFadeRemaining=0;
+            lastChopOutput={};
+        }
         const auto chopRate=activeChops ? activeChops->speed(tempo) : 1.0;
         chopStop=stopped;
         if (chopMode && requestedChop>=0) startChop(requestedChop,1.f);
@@ -1612,10 +1618,20 @@ public:
                 if (voice.pad<0) continue;
                 if (voice.age==0) chopHits|=1u<<voice.pad;
                 const auto destination=voice.pad<16 ? activeSettings.chopOutput[size_t(voice.pad)] : 0;
-                auto& bus=destination ? padChops[destination] : value;
+                auto& bus=padChops[destination];
                 const auto signal=voice.next(*activeChops,rate,chopRate);
                 bus[0]+=signal[0]*.8f;
                 bus[1]+=signal[1]*.8f;
+            }
+            if (chopMode) {
+                lastChopOutput=padChops;
+                if (chopFadeRemaining>0) {
+                    const auto fade=chopFadeRemaining--/std::max(1.,std::round(rate*.005));
+                    for (size_t bus=0;bus<padChops.size();++bus)
+                        for (size_t channel=0;channel<2;++channel)
+                            padChops[bus][channel]+=chopFadeTail[bus][channel]*fade;
+                }
+                for (size_t channel=0;channel<2;++channel) value[channel]+=padChops[0][channel];
             }
             if ((chopMode || activeLibraryPreview) && activeLoopFlip && loopFlipAge*activeLoopFlip->rate<double(activeLoopFlip->mono.size())) {
                 const auto sample=activeLoopFlip->at(loopFlipAge);
@@ -2345,6 +2361,8 @@ private:
     uint64_t chopRevision = 0, appliedChops = 0;
     unsigned chopStop = 0;
     std::array<bgp::ChopVoice,32> chopVoices{};
+    std::array<std::array<double,2>,padOutputs+1> lastChopOutput{},chopFadeTail{};
+    int chopFadeRemaining=0;
     std::unique_ptr<bgp::Sample> pendingLoopFlip,activeLoopFlip;
     bool pendingLibraryPreview=false,activeLibraryPreview=false;
     File synthOneShotFile;

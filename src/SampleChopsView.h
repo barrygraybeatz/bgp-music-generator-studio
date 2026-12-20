@@ -4,11 +4,12 @@
 #include "DrumPad.h"
 #include "ChopFlipMidi.h"
 #include "SampleAnalysis.h"
+#include "StemJob.h"
 #include "ExportDragButton.h"
 #include "BeatHeadView.h"
 
 namespace bgp {
-class SampleChopsView : public juce::Component {
+class SampleChopsView : public juce::Component, private juce::Timer {
 public:
     juce::ComboBox output;
     std::function<void()> selectedPadChanged, pageChanged;
@@ -72,18 +73,36 @@ public:
                     if (safe && dialog.getResult().isDirectory()) safe->load(dialog.getResult());
                 });
         };
-        stemSolo.addItemList({"No solo","Vocals only","Drums only","Bass only","Music only"},1);
+        addAndMakeVisible(separateStems);
+        addAndMakeVisible(exportStems);
+        addAndMakeVisible(stemProgressBar);
+        separateStems.onClick=[this] { beginIsolation(); };
+        exportStems.onClick=[this] { chooseStemExport(); };
+        exportStems.exportDrag=[this] {
+            const auto paths=activeStemFiles();
+            if (!paths.isEmpty()) DragAndDropContainer::performExternalDragDropOfFiles(paths,false,&exportStems);
+        };
+        stemProgressBar.setPercentageDisplay(true);
+        stemSolo.addItemList({"No solo","Vocals only","Drums only","Bass only","Other only"},1);
         stemSolo.setSelectedId(1,dontSendNotification);
         stemSolo.onChange=[this] { mixStems(); };
         for (size_t i=0;i<stemToggles.size();++i) {
             auto& toggle=stemToggles[i];
-            toggle.setButtonText(std::array{"Vox","Drums","Bass","Music"}[i]);
+            toggle.setButtonText(stemNames[i]);
             toggle.setToggleState(true,dontSendNotification);
             toggle.onClick=[this] {
                 stemSolo.setSelectedId(1,dontSendNotification);
                 mixStems();
             };
             addAndMakeVisible(toggle);
+            auto& gain=stemGains[i];
+            addAndMakeVisible(gain);
+            gain.setName(String(stemNames[i])+" gain");
+            gain.setRange(-24,6,.5);
+            gain.setValue(0,dontSendNotification);
+            gain.setTextValueSuffix(" dB");
+            gain.setTextBoxStyle(Slider::TextBoxLeft,false,62,22);
+            gain.onValueChange=[this] { mixStems(false); };
         }
         reChop.onClick=[this] {
             const auto before=captureEdit();
@@ -239,7 +258,11 @@ public:
         refresh();
     }
 
+    ~SampleChopsView() override { cancelIsolation(); }
+
     void shutdown() {
+        cancelIsolation();
+        stemChooser.reset();
         chooser.reset();
         midiChooser.reset();
         flipView.shutdown();
@@ -249,6 +272,8 @@ public:
     std::function<void(int)> trigger;
     const juce::File& loadedFile() const { return sourceFile; }
     void restoreBank(const ChopBank& saved,const juce::File& file) {
+        cancelIsolation();
+        isolatedStems.reset();
         bank=saved;
         edits.clear();
         flipGenerated=false;
@@ -286,6 +311,9 @@ public:
             status.setText(error, juce::dontSendNotification);
             return false;
         }
+        cancelIsolation();
+        isolatedStems.reset();
+        bank.stereoSource.reset();
         bank.source=std::move(decodedSample);
         bank.windowSeconds=seconds;
         bank.count=0;
@@ -434,10 +462,18 @@ public:
         crateNext.setBounds(crate.removeFromLeft(slot*2).reduced(2));
         crateShuffle.setBounds(crate.removeFromLeft(slot*2).reduced(2));
         nextWindow.setBounds(crate.reduced(2));
+        auto stemActions=area.removeFromTop(scaledHeight(27));
+        separateStems.setBounds(stemActions.removeFromLeft(stemActions.getWidth()/4).reduced(2));
+        exportStems.setBounds(stemActions.removeFromLeft(stemActions.getWidth()/3).reduced(2));
+        stemProgressBar.setBounds(stemActions.reduced(2));
         auto stems=area.removeFromTop(scaledHeight(29));
         stemFolder.setBounds(stems.removeFromLeft(stems.getWidth()/5).reduced(2,0));
-        for (auto& control:stemToggles) control.setBounds(stems.removeFromLeft(stems.getWidth()/6).reduced(2,0));
-        stemSolo.setBounds(stems.removeFromLeft(stems.getWidth()/2).reduced(2,0));
+        stemSolo.setBounds(stems.removeFromRight(stems.getWidth()/4).reduced(2,0));
+        for (size_t i=0;i<stemGains.size();++i) {
+            auto cell=stems.removeFromLeft(stems.getWidth()/int(stemGains.size()-i));
+            stemToggles[i].setBounds(cell.removeFromLeft(cell.getWidth()/2));
+            stemGains[i].setBounds(cell);
+        }
         auto row = area.removeFromTop(scaledHeight(38));
         const int unit = row.getWidth() / 10;
         browse.setBounds(row.removeFromLeft(unit * 2).reduced(3));
@@ -621,17 +657,112 @@ private:
     juce::Slider sourceTempo;
     int crateSelected=-1;
 
+    juce::TextButton separateStems{"Isolate 4 Stems"};
+    ExportDragButton exportStems{"Export Active Stems"};
+    std::array<juce::Slider,4> stemGains;
+    std::shared_ptr<StemJob> pendingStems,isolatedStems;
+    std::unique_ptr<StemWorker> stemWorker;
+    std::unique_ptr<juce::FileChooser> stemChooser;
+    double stemProgress=0;
+    juce::ProgressBar stemProgressBar{stemProgress};
+
+    void cancelIsolation() {
+        stopTimer();
+        stemWorker.reset();
+        pendingStems.reset();
+        stemProgress=0;
+    }
+
+    void beginIsolation() {
+        using namespace juce;
+        if (pendingStems || !sourceFile.existsAsFile() || !hasSample()) return;
+        pendingStems=std::make_shared<StemJob>();
+        const auto base=userContentFolder("Stems").getChildFile("Chop Deck Stems");
+        pendingStems->folder=base.getChildFile(sourceFile.getFileNameWithoutExtension()+" "+Uuid().toString());
+        const auto job=pendingStems;
+        stemProgress=0;
+        separateStems.setEnabled(false);
+        startTimerHz(20);
+        stemWorker=std::make_unique<StemWorker>(job,sourceFile,bank.sourceOffset,int(bank.source.mono.size()));
+        if (!stemWorker->startThread(Thread::Priority::low)) {
+            cancelIsolation();
+            separateStems.setEnabled(true);
+            status.setText("Could not start the stem worker.",dontSendNotification);
+        }
+    }
+
+    void timerCallback() override {
+        if (!pendingStems) return;
+        stemProgress=pendingStems->progress.load(std::memory_order_relaxed)*.01;
+        if (!pendingStems->done.load(std::memory_order_acquire)) return;
+        stopTimer();
+        auto job=std::move(pendingStems);
+        stemWorker.reset();
+        if (job->error.isNotEmpty()) {
+            separateStems.setEnabled(true);
+            status.setText(job->error,juce::dontSendNotification);
+            return;
+        }
+        isolatedStems=std::move(job);
+        stemProgress=1;
+        sourceFile=isolatedStems->folder;
+        bank.sourceOffset=0;
+        bank.stemMask=bank.stemsAvailable=15;
+        for (auto& gain:stemGains) gain.setValue(0,juce::dontSendNotification);
+        syncStems();
+        mixStems(false);
+        status.setText("DSP isolation ready • Solo, mute, or export the stems.",juce::dontSendNotification);
+    }
+
+    juce::StringArray activeStemFiles() const {
+        juce::StringArray paths;
+        if (!sourceFile.isDirectory()) return paths;
+        for (const auto& file:sourceFile.findChildFiles(juce::File::findFiles,false,"*.wav")) {
+            auto name=file.getFileNameWithoutExtension().trim().toLowerCase();
+            if (name=="music" || name=="instrumental") name="other";
+            for (size_t i=0;i<stemNames.size();++i)
+                if ((bank.stemMask & (1u<<i)) && name.equalsIgnoreCase(stemNames[i]))
+                    paths.add(file.getFullPathName());
+        }
+        return paths;
+    }
+
+    void chooseStemExport() {
+        using namespace juce;
+        const auto paths=activeStemFiles();
+        if (paths.isEmpty()) return;
+        stemChooser=std::make_unique<FileChooser>("Export active stems",userContentFolder("Stems"));
+        const Component::SafePointer<SampleChopsView> safe(this);
+        stemChooser->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories,
+            [safe,paths](const FileChooser& chooser) {
+                const auto folder=chooser.getResult();
+                if (!safe || !folder.isDirectory()) return;
+                bool copied=true;
+                for (const auto& path:paths) {
+                    const File source(path);
+                    const auto target=folder.getNonexistentChildFile(source.getFileNameWithoutExtension(),".wav",false);
+                    copied=source.copyFileTo(target) && copied;
+                }
+                safe->status.setText(copied ? "Active stems exported." : "Some stems could not be exported.",
+                                     dontSendNotification);
+            });
+    }
+
     void syncStems() {
+        separateStems.setEnabled(sourceFile.existsAsFile() && !pendingStems);
+        exportStems.setEnabled(sourceFile.isDirectory() && bank.stemMask!=0);
+
         stemSolo.setEnabled(bank.stemsAvailable!=0);
         stemSolo.setSelectedId(1,juce::dontSendNotification);
         for (size_t i=0;i<stemToggles.size();++i) {
+            stemGains[i].setEnabled(isolatedStems!=nullptr);
             stemToggles[i].setEnabled((bank.stemsAvailable & (1u<<i))!=0);
             stemToggles[i].setToggleState((bank.stemMask & (1u<<i))!=0,juce::dontSendNotification);
             stemSolo.setItemEnabled(int(i)+2,(bank.stemsAvailable & (1u<<i))!=0);
         }
     }
 
-    void mixStems() {
+    void mixStems(bool audition=true) {
         if (!bank.stemsAvailable) return;
         unsigned mask=0;
         const auto solo=stemSolo.getSelectedId()-2;
@@ -641,7 +772,27 @@ private:
         juce::String error;
         Sample mixed;
         unsigned available=0;
-        if (!library.readStemWindow(sourceFile,mixed,error,bank.sourceOffset,mask,available)
+        if (isolatedStems) {
+            mixed.rate=isolatedStems->rate;
+            mixed.mono.assign(bank.source.mono.size(),0);
+            available=15;
+            auto stereo=std::make_shared<ChopBank::StereoSource>();
+            for (auto& channel:*stereo) channel.resize(mixed.mono.size());
+            for (size_t i=0;i<stemNames.size();++i) {
+                if (!(mask & (1u<<i))) continue;
+                const auto& audio=isolatedStems->audio[i];
+                const auto* left=audio.getReadPointer(0);
+                const auto* right=audio.getReadPointer(1);
+                const auto gain=juce::Decibels::decibelsToGain(float(stemGains[i].getValue()));
+                for (size_t frame=0;frame<mixed.mono.size();++frame) {
+                    (*stereo)[0][frame]+=gain*left[frame];
+                    (*stereo)[1][frame]+=gain*right[frame];
+                }
+            }
+            for (size_t frame=0;frame<mixed.mono.size();++frame)
+                mixed.mono[frame]=((*stereo)[0][frame]+(*stereo)[1][frame])*.5f;
+            bank.stereoSource=std::move(stereo);
+        } else if (!library.readStemWindow(sourceFile,mixed,error,bank.sourceOffset,mask,available)
             || mixed.mono.size()!=bank.source.mono.size() || mixed.rate!=bank.source.rate) {
             status.setText(error.isNotEmpty() ? error : "The source stems have changed.",juce::dontSendNotification);
             return;
@@ -649,10 +800,12 @@ private:
         bank.source=std::move(mixed);
         bank.stemsAvailable=available;
         bank.stemMask=mask;
+        bank.snapEdges();
+        exportStems.setEnabled(sourceFile.isDirectory() && mask!=0);
         resetFlipSource();
         if (publish) publish(bank);
         refresh();
-        if (selected>=0 && trigger) trigger(selected);
+        if (audition && selected>=0 && trigger) trigger(selected);
     }
     void indexCrate(const juce::File& root) {
         crateRoot=root;

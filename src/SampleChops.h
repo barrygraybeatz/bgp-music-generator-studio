@@ -3,12 +3,15 @@
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include <memory>
 
 namespace bgp {
 enum class ChopMode { even, transients, beats, eighths, sixteenths, triplets, bars, halfNotes, thirtySeconds, quarterTriplets, manual, twoBar, fourBar, oneShots, tails, lazy };
 
 struct ChopBank {
     Sample source;
+    using StereoSource=std::array<std::vector<float>,2>;
+    std::shared_ptr<const StereoSource> stereoSource;
     std::array<size_t, 33> edges{};
     std::array<bool, 32> reverse{};
     struct Pad {
@@ -242,7 +245,7 @@ struct ChopBank {
         }
     }
 
-    float at(int pad, double age, double playbackRate=1, bool flip=false) const noexcept {
+    float at(int pad, double age, double playbackRate=1, bool flip=false,int channel=-1) const noexcept {
         if (pad<0 || pad>=count || !std::isfinite(age) || age<0) return 0;
         const auto index = size_t(pad);
         const auto firstFrame=start(pad), endFrame=end(pad);
@@ -259,7 +262,8 @@ struct ChopBank {
         const auto frame = std::clamp(position, double(firstFrame), double(endFrame - 1));
         const auto first = size_t(frame);
         const auto second = std::min(first + 1, endFrame - 1);
-        const auto value = source.mono[first] + (source.mono[second] - source.mono[first]) * float(frame - double(first));
+        const auto& samples=stereoSource && channel>=0 ? (*stereoSource)[size_t(channel)] : source.mono;
+        const auto value=samples[first]+(samples[second]-samples[first])*float(frame-double(first));
         return value * float(fade);
     }
 };
