@@ -4,7 +4,7 @@ CURRENT DEVELOPMENT UPDATE
 Chop Deck adds 32 pads, four-bar MIDI flips and offline stem isolation.
 Tone Vault adds FX Chain with six DSP blocks and an offline prompt.
 FORGE adds revoiced presets and offline sound prompts.
-Current Windows and macOS verification: https://github.com/barrygraybeatz/bgp-music-generator-studio/actions/runs/50627140606
+Current Windows and macOS verification: https://github.com/barrygraybeatz/bgp-music-generator-studio/pull/14/checks
 
 CURRENT TEST BUILD
 This older Windows test build is retained for existing installations. The 1.0 bundle is the earlier release.
