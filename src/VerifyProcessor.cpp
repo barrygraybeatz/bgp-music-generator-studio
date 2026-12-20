@@ -525,7 +525,8 @@ static int verifyProcessor() {
         for (int track=0;track<file.getNumTracks();++track)
             for (auto* event:*file.getTrack(track))
                 if (event->message.isNoteOn()) {
-                    if (index==expected.size() || event->message.getNoteNumber()!=expected[index].hatMidiPitch || event->message.getChannel()!=1
+                    if (index==expected.size() || event->message.getNoteNumber()!=bgp::gmDrumNote(expected[index].pitch)
+                        || event->message.getChannel()!=bgp::gmDrumChannel
                         || event->message.getVelocity()!=expected[index].velocity
                         || event->message.getTimeStamp()!=expected[index].startTick()) return 252;
                     ++index;
