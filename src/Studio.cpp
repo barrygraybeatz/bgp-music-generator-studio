@@ -82,7 +82,7 @@ public:
         if (workspace==17) settings.mask=bgp::roleBit(bgp::synth);
         if (workspace==19) { settings.mask=0; chopWorkspace.store(true); }
         audition.store(workspace<0 ? bgp::midiRoles : settings.mask);
-        pattern = bgp::generate(settings);
+        pattern = workspace==1 ? bgp::generateChordProgression(settings) : bgp::generate(settings);
         if (producesMidi() || workspace==6 || workspace==11)
             snapGeneratedMidi(pattern,settings.bars,generatedGrid.load(),bgp::midiRoles);
         if (workspace==8) loadBeatShiftStarter();
@@ -567,17 +567,84 @@ public:
 
     auto drumEditVersion() const { return std::make_pair(revision,kitRevision); }
 
+    void beginChordRecording() {
+        const SpinLock::ScopedLockType guard(chordRecordLock);
+        const auto tempo=hostTempo.load();
+        chordRecordTempo=tempo>0 ? tempo : settings.tempo;
+        chordRecordEnd=settings.bars*bgp::ticksPerBar;
+        chordRecordPosition=0;
+        chordRecordCount=0;
+        chordRecordStarted=false;
+        chordRecording=true;
+        for (auto& channel:chordRecordHeld) channel.fill(-1);
+    }
+    bgp::Pattern finishChordRecording() {
+        const SpinLock::ScopedLockType guard(chordRecordLock);
+        chordRecording=false;
+        const int end=std::clamp(roundToInt(chordRecordPosition),1,chordRecordEnd);
+        for (auto& channel:chordRecordHeld)
+            for (auto& slot:channel) closeRecordedChord(slot,end);
+        return {chordRecorded.begin(),chordRecorded.begin()+chordRecordCount};
+    }
+
     void publish(bool restart = true) {
+        const auto performed=workspace==1 && settings.chordPerformance!=0
+            ? bgp::performChordProgression(pattern,settings) : bgp::Pattern{};
+        const auto& playback=workspace==1 && settings.chordPerformance!=0 ? performed : pattern;
         const SpinLock::ScopedLockType guard(exchange);
         snapshot = settings;
-        count = std::min(int(pattern.size()), maxNotes);
-        std::copy_n(pattern.begin(), count, pending.begin());
+        count = std::min(int(playback.size()), maxNotes);
+        std::copy_n(playback.begin(), count, pending.begin());
         std::sort(pending.begin(), pending.begin() + count, [](auto a, auto b) { return a.startTick()<b.startTick(); });
         ++revision;
         if (restart) ++patternRevision;
     }
 
 private:
+    SpinLock chordRecordLock;
+    bool chordRecording=false,chordRecordStarted=false;
+    int chordRecordCount=0,chordRecordEnd=bgp::ticksPerBar;
+    double chordRecordTempo=120,chordRecordPosition=0;
+    std::array<bgp::Note,maxNotes> chordRecorded{};
+    std::array<std::array<int,128>,16> chordRecordHeld{};
+
+    void closeRecordedChord(int& slot,int tick) {
+        if (slot<0) return;
+        auto& note=chordRecorded[size_t(slot)];
+        note.gateTicks=std::max(1,tick-note.startTick());
+        slot=-1;
+    }
+    void captureChordInput(const MidiBuffer& midi,int frames) {
+        const SpinLock::ScopedTryLockType guard(chordRecordLock);
+        if (!guard.isLocked() || !chordRecording) return;
+        const double ticksPerSample=chordRecordTempo*bgp::ticksPerQuarter/(60.0*rate);
+        int originSample=0;
+        for (const auto event:midi) {
+            if (event.numBytes<3) continue;
+            const int type=event.data[0]&240;
+            const int pitch=event.data[1]&127;
+            const bool onset=type==144 && event.data[2]>0;
+            if (!chordRecordStarted) {
+                if (!onset) continue;
+                chordRecordStarted=true;
+                originSample=event.samplePosition;
+            }
+            const int tick=std::min(chordRecordEnd,roundToInt(
+                chordRecordPosition+(event.samplePosition-originSample)*ticksPerSample));
+            auto& held=chordRecordHeld[size_t(event.data[0]&15)];
+            if (type==176 && (pitch==120 || pitch==123))
+                for (auto& slot:held) closeRecordedChord(slot,tick);
+            if (type!=128 && type!=144) continue;
+            auto& slot=held[size_t(pitch)];
+            closeRecordedChord(slot,tick);
+            if (!onset || tick>=chordRecordEnd || chordRecordCount>=maxNotes) continue;
+            slot=chordRecordCount++;
+            chordRecorded[size_t(slot)]={tick/bgp::ticksPerStep,1,pitch,event.data[2],bgp::chords,tick%bgp::ticksPerStep,1};
+        }
+        if (chordRecordStarted)
+            chordRecordPosition=std::min(double(chordRecordEnd),chordRecordPosition+(frames-originSample)*ticksPerSample);
+    }
+
     inline static std::mutex chordLeadersMutex;
     inline static std::vector<Studio*> chordLeaders;
     std::optional<bgp::SuiteLink> sentHarmony, followedHarmony;
@@ -706,6 +773,7 @@ public:
     void processBlock(AudioBuffer<float>& buffer, MidiBuffer& midi) override {
         ScopedNoDenormals noDenormals;
         if (buffer.getNumSamples()==0) return;
+        if (workspace==1) captureChordInput(midi,buffer.getNumSamples());
         for (const auto event:midi) {
             if (event.numBytes<3) continue;
             const int kind=event.data[0]&240;
@@ -1601,6 +1669,7 @@ public:
         xml.setAttribute("polyRandom",saved.polyRandom);
         xml.setAttribute("synthVoiceMode",saved.synthVoiceMode);
         xml.setAttribute("rhythmicChords",saved.rhythmicChords);
+        xml.setAttribute("chordPerformance",saved.chordPerformance);
         xml.setAttribute("pluckMelody",saved.pluckMelody);
         xml.setAttribute("pitchMotion",saved.pitchMotion.enabled);
         xml.setAttribute("pitchMotionglideMs",saved.pitchMotion.glideMs);
@@ -1781,6 +1850,7 @@ public:
         restored.polyRandom=jlimit(0,100,xml->getIntAttribute("polyRandom"));
         restored.synthVoiceMode=jlimit(0,2,xml->getIntAttribute("synthVoiceMode"));
         restored.rhythmicChords=xml->getBoolAttribute("rhythmicChords");
+        restored.chordPerformance=jlimit(0,3,xml->getIntAttribute("chordPerformance"));
         restored.pluckMelody=xml->getBoolAttribute("pluckMelody");
         restored.pitchMotion.enabled=xml->getBoolAttribute("pitchMotion");
         restored.pitchMotion.glideMs=jlimit(1,2000,xml->getIntAttribute("pitchMotionglideMs",restored.pitchMotion.glideMs));
@@ -2707,7 +2777,13 @@ private:
                 const int root=(lowest+offset)%12;
                 if (!tones[size_t(root)] || !tones[size_t((root+7)%12)]) continue;
                 const bool minor=tones[size_t((root+3)%12)] && !tones[size_t((root+4)%12)];
-                if (!minor && !tones[size_t((root+4)%12)]) continue;
+                if (!minor && !tones[size_t((root+4)%12)]) {
+                    if (tones[size_t((root+2)%12)]) {
+                        chord=String(barPitchNames[size_t(root)])+"sus2";
+                        break;
+                    }
+                    continue;
+                }
                 chord=String(barPitchNames[size_t(root)])+(minor ? "m" : "");
                 if (tones[size_t((root+11)%12)]) chord+="maj7";
                 else if (tones[size_t((root+10)%12)]) chord+="7";
@@ -3611,8 +3687,8 @@ public:
         strumDirection.onChange=[this] {
             checkpoint();
             studio.settings.strumDirection=strumDirection.getSelectedId()-1;
-            strumTime.setEnabled(studio.settings.strumDirection!=0);
-            studio.publish(false);
+            strumTime.setEnabled(studio.workspace==1 || studio.settings.strumDirection!=0);
+            studio.publish(studio.workspace==1);
         };
         addAndMakeVisible(strumTime);
         strumTime.setName("Strum spacing");
@@ -3622,7 +3698,7 @@ public:
         strumTime.setTextValueSuffix(" ms");
         strumTime.onValueChange=[this] {
             studio.settings.strumMs=int(strumTime.getValue());
-            studio.publish(false);
+            studio.publish(studio.workspace==1);
         };
         addChildComponent(polyRandom);
         polyRandom.setName("Poly Randomizer");
@@ -3698,6 +3774,19 @@ public:
         midiRhythmChords.setTooltip("Generate syncopated chord hits and rests.");
         midiLead.setTooltip("Generate lead phrases with longer notes.");
         midiPluck.setTooltip("Generate shorter, syncopated pluck phrases.");
+        addChildComponent(chordPerformance);
+        chordPerformance.setName("Chord performance");
+        chordPerformance.addItemList({"Sustain / Original","Syncopated Stabs","Strum","Arpeggio"},1);
+        chordPerformance.setTooltip("Change playback and MIDI export while keeping the editable progression and Live Link harmony.");
+        chordPerformance.onChange=[this] {
+            checkpoint();
+            studio.settings.chordPerformance=chordPerformance.getSelectedId()-1;
+            studio.publish();
+            status.setText("Chord playback: "+chordPerformance.getText(),dontSendNotification);
+        };
+        addChildComponent(recordChords);
+        recordChords.setTooltip("Capture notes played on your MIDI keyboard or pads into the piano roll.");
+        recordChords.onClick=[this] { toggleChordRecording(); };
         chordMode.addItemList({"Basic","Advanced"},1);
         chordType.addItemList({"Short","Long","Sustained"},1);
         chordMode.onChange = [this] { parameters[0].setValue(chordMode.getSelectedId()==2 ? 75 : 45); };
@@ -4454,7 +4543,8 @@ public:
         };
         undo.onClick = [this] { restoreHistory(history, future); };
         redo.onClick = [this] { restoreHistory(future, history); };
-        if (!studio.isDemo() && (studio.producesMidi() || studio.workspace==6 || studio.workspace==11)) {
+        if (studio.workspace==1) generate.setTooltip("Build an in-key progression from fixed chord intervals.");
+        else if (!studio.isDemo() && (studio.producesMidi() || studio.workspace==6 || studio.workspace==11)) {
             generate.setTooltip("Generate MIDI. Right-click for optional Cloud AI setup.");
             generate.onOptions=[this] { openMidiConnection(); };
         }
@@ -5596,6 +5686,7 @@ public:
         put(midiFourBars,{1462,12,54,32}); put(midiEightBars,{1521,12,54,32});
         put(midiDownOctave,{679,49,94,31}); put(midiUpOctave,{780,49,94,31});
         put(midiFullChords,{891,49,100,31}); put(midiRhythmChords,{999,49,122,31});
+        put(chordPerformance,{899,49,181,31}); put(recordChords,{1090,49,151,31});
         put(midiLead,{1130,49,78,31}); put(midiPluck,{1216,49,78,31});
         put(roll,{360,86,1215,showsReferenceWaveform() ? 249 : 292});
         put(sampleDrop,{363,389,233,33});
@@ -5969,6 +6060,7 @@ public:
         put(midiFourBars,928,169,61,31); put(midiEightBars,994,169,61,31); put(midiLoopLength,1060,169,62,31);
         put(midiDownOctave,928,203,93,25); put(midiUpOctave,1028,203,94,25);
         put(midiFullChords,478,203,107,25); put(midiRhythmChords,590,203,106,25);
+        put(chordPerformance,478,203,218,25); put(recordChords,711,203,153,25);
         put(midiLead,710,203,95,25); put(midiPluck,810,203,95,25);
         put(keyLock,563,146,110,23);
         put(scaleLock,789,146,110,23);
@@ -6440,7 +6532,8 @@ private:
         if (showWorkstationFinish()) bgp::drawWorkstationMasthead(g,area,subtitle,workstationAccent());
         else bgp::drawRingsideMasthead(g,area,subtitle,look.accent);
     }
-    ComboBox chordMode, chordType, strumDirection;
+    ComboBox chordMode, chordType, strumDirection, chordPerformance;
+    TextButton recordChords{"Record Chords"};
     Slider strumTime,polyRandom;
     Label polyRandomLabel;
     TextButton portamento{"Portamento"};
@@ -7064,7 +7157,9 @@ private:
         for (auto* control : std::initializer_list<Component*>{&arpSource,&arpDirection,&arpRate,&arpRhythm,&midiGenerator})
             control->setVisible(tab==11);
         chordType.setVisible(usesChordOptions(tab));
-        const bool canShapeChords=studio.workspace==1 || (studio.workspace==Studio::melodyWorkspace && tab==3);
+        const bool canShapeChords=studio.workspace==Studio::melodyWorkspace && tab==3;
+        chordPerformance.setVisible(studio.workspace==1);
+        recordChords.setVisible(studio.workspace==1);
         const bool canShapeMelody=studio.workspace==Studio::melodyWorkspace && (tab==2 || tab==3);
         midiFullChords.setVisible(canShapeChords);
         midiRhythmChords.setVisible(canShapeChords);
@@ -7492,7 +7587,7 @@ private:
             });
         const auto& linked=studio.currentLiveHarmony();
         if (linked) linked->applyContext(s);
-        if (!linked && newKey && referenceRole<0 && ((s.mask & keyChangingRoles) || unaccompaniedBass))
+        if (!linked && studio.workspace!=1 && newKey && referenceRole<0 && ((s.mask & keyChangingRoles) || unaccompaniedBass))
             randomizeTonality(s);
         if (studio.workspace==17 && activeTab==17 && newKey) {
             varySynthSound();
@@ -7500,7 +7595,11 @@ private:
         }
         const bool variedMidi=variationTake && (studio.workspace==1 || studio.workspace==2 ||
             studio.workspace==Studio::melodyWorkspace || studio.workspace==6);
-        auto generated=bgp::generate(s,variedMidi);
+        auto generated=studio.workspace==1 && referenceRole<0 ? bgp::generateChordProgression(s) : bgp::generate(s,variedMidi);
+        if (studio.workspace==1 && referenceRole<0 && generated.empty()) {
+            status.setText("This scale contains none of the six supported chord types.",dontSendNotification);
+            return;
+        }
         if (studio.workspace==2 && referenceRole<0 && !generated.empty()) {
             const auto notesInScope=[&](const bgp::Pattern& pattern) {
                 std::vector<std::tuple<int,int,int,int>> notes;
@@ -7839,13 +7938,41 @@ private:
         refreshStarterPhrase("Starter transposed "+String(shift)+" semitones");
     }
 
+    void toggleChordRecording() {
+        if (!recordChords.getToggleState()) {
+            studio.stopAudition(playbackScope());
+            studio.beginChordRecording();
+            recordChords.setToggleState(true,dontSendNotification);
+            recordChords.setButtonText("Finish Capture");
+            status.setText("Play a chord on your MIDI controller to start recording.",dontSendNotification);
+            return;
+        }
+        recordChords.setToggleState(false,dontSendNotification);
+        recordChords.setButtonText("Record Chords");
+        auto captured=studio.finishChordRecording();
+        if (captured.empty()) {
+            status.setText("No MIDI notes were recorded.",dontSendNotification);
+            return;
+        }
+        MidiBars editable{};
+        for (int bar=0;bar<studio.settings.bars;++bar)
+            editable[size_t(bar)]=(studio.barHarmony[size_t(bar)].load()&1)==0;
+        auto merged=replaceMidiBars(studio.pattern,captured,studio.settings.bars,bgp::roleBit(bgp::chords),editable);
+        if (merged.size()>size_t(maxNotes) || merged.empty()) return;
+        checkpoint();
+        studio.pattern=std::move(merged);
+        studio.publish();
+        roll.repaint();
+        status.setText("Chord performance captured in the piano roll.",dontSendNotification);
+    }
+
     bool shouldGenerateSelectedBars() const {
         return roll.isVisible() && roll.hasBarConstraints()
             && (showsStarterPage() || studio.producesMidi() || studio.workspace==6 || studio.workspace==11);
     }
     void generateSelectedBars() {
         if (!shouldGenerateSelectedBars()) return;
-        const auto replace=roll.barsToGenerate();
+        auto replace=roll.barsToGenerate();
         if (std::none_of(replace.begin(),replace.end(),[](bool value) { return value; })) {
             status.setText("The selected bars are locked.",dontSendNotification);
             return;
@@ -7867,12 +7994,37 @@ private:
                 generated=buildArp(settings,bgp::generate(harmony),true);
             } else generated=buildArp(settings,chords,true);
         } else {
-            generated=bgp::generate(settings,true);
+            generated=studio.workspace==1 ? bgp::generateChordProgression(settings) : bgp::generate(settings,true);
             if (linked) linked->fitPattern(generated);
             else if (studio.workspace==6) bgp::fitBassToChords(generated,chords);
         }
-        if (generated.empty()) return;
-        roll.applyBarScales(generated);
+        if (generated.empty() && studio.workspace!=1) return;
+        if (studio.workspace==1) {
+            for (int bar=0;bar<settings.bars;++bar) {
+                const auto [root,mode]=roll.harmonyForBar(bar);
+                if (!replace[size_t(bar)] || (root==settings.key && mode==settings.scale)) continue;
+                auto local=settings;
+                local.key=root;
+                local.scale=mode;
+                local.bars=bar+1;
+                const auto take=bgp::generateChordProgression(local);
+                const auto inBar=[bar](const auto& note) { return note.startTick()/bgp::ticksPerBar==bar; };
+                if (std::none_of(take.begin(),take.end(),inBar)) {
+                    replace[size_t(bar)]=false;
+                    continue;
+                }
+                generated.erase(std::remove_if(generated.begin(),generated.end(),inBar),generated.end());
+                std::copy_if(take.begin(),take.end(),std::back_inserter(generated),inBar);
+            }
+            for (int bar=0;bar<settings.bars;++bar)
+                if (std::none_of(generated.begin(),generated.end(),[bar](const auto& note) {
+                    return note.startTick()/bgp::ticksPerBar==bar;
+                })) replace[size_t(bar)]=false;
+            if (std::none_of(replace.begin(),replace.end(),[](bool value) { return value; })) {
+                status.setText("The selected scales contain none of the supported chord types.",dontSendNotification);
+                return;
+            }
+        } else roll.applyBarScales(generated);
         snapGeneratedMidi(generated,settings.bars,arp ? selectedArpSpacing() : roll.gridTicks,settings.mask);
         if (studio.workspace==6) bgp::addBassSlides(settings,generated);
         auto merged=replaceMidiBars(studio.pattern,generated,settings.bars,settings.mask,replace);
@@ -8992,7 +9144,7 @@ private:
     }
 
     bool usesCloudMidiGeneration() const {
-        return !studio.isDemo() && activeTab!=13 && activeTab!=19 &&
+        return !studio.isDemo() && studio.workspace!=1 && activeTab!=13 && activeTab!=19 &&
             (studio.producesMidi() || studio.workspace==6 || studio.workspace==11) &&
             cloudGenerationConnected();
     }
@@ -10040,6 +10192,7 @@ private:
         chordMode.setSelectedId(settings.complexity>=66 || (settings.complexity<0 && settings.density>=66) ? 2 : 1,
                                 dontSendNotification);
         strumDirection.setSelectedId(settings.strumDirection+1,dontSendNotification);
+        chordPerformance.setSelectedId(settings.chordPerformance+1,dontSendNotification);
         strumTime.setValue(settings.strumMs,dontSendNotification);
         polyRandom.setValue(settings.polyRandom,dontSendNotification);
         portamento.setToggleState(settings.pitchMotion.enabled,dontSendNotification);
@@ -10048,7 +10201,7 @@ private:
         (settings.pluckMelody ? midiPluck : midiLead).setToggleState(true,dontSendNotification);
         for (size_t i=0;i<pitchControls.size();++i)
             pitchControls[i].setValue(settings.pitchMotion.*(pitchSpecs[i].field),dontSendNotification);
-        strumTime.setEnabled(settings.strumDirection!=0);
+        strumTime.setEnabled(studio.workspace==1 || settings.strumDirection!=0);
         chordType.setSelectedId(settings.length<=50 ? 1 : settings.length<=85 ? 2 : 3,dontSendNotification);
         const int values[]={settings.complexity<0 ? settings.density : settings.complexity,
             settings.density,settings.swing,settings.groove,settings.humanize,settings.velocity,
@@ -10126,6 +10279,7 @@ private:
             return writer && writer->writeFromAudioSampleBuffer(result,0,frames);
         }
         auto pattern=exportedPattern();
+        if (studio.workspace==1) pattern=bgp::performChordProgression(pattern,studio.settings);
         if (pattern.empty()) return false;
         if (!audio && !isHiHatMaker() && studio.workspace==8)
             for (auto& note:pattern) note.hatMidiPitch=-1;

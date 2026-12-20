@@ -61,6 +61,7 @@ struct Settings {
     int polyRandom=0;
     int synthVoiceMode=0;
     int strumDirection=0,strumMs=18;
+    int chordPerformance=0;
     int swing = 0, groove = 0, humanize = 0, randomness = 0;
     uint32_t seed = 1;
     unsigned mask = allRoles, flexMask = midiRoles;
@@ -204,6 +205,8 @@ Pattern generateHatPhrase(const Settings&,HatVoice,HatRhythm,bool variation=fals
 void pitchHatPhrase(Pattern&,const Settings&);
 Pattern generateDrumLane(const Settings&,int pitch,HatRhythm);
 Pattern generate(const Settings&, bool midiVariation=false);
+Pattern generateChordProgression(const Settings&);
+Pattern performChordProgression(const Pattern&,const Settings&);
 bool rearrangeMidi(Pattern&, int bars, unsigned mask=midiRoles);
 extern const std::array<const char*,10> styleNames;
 void applyTypeBeatStyle(Settings&);
