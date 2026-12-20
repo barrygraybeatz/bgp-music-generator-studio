@@ -1866,7 +1866,11 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
                 sample=.71*sample+.20*partial(4.07)*std::exp(-125*age);
                 envelope*=std::exp(-5.8*age);
                 break;
-            case 19: sample=.86*fundamental-.19*partial(3.021)*std::exp(-6*age); break;
+            case 19:
+                sample=.81*fundamental+.13*partial(1.004)+.21*partial(2.03)*std::exp(-16*age)
+                      -.14*partial(4.07)*std::exp(-31*age);
+                envelope=(1-std::exp(-210*age))*(.12+.88*std::exp(-5.3*age));
+                break;
             case 25: sample=.76*sample+.24*partial(2.006); envelope*=1-std::exp(-19*age); break;
             case 33: envelope*=.78+.22*std::sin(tau*8.2*age); break;
             case 44: sample=.73*sample+.23*partial(2.006); envelope*=1-std::exp(-13*age); break;

@@ -556,6 +556,7 @@ int main(int argc, char** argv) {
         if (const auto preset=genreSynthPreset(genre); preset<0 || preset>=int(synthPresetNames.size())) return 13;
     std::cout << "Synth preset categories, per-genre starting patches, and audible variations verified\n";
     std::set<std::vector<double>> lowEndSignatures;
+    std::set<int> forgeRevoiced;
     for (int genre=0;genre<int(genreNames.size());++genre) {
         for (bool sub : {false,true}) {
             Settings s;
@@ -567,8 +568,11 @@ int main(int argc, char** argv) {
             for (int i=1;i<=128;++i) {
                 const double age=i/440.0;
                 const auto dedicated=renderVoice(s,bass,36,age,0,.83,48000);
-                const auto synth=voice(bgp::synth,36,age,0,.83,genre,preset,0,nullptr,48000);
-                if (std::abs(dedicated-synth*bassPresetTrim(preset))>1e-10 || !std::isfinite(dedicated)) return 33;
+                const auto shared=voice(bgp::synth,36,age,0,.83,genre,preset,0,nullptr,48000,-1,false);
+                const auto forge=voice(bgp::synth,36,age,0,.83,genre,preset,0,nullptr,48000);
+                if (std::abs(dedicated-shared*bassPresetTrim(preset))>1e-10 ||
+                    !std::isfinite(dedicated) || !std::isfinite(forge)) return 33;
+                if (std::abs(shared-forge)>1e-5) forgeRevoiced.insert(preset);
                 signature.push_back(dedicated);
             }
             const bool unique=lowEndSignatures.insert(signature).second;
@@ -584,6 +588,7 @@ int main(int argc, char** argv) {
             return n.role==percussion && std::find(Kit::notes.begin(),Kit::notes.end(),n.pitch)!=Kit::notes.end();
         })) return 35;
     }
+    if (forgeRevoiced.size()!=80) return 242;
     Settings drill;
     drill.genre=3;
     drill.bass808=true;

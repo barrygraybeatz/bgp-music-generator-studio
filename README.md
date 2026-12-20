@@ -1,5 +1,9 @@
 [View all HITMAKER plugins at full size](Documentation/Full-Plugin-Gallery.md)
 
+### Chop Deck stem isolation
+
+Load a sample in Sample Chops and click **Isolate 4 Stems**. The background DSP worker creates Vocals, Drums, Bass, and Other. Use the toggles, solo menu, and gain controls to shape the active mix. Choose Transient Slices and click **Auto Chop** to detect attacks in that mix. Click **Export Active Stems** or drag that button to export the selected stereo WAVs. DSP isolation uses frequency, stereo position, and transients, so stems can contain bleed.
+
 ## Desktop Workstation Edition
 
 HITMAKER includes **FORGE**, **Live Link**, **Hookline**, **Chord Anchor**, **Arp Relay**, **UnderTone**, **Beat Shift**, **Chop Deck**, and **Tone Vault**. **HatRoll** is the hi-hat editor in Beat Shift.
@@ -154,7 +158,7 @@ Chords and Arp already have separate entries. The original MIDI Generator remain
 | [Arp](Documentation/images/suite/arp.jpg) | Generates arpeggios from existing chords or from scratch, with built-in sound. |
 | [Bassline 808](Documentation/images/suite/bass.jpg) | Separate Bassline and [808](Documentation/images/suite/808.jpg) tabs, shared genre presets, and automatic Drill slides. |
 | [Drum Machine](Documentation/images/suite/drums.jpg) | Plays 16 pads, imports samples, and generates drum grooves and triplet hi-hats. |
-| [Sampler](Documentation/images/suite/sampler.jpg) | Auto-chops WAV or AIFF into playable slices on 16 pads. |
+| [Sampler](Documentation/images/suite/sampler.jpg) | Chops WAV and AIFF across up to 32 MIDI pads and exports four-bar genre flips as MIDI. |
 | [Synthesizer](Documentation/images/suite/synth-current.jpg) | Plays built-in patches and creates new timbres with the synth controls and Sound Prompt. |
 | [Pedalboard](Documentation/images/suite/fx.jpg) | Processes external audio and creates effect chains with per-effect wet/dry and strength. |
 
