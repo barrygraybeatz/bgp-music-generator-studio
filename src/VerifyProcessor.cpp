@@ -2462,7 +2462,7 @@ static int verifyProcessor() {
             }
         }
         if (!generate || !keyLock || !scaleLock || !scaleMenu || keyLock->getToggleState()
-            || scaleLock->getToggleState() || !scaleMenu->getItemText(1).startsWith("Minor")) return 224;
+            || scaleLock->getToggleState() || scaleMenu->getItemId(1)!=2 || !scaleMenu->getItemText(1).containsIgnoreCase("Minor")) return 224;
         const juce::StringArray expectedKeys{"C","C# / Db","D","D# / Eb","E","F",
                                              "F# / Gb","G","G# / Ab","A","A# / Bb","B / Cb"};
         if (!keyMenu || keyMenu->getNumItems()!=expectedKeys.size()) return 224;
