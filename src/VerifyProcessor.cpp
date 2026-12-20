@@ -2471,7 +2471,8 @@ static int verifyProcessor() {
         juce::ComboBox* keyMenu=nullptr;
         juce::ComboBox* scaleMenu=nullptr;
         for (auto* item : interface->getChildren()) {
-            if (item->getName()=="Key") keyMenu=dynamic_cast<juce::ComboBox*>(item);
+            if (item->getName()==(workspace==1 ? "Root Note" : "Key"))
+                keyMenu=dynamic_cast<juce::ComboBox*>(item);
             if (item->getName()=="Scale") scaleMenu=dynamic_cast<juce::ComboBox*>(item);
             if (auto* button=dynamic_cast<juce::Button*>(item)) {
                 if (button->getButtonText()==(workspace==1 ? "GENERATE CHORDS" : "GENERATE MIDI")) generate=button;
