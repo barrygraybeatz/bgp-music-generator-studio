@@ -72,7 +72,10 @@ public:
 
     Studio(int tab,const char* name) : AudioProcessor(outputs(tab)), workspace(tab), productName(name) {
         if (workspace<0) pedalboard=std::make_unique<bgp::Pedalboard>(*this);
-        if (workspace==1) settings.mask=bgp::roleBit(bgp::chords);
+        if (workspace==1) {
+            settings.mask=bgp::roleBit(bgp::chords);
+            settings.keyLocked=settings.scaleLocked=true;
+        }
         if (workspace==melodyWorkspace || isDemo()) settings.mask=bgp::roleBit(bgp::melody);
         if (workspace==3) settings.mask=hybridRoles;
         if (workspace==2 || workspace==4 || workspace==5) settings.mask=bgp::midiRoles;
@@ -2012,8 +2015,13 @@ public:
             !xml->hasAttribute("controllerMappingVersion") ? initialPad : pad));
         learnControllerFirstPad.store(false);
         for (size_t bar=0;bar<barHarmony.size();++bar)
-            barHarmony[bar].store(xml->getIntAttribute("barHarmony"+String(int(bar)),0));
+            barHarmony[bar].store(xml->getIntAttribute("barHarmony"+String(int(bar)),0)
+                & (workspace==1 ? 1 : -1));
         generatedGrid.store(jlimit(1,bgp::ticksPerBar,xml->getIntAttribute("generatedGrid",bgp::ticksPerStep)));
+        if (workspace==1) {
+            restored.scale=restored.scale==1 ? 1 : 0;
+            restored.keyLocked=restored.scaleLocked=true;
+        }
         settings = restored;
         pattern = std::move(notes);
         publishKit();
@@ -2704,10 +2712,12 @@ private:
     int selectedBar=-1,firstBar=-1;
     int barState(int bar) const { return studio.barHarmony[size_t(bar)].load(); }
     int barKey(int bar) const {
+        if (studio.workspace==1) return studio.settings.key;
         const int key=(barState(bar)>>1)&15;
         return key>0 && key<=12 ? key-1 : studio.settings.key;
     }
     int barScale(int bar) const {
+        if (studio.workspace==1) return studio.settings.scale;
         const int scale=barState(bar)>>5;
         return scale>0 && scale<=int(bgp::scales.size()) ? scale-1 : studio.settings.scale;
     }
@@ -2809,11 +2819,13 @@ private:
         menu.addSeparator();
         menu.addItem(9,(barState(bar)&1) ? "Unlock this bar" : "Lock this bar");
         menu.addItem(10,selectedBar>=0 ? "Generate selected bars" : "Generate this bar",bool(regenerateBars));
-        for (int i=0;i<12;++i) keys.addItem(100+i,barPitchNames[size_t(i)],true,i==barKey(bar));
-        for (int i=0;i<int(bgp::scaleNames.size());++i)
-            scales.addItem(200+i,String(bgp::scaleNames[size_t(i)]),true,i==barScale(bar));
-        menu.addSubMenu("Bar key",keys);
-        menu.addSubMenu("Bar scale",scales);
+        if (studio.workspace!=1) {
+            for (int i=0;i<12;++i) keys.addItem(100+i,barPitchNames[size_t(i)],true,i==barKey(bar));
+            for (int i=0;i<int(bgp::scaleNames.size());++i)
+                scales.addItem(200+i,String(bgp::scaleNames[size_t(i)]),true,i==barScale(bar));
+            menu.addSubMenu("Bar key",keys);
+            menu.addSubMenu("Bar scale",scales);
+        }
         const SafePointer<Roll> safe(this);
         menu.showMenuAsync(PopupMenu::Options{},[safe,bar](int result) {
             if (!safe || !result || safe->readOnly || bar>=safe->barsForEdit()) return;
@@ -4263,7 +4275,7 @@ public:
         importHouseMidi.onClick=[this] { chooseHouseMidi(); };
         refreshHouseMidiBank();
         genre.setName("Genre");
-        key.setName("Key");
+        key.setName(studio.workspace==1 ? "Root Note" : "Key");
         scale.setName("Scale");
         bars.setName("Bars");
         addChildComponent(midiLoopLength);
@@ -4289,7 +4301,8 @@ public:
         midiUpOctave.onClick=[this] { transposeMidiLoop(12); };
         key.addItemList({"C","C# / Db","D","D# / Eb","E","F",
                          "F# / Gb","G","G# / Ab","A","A# / Bb","B / Cb"},1);
-        for (auto* name : bgp::scaleNames) scale.addItem(name, scale.getNumItems() + 1);
+        if (studio.workspace==1) scale.addItemList({"Major","Natural Minor"},1);
+        else for (auto* name : bgp::scaleNames) scale.addItem(name, scale.getNumItems() + 1);
         mode.addItemList({"Full Beat","Chords","Melody","Hybrid","Bass and 808","Drum Generator",
                           "Percussion Generator"}, 1);
         mode.setSelectedId(1);
@@ -4477,7 +4490,7 @@ public:
             studio.publish(false);
         };
         key.onChange=[this] {
-            if (studio.settings.keyLocked && key.getSelectedId()>0) {
+            if (studio.workspace!=1 && studio.settings.keyLocked && key.getSelectedId()>0) {
                 studio.settings.key=key.getSelectedId()-1;
                 studio.publish(false);
             }
@@ -4492,7 +4505,7 @@ public:
             studio.publish(false);
         };
         scale.onChange=[this] {
-            if (studio.settings.scaleLocked && scale.getSelectedId()>0) {
+            if (studio.workspace!=1 && studio.settings.scaleLocked && scale.getSelectedId()>0) {
                 studio.settings.scale=scale.getSelectedId()-1;
                 studio.publish(false);
             }
@@ -7972,13 +7985,17 @@ private:
     }
     void generateSelectedBars() {
         if (!shouldGenerateSelectedBars()) return;
-        auto replace=roll.barsToGenerate();
+        const auto replace=roll.barsToGenerate();
         if (std::none_of(replace.begin(),replace.end(),[](bool value) { return value; })) {
             status.setText("The selected bars are locked.",dontSendNotification);
             return;
         }
         if (showsStarterPage()) { generateStarterVariation(&replace); return; }
         auto settings=studio.settings;
+        if (studio.workspace==1) {
+            settings.key=key.getSelectedId()-1;
+            settings.scale=scale.getSelectedId()-1;
+        }
         settings.mask=generationMask() & bgp::midiRoles;
         if (!settings.mask) return;
         ++settings.seed;
@@ -7998,38 +8015,25 @@ private:
             if (linked) linked->fitPattern(generated);
             else if (studio.workspace==6) bgp::fitBassToChords(generated,chords);
         }
-        if (generated.empty() && studio.workspace!=1) return;
-        if (studio.workspace==1) {
-            for (int bar=0;bar<settings.bars;++bar) {
-                const auto [root,mode]=roll.harmonyForBar(bar);
-                if (!replace[size_t(bar)] || (root==settings.key && mode==settings.scale)) continue;
-                auto local=settings;
-                local.key=root;
-                local.scale=mode;
-                local.bars=bar+1;
-                const auto take=bgp::generateChordProgression(local);
-                const auto inBar=[bar](const auto& note) { return note.startTick()/bgp::ticksPerBar==bar; };
-                if (std::none_of(take.begin(),take.end(),inBar)) {
-                    replace[size_t(bar)]=false;
-                    continue;
-                }
-                generated.erase(std::remove_if(generated.begin(),generated.end(),inBar),generated.end());
-                std::copy_if(take.begin(),take.end(),std::back_inserter(generated),inBar);
-            }
-            for (int bar=0;bar<settings.bars;++bar)
-                if (std::none_of(generated.begin(),generated.end(),[bar](const auto& note) {
-                    return note.startTick()/bgp::ticksPerBar==bar;
-                })) replace[size_t(bar)]=false;
-            if (std::none_of(replace.begin(),replace.end(),[](bool value) { return value; })) {
-                status.setText("The selected scales contain none of the supported chord types.",dontSendNotification);
-                return;
-            }
-        } else roll.applyBarScales(generated);
+        if (generated.empty()) return;
+        if (studio.workspace!=1) roll.applyBarScales(generated);
         snapGeneratedMidi(generated,settings.bars,arp ? selectedArpSpacing() : roll.gridTicks,settings.mask);
         if (studio.workspace==6) bgp::addBassSlides(settings,generated);
         auto merged=replaceMidiBars(studio.pattern,generated,settings.bars,settings.mask,replace);
         if (merged.size()>size_t(maxNotes)) return;
+        if (studio.workspace==1) {
+            const auto& intervals=bgp::scales[size_t(settings.scale)];
+            if (std::any_of(merged.begin(),merged.end(),[&](const auto& note) {
+                return note.role==bgp::chords && std::find(intervals.begin(),intervals.end(),
+                    (note.pitch-settings.key+12)%12)==intervals.end();
+            })) {
+                status.setText("Preserved bars contain notes outside the chosen key. Unlock and regenerate them too.",dontSendNotification);
+                return;
+            }
+        }
         checkpoint();
+        studio.settings.key=settings.key;
+        studio.settings.scale=settings.scale;
         studio.settings.seed=settings.seed;
         studio.pattern=std::move(merged);
         studio.publish();
@@ -8813,6 +8817,8 @@ private:
         const bool showHeader=showsGenerationHeader();
         for (auto* control : std::initializer_list<Component*>{&genre,&key,&scale,&keyLock,&scaleLock,&octaveMenu,&soundLock})
             control->setVisible(showHeader);
+        keyLock.setVisible(showHeader && studio.workspace!=1);
+        scaleLock.setVisible(showHeader && studio.workspace!=1);
         sound.setVisible((showHeader && studio.workspace!=6) || studio.producesMidi());
         monitorMidi.setVisible(studio.producesMidi() && !JUCEApplicationBase::isStandaloneApp());
         const bool hasMidiLength=studio.producesMidi() || studio.workspace==6 || studio.workspace==11;

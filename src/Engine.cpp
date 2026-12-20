@@ -423,7 +423,7 @@ void applyFactoryDrumChart(Pattern& pattern,const DrumChart& chart,const Setting
 }
 
 Pattern generateChordProgression(const Settings& settings) {
-    if (!valid(settings)) return {};
+    if (!valid(settings) || settings.scale>1) return {};
     struct ChordType { std::array<int,4> intervals; int size; };
     constexpr ChordType major{{0,4,7},3}, minor{{0,3,7},3},
         major7{{0,4,7,11},4}, minor7{{0,3,7,10},4},
@@ -447,7 +447,10 @@ Pattern generateChordProgression(const Settings& settings) {
         int degree=0;
         for (size_t offset=0;offset<scale.size() && !chosen;++offset) {
             degree=scale[(size_t(preferred)+offset)%scale.size()];
-            for (const int type:order) {
+            const unsigned choice=(settings.seed+unsigned(bar)*3u)%8u;
+            const int first=choice<4 ? 0 : int(choice)-3;
+            for (size_t i=0;i<dictionary.size();++i) {
+                const auto type=order[(size_t(first)+i)%dictionary.size()];
                 const auto& shape=dictionary[size_t(type)];
                 if (std::all_of(shape.intervals.begin(),shape.intervals.begin()+shape.size,[&](int interval) {
                     return std::find(scale.begin(),scale.end(),(degree+interval)%12)!=scale.end();
