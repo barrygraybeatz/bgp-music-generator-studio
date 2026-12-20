@@ -2461,8 +2461,17 @@ static int verifyProcessor() {
                 if (button->getButtonText()=="Lock Scale") scaleLock=dynamic_cast<juce::ToggleButton*>(button);
             }
         }
-        if (!generate || !keyLock || !scaleLock || !scaleMenu || keyLock->getToggleState()
-            || scaleLock->getToggleState() || scaleMenu->getItemId(1)!=2 || !scaleMenu->getItemText(1).containsIgnoreCase("Minor")) return 224;
+        const bool fixedHarmony=workspace==1;
+        if (!generate || !keyLock || !scaleLock || !scaleMenu) {
+            std::cerr << "Missing generation or harmony control in workspace " << workspace << '\n';
+            return 224;
+        }
+        if (keyLock->getToggleState()!=fixedHarmony || scaleLock->getToggleState()!=fixedHarmony ||
+            keyLock->isVisible()==fixedHarmony || scaleLock->isVisible()==fixedHarmony ||
+            scaleMenu->getItemId(1)!=2 || !scaleMenu->getItemText(1).containsIgnoreCase("Minor")) {
+            std::cerr << "Unexpected harmony controls in workspace " << workspace << '\n';
+            return 224;
+        }
         const juce::StringArray expectedKeys{"C","C# / Db","D","D# / Eb","E","F",
                                              "F# / Gb","G","G# / Ab","A","A# / Bb","B / Cb"};
         if (!keyMenu || keyMenu->getNumItems()!=expectedKeys.size()) return 224;
@@ -2474,21 +2483,33 @@ static int verifyProcessor() {
             generator->getStateInformation(data);
             return juce::AudioProcessor::getXmlFromBinary(data.getData(),int(data.getSize()));
         };
+        if (fixedHarmony) {
+            keyMenu->setSelectedId(6,juce::dontSendNotification);
+            scaleMenu->setSelectedId(3,juce::dontSendNotification);
+        }
         auto first=snapshot();
         for (int i=0;i<4;++i) {
             generate->onClick();
             auto next=snapshot();
-            if (first->getIntAttribute("key")==next->getIntAttribute("key") ||
-                first->getIntAttribute("scale")==next->getIntAttribute("scale") ||
-                scaleMenu->getSelectedId()!=next->getIntAttribute("scale")+1 || next->getNumChildElements()==0)
+            const bool harmonyMatches=fixedHarmony
+                ? next->getIntAttribute("key")==5 && next->getIntAttribute("scale")==2
+                : next->getIntAttribute("key")!=first->getIntAttribute("key") &&
+                  next->getIntAttribute("scale")!=first->getIntAttribute("scale");
+            if (!harmonyMatches || scaleMenu->getSelectedId()!=next->getIntAttribute("scale")+1 ||
+                next->getNumChildElements()==0) {
+                std::cerr << "Generation used unexpected harmony in workspace " << workspace << '\n';
                 return 225;
+            }
             first=std::move(next);
         }
-        keyLock->setToggleState(true,juce::dontSendNotification);
-        keyLock->onClick();
-        scaleMenu->setSelectedId(2,juce::dontSendNotification);
-        scaleLock->setToggleState(true,juce::dontSendNotification);
-        scaleLock->onClick();
+        if (!fixedHarmony) {
+            keyLock->setToggleState(true,juce::dontSendNotification);
+            keyLock->onClick();
+            scaleMenu->setSelectedId(2,juce::dontSendNotification);
+            scaleLock->setToggleState(true,juce::dontSendNotification);
+            scaleLock->onClick();
+        }
+        const int lockedScale=fixedHarmony ? 2 : 1;
         const auto lockedKey=snapshot()->getIntAttribute("key");
         generate->onClick();
         auto a=snapshot();
@@ -2496,7 +2517,7 @@ static int verifyProcessor() {
         auto b=snapshot();
         if (!b->getBoolAttribute("keyLocked") || a->getIntAttribute("key")!=lockedKey ||
             b->getIntAttribute("key")!=lockedKey || !b->getBoolAttribute("scaleLocked") ||
-            a->getIntAttribute("scale")!=1 || b->getIntAttribute("scale")!=1 || section(*a,bgp::midiRoles)==section(*b,bgp::midiRoles))
+            a->getIntAttribute("scale")!=lockedScale || b->getIntAttribute("scale")!=lockedScale || section(*a,bgp::midiRoles)==section(*b,bgp::midiRoles))
             return 226;
         juce::MemoryBlock saved;
         generator->getStateInformation(saved);
