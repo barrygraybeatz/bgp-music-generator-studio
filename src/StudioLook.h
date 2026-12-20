@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "HitmakerArtwork.h"
 
 namespace bgp {
 class StudioLook final : public juce::LookAndFeel_V4 {
@@ -51,6 +52,164 @@ public:
     }
     juce::Colour accent{0xfff0321c};
     const juce::Colour ink{0xfff1eee9}, edge{0xff9b732c};
+    void setFullWindowFinish(bool enabled) { fullWindowFinish=enabled; }
+
+    static void railArtwork(juce::Graphics& g,juce::Rectangle<float> bounds,juce::Colour accent) {
+        using namespace juce;
+        static const auto rail=ImageCache::getFromMemory(HitmakerArtwork::hitmakerworkstationrail_jpg,
+                                                         HitmakerArtwork::hitmakerworkstationrail_jpgSize);
+        if (bounds.isEmpty() || !rail.isValid()) return;
+        static std::vector<std::pair<Colour,Image>> variants;
+        const auto match=std::find_if(variants.begin(),variants.end(),
+            [accent](const auto& entry) { return entry.first==accent; });
+        const auto index=size_t(match-variants.begin());
+        if (index==variants.size()) {
+            auto coloured=rail.createCopy();
+            Image::BitmapData pixels(coloured,Image::BitmapData::readWrite);
+            for (int y=0;y<pixels.height;++y)
+                for (int x=0;x<pixels.width;++x) {
+                    const auto pixel=pixels.getPixelColour(x,y);
+                    if (pixel.getSaturation()<.31f || pixel.getBrightness()<.26f) continue;
+                    pixels.setPixelColour(x,y,Colour::fromHSV(accent.getHue(),
+                        pixel.getSaturation()*.75f+accent.getSaturation()*.25f,pixel.getBrightness(),1.f));
+                }
+            variants.emplace_back(accent,std::move(coloured));
+        }
+        const auto& art=variants[index].second;
+        g.setOpacity(.84f);
+        g.drawImage(art,bounds);
+        g.setOpacity(1.f);
+        g.setColour(accent.withAlpha(.35f));
+        g.drawHorizontalLine(roundToInt(bounds.getBottom()-2),bounds.getX()+6,bounds.getRight()-6);
+    }
+
+    static void texturedMetal(juce::Graphics& g,const juce::Path& outline,juce::Rectangle<float> box) {
+        using namespace juce;
+        static const auto grain=ImageCache::getFromMemory(HitmakerArtwork::hitmakerworkstationgrain_jpg,
+                                                          HitmakerArtwork::hitmakerworkstationgrain_jpgSize);
+        if (!grain.isValid()) return;
+        Graphics::ScopedSaveState saved(g);
+        g.reduceClipRegion(outline);
+        g.setTiledImageFill(grain,0,0,.23f);
+        g.fillRect(box);
+    }
+
+    enum class PanelFinish { original, satin, brushed, carbon };
+
+    static void workstationPanel(juce::Graphics& g,juce::Rectangle<float> box,juce::Colour accent,
+                                 juce::Colour chassis={},PanelFinish material=PanelFinish::original) {
+        using namespace juce;
+        if (box.getWidth()<8 || box.getHeight()<8) return;
+        const auto outline=bevel(box.reduced(.6f),std::min(9.f,box.getHeight()*.14f));
+        g.setColour(Colour(0xb0040405));
+        g.fillPath(outline,AffineTransform::translation(0,2));
+        const auto tint=[chassis](Colour base,float amount) {
+            return base.interpolatedWith(chassis.withBrightness(std::min(.43f,chassis.getBrightness())).withAlpha(1.f),
+                                              amount*chassis.getFloatAlpha());
+        };
+        ColourGradient finish(tint(Colour(0xff27272a),.58f),box.getTopLeft(),
+                              tint(Colour(0xff0a0a0c),.25f),box.getBottomRight(),false);
+        finish.addColour(.26,tint(Colour(0xff19191c).interpolatedWith(accent,.09f),.49f));
+        finish.addColour(.64,tint(Colour(0xff161619),.36f));
+        g.setGradientFill(finish);
+        g.fillPath(outline);
+        if (material==PanelFinish::original) {
+            texturedMetal(g,outline,box);
+        } else if (material!=PanelFinish::satin) {
+            Graphics::ScopedSaveState clip(g);
+            g.reduceClipRegion(outline);
+            static const auto brushing=[] {
+                Image texture(Image::ARGB,32,32,true);
+                for (int y=0;y<32;++y) {
+                    const auto tone=(y*17+3)%11;
+                    const auto shade=(tone%2 ? Colours::white : Colours::black).withAlpha(.015f+tone*.004f);
+                    for (int x=0;x<32;++x) texture.setPixelAt(x,y,shade);
+                }
+                return texture;
+            }();
+            static const auto weave=[] {
+                Image texture(Image::ARGB,16,16,true);
+                for (int y=0;y<16;++y)
+                    for (int x=0;x<16;++x) {
+                        const bool warp=((x/4+y/4)&1)==0;
+                        const int strand=(warp ? x : y)%4;
+                        const auto shade=(strand<2 ? Colours::white : Colours::black).withAlpha(.025f+strand*.017f);
+                        texture.setPixelAt(x,y,shade);
+                    }
+                return texture;
+            }();
+            g.setTiledImageFill(material==PanelFinish::brushed ? brushing : weave,0,0,1.f);
+            g.fillRect(box);
+        }
+        g.setColour(Colour(0xc90a0806));
+        g.strokePath(bevel(box.reduced(2.8f),std::min(8.f,box.getHeight()*.12f)),PathStrokeType(2.f));
+        ColourGradient edgeLight(accent.interpolatedWith(Colour(0xffbfbfc2),.38f).withAlpha(.65f),box.getTopLeft(),
+                                  Colour(0xff29292d),box.getBottomRight(),false);
+        edgeLight.addColour(.42,Colour(0xff45454b));
+        g.setGradientFill(edgeLight);
+        g.strokePath(outline,PathStrokeType(1.f));
+    }
+
+    static void diagonalHousing(juce::Graphics& g,juce::Rectangle<float> box,juce::Colour accent) {
+        using namespace juce;
+        const auto x=box.getX(), y=box.getY(), r=box.getRight(), b=box.getBottom();
+        const auto cut=std::min(box.getWidth()*.28f,box.getHeight()*.34f);
+        Path shape;
+        shape.startNewSubPath(x+cut+9,y);
+        shape.lineTo(r-12,y); shape.lineTo(r,y+12); shape.lineTo(r,b-12);
+        shape.lineTo(r-12,b); shape.lineTo(x,b); shape.lineTo(x+cut,y+9); shape.closeSubPath();
+        g.setColour(Colour(0xde000000));
+        g.fillPath(shape,AffineTransform::translation(0,4));
+        ColourGradient graphite(Colour(0xff393837),x,y,Colour(0xff0a0a0c),r,b,false);
+        graphite.addColour(.48,Colour(0xff19191c));
+        graphite.addColour(.77,Colour(0xff25232b));
+        g.setGradientFill(graphite); g.fillPath(shape);
+        texturedMetal(g,shape,box);
+        {
+            Graphics::ScopedSaveState clip(g);
+            g.reduceClipRegion(shape);
+            ColourGradient bounce(accent.withAlpha(.33f),x+cut,y,accent.withAlpha(0.f),r,b,true);
+            g.setGradientFill(bounce); g.fillRect(box);
+
+        }
+        g.setColour(Colour(0xff46444a)); g.strokePath(shape,PathStrokeType(1.5f));
+        const Point<float> knee(x+cut,y+9);
+        for (float width : {16.f,10.f,5.f}) {
+            g.setColour(accent.withAlpha(.09f+(.16f/width)));
+            g.drawLine(x+3,b-3,knee.x,knee.y,width);
+        }
+        g.setColour(accent.withAlpha(.89f));
+        g.drawLine(x+2,b-2,knee.x,knee.y,2.3f);
+        g.drawLine(x+2,b-2,r-14,b-2,1.4f);
+        for (float screwY:{y+13,b-13}) {
+            const Rectangle<float> screw(r-20,screwY-4,8,8);
+            g.setGradientFill(ColourGradient(Colour(0xff9b8469),screw.getTopLeft(),
+                                             Colour(0xff252120),screw.getBottomRight(),false));
+            g.fillEllipse(screw);
+            g.setColour(Colour(0xff171415));
+            g.drawLine(screw.getX()+2,screw.getY()+6,screw.getRight()-2,screw.getY()+2,1);
+        }
+    }
+
+    static void generateBay(juce::Graphics& g,juce::Rectangle<float> box,juce::Colour accent) {
+        using namespace juce;
+        const auto outline=bevel(box,std::min(21.f,box.getWidth()*.12f));
+        ColourGradient deck(Colour(0xff29292e).interpolatedWith(accent,.09f),box.getTopLeft(),
+                            Colour(0xff08080a),box.getBottomRight(),false);
+        deck.addColour(.44,Colour(0xff1c1c20));
+        g.setGradientFill(deck);
+        g.fillPath(outline);
+        g.setColour(accent.withAlpha(.27f));
+        g.strokePath(outline,PathStrokeType(1.f));
+        // A shallow diagonal inlay frames the bell without sitting behind text.
+        const auto right=box.getRight()-8.f;
+        const auto bottom=box.getBottom()-9.f;
+        const Point<float> knee(right-20.f,bottom);
+        g.setColour(accent.withAlpha(.72f));
+        g.drawLine(right,bottom-21.f,knee.x,knee.y,1.5f);
+        g.drawLine(knee.x,knee.y,box.getX()+box.getWidth()*.68f,bottom,1.5f);
+    }
+
     static void metalPanel(juce::Graphics& g,juce::Rectangle<float> box,juce::Colour accent=juce::Colours::transparentBlack) {
         using namespace juce;
         static const auto grain=[] {
@@ -112,19 +271,24 @@ public:
         g.setOpacity(button.isEnabled() ? 1.f : .44f);
         g.setColour(Colour(0xd8060504));
         g.fillPath(path,AffineTransform::translation(0,1.5f));
-        const auto high=Colour(active ? 0xff473022 : save ? 0xff4a3726 : hover ? 0xff33302a : 0xff25231f);
-        const auto low=Colour(down ? 0xff1d130e : 0xff0a0908);
+        const auto high=fullWindowFinish
+            ? (active ? accent.darker(hover ? .15f : .40f)
+                      : Colour(hover ? 0xff393531 : 0xff252321).interpolatedWith(accent,save ? .14f : .05f))
+            : Colour(active ? 0xff473022 : save ? 0xff4a3726 : hover ? 0xff33302a : 0xff25231f);
+        const auto low=fullWindowFinish && active ? accent.darker(1.8f) : Colour(down ? 0xff1d130e : 0xff0a0908);
         ColourGradient skin(down ? high.darker(.45f) : high,face.getCentreX(),face.getY(),
                             low,face.getCentreX(),face.getBottom(),false);
         skin.addColour(.38,high.darker(.50f));
         g.setGradientFill(skin);
         g.fillPath(path);
-        ColourGradient edgeLight(Colour(0xffcfac76),face.getTopLeft(),Colour(0xff3a2517),face.getBottomRight(),false);
-        edgeLight.addColour(.52,Colour(0xff87603a));
-        edgeLight.addColour(.84,Colour(0xff4f3924));
+        ColourGradient edgeLight(fullWindowFinish ? Colour(0xff95959d).interpolatedWith(accent,active ? .55f : .13f)
+                                                  : Colour(0xffcfac76),face.getTopLeft(),
+                            Colour(fullWindowFinish ? 0xff28282d : 0xff3a2517),face.getBottomRight(),false);
+        edgeLight.addColour(.52,Colour(fullWindowFinish ? 0xff53535b : 0xff87603a));
+        edgeLight.addColour(.84,Colour(fullWindowFinish ? 0xff383840 : 0xff4f3924));
         g.setGradientFill(edgeLight);
         g.strokePath(path,PathStrokeType(button.hasKeyboardFocus(false) ? 1.8f : 1.f));
-        g.setColour(Colour(0x8fd9b98d));
+        g.setColour(Colour(fullWindowFinish ? 0x629898a0 : 0x8fd9b98d));
         g.drawHorizontalLine(roundToInt(face.getY()+2.f),face.getX()+cut+1.f,face.getRight()-cut-1.f);
         if (active) {
             const auto insert=face.reduced(cut+3.f,2.f).withHeight(1.6f).withY(face.getBottom()-3.8f);
@@ -145,20 +309,25 @@ public:
         g.setOpacity(box.isEnabled() ? 1.f : .50f);
         const auto frame=Rectangle<float>(float(width),float(height)).reduced(1.2f);
         const auto outline=bevel(frame,3.2f);
-        g.setGradientFill(ColourGradient(Colour(0xff211b16),frame.getTopLeft(),
+        g.setGradientFill(ColourGradient(Colour(fullWindowFinish ? 0xff1c1c20 : 0xff211b16),frame.getTopLeft(),
                                          Colour(0xff0b0908),frame.getBottomLeft(),false));
         g.fillPath(outline);
-        g.setColour(Colour(box.hasKeyboardFocus(false) ? 0xffefc995 : 0xff695138));
+        g.setColour(fullWindowFinish ? accent.withAlpha(box.hasKeyboardFocus(false) ? .95f : .42f)
+                                     : Colour(box.hasKeyboardFocus(false) ? 0xffefc995 : 0xff695138));
         g.strokePath(outline,PathStrokeType(1.f));
         const auto bay=frame.withTrimmedLeft(frame.getWidth()-selectorWidth(width,height)).reduced(2.f);
         const auto inlay=bevel(bay,2.0f);
-        ColourGradient metal(Colour(down ? 0xffab8054 : 0xffe9c69b),bay.getTopLeft(),
-                             Colour(0xff513521),bay.getBottomRight(),false);
-        metal.addColour(.46,Colour(0xff9f7855));
-        metal.addColour(.63,Colour(0xffb89164));
+        ColourGradient metal(fullWindowFinish ? Colour(0xff38383f).interpolatedWith(accent,.22f)
+                                              : Colour(down ? 0xffab8054 : 0xffe9c69b),
+                             bay.getTopLeft(),Colour(fullWindowFinish ? 0xff16161a : 0xff513521),
+                             bay.getBottomRight(),false);
+        if (!fullWindowFinish) {
+            metal.addColour(.46,Colour(0xff9f7855));
+            metal.addColour(.63,Colour(0xffb89164));
+        }
         g.setGradientFill(metal);
         g.fillPath(inlay);
-        g.setColour(Colour(0xff4d3523));
+        g.setColour(Colour(fullWindowFinish ? 0xff29292d : 0xff4d3523));
         g.strokePath(inlay,PathStrokeType(.8f));
         const auto c=bay.getCentre();
         const auto r=std::min(4.1f,bay.getWidth()*.29f);
@@ -166,7 +335,7 @@ public:
         arrow.startNewSubPath(c.x-r,c.y-r*.38f);
         arrow.lineTo(c.x,c.y+r*.56f);
         arrow.lineTo(c.x+r,c.y-r*.38f);
-        g.setColour(Colour(0xff261609));
+        g.setColour(fullWindowFinish ? accent.brighter(.45f) : Colour(0xff261609));
         g.strokePath(arrow,PathStrokeType(1.45f));
     }
 
@@ -284,11 +453,31 @@ public:
             return image;
         }();
         g.setOpacity(1.f);
-        g.drawImage(brass,face);
-        g.setColour(Colour(0xfff9ddb9));
+        if (fullWindowFinish) {
+            ColourGradient cap(Colour(0xff424345),face.getTopLeft(),Colour(0xff060606),face.getBottomRight(),false);
+            cap.addColour(.49,Colour(0xff19191a));
+            g.setGradientFill(cap);
+            g.fillEllipse(face);
+            g.setColour(Colour(0xff6d6661));
+            g.drawEllipse(face.reduced(1.f),std::max(1.f,size*.022f));
+            const auto radius=size*.37f;
+            Path ring;
+            ring.addCentredArc(centre.x,centre.y,radius,radius,0,start,end,true);
+            g.setColour(Colour(0xff202024));
+            g.strokePath(ring,PathStrokeType(std::max(1.7f,size*.038f)));
+            if (position>0) {
+                Path level;
+                level.addCentredArc(centre.x,centre.y,radius,radius,0,start,angle,true);
+                g.setColour(accent.brighter(.18f));
+                g.strokePath(level,PathStrokeType(std::max(1.4f,size*.031f)));
+            }
+        } else g.drawImage(brass,face);
+        g.setColour(fullWindowFinish ? accent.brighter(.63f) : Colour(0xfff9ddb9));
         g.drawLine(Line<float>(centre.getPointOnCircumference(size*.20f,angle),
                                centre.getPointOnCircumference(size*.32f,angle)),std::max(1.2f,size*.024f));
 
     }
+private:
+    bool fullWindowFinish=false;
 };
 }
