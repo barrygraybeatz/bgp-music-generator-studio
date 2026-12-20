@@ -1,5 +1,6 @@
 #include <map>
 #include "Engine.h"
+#include "DrumVoiceBank.h"
 #include "FactoryDrumCharts.h"
 #include <algorithm>
 #include <cmath>
@@ -167,8 +168,8 @@ bool valid(const Settings& s) {
         && s.tone >= 0 && s.tone <= 100
         && hatVoicePitch(s.hatVoice)>=0
         && s.hatKey>=0 && s.hatKey<12 && s.hatScale>=0 && s.hatScale<int(scales.size())
-        && s.drumSound>=0 && s.drumSound<4 && s.bassVoicing>=automaticGenreBass && s.bassVoicing<bassChoiceCount
-        && s.strumDirection>=0 && s.strumDirection<=2 && s.strumMs>=4 && s.strumMs<=45
+        && s.drumSound>=0 && s.drumSound<10 && s.bassVoicing>=automaticGenreBass && s.bassVoicing<bassChoiceCount
+        && s.strumDirection>=0 && s.strumDirection<=2 && s.strumMs>=0 && s.strumMs<=45
         && s.bassSlideMode>=0 && s.bassSlideMode<=2 && s.bassSlideMs>=40 && s.bassSlideMs<=240
         && s.bassTune>=-100 && s.bassTune<=100 && s.bassDecay>=10 && s.bassDecay<=100
         && s.bassDrive>=0 && s.bassDrive<=100 && s.bassLevel>=0 && s.bassLevel<=150
@@ -183,6 +184,7 @@ bool valid(const Settings& s, const Note& n) {
         && (n.hatMidiPitch==-1 || (n.role==drums && hatSoundLane(n.pitch)>=0
             && n.hatMidiPitch>=hatRootMidiPitch && n.hatMidiPitch<hatRootMidiPitch+hatPianoRollNotes))
         && (n.drumTune==0 || (n.role==drums && hatSoundLane(n.pitch)>=0 && n.drumTune>=-5 && n.drumTune<=-2))
+        && (n.chordRoot==-1 || (n.role==chords && n.chordRoot>=0 && n.chordRoot<12))
         && n.gateTicks>=0 && n.gateTicks<=s.bars*ticksPerBar
         && n.endTick()<=s.bars*ticksPerBar
         && n.pitch >= 0 && n.pitch <= 127
@@ -302,6 +304,8 @@ struct GenreDrumProfile {
     int feel=0, swing=50, hatSubdivision=4, rollProbability=0, gridSteps=32;
     int lateSnareMin=0,lateSnareMax=0;
     DrumAccentRules accents;
+    uint32_t kicks=0, backbeats=0, hats=0, openHats=0, rides=0, rims=0;
+    int fill=0;
 };
 const std::array<GenreDrumProfile,genreCount>& drumProfiles() {
     static const auto profiles=[] {
@@ -317,39 +321,66 @@ const std::array<GenreDrumProfile,genreCount>& drumProfiles() {
             }
             profile.hatSubdivision=2;
         }
-        for (const auto genre:{0,2,13,20,21}) values[size_t(genre)].gridSteps=16;
-        for (const auto genre:{7,29,30}) values[size_t(genre)].gridSteps=12;
-        values[3].gridSteps=24;
-        auto& trap=values[1];
-        trap.groove={{0x1081,0x0100,0x5555,0,0,0},{0x4c01,0x0100,0xffff,0,0,0},true,38};
-        trap.feel=1; trap.rollProbability=75; trap.accents.kickLow=121; trap.accents.kickHigh=127;
-        auto& drill=values[3];
-        drill.groove={{0x4401,0x0100,0xbb33,0,0x0200,0},{0x4485,0x0100,0x3bb3,0,0x0200,0},true,38};
-        drill.feel=1; drill.rollProbability=50; drill.accents.kickLow=119; drill.accents.kickHigh=126;
-        auto& boomBap=values[2];
-        boomBap.feel=2; boomBap.swing=58; boomBap.hatSubdivision=4;
-        boomBap.groove.first.openHat=0x0400; boomBap.groove.second.openHat=0x4000;
-        boomBap.lateSnareMin=10; boomBap.lateSnareMax=25;
-        for (const auto genre:{4,5}) {
-            auto& rnb=values[size_t(genre)];
-            rnb.groove={{0x0401,0x1010,0x5555,0,0,0},{0x2041,0x1010,0x5555,0,0,0},true,37};
-            rnb.feel=1; rnb.swing=54; rnb.hatSubdivision=4;
-            rnb.lateSnareMin=10; rnb.lateSnareMax=25;
-            rnb.accents.hatHigh=74;
+        const auto steps=[](std::initializer_list<int> slots) {
+            uint32_t mask=0;
+            for (const int slot:slots) mask|=uint32_t{1}<<(slot-1);
+            return mask;
+        };
+        const auto four=steps({1,9,17,25}), off=steps({5,13,21,29});
+        const auto eighths=four|off, sixteenths=uint32_t{0x55555555}, back=steps({9,25});
+        const auto recipe=[&](int genre,uint32_t kick,uint32_t snare,uint32_t hats,uint32_t open,int fill) {
+            auto& profile=values[size_t(genre)];
+            profile.kicks=kick; profile.backbeats=snare; profile.hats=hats; profile.openHats=open;
+            profile.fill=fill;
+        };
+        recipe(1,steps({1,8,15,21,28}),steps({17}),sixteenths,0,1);
+        values[1].feel=1;
+        recipe(3,steps({1,7,15,21,25,29}),steps({17}),steps({1,3,7,9,11,15,17,19,23,25,27,31}),0,2);
+        values[3].feel=1;
+        for (int genre:{2,28}) {
+            recipe(genre,steps({1,7,17,21}),back,eighths,steps({13,29}),3);
+            auto& profile=values[size_t(genre)];
+            profile.swing=58; profile.lateSnareMin=10; profile.lateSnareMax=20; profile.feel=2;
         }
-        for (const auto genre:{8,11}) {
-            auto& afro=values[size_t(genre)];
-            afro.groove={{0x1041,0x1010,0x4444,0,0x1041,0x0820},
-                         {0x1041,0x1010,0x4444,0,0x1041,0x2080},true,38};
-            afro.feel=2; afro.accents.kickLow=115; afro.accents.kickHigh=118;
+        for (int genre:{4,5}) {
+            recipe(genre,steps({1,15,21}),genre==4 ? steps({17}) : back,sixteenths,steps({13,29}),3);
+            auto& profile=values[size_t(genre)];
+            profile.feel=genre==4 ? 1 : 2; profile.swing=54; profile.groove.backbeatPitch=37;
+            profile.lateSnareMin=10; profile.lateSnareMax=25;
         }
+        for (int genre:{8,11}) {
+            recipe(genre,steps({1,7,17,23}),back,steps({5,11,19,27}),0,4);
+            values[size_t(genre)].rims=steps({9,15,25,31});
+            values[size_t(genre)].accents.kickLow=105; values[size_t(genre)].accents.kickHigh=112;
+        }
+        for (int genre:{19,20,21,22,23,24,32}) {
+            recipe(genre,four,back,sixteenths & ~off,off,3);
+            values[size_t(genre)].groove.backbeatPitch=39;
+        }
+        for (int genre:{26,27}) {
+            recipe(genre,steps({1,21}),back,sixteenths,0,5);
+            values[size_t(genre)].rides=sixteenths;
+        }
+        recipe(25,steps({1,13,23}),steps({17}),eighths,0,6);
+        values[25].feel=1;
+        recipe(31,steps({1,7,11,17,23,31}),back,sixteenths,0,3);
+        for (int genre:{17,18,33}) recipe(genre,steps({1,5,15,17,21,29}),back,eighths,0,6);
+        for (int genre:{34,35}) {
+            recipe(genre,sixteenths,back,0,0,7);
+            values[size_t(genre)].rides=eighths;
+        }
+        for (int genre:{29,30}) {
+            recipe(genre,steps({1,7,13,19}),0,steps({7,19}),0,8);
+            values[size_t(genre)].gridSteps=24;
+            values[size_t(genre)].rides=steps({1,5,7,11,13,17,19,23});
+        }
+        recipe(7,steps({1,10,13,17}),steps({7,19}),steps({3,5,9,11,15,21}),0,9);
+        values[7].gridSteps=24;
         return values;
     }();
     return profiles;
 }
-int drumTimeMode(const Settings& s) {
-    return s.drumTimeMode!=0 ? s.drumTimeMode : drumProfiles()[size_t(s.genre)].feel;
-}
+
 
 }
 
@@ -514,73 +545,131 @@ void applyFactoryDrumChart(Pattern& pattern,const DrumChart& chart,const Setting
     }
 }
 
-Pattern generateChordProgression(const Settings& settings) {
-    if (!valid(settings) || settings.scale>1) return {};
-    struct ChordType { std::array<int,4> intervals; int size; };
-    constexpr ChordType major{{0,4,7},3}, minor{{0,3,7},3},
-        major7{{0,4,7,11},4}, minor7{{0,3,7,10},4},
-        dominant7{{0,4,7,10},4}, sus2{{0,2,7},3};
-    constexpr std::array<ChordType,6> dictionary{major,minor,major7,minor7,dominant7,sus2};
-    constexpr int templates[2][5][4]{
-        {{0,4,5,3}, // I–V–vi–IV
-         {1,4,0,5}, // ii–V–I–vi
-         {0,5,1,4}, // I–vi–ii–V
-         {0,3,4,0}, // I–IV–V–I
-         {5,3,0,4}}, // vi–IV–I–V
-        {{0,5,2,6}, // i–VI–III–VII
-         {0,6,5,6}, // i–VII–VI–VII
-         {0,3,5,6}, // i–iv–VI–VII
-         {0,3,4,0}, // i–iv–v–i
-         {5,6,0,0}} // VI–VII–i–i
+namespace {
+enum ChordShape {
+    major,minor,diminished,augmented,sus2,sus4,major7,minor7,dominant7,halfDim,
+    minor9,major9,minor11,add9,minorMajor7,augMajor7,dim7,power,dominant13
+};
+struct ChordIntervals { int count; std::array<int,6> semitones; };
+constexpr ChordIntervals chordDictionary[]{
+    {3,{0,4,7}}, {3,{0,3,7}}, {3,{0,3,6}}, {3,{0,4,8}}, {3,{0,2,7}}, {3,{0,5,7}},
+    {4,{0,4,7,11}}, {4,{0,3,7,10}}, {4,{0,4,7,10}}, {4,{0,3,6,10}},
+    {5,{0,3,7,10,14}}, {5,{0,4,7,11,14}}, {6,{0,3,7,10,14,17}}, {4,{0,4,7,14}},
+    {4,{0,3,7,11}}, {4,{0,4,8,11}}, {4,{0,3,6,9}}, {2,{0,7}}, {6,{0,4,7,10,14,21}}
+};
+constexpr ChordShape diatonicSevenths[5][7]{
+    {major7,minor7,minor7,major7,dominant7,minor7,halfDim},
+    {minor7,halfDim,major7,minor7,minor7,major7,dominant7},
+    {minorMajor7,halfDim,augMajor7,minor7,dominant7,major7,dim7},
+    {minor7,minor7,major7,dominant7,minor7,halfDim,major7},
+    {dominant7,minor7,halfDim,major7,minor7,minor7,major7}
+};
+constexpr ChordShape basicShape(ChordShape chord) {
+    switch (chord) {
+        case major7: case dominant7: return major;
+        case minorMajor7: case minor7: return minor;
+        case halfDim: case dim7: return diminished;
+        case augMajor7: return augmented;
+        default: return chord;
+    }
+}
+bool lushChords(int genre) { return genre==4 || genre==5 || genre==7 || genre==28 || genre==29; }
+bool darkChords(int genre) { return genre==1 || genre==3; }
+bool powerChords(int genre) { return genre==33 || genre==34 || genre==35; }
+}
+
+Pattern generateChordProgression(const Settings& s) {
+    if (!valid(s) || !isChordScale(s.scale)) return {};
+    const int mode=s.scale<=2 ? s.scale : s.scale==7 ? 3 : 4;
+    const bool minorMode=mode==1 || mode==2 || mode==3;
+    const auto& scale=scales[size_t(s.scale)];
+    const int extension=s.complexity<0 ? s.density : s.complexity;
+    using Progression=std::array<int,4>;
+    constexpr Progression majorTemplates[]{{0,4,5,3},{1,4,0,5},{0,5,1,4},{0,3,4,0},{5,3,0,4}};
+    constexpr Progression minorTemplates[]{{0,5,2,6},{0,6,5,6},{0,3,5,6},{0,3,4,0},{5,6,0,0}};
+    const auto templateFor=[&](int phrase) -> Progression {
+        const auto take=(s.seed+unsigned(phrase)*3u)%5;
+        if (darkChords(s.genre)) return take%2 ? Progression{0,4,5,3} : Progression{0,0,5,5};
+        if (lushChords(s.genre) || s.genre==2) {
+            if (minorMode) return take%2 ? Progression{0,3,0,3} : Progression{3,6,0,0};
+            return take%2 ? Progression{1,4,0,5} : Progression{0,5,1,4};
+        }
+        if (s.genre==8 || s.genre==11)
+            return minorMode ? Progression{0,3,5,4} : Progression{5,3,0,4};
+        if (powerChords(s.genre))
+            return minorMode ? Progression{0,6,5,6} : Progression{0,6,3,0};
+        return minorMode ? minorTemplates[take] : majorTemplates[take];
     };
-    const auto& scale=scales[size_t(settings.scale)];
-    const unsigned firstTemplate=(genres[size_t(settings.genre)].progression+settings.seed)%5;
-    const unsigned nextTemplate=1+(settings.seed/5)%4;
-    const bool extended=(settings.complexity<0 ? settings.density : settings.complexity)>=60;
-    constexpr int basicOrder[]{0,1,5,2,3,4};
-    constexpr int advancedOrder[]{2,3,4,5,0,1};
-    const auto& order=extended ? advancedOrder : basicOrder;
+    const auto fits=[&](ChordShape chord,int degree) {
+        const auto& shape=chordDictionary[chord];
+        return std::all_of(shape.semitones.begin(),shape.semitones.begin()+shape.count,[&](int semitones) {
+            return std::find(scale.begin(),scale.end(),(degree+semitones)%12)!=scale.end();
+        });
+    };
     std::vector<int> previous;
     Pattern result;
-    for (int bar=0;bar<settings.bars;++bar) {
-        const int degree=scale[size_t(templates[settings.scale][(firstTemplate+unsigned(bar/4)*nextTemplate)%5][bar%4])];
-        const unsigned choice=(settings.seed+unsigned(bar)*3u)%8u;
-        const int first=choice<4 ? 0 : int(choice)-3;
-        const ChordType* chosen=nullptr;
-        for (size_t i=0;i<dictionary.size();++i) {
-            const auto type=order[(size_t(first)+i)%dictionary.size()];
-            const auto& shape=dictionary[size_t(type)];
-            if (std::all_of(shape.intervals.begin(),shape.intervals.begin()+shape.size,[&](int interval) {
-                return std::find(scale.begin(),scale.end(),(degree+interval)%12)!=scale.end();
-            })) {
-                chosen=&shape;
-                break;
+    const auto voice=[&](ChordShape chord,int rootPitchClass,int start,int duration) {
+        const auto& shape=chordDictionary[chord];
+        std::vector<int> tones;
+        for (int i=0;i<shape.count;++i)
+            tones.push_back(48+(rootPitchClass+shape.semitones[size_t(i)])%12);
+        std::sort(tones.begin(),tones.end());
+        std::vector<int> best;
+        int bestCost=1000000;
+        for (int inversion=0;inversion<shape.count;++inversion) {
+            if (inversion>0) { const auto low=tones.front(); tones.erase(tones.begin()); tones.push_back(low+12); }
+            for (int octave:{-12,0,12}) {
+                auto candidate=tones;
+                int cost=0;
+                for (size_t i=0;i<candidate.size();++i) {
+                    auto& pitch=candidate[i];
+                    pitch+=octave;
+                    cost+=4*(std::max(52-pitch,0)+std::max(pitch-72,0));
+                    const auto previousIndex=i*(previous.empty() ? 0 : previous.size()-1)/std::max<size_t>(1,candidate.size()-1);
+                    cost+=previous.empty() ? std::abs(pitch-62)/2 : std::abs(pitch-previous[previousIndex]);
+                }
+                if (cost<bestCost) { bestCost=cost; best=std::move(candidate); }
             }
         }
-        if (!chosen) continue;
-        int root=48+settings.key+degree+12*(settings.octave-4);
-        while (root<0) root+=12;
-        while (root+chosen->intervals[size_t(chosen->size-1)]>127) root-=12;
-        std::vector<int> pitches;
-        for (int i=0;i<chosen->size;++i) pitches.push_back(root+chosen->intervals[size_t(i)]);
-        if (previous.size()==pitches.size()) {
-            int bestShift=0,least=100000;
-            for (int shift : {0,-12,12,-24,24}) {
-                if (pitches.front()+shift<0 || pitches.back()+shift>127) continue;
-                int distance=0;
-                for (size_t voice=0;voice<pitches.size();++voice)
-                    distance+=std::abs(pitches[voice]+shift-previous[voice]);
-                if (distance>=least) continue;
-                least=distance;
-                bestShift=shift;
-            }
-            for (auto& pitch:pitches) pitch+=bestShift;
+        if (s.chordBassRoot) {
+            const int bassPitch=rootPitchClass==0 ? 48 : 36+rootPitchClass;
+            result.push_back({start/ticksPerStep,1,bassPitch,85,chords,start%ticksPerStep,duration,-1,-1,0,rootPitchClass});
         }
-        for (size_t i=0;i<pitches.size();++i) {
-            const int strength=std::clamp((90-int(i)*3)*settings.velocity/100,1,127);
-            result.push_back({bar*stepsPerBar,std::max(1,stepsPerBar*settings.length/100),pitches[i],strength,chords});
+        for (size_t i=0;i<best.size();++i) {
+            const int velocity=std::clamp((92-int(i)*2)*s.velocity/100,1,127);
+            result.push_back({start/ticksPerStep,1,best[i],velocity,chords,start%ticksPerStep,duration,-1,-1,0,rootPitchClass});
         }
-        previous=std::move(pitches);
+        previous=std::move(best);
+    };
+    for (int bar=0;bar<s.bars;++bar) {
+        const auto degrees=templateFor(bar/4);
+        const int degreeIndex=degrees[size_t(bar%4)];
+        const int degree=scale[size_t(degreeIndex)];
+        const auto seventh=diatonicSevenths[mode][degreeIndex];
+        auto quality=extension<50 ? basicShape(seventh) : seventh;
+        if (darkChords(s.genre) && extension<50) {
+            const auto suspended=(s.seed+unsigned(bar))%2 ? sus2 : sus4;
+            if (fits(suspended,degree)) quality=suspended;
+        } else if (powerChords(s.genre) && extension<50 && fits(power,degree)) quality=power;
+        else if (!lushChords(s.genre) && extension>=25 && extension<50 && quality==major && fits(add9,degree))
+            quality=add9;
+        if (extension>=75) {
+            const auto extended=seventh==major7 ? major9 : seventh==minor7 ? (extension>=90 ? minor11 : minor9)
+                : seventh==dominant7 ? dominant13 : seventh;
+            if (fits(extended,degree)) quality=extended;
+            else if (seventh==minor7 && fits(minor9,degree)) quality=minor9;
+        }
+        // Advanced Jazz, Gospel and R&B profiles write a short chromatic approach to the next root.
+        const bool passing=extension>=95 && lushChords(s.genre) && bar%4==1 && bar+1<s.bars;
+        const int start=bar*ticksPerBar;
+        const int duration=passing ? 3*ticksPerQuarter : std::max(ticksPerStep,stepsPerBar*ticksPerStep*s.length/100);
+        voice(quality,(s.key+degree)%12,start,duration);
+        if (passing) {
+            const int next=(s.key+scale[size_t(degrees[size_t(bar%4+1)])])%12;
+            const bool dominant=s.genre==7 || s.genre==29;
+            const int approach=dominant ? (s.seed%2 ? 1 : 7) : 11;
+            voice(dominant ? dominant7 : dim7,(next+approach)%12,start+3*ticksPerQuarter,ticksPerQuarter);
+        }
     }
     return result;
 }
@@ -592,11 +681,15 @@ Pattern performChordProgression(const Pattern& source,const Settings& settings) 
         if (note.role==chords) attacks[note.step].push_back(note);
         else result.push_back(note);
     }
-    const auto add=[&](Note note,int tick,int end,int velocity) {
+    const int style=settings.chordPerformance==7
+        ? (settings.genre==8 || settings.genre==11 ? 6 : settings.genre>=19 && settings.genre<=23 ? 5
+           : settings.genre==2 || settings.genre==29 ? 1 : 0) : settings.chordPerformance;
+    const int spread=int(std::lround(std::clamp(settings.strumMs,0,40)*settings.tempo*ticksPerQuarter/60000.0));
+    const auto add=[&](Note note,int tick,int end,int velocity,int delay=0) {
         if (tick>=end) return;
         const unsigned variation=(settings.seed*13u+unsigned(tick)*7u+unsigned(note.pitch)*11u)%21u;
-        const double delay=(10+variation)*settings.tempo*ticksPerQuarter/60000.0;
-        tick+=std::min(end-tick-1,int(std::lround(delay)));
+        tick+=std::min(end-tick-1,delay);
+        if (spread>0) velocity+=int(variation)-10;
         note.step=tick/ticksPerStep;
         note.tickOffset=tick%ticksPerStep;
         note.gateTicks=end-tick;
@@ -618,26 +711,35 @@ Pattern performChordProgression(const Pattern& source,const Settings& settings) 
             const auto firstNote=std::min_element(next->second.begin(),next->second.end(),[](auto a,auto b) {
                 return a.startTick()<b.startTick();
             });
-            end=std::min(end,firstNote->startTick()-1);
+            end=std::min(end,firstNote->startTick()-5);
         }
         std::sort(tones.begin(),tones.end(),[&](auto a,auto b) {
-            return settings.chordPerformance==2 && settings.strumDirection==2 ? a.pitch>b.pitch : a.pitch<b.pitch;
+            return style==2 && settings.strumDirection==2 ? a.pitch>b.pitch : a.pitch<b.pitch;
         });
-        if (settings.chordPerformance==0) {
-            for (const auto tone:tones)
-                add(tone,tone.startTick(),std::min(end,tone.endTick()),tone.velocity);
-        } else if (settings.chordPerformance==1) {
-            const auto& hits=stabSteps[(settings.genre+start/ticksPerBar)%4];
-            for (size_t i=0;i<std::size(hits);++i) {
-                const int tick=start+hits[i]*ticksPerStep;
-                const int nextHit=i+1<std::size(hits) ? start+hits[i+1]*ticksPerStep-1 : end;
-                for (const auto tone:tones)
-                    add(tone,tick,std::min({end,nextHit,tone.endTick(),tick+2*ticksPerStep}),tone.velocity-(i ? 10 : 0));
+        const auto strum=[&](int tick,int finish,int velocityDrop,bool original) {
+            for (size_t i=0;i<tones.size();++i) {
+                const auto& tone=tones[i];
+                const int onset=original ? tone.startTick() : tick;
+                const int delay=spread*int(i)/std::max(1,int(tones.size())-1);
+                add(tone,onset,std::min(finish,tone.endTick()),tone.velocity-velocityDrop,delay);
             }
-        } else if (settings.chordPerformance==2) {
-            const int spacing=std::max(1,settings.strumMs*settings.tempo*ticksPerQuarter/60000);
-            for (size_t i=0;i<tones.size();++i)
-                add(tones[i],start+int(i)*spacing,std::min(end,tones[i].endTick()),tones[i].velocity);
+        };
+        if (style==0 || style==2) {
+            strum(start,end,0,style==0);
+        } else if (style!=3) {
+            std::vector<int> hits;
+            if (style==4) hits={0,2,4,6,8,10,12,14};
+            else if (style==5) hits={2,6,10,14};
+            else if (style==6) hits={0,3,6,8,11,14};
+            else {
+                const auto& stabs=stabSteps[(settings.genre+start/ticksPerBar)%4];
+                hits.assign(std::begin(stabs),std::end(stabs));
+            }
+            for (size_t i=0;i<hits.size();++i) {
+                const int tick=start+hits[i]*ticksPerStep;
+                const int nextHit=i+1<hits.size() ? start+hits[i+1]*ticksPerStep-5 : end;
+                strum(tick,std::min({end,nextHit,tick+2*ticksPerStep}),i ? 8 : 0,false);
+            }
         } else {
             const int spacing=2*ticksPerStep;
             for (int tick=start,index=0;tick<end;tick+=spacing,++index) {
@@ -663,7 +765,7 @@ Pattern performChordProgression(const Pattern& source,const Settings& settings) 
                 note.length=(note.gateTicks+ticksPerStep-1)/ticksPerStep;
                 prior.velocity=0;
             } else if (prior.endTick()>=note.startTick()) {
-                prior.gateTicks=std::max(1,separation-1);
+                prior.gateTicks=std::max(1,separation-5);
                 prior.length=(prior.gateTicks+ticksPerStep-1)/ticksPerStep;
             }
         }
@@ -793,9 +895,123 @@ void applyDrumLinearMode(Pattern& notes,const Settings& settings) {
     }),notes.end());
 }
 
+namespace {
+Pattern generateRuleDrums(const Settings& s) {
+    const auto& profile=drumProfiles()[size_t(s.genre)];
+    const int grid=drumGridStepsFor(s);
+    const int spacing=ticksPerBar/grid;
+    const int nativeSpacing=ticksPerBar/profile.gridSteps;
+    const int swing=s.swing>0 ? drumSwingPercent(s.swing) : profile.swing;
+    const int take=int(s.seed%4);
+    Pattern result;
+    const auto add=[&](int bar,int position,int pitch,int velocity,int late=0,int tune=0,int gate=60) {
+        if (gmDrumNote(pitch)!=pitch) return;
+        const int end=(bar+1)*ticksPerBar;
+        const int start=std::min(end-1,bar*ticksPerBar+position+late);
+        result.push_back({start/ticksPerStep,1,pitch,velocity,drums,start%ticksPerStep,
+                          std::min(gate,end-start),-1,-1,tune});
+    };
+    const auto swingAt=[&](int tick) {
+        const int step=std::min(grid-1,(tick+spacing/2)/spacing);
+        return step*spacing+(step%2 ? spacing*(swing-50)/50 : 0);
+    };
+    const auto holes=[](unsigned sixteenthMask) {
+        uint32_t mask=0;
+        for (int i=0;i<16;++i) if (sixteenthMask & (1u<<i)) mask|=uint32_t{1}<<(i*2);
+        return mask;
+    };
+    for (int bar=0;bar<s.bars;++bar) {
+        const auto& phrase=bar%2 ? profile.groove.second : profile.groove.first;
+        const bool ending=bar%4==3;
+        auto kicks=profile.fill ? profile.kicks : holes(phrase.kick);
+        auto back=profile.fill ? profile.backbeats : holes(phrase.backbeat);
+        int backPitch=profile.groove.backbeatPitch;
+        if (s.drumTimeMode==1) back=uint32_t{1}<<(2*ticksPerQuarter/nativeSpacing);
+        if (s.drumTimeMode==2) {
+            back=(uint32_t{1}<<(ticksPerQuarter/nativeSpacing)) | (uint32_t{1}<<(3*ticksPerQuarter/nativeSpacing));
+            backPitch=38;
+        } else if (s.drumTimeMode==1 && backPitch==37) backPitch=39;
+        if (s.genre==3 && s.drumTimeMode==0 && ending && take%2) back=uint32_t{1}<<24;
+        if ((s.genre==4 || s.genre==5) && bar%4==1 && take%2) kicks&=~uint32_t{1};
+        if ((s.genre==34 || s.genre==35) && s.density>=75 && ending) kicks=0xffffffffu;
+        const auto hats=profile.fill ? profile.hats : holes(phrase.closedHat);
+        const auto open=profile.fill ? profile.openHats : holes(phrase.openHat);
+        const auto rims=profile.fill ? profile.rims : holes(phrase.rim);
+        for (int step=0;step<profile.gridSteps;++step) {
+            const uint32_t bit=uint32_t{1}<<step;
+            const int position=swingAt(step*nativeSpacing);
+            const int accent=(bar+step+take)%5;
+            if (kicks&bit) {
+                const int velocity=profile.fill==8 ? 48+accent : (s.genre==8 || s.genre==11 ? 105 : 115)+accent*2;
+                add(bar,position,36,velocity);
+            }
+            if (back&bit) {
+                const int ms=profile.lateSnareMin+(profile.lateSnareMax-profile.lateSnareMin)*accent/4;
+                const int delay=int(std::lround(ms*s.tempo*ticksPerQuarter/60000.0));
+                add(bar,position,backPitch,105+accent*4,delay);
+            }
+            if (open&bit) add(bar,position,46,73+accent*2,0,0,240);
+            else if (hats&bit) add(bar,position,42,
+                (s.genre==4 || s.genre==5) && step%8==0 ? 51+accent : 65+accent*4);
+            if (profile.rides&bit)
+                add(bar,position,51,profile.fill==7 ? 110+accent*4 : 74+accent*4);
+            if (rims&bit) add(bar,position,37,70+accent*2);
+            if (!profile.fill && (holes(phrase.tom)&bit)) add(bar,position,45,80+accent*2);
+        }
+        if (bar%4==0 && (s.genre==17 || s.genre==18 || s.genre==33)) add(bar,0,49,110);
+        if (s.genre==25 && take>=2)
+            for (int beat=0;beat<4;++beat) add(bar,beat*ticksPerQuarter,49,106);
+        if (s.density>=25 && (profile.fill==3 || profile.fill==5 || profile.fill==8 || profile.fill==9))
+            add(bar,swingAt(ticksPerQuarter+spacing*(1+take%2)),38,profile.fill==5 ? 54 : 35+take*4);
+        if (s.density>=50 && profile.fill!=8 && s.genre!=reggaetonGenre) {
+            const int tick=swingAt(ticksPerQuarter-spacing);
+            if (s.genre==2 || s.genre==28) add(bar,tick,36,35+take*4);
+            else if (profile.fill==4) add(bar,tick,47,75);
+            else if ((bar+take)%2==0 && profile.fill!=7) add(bar,tick,36,116);
+        }
+        if (s.genre>=originalGenreCount && s.density>=25)
+            add(bar,swingAt((take%2 ? 6 : 2)*nativeSpacing+take/2*ticksPerQuarter),37,48);
+        if (profile.fill==4) {
+            const auto tomBeat=bar%2 ? 1 : 2;
+            add(bar,swingAt(tomBeat*ticksPerQuarter+3*nativeSpacing),45,73);
+            add(bar,swingAt((tomBeat+1)*ticksPerQuarter-nativeSpacing),47,70);
+        }
+        if (s.genre==7 && s.density>=35 && bar%4!=3)
+            add(bar,ticksPerBar-spacing,36,106); // Pickup into the following downbeat.
+        if (!ending) continue;
+        // Each four-bar phrase has a written turnaround, with extra strokes at higher density.
+        const int beat4=3*ticksPerQuarter;
+        if (profile.fill==1 || profile.fill==2) {
+            const int stride=profile.fill==1 && take%2 ? ticksPerQuarter/12 : ticksPerQuarter/8;
+            const int count=2+s.density/34;
+            for (int i=0;i<count;++i)
+                add(bar,ticksPerBar-(count-i)*stride,42,65+(take%2 ? count-i-1 : i)*6,0,
+                    profile.fill==2 ? -2-take : 0,stride/2);
+        } else if (profile.fill==8 || profile.fill==9) {
+            const int stride=ticksPerQuarter/6;
+            add(bar,beat4+stride,38,45);
+            add(bar,beat4+2*stride,42,78);
+            if (s.density>=50) add(bar,beat4+3*stride,38,49);
+            if (s.density>=75) add(bar,beat4+4*stride,42,83);
+        } else {
+            add(bar,swingAt(beat4+(2+take%2)*spacing),profile.fill==4 ? 37 : 47,75);
+            if (s.density>=40) add(bar,swingAt(beat4+3*spacing),45,86);
+            if (s.density>=75) add(bar,swingAt(beat4+5*spacing),38,50);
+        }
+    }
+    auto timing=s;
+    if (s.genre==7) timing.drumLinear=true;
+    applyDrumLinearMode(result,timing);
+    limitDrumGridVoices(result);
+    std::stable_sort(result.begin(),result.end(),[](auto a,auto b) { return a.startTick()<b.startTick(); });
+    return result;
+}
+}
+
 Pattern generate(const Settings& s,bool midiVariation) {
     Pattern out;
     if (!valid(s)) return out;
+    if (s.mask==roleBit(drums)) return generateRuleDrums(s);
     std::mt19937 random(s.seed);
     const auto& scale = scales[s.scale];
     const int scaleSize=int(scale.size());
@@ -889,9 +1105,6 @@ Pattern generate(const Settings& s,bool midiVariation) {
     const auto& progression = progressions[(genre.progression+ s.seed%16)%16];
     const int complexity=s.complexity<0 ? s.density : s.complexity;
     const int density=std::clamp(s.density+genre.melodyBias,0,100);
-    const auto drumExtra=[&](int chance=100) {
-        return drumRandom()%10000u < unsigned(chance*s.density);
-    };
     const bool drumTriplets=s.drumTriplets && s.mask!=roleBit(drums);
     if (drumTriplets && (s.mask & roleBit(drums))
         && (genre.kick || genre.snare || s.mask==roleBit(drums))) {
@@ -1009,25 +1222,12 @@ Pattern generate(const Settings& s,bool midiVariation) {
         }
         const unsigned kick=genre.kick ? genre.kick : s.mask==roleBit(drums) ? 0x0101u : 0u;
         const unsigned snare=genre.snare ? genre.snare : s.mask==roleBit(drums) ? 0x1000u : 0u;
-        const bool profiled=s.mask==roleBit(drums);
-        const auto& profile=drumProfiles()[size_t(s.genre)];
-        const auto& groove=profiled ? profile.groove : s.genre>=originalGenreCount && (bar/2)%2
+        const auto& groove=s.genre>=originalGenreCount && (bar/2)%2
             ? regionalAlternate[s.genre-originalGenreCount] : drumGrooves[s.genre];
         if (groove.defined) {
             auto phrase=bar%2==0 ? groove.first : groove.second;
-            int backbeatPitch=groove.backbeatPitch;
-            if (profiled) {
-                const auto feel=drumTimeMode(s);
-                if (feel==1) {
-                    phrase.backbeat=0x0100u;
-                    backbeatPitch=s.genre==4 || s.genre==5 ? (s.drumTimeMode==1 ? 39 : 37) : 38;
-                } else if (feel==2) {
-                    phrase.backbeat=0x1010u;
-                    backbeatPitch=38;
-                }
-                if (profile.hatSubdivision==4 && s.genre==2) phrase.closedHat=0x5555u;
-            }
-            if (s.genre>=originalGenreCount && ((s.seed>>1)&1u) && (!profiled || drumExtra())) {
+            const int backbeatPitch=groove.backbeatPitch;
+            if (s.genre>=originalGenreCount && ((s.seed>>1)&1u)) {
                 const auto& alternate=regionalAlternate[s.genre-originalGenreCount];
                 const auto& fill=bar%2==0 ? alternate.first : alternate.second;
                 phrase.closedHat|=fill.closedHat & ~drumBeatMask;
@@ -1038,10 +1238,10 @@ Pattern generate(const Settings& s,bool midiVariation) {
             // hat gaps and the last bar of a phrase independently of velocities.
             const unsigned variation=(s.seed/2u)%8u;
             const auto kickAnchors=phrase.kick;
-            if (variation && s.genre!=reggaetonGenre && s.genre!=detroitGenre && (!profiled || drumExtra())) {
+            if (variation && s.genre!=reggaetonGenre && s.genre!=detroitGenre) {
                 if ((variation&1u) && (phrase.kick&0x1111u) && phrase.kick!=0x1111u)
                     phrase.kick|=(groove.first.kick|groove.second.kick)&0x8048u;
-                if ((variation&2u) && !profiled)
+                if (variation&2u)
                     phrase.closedHat&=~(bar%2==0 ? 0x2080u : 0x8200u);
                 if ((variation&4u) && bar%4==3 && complexity>=55) {
                     if (phrase.tom) phrase.tom|=0x8000u;
@@ -1050,25 +1250,13 @@ Pattern generate(const Settings& s,bool midiVariation) {
                     else if (phrase.closedHat && s.genre!=1) phrase.closedHat|=0x8000u;
                 }
             }
-            if (s.genre==19 && bar%8==7 && complexity>=65 && (!profiled || drumExtra()))
+            if (s.genre==19 && bar%8==7 && complexity>=65)
                 phrase.backbeat|=0xe000u & ~drumBeatMask;
-            for (int slot=0;slot<drumStepsPerBar;++slot) {
-                const int step=slot/2;
-                if (slot%2) {
-                    if (profiled && drumGridStepsFor(s)==32 && profile.rollProbability>0 && slot%8>=3 && slot%8<=5 &&
-                        (phrase.closedHat & (1u<<step)) &&
-                        drumExtra(profile.rollProbability/8)) {
-                        Note hat{start+step,1,42,70,drums,ticksPerDrumStep,ticksPerDrumStep};
-                        shapeDrumGridHit(hat,s);
-                        out.push_back(hat);
-                    }
-                    continue;
-                }
+            for (int step=0;step<stepsPerBar;++step) {
                 const unsigned bit=1u<<step;
                 if (phrase.kick & bit) note(drums,start+step,1,36,(kickAnchors & bit) ? 112 : 43);
                 if (phrase.backbeat & bit) note(drums,start+step,1,backbeatPitch,step%4==0 ? 106 : 92);
-                if (!drumTriplets && (!profiled || slot%profile.hatSubdivision==0)
-                    && (phrase.closedHat & bit) && !(phrase.openHat & bit))
+                if (!drumTriplets && (phrase.closedHat & bit) && !(phrase.openHat & bit))
                     note(drums,start+step,1,42,step%4==0 ? 79 : step%2==0 ? 63 : 52);
                 if (!drumTriplets && ((phrase.openHat & bit) ||
                     (s.genre==reggaetonGenre && bar%4==3 && step==14)))
@@ -1076,21 +1264,7 @@ Pattern generate(const Settings& s,bool midiVariation) {
                 if (phrase.rim & bit) note(drums,start+step,1,37,58);
                 if (phrase.tom & bit) note(drums,start+step,1,45,72);
             }
-            if (profiled && s.genre!=reggaetonGenre) {
-                const int pickup=bar%2 ? 11 : 3;
-                if (!(phrase.kick & (1u<<pickup)) && drumExtra(s.genre==2 ? 100 : 45))
-                    note(drums,start+pickup,1,36,42);
-                const int ghost=9+2*int(drumRandom()%4);
-                if (!((phrase.backbeat|phrase.rim) & (1u<<ghost)) && drumExtra())
-                    note(drums,start+ghost,1,37,44);
-            }
-            if (s.mask==roleBit(drums) && (s.genre==8 || s.genre==11)) {
-                note(drums,start+3,1,64,75);
-                note(drums,start+7,1,82,65);
-                note(drums,start+11,1,64,78);
-                note(drums,start+15,1,82,67);
-            }
-            if (complexity>=70 && s.density>=65 && bar%4==3 && (!profiled || drumExtra()) && s.genre!=0 && s.genre!=1 && s.genre!=reggaetonGenre) {
+            if (complexity>=70 && s.density>=65 && bar%4==3 && s.genre!=0 && s.genre!=1 && s.genre!=reggaetonGenre) {
                 const unsigned ghost=13u+2u*(drumRandom()&1u);
                 if (!((phrase.backbeat | phrase.rim) & (1u<<ghost)))
                     note(drums,start+int(ghost),1,37,48);
@@ -1141,22 +1315,6 @@ Pattern generate(const Settings& s,bool midiVariation) {
             if (percussionSteps & bit) note(percussionRole,start+step,1,voices[(step%4!=0 && (step+bar)%3==0) ? 1 : 0],
                 pocket ? (step%4==0 ? 87 : step%2==0 ? 71 : 57) : 67+step);
         }
-    }
-    if (s.mask==roleBit(drums)) {
-        const auto& profile=drumProfiles()[size_t(s.genre)];
-        if (profile.rollProbability>0) {
-            const int period=s.seed%2==0 ? 2 : 4;
-            for (int bar=period-1;bar<s.bars;bar+=period)
-                if (drumExtra(profile.rollProbability))
-                    {
-                        const int steps=drumGridStepsFor(s);
-                        const bool ternary=steps==12 || steps==24;
-                        appendHatFill(out,s,bar,42,ternary || s.genre==1 || (s.seed&2u)!=0,
-                            ternary ? ticksPerBar/steps : 0);
-                    }
-        }
-        applyDrumLinearMode(out,s);
-        limitDrumGridVoices(out);
     }
     return out;
 }
@@ -1370,7 +1528,7 @@ double voice(int role, int pitch, double age, double releaseAge, double velocity
                 case 49: freq=4300; air=.74; length=9; break;
                 case 51: freq=4750; air=.57; length=7; inharmonic=1.42; break;
                 case 45: freq=96; air=.13; length=17; break;
-                case 50: freq=157; air=.17; length=21; break;
+                case 47: case 50: freq=157; air=.17; length=21; break;
                 case 37: freq=824; air=.31; length=55; inharmonic=2.16; break;
                 case 82: freq=7700; air=.95; length=31; break;
                 case 54: freq=3790; air=.73; length=21; inharmonic=1.91; break;
@@ -1831,9 +1989,283 @@ void fitBassToChords(Pattern& bassNotes,const Pattern& harmony) {
         bassNote.pitch=std::clamp(bassNote.pitch+(difference>6 ? difference-12 : difference),0,127);
     }
 }
+namespace {
+std::vector<int> scaleRegister(const Settings& s,int low,int high) {
+    std::vector<int> notes;
+    for (int pitch=low;pitch<=high;++pitch) {
+        const auto& active=scales[size_t(s.scale)];
+        if (std::find(active.begin(),active.end(),(pitch-s.key+12)%12)!=active.end()) notes.push_back(pitch);
+    }
+    return notes;
+}
+int activeChordRoot(const Pattern& harmony,int tick,int fallback) {
+    const Note* root=nullptr;
+    for (const auto& note:harmony) {
+        if (note.role!=chords || note.startTick()>tick) continue;
+        if (!root || note.startTick()>root->startTick() ||
+            (note.startTick()==root->startTick() && note.pitch<root->pitch)) root=&note;
+    }
+    return root ? (root->chordRoot>=0 ? root->chordRoot : root->pitch%12) : fallback;
+}
+void addSingleVoice(Pattern& notes,int role,int tick,int end,int pitch,int velocity) {
+    if (end<=tick) return;
+    if (!notes.empty() && notes.back().endTick()>tick)
+        notes.back().gateTicks=std::max(1,tick-notes.back().startTick());
+    notes.push_back({tick/ticksPerStep,1,pitch,velocity,role,tick%ticksPerStep,end-tick});
+}
+}
+
+Pattern generateTopLine(const Settings& s,const Pattern& harmony) {
+    Pattern result;
+    if (!valid(s)) return result;
+    const auto pitches=scaleRegister(s,64,88);
+    if (pitches.empty()) return result;
+    using Motif=std::array<int,8>;
+    constexpr Motif motifs[][2]{
+        {{0,3,6,8,11,13,-1,-1},{0,2,5,8,11,-1,-1,-1}},
+        {{0,3,8,11,-1,-1,-1,-1},{0,4,8,-1,-1,-1,-1,-1}}, // bells
+        {{0,3,6,8,10,13,-1,-1},{0,2,5,7,10,12,-1,-1}}, // vocal phrasing
+        {{0,4,7,10,-1,-1,-1,-1},{0,3,7,10,-1,-1,-1,-1}}, // chopped sample phrasing
+        {{0,3,6,8,11,14,-1,-1},{0,3,6,8,11,-1,-1,-1}} // tresillo
+    };
+    const bool dark=s.genre==1 || s.genre==3;
+    const bool soul=s.genre==4 || s.genre==5;
+    const bool boom=s.genre==2 || s.genre==28;
+    const bool bounce=s.genre==8 || s.genre==11 || s.genre==13 || s.genre==14;
+    const int profile=dark ? 1 : soul ? 2 : boom ? 3 : bounce ? 4 : 0;
+    const int take=int(s.seed%4);
+    int voice=int(pitches.size()/2),resolve=0;
+    const int humanTicks=int(std::lround(10*s.tempo*ticksPerQuarter/60000.0));
+    for (int bar=0;bar<s.bars;++bar) {
+        const auto& motif=motifs[profile][bar%2];
+        const int count=int(std::find(motif.begin(),motif.end(),-1)-motif.begin());
+        auto phrasing=motif;
+        if (bar%4>=2 && count>3 && take%2==0) --phrasing[size_t(count-1)];
+        for (int i=0;i<count;++i) {
+            const int step=phrasing[size_t(i)];
+            const int barStart=bar*ticksPerBar;
+            const int gridTick=barStart+step*ticksPerStep;
+            const int root=activeChordRoot(harmony,gridTick,s.key);
+            std::array<bool,12> chordTones{};
+            chordTones[size_t(root)]=true;
+            for (const auto& note:harmony)
+                if (note.role==chords && note.startTick()<=gridTick && note.endTick()>gridTick)
+                    chordTones[size_t(note.pitch%12)]=true;
+            const int delta=(i+bar+take)%4<2 ? 1 : -1;
+            const int previous=voice;
+            const int desiredStep=std::clamp(voice+delta,0,int(pitches.size())-1);
+            const bool anchor=i==0 && bar%2==0;
+            const bool cadence=bar%4==3 && i==count-1;
+            const int contour=(i*3+bar*7+take)%20;
+            if (resolve && !cadence) {
+                voice=std::clamp(voice+resolve,0,int(pitches.size())-1);
+                resolve=0;
+            } else if (anchor || cadence || (contour<5 && (step%4==0 || i>1))) {
+                int bestCost=1000;
+                voice=desiredStep;
+                const int proposed=pitches[size_t(previous)] + delta*(5+take%3);
+                for (size_t p=0;p<pitches.size();++p) {
+                    const auto pc=size_t(pitches[p]%12);
+                    const int distance=std::abs(pitches[p]-pitches[size_t(previous)]);
+                    const int chordDegree=(int(pc)-root+12)%12;
+                    if ((cadence && chordDegree!=0) ||
+                        (!cadence && !chordTones[pc]) ||
+                        (anchor && chordDegree!=0 && chordDegree!=3 && chordDegree!=4 && chordDegree!=7) ||
+                        (!anchor && !cadence && (distance<3 || distance>7))) continue;
+                    const int cost=std::abs(pitches[p]-proposed)+std::abs(pitches[p]-76)/3;
+                    if (cost<bestCost) { bestCost=cost; voice=int(p); }
+                }
+            } else if (contour<18) voice=desiredStep;
+            const int leap=pitches[size_t(voice)]-pitches[size_t(previous)];
+            if (std::abs(leap)>=4) resolve=leap>0 ? -1 : 1;
+            const int displacement=i==0 ? 0 : (boom && step%2 ? humanTicks : ((bar+i+take)%3-1)*humanTicks);
+            const int start=gridTick+displacement;
+            const int next=i+1<count ? phrasing[size_t(i+1)] : (bar%2 ? 14 : 15);
+            const int gap=std::max(1,next-step)*ticksPerStep;
+            const int gate=std::min(gap*3/4,i==count-1 ? ticksPerQuarter : (dark ? 3 : 2)*ticksPerStep);
+            const int shape=82+(step%4==0 ? 9 : 0)+std::clamp(leap,-7,7);
+            if (soul && s.density>=65 && i==2 && !result.empty() &&
+                start-result.back().endTick()>=ticksPerDrumStep+1) {
+                addSingleVoice(result,melody,start-ticksPerDrumStep,start-3,
+                    pitches[size_t(std::max(0,voice-1))],67);
+            }
+            addSingleVoice(result,melody,start,start+gate,pitches[size_t(voice)],
+                std::clamp(shape*s.velocity/100,1,127));
+        }
+    }
+    return result;
+}
+
+Pattern generateRootBass(const Settings& s,const Pattern& harmony,const std::vector<int>& kicks) {
+    Pattern result;
+    if (!valid(s)) return result;
+    const auto pitches=scaleRegister(s,28,48);
+    if (pitches.empty()) return result;
+    enum Feel { sustained,trap,boom,soul,house,rolling,funk,pump,tresillo };
+    const auto feel=[&] {
+        switch (s.genre) {
+            case 1: case 3: return trap;
+            case 2: case 28: return boom;
+            case 4: case 5: return soul;
+            case 19: case 20: case 21: case 22: return house;
+            case 23: case 24: return rolling;
+            case 31: case 32: return funk;
+            case 17: case 18: case 33: case 34: case 35: return pump;
+            case 8: case 9: case 11: case 13: return tresillo;
+            default: return sustained;
+        }
+    }();
+    const auto lowerRoot=[](int root) { return root<4 ? 36+root : 24+root; };
+    const int density=std::clamp(s.bassRhythmDensity,0,2);
+    for (int bar=0;bar<s.bars;++bar) {
+        const int start=bar*ticksPerBar,end=start+ticksPerBar;
+        const int root=activeChordRoot(harmony,start,s.key);
+        std::vector<int> attacks;
+        const auto hit=[&](int step,int delay=0) { attacks.push_back(start+step*ticksPerStep+delay); };
+        switch (feel) {
+            case house: for (const int step:{2,6,10,14}) hit(step); break;
+            case pump: case boom:
+                for (int step=0;step<16;step+=density==0 ? 4 : 2)
+                    hit(step,feel==boom && step%4==2 ? 20 : 0);
+                break;
+            case rolling: case funk:
+                for (int step=0;step<16;++step)
+                    if (step%(density==0 ? 4 : density==1 ? 2 : 1)==0)
+                        hit(step);
+                break;
+            case tresillo:
+                hit(0); hit(6); hit(12);
+                if (density==2) { hit(3); hit(10); }
+                break;
+            case trap:
+                hit(0);
+                for (const int kick:kicks) if (kick>start && kick<end) attacks.push_back(kick);
+                if (attacks.size()==1 && density>0) { hit(s.genre==3 ? 10 : 7); hit(14); }
+                if (density==2) hit(11);
+                break;
+            default:
+                hit(0); if (density>0) hit(8);
+                if (density==2) hit(14);
+                break;
+        }
+        if (feel==pump && !kicks.empty())
+            for (const int kick:kicks) if (kick>start && kick<end) attacks.push_back(kick);
+        // A half-bar chord change receives a new root on its own strong beat.
+        if (feel!=house) for (const auto& chord:harmony)
+            if (chord.role==chords && chord.startTick()>start && chord.startTick()<end &&
+                chord.startTick()%ticksPerQuarter==0) attacks.push_back(chord.startTick());
+        const int glideTick=feel!=house && s.bassRuleGlide && bar%2==1
+            ? end-(s.genre==3 ? 2*ticksPerStep : ticksPerStep) : -1;
+        if (glideTick>=0) attacks.push_back(glideTick);
+        std::sort(attacks.begin(),attacks.end());
+        attacks.erase(std::unique(attacks.begin(),attacks.end()),attacks.end());
+        for (size_t i=0;i<attacks.size();++i) {
+            const int tick=attacks[i], next=i+1<attacks.size() ? attacks[i+1] : end;
+            const int activeRoot=activeChordRoot(harmony,tick,root);
+            const bool chordAttack=std::any_of(harmony.begin(),harmony.end(),[tick](const auto& chord) {
+                return chord.role==chords && chord.startTick()==tick;
+            });
+            int pitch=lowerRoot(activeRoot);
+            const bool glide=tick==glideTick && !chordAttack;
+            const bool ghost=feel==funk && density>0 && (tick-start)/ticksPerStep%4==3;
+            if (glide) {
+                const int shift=feel==trap && density==2 && pitch+19<=48 ? 19 : 12;
+                if (pitch+shift<=60) pitch+=shift;
+                else if (pitch-12>=28) pitch-=12;
+            } else if (i>0 && !chordAttack && feel!=house && !ghost) {
+                const auto variant=(s.seed+unsigned(bar)+unsigned(i))%3;
+                const bool finalBeat=tick>=end-ticksPerQuarter;
+                if ((feel==rolling || feel==funk || variant==0) && pitch+12<=48 && i%2==1) pitch+=12;
+                else if (feel==funk && density==2 && pitch+10<=48 &&
+                         std::binary_search(pitches.begin(),pitches.end(),pitch+10)) pitch+=10;
+                else if ((feel==boom || variant==1) && pitch+7<=48 &&
+                    std::binary_search(pitches.begin(),pitches.end(),pitch+7)) pitch+=7;
+                else if (finalBeat && density>0) {
+                    const int target=lowerRoot(activeChordRoot(harmony,end,s.key));
+                    const auto candidate=std::lower_bound(pitches.begin(),pitches.end(),target);
+                    if ((feel==boom || feel==soul) && density==2 && target>28)
+                        pitch=target-1; // Written chromatic approach in these two genre profiles.
+                    else if (candidate!=pitches.begin()) pitch=*std::prev(candidate);
+                    else if (candidate!=pitches.end()) pitch=*candidate;
+                }
+            }
+            const int maxGate=ghost || glide ? ticksPerDrumStep : feel==house || feel==funk || feel==rolling
+                ? ticksPerStep : feel==trap || feel==soul ? ticksPerQuarter*2 : ticksPerQuarter/2;
+            const int hold=std::max(1,std::min(next-tick-4,maxGate));
+            const int velocity=feel==trap ? 118+int((i+bar)%5)*2
+                : ghost ? 49+int(i%7) : i==0 ? 107 : 91;
+            const int previous=result.empty() ? pitch : result.back().pitch;
+            addSingleVoice(result,bass,tick,tick+hold,pitch,velocity);
+            if (glide && previous!=pitch) result.back().slideFrom=previous;
+        }
+    }
+    return result;
+}
+
+int expandArpPool(std::array<int,128>& notes,int count,int octaves,bool playedOrder) {
+    std::array<int,128> base{};
+    std::array<bool,128> added{};
+    for (int i=0;i<count;++i) {
+        int pitch=notes[size_t(i)];
+        while (pitch<55) pitch+=12;
+        while (pitch>84) pitch-=12;
+        base[size_t(i)]=pitch;
+    }
+    int size=0;
+    for (int octave=0;octave<std::clamp(octaves,1,4);++octave)
+        for (int i=0;i<count;++i) {
+            const int pitch=base[size_t(i)]+12*octave;
+            if (pitch>127 || added[size_t(pitch)]) continue;
+            added[size_t(pitch)]=true;
+            notes[size_t(size++)]=pitch;
+        }
+    if (!playedOrder) std::sort(notes.begin(),notes.begin()+size);
+    return size;
+}
+
+int arpVoiceIndex(ArpDirection direction,int count,int index,int previous,unsigned choice) {
+    int position=index%count;
+    if (direction==ArpDirection::down) return count-1-position;
+    if (direction==ArpDirection::bounce && count>1) {
+        position=index%(2*count-2);
+        return position>=count ? 2*count-2-position : position;
+    }
+    if (direction==ArpDirection::bounceInclusive) {
+        position=index%(2*count);
+        return position>=count ? 2*count-1-position : position;
+    }
+    if (direction==ArpDirection::converge)
+        return position%2 ? count-1-position/2 : position/2;
+    if (direction==ArpDirection::pedal)
+        return count>1 && index%2 ? 1+(index/2)%(count-1) : 0;
+    if (direction==ArpDirection::insideOut || direction==ArpDirection::diverge) {
+        const int middle=(count-1)/2;
+        return middle+(position%2 ? (position+1)/2 : -position/2);
+    }
+    if (direction==ArpDirection::random && count>1) {
+        position=int(choice%unsigned(count-(previous>=0)));
+        if (previous>=0 && position>=previous) ++position;
+    }
+    return position;
+}
+
 Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDirection direction,int spacingTicks,int startTone,bool varyPhrase,ArpRhythm rhythm) {
     if (!valid(settings) || spacingTicks<1) return {};
     Pattern result;
+    int octaveCount=settings.arpOctaves;
+    int gateValue=settings.arpGate;
+    bool harp=false;
+    const bool dark=settings.genre==1 || settings.genre==3;
+    if (settings.arpGenreProfile) {
+        if (dark) { direction=ArpDirection::down; spacingTicks=settings.genre==3 ? 120 : 240; gateValue=45; }
+        else if (settings.genre>=19 && settings.genre<=24) {
+            direction=ArpDirection::bounce; octaveCount=2+int(settings.seed%2); spacingTicks=120; gateValue=80;
+        } else if (settings.genre==4 || settings.genre==5 || settings.genre==28) {
+            harp=true; direction=ArpDirection::up; spacingTicks=60; gateValue=55;
+        } else if (settings.genre==17 || settings.genre==18) {
+            direction=settings.seed%2 ? ArpDirection::down : ArpDirection::pedal; spacingTicks=120; gateValue=45;
+        }
+    }
     const int total=settings.bars*stepsPerBar*ticksPerStep;
     std::vector<int> tones;
     int index=std::max(0,startTone);
@@ -1843,11 +2275,14 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
     int previous=-1;
     for (int tick=0, slot=0;tick<total;tick+=spacingTicks,++slot) {
         std::vector<int> next;
-        for (const auto& note : progression)
-            if (note.role==chords && note.startTick()<=tick && tick<note.endTick())
-                next.push_back(note.pitch<60 ? note.pitch+12 : note.pitch);
-        std::sort(next.begin(),next.end());
-        next.erase(std::unique(next.begin(),next.end()),next.end());
+        for (const auto& note:progression)
+            if (note.role==chords && note.startTick()<=tick && tick<note.endTick() &&
+                std::find(next.begin(),next.end(),note.pitch)==next.end())
+                next.push_back(note.pitch);
+        std::array<int,128> pool{};
+        std::copy(next.begin(),next.end(),pool.begin());
+        const int poolSize=expandArpPool(pool,int(next.size()),octaveCount,direction==ArpDirection::orderPlayed);
+        next.assign(pool.begin(),pool.begin()+poolSize);
         if (next!=tones) {
             tones=std::move(next);
             index=std::max(0,startTone);
@@ -1855,35 +2290,32 @@ Pattern makeArpeggio(const Settings& settings,const Pattern& progression,ArpDire
         }
         if (tones.empty()) continue;
         const int count=int(tones.size());
-        int position=index%count;
-        if (direction==ArpDirection::down) position=count-1-position;
-        else if (direction==ArpDirection::bounce && count>1) {
-            position=index%(2*count-2);
-            if (position>=count) position=2*count-2-position;
-        }
-        else if (direction==ArpDirection::insideOut) {
-            const int middle=(count-1)/2;
-            position=middle+(position%2 ? (position+1)/2 : -position/2);
-        } else if (direction==ArpDirection::random && count>1) {
-            position=std::uniform_int_distribution<int>(0,count-1-(previous>=0))(random);
-            if (previous>=0 && position>=previous) ++position;
-        }
+        const int position=arpVoiceIndex(direction,count,index,previous,random());
         // The note order and rhythm are independent. Rests do not consume a
         // chord tone, and a ratchet repeats the current tone in its grid cell.
-        const unsigned restMask=rhythm==ArpRhythm::syncopated ? 0x44u : 0u;
+        if (harp && index>=count) continue;
+        const unsigned restMask=(rhythm==ArpRhythm::syncopated || (settings.arpGenreProfile && dark)) ? 0x44u : 0u;
         const unsigned extraRests=varyPhrase ? restPattern : 0u;
         if ((restMask | extraRests) & (1u<<unsigned(slot%8))) continue;
-        const int gatePercent=varyPhrase ? (slot%4==int((settings.seed/6)%4) ? 88 : 58) : 75;
-        const int emphasis=tick%ticksPerQuarter==0 ? 101 : tick%(ticksPerQuarter/2)==0 ? 89 : 79;
-        const auto velocity=std::clamp(((emphasis+(index%count==0 ? 4 : 0))*settings.velocity)/100,1,127);
-        const int repeats=rhythm==ArpRhythm::stutter && slot%8==7 && spacingTicks>=2 && total-tick>spacingTicks/2 ? 2 : 1;
+        const int swing=spacingTicks*(std::clamp(settings.arpSwingPercent,50,65)-50)/50;
+        const int attack=tick+(slot%2 ? swing : 0);
+        if (attack>=total) break;
+        const int cell=std::min(total,tick+spacingTicks+(slot%2==0 ? swing : 0))-attack;
+        const int emphasis=slot%4==0 || tick%ticksPerQuarter==0 ? 110 : 73+slot%5*3;
+        const auto velocity=std::clamp(emphasis*settings.velocity/100,1,127);
+        const int repeats=(rhythm==ArpRhythm::stutter || (settings.arpGenreProfile && dark)) &&
+            slot%8==7 && cell>=12 ? (settings.arpGenreProfile && dark ? 3 : 2) : 1;
         for (int hit=0;hit<repeats;++hit) {
-            const int interval=spacingTicks/repeats;
-            const int start=tick+hit*interval;
-            const auto gate=std::max(1,std::min(total-start,interval*gatePercent/100));
-            result.push_back({start/ticksPerStep,(start%ticksPerStep+gate+ticksPerStep-1)/ticksPerStep,
-                              tones[size_t(position)],hit==0 ? velocity : std::max(1,velocity*4/5),
-                              melody,start%ticksPerStep,gate});
+            const int interval=cell/repeats;
+            const int start=attack+hit*interval;
+            int gate=std::max(1,std::min(interval,interval*std::clamp(gateValue,10,120)/100));
+            if (harp && index==count-1) {
+                for (const auto& note:progression)
+                    if (note.role==chords && note.startTick()<=start && start<note.endTick())
+                        gate=std::max(gate,std::min(total,note.endTick())-start);
+            }
+            addSingleVoice(result,melody,start,start+gate,tones[size_t(position)],
+                hit==0 ? velocity : std::max(1,velocity*4/5));
         }
         previous=position;
         ++index;
@@ -2016,6 +2448,14 @@ double renderDrumNote(const Settings& s,const Note& note,const Sample* pad,doubl
 bool exportWave(const std::filesystem::path& path, const Settings& s, const Pattern& pattern, const Kit* kit,float masterGain,const Sample* hatOneShot) {
     if (!validPattern(s, pattern)) return false;
     constexpr int rate = 44100;
+    const bool drumOnly=s.mask==roleBit(drums);
+    DrumVoiceBank voiceBank;
+    if (drumOnly) voiceBank.prepare(rate);
+    const auto padIndex=[](int pitch) {
+        if (pitch==47) pitch=50;
+        const auto pad=std::find(Kit::notes.begin(),Kit::notes.end(),pitch);
+        return pad==Kit::notes.end() ? (pitch==51 ? 5 : 3) : int(pad-Kit::notes.begin());
+    };
     const auto sourceFor=[&](const Note& note) -> const Sample* {
         if (hatOneShot && hatLane(note)>=0) return hatOneShot;
         if (!kit || !rhythmic(note.role) || (note.role==drums && s.drumSound!=0)) return nullptr;
@@ -2029,7 +2469,12 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
         if (!rhythmic(n.role)) continue;
         const auto* pad=sourceFor(n);
         const double held=n.durationTicks()*step/(ticksPerStep*rate);
-        frames=std::max(frames,int(n.startTick()*step/ticksPerStep+drumNoteDuration(s,n,pad,held)*rate)+1);
+        double duration=drumNoteDuration(s,n,pad,held);
+        if (drumOnly) {
+            const auto hit=DrumVoiceBank::fromPattern(s,n,padIndex(n.pitch),0,pad);
+            duration=pad ? pad->mono.size()/(pad->rate*std::exp2(hit.tune/12.0)) : 1.5;
+        }
+        frames=std::max(frames,int(n.startTick()*step/ticksPerStep+duration*rate)+1);
     }
     const auto mix=mixFor(s);
     const bool rackEnabled=s.synthRack.enabled();
@@ -2090,8 +2535,17 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
     sounding.reserve(ordered.size());
     size_t next=0;
     for (int frame=0;frame<frames;++frame) {
-        while (next<ordered.size() && ordered[next].start<=frame) sounding.push_back(&ordered[next++]);
+        while (next<ordered.size() && ordered[next].start<=frame) {
+            const auto& event=ordered[next++];
+            if (drumOnly && rhythmic(event.note.role))
+                voiceBank.trigger(DrumVoiceBank::fromPattern(s,event.note,padIndex(event.note.pitch),event.channel,event.sample));
+            else sounding.push_back(&event);
+        }
         std::array<MixerRack::Stereo,groupChannel> channels{};
+        if (drumOnly) voiceBank.render([&](int channel,double l,double r) {
+            channels[size_t(channel)][0]+=l*mix[drums][0]*std::sqrt(2.);
+            channels[size_t(channel)][1]+=r*mix[drums][1]*std::sqrt(2.);
+        });
         for (auto it=sounding.begin();it!=sounding.end();) {
             const auto& event=**it;
             if (event.end<=frame) {
@@ -2123,7 +2577,8 @@ bool exportWave(const std::filesystem::path& path, const Settings& s, const Patt
         for (size_t c=0;c<2;++c) master[c]+=group[c]*groupMix[c];
         master=inserts[masterChannel].process(master);
         for (auto sample : master)
-            writeInt(out,uint16_t(int(std::clamp(sample*masterGain,-1.0,1.0)*32767)),2,true);
+            writeInt(out,uint16_t(int((drumOnly ? DrumVoiceBank::limit(sample*masterGain)
+                : std::clamp(sample*masterGain,-1.0,1.0))*32767)),2,true);
     }
     out.close();
     return bool(out);

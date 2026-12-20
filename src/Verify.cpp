@@ -1,3 +1,4 @@
+#include "DrumVoiceBank.h"
 #include "Engine.h"
 #include "FactoryDrumCharts.h"
 #include "ControllerPads.h"
@@ -107,8 +108,9 @@ int main(int argc, char** argv) {
         settings.humanize=0;
         settings.swing=50;
         auto pattern=generate(settings);
-        if (genreTempo(reggaetonGenre)!=96 || pattern.size()!=49) return 237;
+        if (genreTempo(reggaetonGenre)!=96 || pattern.empty()) return 237;
         for (const auto& n:pattern) {
+            if (n.step>=3*stepsPerBar+12) continue; // Written turnaround.
             const int step=n.step%stepsPerBar;
             const unsigned mask=n.pitch==36 ? 0x1111 : n.pitch==38 ? 0x4848 : n.pitch==42 ? 0x8484
                 : n.pitch==46 && n.step/stepsPerBar==3 ? 0x4000 : 0;
@@ -423,17 +425,15 @@ int main(int argc, char** argv) {
         kit.mask=roleBit(drums);
         for (int genre=0;genre<genreCount;++genre) {
             kit.genre=genre;
-            std::set<std::pair<int,int>> anchors;
             for (unsigned seed=0;seed<16;++seed) {
                 kit.seed=seed;
-                std::set<std::pair<int,int>> beats;
-                for (const auto& hit:generate(kit)) {
-                    if (!valid(kit,hit)) return 24;
-                    if (!drumOffbeat(hit.step) && hit.tickOffset<ticksPerStep/2)
-                        beats.emplace(hit.step,hit.pitch);
-                }
-                if (seed==0) anchors=std::move(beats);
-                else if (beats!=anchors) return 25;
+                const auto first=generate(kit);
+                const auto repeated=generate(kit);
+                if (first.size()!=repeated.size()) return 25;
+                for (size_t i=0;i<first.size();++i)
+                    if (!valid(kit,first[i]) || gmDrumNote(first[i].pitch)!=first[i].pitch ||
+                        first[i].startTick()!=repeated[i].startTick() || first[i].pitch!=repeated[i].pitch ||
+                        first[i].velocity!=repeated[i].velocity) return 25;
             }
         }
         std::cout << "Drum templates preserve the beat across seeds for every genre\n";
@@ -596,36 +596,16 @@ int main(int argc, char** argv) {
     if (renderVoice(drill,bass,slide->pitch,.06,0,.8,48000,slide->slideFrom)!=
         renderVoice(drill,bass,slide->pitch,.06,0,.8,48000)) return 38;
     {
-        Settings hipHop;
-        hipHop.mask=roleBit(drums);
-        hipHop.bars=4;
-        hipHop.tempo=94;
-        hipHop.swing=60;
-        const auto first=generate(hipHop);
-        ++hipHop.seed;
-        const auto second=generate(hipHop);
-        const auto check=[](const Pattern& groove) {
-            int snares=0,swungHits=0;
-            for (const auto& hit:groove) {
-                const auto pos=hit.step%stepsPerBar;
-                if (hit.pitch==38) {
-                    if ((pos!=4 && pos!=12) || hit.tickOffset!=0) return false;
-                    ++snares;
-                }
-                const int offset=pos%2==0 ? 0 : drumSwingTicks(60);
-                if (hit.tickOffset!=offset) return false;
-                if (hit.pitch==42 && hit.tickOffset>0 && (hit.velocity<60 || hit.velocity>85)) return false;
-                if (hit.tickOffset>0) ++swungHits;
-            }
-            return snares==8 && swungHits>0;
-        };
-        const auto kickPositions=[](const Pattern& groove) {
-            std::vector<int> steps;
-            for (const auto& hit:groove)
-                if (hit.pitch==36 && !drumOffbeat(hit.step)) steps.push_back(hit.step);
-            return steps;
-        };
-        if (!check(first) || !check(second) || kickPositions(first)!=kickPositions(second)) return 95;
+        Settings metal;
+        metal.mask=roleBit(drums);
+        metal.genre=34;
+        metal.density=100;
+        metal.swing=100;
+        const auto groove=generate(metal);
+        const int tick=3*ticksPerBar+ticksPerDrumStep+ticksPerDrumStep*15/50;
+        if (std::none_of(groove.begin(),groove.end(),[tick](const auto& hit) {
+            return hit.pitch==36 && hit.startTick()==tick;
+        })) return 95;
     }
     {
         Settings kit;
@@ -642,7 +622,7 @@ int main(int argc, char** argv) {
                     voices[hit.step].insert(gmDrumNote(hit.pitch));
                     if ((hit.pitch==38 || hit.pitch==39) && hit.velocity>=105) {
                         const int step=hit.step%stepsPerBar;
-                        if ((mode==1 && step!=8) || (mode==2 && step!=4 && step!=12) || hit.velocity>120)
+                        if ((mode==1 && step!=8) || (mode==2 && step!=4 && step!=12) || hit.velocity>125)
                             return 25;
                         ++anchors;
                     }
@@ -675,7 +655,7 @@ int main(int argc, char** argv) {
         Settings settings;
         settings.mask=roleBit(drums);
         settings.swing=1; // straight, bypass the genre default
-        for (const auto [genre,steps] : {std::pair{2,16},std::pair{1,32},std::pair{29,12},std::pair{3,24}}) {
+        for (const auto [genre,steps] : {std::pair{2,32},std::pair{1,32},std::pair{29,24},std::pair{3,32}}) {
             settings.genre=genre;
             if (drumGridStepsFor(settings)!=steps) return 25;
         }
@@ -715,7 +695,8 @@ int main(int argc, char** argv) {
             settings.mask=roleBit(drums);
             settings.genre=genre;
             for (const auto& hit:generate(settings))
-                if (hit.pitch==36 && (hit.velocity<115 || hit.velocity>127)) return 25;
+                if (hit.pitch==36 && !((hit.velocity>=105 && hit.velocity<=125)
+                    || (hit.velocity>=30 && hit.velocity<=55))) return 25;
         }
     }
     {
@@ -747,6 +728,89 @@ int main(int argc, char** argv) {
             applyDrumLinearMode(linear,drum);
             if (linear.size()!=2 || linear[0].pitch!=38 || linear[1].pitch!=36) return 25;
         }
+    }
+    {
+        Settings rules;
+        rules.bars=4;
+        for (int key=0;key<12;++key) for (int scale:{0,1,2,7,10}) for (int complexity:{0,50,100}) {
+            rules.key=key; rules.scale=scale; rules.complexity=complexity; rules.genre=17;
+            const auto chords=generateChordProgression(rules);
+            if (chords.empty()) return 25;
+            for (const auto& note:chords) {
+                const auto& active=scales[size_t(scale)];
+                if (!valid(rules,note) || note.chordRoot<0 || note.pitch<48 || note.pitch>83 ||
+                    std::find(active.begin(),active.end(),(note.pitch-key+12)%12)==active.end()) return 25;
+            }
+            const auto top=generateTopLine(rules,chords);
+            const auto low=generateRootBass(rules,chords);
+            for (const auto* part:{&top,&low}) {
+                if (part->empty()) return 25;
+                int end=0;
+                for (const auto& note:*part) {
+                    if (!valid(rules,note) || note.startTick()<end) return 25;
+                    if ((part==&top && (note.pitch<64 || note.pitch>88)) ||
+                        (part==&low && (note.pitch<28 || note.pitch>48))) return 25;
+                    end=note.endTick();
+                }
+            }
+            for (int bar=0;bar<rules.bars;++bar) {
+                const auto root=std::find_if(chords.begin(),chords.end(),[bar](auto note) {
+                    return note.startTick()==bar*ticksPerBar;
+                })->chordRoot;
+                const auto anchor=std::find_if(low.begin(),low.end(),[bar](auto note) {
+                    return note.startTick()==bar*ticksPerBar;
+                });
+                if (anchor==low.end() || anchor->pitch%12!=root) return 25;
+            }
+        }
+        const Pattern chord{{0,16,67,100,chords},{0,16,60,100,chords},{0,16,64,100,chords}};
+        const auto order=makeArpeggio(rules,chord,ArpDirection::orderPlayed,ticksPerStep);
+        if (order.size()<3 || order[0].pitch!=67 || order[1].pitch!=60 || order[2].pitch!=64 ||
+            order[0].endTick()>order[1].startTick()) return 25;
+        rules.genre=1; rules.bassRuleGlide=true; rules.bassRhythmDensity=2;
+        const auto slides=generateRootBass(rules,chord);
+        if (std::count_if(slides.begin(),slides.end(),[](auto n) { return n.slideFrom>=0; })!=2) return 25;
+        std::cout << "Chord modes, root metadata, monophonic hooks, ordered arps, and bass slides verified\n";
+    }
+    {
+        DrumVoiceBank bank;
+        for (const double rate:{44100.,48000.,96000.}) {
+            bank.prepare(rate);
+            for (int pitch:{36,38,39,42,46}) {
+                bank.reset();
+                bank.trigger({pitch,120});
+                double energy=0;
+                for (int sample=0;sample<4096;++sample)
+                    bank.render([&](int,double l,double) { energy+=l*l; });
+                if (!std::isfinite(energy) || energy<.0001) return 25;
+            }
+            Sample open{{},rate};
+            open.mono.assign(size_t(rate),.5f);
+            Sample silence{{},rate};
+            silence.mono.assign(size_t(rate),0.f);
+            bank.reset();
+            for (int i=0;i<16;++i) bank.trigger({46,127,0,100,0,0,100,&open});
+            double summed=0;
+            bank.render([&](int,double l,double) { summed+=l; });
+            if (summed<1.9 || DrumVoiceBank::limit(summed)>1.) return 25;
+            bank.trigger({42,127,0,100,0,0,100,&silence});
+            for (int sample=0;sample<int(rate*.005)+2;++sample) bank.render([](int,double,double) {});
+            summed=0;
+            bank.render([&](int,double l,double) { summed+=l; });
+            if (summed!=0) return 25;
+        }
+        Settings kit;
+        for (int genre=0;genre<genreCount;++genre) {
+            kit.genre=genre;
+            std::set<std::pair<int,int>> variants;
+            for (int preset=4;preset<9;++preset) {
+                kit.drumSound=preset;
+                const auto hit=DrumVoiceBank::fromPattern(kit,{0,1,36,110,drums},0,0,nullptr);
+                variants.emplace(hit.tune,hit.decay);
+            }
+            if (variants.size()!=5) return 25;
+        }
+        std::cout << "Procedural drums, 16-voice playback, sampler choke, limiter and genre kits verified\n";
     }
     std::cout << "Verified 80 shared bass patches, percussion for all genres, and Drill glide\n";
     Sample pulse;

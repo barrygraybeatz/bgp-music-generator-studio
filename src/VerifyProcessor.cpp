@@ -1649,7 +1649,7 @@ static int verifyProcessor() {
         || track->getEventTime(4)!=400 || track->getEventTime(5)!=458) return 128;
     for (const auto* event:*track)
         if ((event->message.isNoteOn() || event->message.isNoteOff()) &&
-            (event->message.getChannel()!=bgp::gmDrumChannel || event->message.getNoteNumber()!=44)) return 128;
+            (event->message.getChannel()!=bgp::gmDrumChannel || event->message.getNoteNumber()!=42)) return 128;
     if (!routeClick("DRUM GEN")) return 129;
     auto isolated=arrangement();
     isolated->deleteAllChildElements();
