@@ -718,6 +718,36 @@ int main(int argc, char** argv) {
                 if (hit.pitch==36 && (hit.velocity<115 || hit.velocity>127)) return 25;
         }
     }
+    {
+        Settings drum;
+        drum.mask=roleBit(drums);
+        drum.bars=8;
+        drum.genre=1;
+        int fills=0;
+        for (unsigned seed=0;seed<12;++seed) {
+            drum.seed=seed;
+            drum.density=0;
+            const auto basic=generate(drum);
+            drum.density=100;
+            const auto ornate=generate(drum);
+            fills+=int(ornate.size())-int(basic.size());
+            for (const auto& anchor:basic)
+                if ((anchor.pitch==36 || anchor.pitch==38) &&
+                    std::none_of(ornate.begin(),ornate.end(),[&](const auto& hit) {
+                        return hit.pitch==anchor.pitch && hit.startTick()==anchor.startTick();
+                    })) return 25;
+        }
+        if (fills<=0) return 25;
+        const Pattern stacked{{0,1,36,118,drums},{0,1,38,111,drums},{0,1,42,80,drums},
+                               {4,1,36,118,drums},{4,1,46,75,drums}};
+        drum.drumLinear=true;
+        for (const int steps:{16,32,12,24}) {
+            drum.drumGridSteps=steps;
+            auto linear=stacked;
+            applyDrumLinearMode(linear,drum);
+            if (linear.size()!=2 || linear[0].pitch!=38 || linear[1].pitch!=36) return 25;
+        }
+    }
     std::cout << "Verified 80 shared bass patches, percussion for all genres, and Drill glide\n";
     Sample pulse;
     pulse.mono.resize(44100*6);

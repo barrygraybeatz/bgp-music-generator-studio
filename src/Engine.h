@@ -107,6 +107,7 @@ struct Settings {
     bool groupMute=false;
     int drumDrive = 35, drumTone = 75;
     bool drumEffects = false, drumTriplets = false;
+    bool drumLinear=false;
     int drumGridSteps=0; // 0 follows the genre profile
     int kick808Lock=0; // Off, Layer, Leave Space
     int drumTimeMode=0; // Genre, Half-Time, Standard Time
@@ -135,6 +136,7 @@ inline double samplesPerSequencerTick(double sampleRate,double bpm) {
 void shapeDrumGridHit(Note&,const Settings&);
 void applyKick808Lock(Pattern&,const Settings&,const std::vector<int>& kicks,int mode);
 void limitDrumGridVoices(Pattern&);
+void applyDrumLinearMode(Pattern&,const Settings&);
 void fitBassToChords(Pattern& bass,const Pattern& chords);
 void addBassSlides(const Settings&,Pattern&);
 enum class ArpDirection { up, down, bounce, insideOut, random };

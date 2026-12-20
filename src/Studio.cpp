@@ -617,6 +617,7 @@ public:
             performed=bgp::performChordProgression(pattern,chordSettings);
         } else if (workspace==8) {
             performed=pattern;
+            bgp::applyDrumLinearMode(performed,settings);
             bgp::limitDrumGridVoices(performed);
             publishKickLink(performed);
         } else if (workspace==6 && settings.bass808 && followedKickLink) {
@@ -1705,6 +1706,7 @@ public:
         xml.setAttribute("drumTriplets",saved.drumTriplets);
         xml.setAttribute("drumTimeMode",saved.drumTimeMode);
         xml.setAttribute("drumGridSteps",saved.drumGridSteps);
+        xml.setAttribute("drumLinear",saved.drumLinear);
         xml.setAttribute("kick808Lock",saved.kick808Lock);
         xml.setAttribute("hatFillMode",saved.hatFillMode);
         xml.setAttribute("hatFillTune",saved.hatFillTune);
@@ -1898,6 +1900,7 @@ public:
         restored.drumEffects=xml->getBoolAttribute("drumEffects",false);
         restored.drumTriplets=xml->getBoolAttribute("drumTriplets",false);
         restored.drumTimeMode=jlimit(0,2,xml->getIntAttribute("drumTimeMode"));
+        restored.drumLinear=xml->getBoolAttribute("drumLinear");
         const int drumSteps=xml->getIntAttribute("drumGridSteps");
         if (drumSteps==12 || drumSteps==16 || drumSteps==24 || drumSteps==32) restored.drumGridSteps=drumSteps;
         restored.kick808Lock=jlimit(0,2,xml->getIntAttribute("kick808Lock"));
@@ -4394,6 +4397,25 @@ public:
             studio.settings.drumTimeMode=std::max(0,drumTime.getSelectedId()-1);
             studio.publish(false);
         };
+        addChildComponent(drumDensity);
+        drumDensity.setName("Complexity / Density");
+        drumDensity.setTooltip("0% keeps the genre template. Higher values add ghost notes, off-beat kicks and hat rolls.");
+        drumDensity.setRange(0,100,1);
+        drumDensity.setSliderStyle(Slider::LinearHorizontal);
+        drumDensity.setTextBoxStyle(Slider::TextBoxRight,false,51,25);
+        drumDensity.setTextValueSuffix("%");
+        drumDensity.onDragStart=[this] { checkpoint(); };
+        drumDensity.onValueChange=[this] { studio.settings.density=int(drumDensity.getValue()); };
+        addChildComponent(drumDensityLabel);
+        drumDensityLabel.setText("Complexity / Density",dontSendNotification);
+        addChildComponent(drumLinear);
+        drumLinear.setTooltip("Keep kick, snare and hi-hat on separate steps. Accented backbeats take priority.");
+        drumLinear.onClick=[this] {
+            checkpoint();
+            studio.settings.drumLinear=drumLinear.getToggleState();
+            studio.publish();
+            drumGrid.repaint();
+        };
         kick808Lock.setName("Kick/808 Lock");
         kick808Lock.addItemList({"808 Lock Off","Layer with Kick","Leave Kick Space"},1);
         kick808Lock.setTooltip("Shares kick timing with Undertone's 808 mode in the same DAW process.");
@@ -5934,6 +5956,8 @@ public:
             put(drumGridSize,{1439,13,137,43});
             put(hatOctave,{425,57,120,25});
             put(drumLaneRhythm,{551,57,127,25}); put(drumTime,{685,58,175,26}); put(kick808Lock,{868,58,181,26});
+            put(drumDensityLabel,{1056,58,144,25}); put(drumDensity,{1203,58,190,25});
+            put(drumLinear,{1403,58,160,25});
             for (int i=0;i<16;++i)
                 put(pads[size_t(i)],{425+(i%4)*62,75+(3-i/4)*86,55,78});
             put(drumGrid,{683,67,892,357});
@@ -6400,6 +6424,7 @@ public:
         } else if (workspace==2) {
             put(drumGrid,641,705,919,162);
             put(drumLaneBank,1045,621,267,29);
+            put(drumDensityLabel,651,587,162,27); put(drumDensity,818,587,211,27); put(drumLinear,1045,587,161,27);
             put(drumTime,850,621,181,29); put(kick808Lock,1419,662,141,30);
             put(drumGridSize,790,662,195,30);
             put(hatOctave,991,662,185,30);
@@ -7651,7 +7676,7 @@ private:
             });
         };
         const auto add=[&](int pitch,int tick,int velocity) {
-            if (tick<0 || tick%bgp::ticksPerStep || !bgp::drumOffbeat(tick/bgp::ticksPerStep) || has(pitch,tick)) return;
+            if (pick(100)>=settings.density || tick<0 || tick%bgp::ticksPerStep || !bgp::drumOffbeat(tick/bgp::ticksPerStep) || has(pitch,tick)) return;
             bgp::Note hit{0,1,pitch,velocity,bgp::drums};
             midiGrid::setStart(hit,tick);
             bgp::shapeDrumGridHit(hit,settings);
@@ -7687,19 +7712,10 @@ private:
             if (rnb && backbeat>=0 && ending && !sparse && backbeat+bgp::ticksPerStep<end)
                 add(39,backbeat+bgp::ticksPerStep,46+pick(14));
             if (!dembow && !sparse && (ending || pick(3)==0)) {
-                if (voice==46 && bgp::drumOffbeat(accentTick/bgp::ticksPerStep)) notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& hit) {
-                    return hit.role==bgp::drums && hit.pitch==42 && hit.step==accentTick/bgp::ticksPerStep;
-                }),notes.end());
                 add(voice,accentTick,64+pick(22));
             }
             if (!dembow && ending && !sparse && settings.complexity>=65 && voice==45)
                 add(50,std::min(end-bgp::ticksPerStep,accentTick+bgp::ticksPerStep),66);
-            if (!dembow && !sparse && bar%2==1) {
-                const int skip=start+(7+2*pick(4))*bgp::ticksPerStep;
-                notes.erase(std::remove_if(notes.begin(),notes.end(),[&](const auto& hit) {
-                    return hit.role==bgp::drums && hit.pitch==42 && hit.step==skip/bgp::ticksPerStep;
-                }),notes.end());
-            }
         }
         bgp::limitDrumGridVoices(notes);
         std::stable_sort(notes.begin(),notes.end(),[](const auto& a,const auto& b) { return a.startTick()<b.startTick(); });
@@ -7742,7 +7758,8 @@ private:
         const auto dawBpm=studio.hostTempo.load();
         s.tempo=dawBpm>0 ? jlimit(40,240,roundToInt(dawBpm)) : int(tempo.getValue());
         s.genre=genre.getSelectedId()-1; s.sound=sound.getSelectedId()-1;
-        s.complexity=int(parameters[0].getValue()); s.density=int(parameters[1].getValue());
+        s.density=int((studio.workspace==8 ? drumDensity : parameters[1]).getValue());
+        s.complexity=studio.workspace==8 ? s.density : int(parameters[0].getValue());
         s.swing=int(parameters[2].getValue()); s.groove=int(parameters[3].getValue());
         s.humanize=int(parameters[4].getValue()); s.velocity=int(parameters[5].getValue());
         s.octave=int(parameters[6].getValue()); s.length=int(parameters[7].getValue());
@@ -7836,8 +7853,10 @@ private:
                 bgp::fitBassToChords(generated,usedHarmony ? studio.pattern : harmony);
             }
         }
-        if (referenceRole<0 && studio.workspace==8 && (s.mask & bgp::roleBit(bgp::drums)))
-            varyDrumArrangement(generated,s);
+        if (referenceRole<0 && studio.workspace==8 && (s.mask & bgp::roleBit(bgp::drums))) {
+            if (s.density>0) varyDrumArrangement(generated,s);
+            bgp::applyDrumLinearMode(generated,s);
+        }
         if (referenceRole>=0) applyReferenceGroove(generated,s.bars,s.tempo);
         if (studio.isMidiWorkspace() || studio.workspace==6 || referenceRole>=0)
             snapGeneratedMidi(generated,s.bars,referenceArp ? selectedArpSpacing() : roll.gridTicks,s.mask & bgp::midiRoles);
@@ -8752,6 +8771,9 @@ private:
     Slider drumBar;
     ComboBox hatVoice,hatRhythm,hatPreset,hatKey,hatScale,hatOctave,drumLaneRhythm,drumLaneBank,drumGridSize;
     ComboBox drumTime,kick808Lock,hatFill,hatFillPitch,hatFillRamp;
+    Slider drumDensity;
+    Label drumDensityLabel;
+    ToggleButton drumLinear{"Linear Mode"};
     std::array<Slider,4> hatSoundControls;
     static constexpr std::array<const char*,4> hatSoundLabels{"Tune","Reverb","Delay","Level"};
     static constexpr std::array<int bgp::HatSound::*,4> hatSoundFields{
@@ -9047,6 +9069,13 @@ private:
         drumLaneBank.setVisible(drumPage && !hatsSelected);
         drumTime.setVisible(drumPage && !hatsSelected && studio.workspace==8);
         kick808Lock.setVisible(drumTime.isVisible());
+        drumDensity.setVisible(drumTime.isVisible());
+        drumDensityLabel.setVisible(drumTime.isVisible());
+        drumLinear.setVisible(drumTime.isVisible());
+        if (drumTime.isVisible()) {
+            parameters[0].setVisible(false);
+            parameters[1].setVisible(false);
+        }
         for (auto* menu : {&hatFill,&hatFillPitch,&hatFillRamp}) menu->setVisible(drumPage && hatsSelected);
         hatOctave.setVisible(drumPage);
         drumLaneRhythm.setVisible(drumPage && !hatsSelected);
@@ -9475,11 +9504,14 @@ private:
             foundation.tempo=aiTempo;
             foundation.mask=bgp::roleBit(bgp::drums);
             foundation.seed=0;
+            foundation.density=int(drumDensity.getValue());
             foundation.swing=int(parameters[2].getValue());
             auto anchored=bgp::generate(foundation);
             std::vector<std::array<bool,128>> used(size_t(aiBars*bgp::stepsPerBar));
             for (const auto& note:anchored) used[size_t(note.step)][size_t(note.pitch)]=true;
+            std::mt19937 variations(foundation.seed ^ 0x4cac347u);
             for (auto note:result.notes) {
+                if (variations()%100u>=unsigned(foundation.density)) continue;
                 const int step=roundToInt(double(note.startTick())/bgp::ticksPerStep);
                 if (!isPositiveAndBelow(step,int(used.size())) || !bgp::drumOffbeat(step)
                     || used[size_t(step)][size_t(note.pitch)]) continue;
@@ -9489,6 +9521,7 @@ private:
                 bgp::shapeDrumGridHit(note,foundation);
                 anchored.push_back(note);
             }
+            bgp::applyDrumLinearMode(anchored,foundation);
             bgp::limitDrumGridVoices(anchored);
             result.notes=std::move(anchored);
         }
@@ -10357,6 +10390,8 @@ private:
             drumGridSize.setSelectedId(int(found-drumGridChoices.begin())+1,dontSendNotification);
             updateDrumGridTiming();
         }
+        drumDensity.setValue(settings.density,dontSendNotification);
+        drumLinear.setToggleState(settings.drumLinear,dontSendNotification);
         drumTime.setSelectedId(settings.drumTimeMode+1,dontSendNotification);
         kick808Lock.setSelectedId(settings.kick808Lock+1,dontSendNotification);
         hatFill.setSelectedId(settings.hatFillMode+1,dontSendNotification);
@@ -10483,6 +10518,7 @@ private:
         }
         auto pattern=exportedPattern();
         if (studio.workspace==6) pattern=studio.performed808(pattern);
+        if (studio.workspace==8) bgp::applyDrumLinearMode(pattern,studio.settings);
         if (pattern.empty()) return false;
         const auto path=std::filesystem::u8path(file.getFullPathName().toStdString());
         auto settings=studio.settings;
