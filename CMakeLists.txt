@@ -20,6 +20,9 @@ add_executable(bgp_verify src/Verify.cpp)
 target_link_libraries(bgp_verify PRIVATE bgp_core)
 enable_testing()
 add_test(NAME generation COMMAND bgp_verify "${CMAKE_CURRENT_BINARY_DIR}")
+add_executable(bgp_verify_synth_smoke src/VerifySynthSmoke.cpp)
+target_include_directories(bgp_verify_synth_smoke PRIVATE src)
+add_test(NAME synth_preset_audio_smoke COMMAND bgp_verify_synth_smoke)
 if(BGP_DESKTOP)
   juce_add_plugin(BGPStudio COMPANY_NAME "B-G-P" PLUGIN_MANUFACTURER_CODE BgpS PLUGIN_CODE Bg01
     PRODUCT_NAME "BGP_Music_Generator_Studio" PLUGIN_NAME "HITMAKER Music Generator Suite" IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE
