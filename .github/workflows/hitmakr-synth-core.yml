@@ -1,0 +1,24 @@
+name: HITMAKR Synth Core Tests
+
+on:
+  push:
+    branches:
+      - feature/hitmakr-synth-pro-finish
+  workflow_dispatch:
+
+jobs:
+  synth-core:
+    name: Synth core tests
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure core-only tests
+        run: cmake -S . -B build -DBGP_DESKTOP=OFF -DCMAKE_BUILD_TYPE=Release
+      - name: Build core test executables
+        run: cmake --build build --config Release --target bgp_verify bgp_verify_synth_smoke --parallel 2
+      - name: Run core tests
+        run: ctest --test-dir build -C Release --output-on-failure
