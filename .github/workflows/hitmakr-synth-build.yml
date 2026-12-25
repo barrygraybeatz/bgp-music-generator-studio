@@ -1,0 +1,47 @@
+name: HITMAKR Synth Plugin Builds
+
+on:
+  push:
+    branches:
+      - feature/hitmakr-synth-pro-finish
+  workflow_dispatch:
+
+jobs:
+  synth-plugin:
+    name: Synth plugin (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: HitmakerSynth_Standalone HitmakerSynth_VST3
+            artifact: HITMAKR-Synth-Windows
+          - os: macos-latest
+            target: HitmakerSynth_Standalone HitmakerSynth_VST3 HitmakerSynth_AU
+            artifact: HITMAKR-Synth-macOS
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure JUCE plugin
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build synth formats
+        run: cmake --build build --config Release --target ${{ matrix.target }} --parallel 2
+      - name: Collect Windows plugin binaries
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Get-ChildItem -Path build -Recurse -File -Include '*.exe','*.vst3' | Where-Object { $_.FullName -match 'HitmakerSynth' } | ForEach-Object { Copy-Item $_.FullName -Destination dist -Force }
+          if (-not (Get-ChildItem dist -File)) { throw 'No synth binaries found' }
+      - name: Collect macOS plugin bundles
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p dist
+          find build -type d \( -name '*.vst3' -o -name '*.component' -o -name '*.app' \) -path '*HitmakerSynth*' -print0 | while IFS= read -r -d '' bundle; do cp -R "$bundle" dist/; done
+          test -n "$(ls -A dist)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/
+          if-no-files-found: error
