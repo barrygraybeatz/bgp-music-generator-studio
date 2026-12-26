@@ -16,30 +16,77 @@ jobs:
         include:
           - os: windows-latest
             target: HitmakerSynth_Standalone HitmakerSynth_VST3
-            artifact: HITMAKR-Synth-Windows
+            artifact: HITMAKR-Synth-Windows-x64-Test
           - os: macos-latest
             target: HitmakerSynth_Standalone HitmakerSynth_VST3 HitmakerSynth_AU
-            artifact: HITMAKR-Synth-macOS
+            artifact: HITMAKR-Synth-macOS-Universal-Test
     steps:
       - uses: actions/checkout@v4
-      - name: Configure JUCE plugin
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Configure Windows JUCE plugin
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -A x64 -DCMAKE_BUILD_TYPE=Release
+      - name: Configure universal macOS JUCE plugin
+        if: runner.os == 'macOS'
+        shell: bash
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64'
       - name: Build synth formats
         run: cmake --build build --config Release --target ${{ matrix.target }} --parallel 2
-      - name: Collect Windows plugin binaries
+      - name: Stage and validate complete Windows plugin bundle
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
+          $root = 'build/HitmakerSynth_artefacts/Release'
+          $exe = Join-Path $root 'Standalone/HITMAKER Synthesizer.exe'
+          $bundle = Join-Path $root 'VST3/HITMAKER Synthesizer.vst3'
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Get-ChildItem -Path build -Recurse -File -Include '*.exe','*.vst3' | Where-Object { $_.FullName -match 'HitmakerSynth' } | ForEach-Object { Copy-Item $_.FullName -Destination dist -Force }
-          if (-not (Get-ChildItem dist -File)) { throw 'No synth binaries found' }
-      - name: Collect macOS plugin bundles
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Standalone executable missing' }
+          if (-not (Test-Path -LiteralPath $bundle -PathType Container)) { throw 'VST3 bundle missing' }
+          Copy-Item -LiteralPath $exe -Destination dist -Force
+          Copy-Item -LiteralPath $bundle -Destination dist -Recurse -Force
+          $module = 'dist/HITMAKER Synthesizer.vst3/Contents/x86_64-win/HITMAKER Synthesizer.vst3'
+          if (-not (Test-Path -LiteralPath $module -PathType Leaf)) { throw 'Staged VST3 module missing' }
+          if ((Get-Item -LiteralPath $module).Length -le 0) { throw 'Staged VST3 module empty' }
+          @(
+            'HITMAKR Synth - Windows x64 test build',
+            'Extract the entire ZIP before testing.',
+            'Standalone: run HITMAKER Synthesizer.exe.',
+            'VST3: close your DAW and copy the entire HITMAKER Synthesizer.vst3 folder into C:\Program Files\Common Files\VST3.',
+            'In FL Studio, open Options > Manage plugins and scan for new plugins.',
+            'Test MIDI input, preset selection, audio output, effects and saving/reopening a project.',
+            'This is an unsigned development build, not a signed final installer. Only test software from the trusted project.'
+          ) | Set-Content -Path dist/README.txt -Encoding utf8
+          Get-ChildItem dist -Recurse | Select-Object FullName, Length
+      - name: Stage, validate and archive complete macOS bundles
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          mkdir -p dist
-          find build -type d \( -name '*.vst3' -o -name '*.component' -o -name '*.app' \) -path '*HitmakerSynth*' -print0 | while IFS= read -r -d '' bundle; do cp -R "$bundle" dist/; done
-          test -n "$(ls -A dist)"
+          set -euo pipefail
+          root="build/HitmakerSynth_artefacts/Release"
+          mkdir -p stage dist verified
+          ditto "$root/Standalone/HITMAKER Synthesizer.app" "stage/HITMAKER Synthesizer.app"
+          ditto "$root/VST3/HITMAKER Synthesizer.vst3" "stage/HITMAKER Synthesizer.vst3"
+          ditto "$root/AU/HITMAKER Synthesizer.component" "stage/HITMAKER Synthesizer.component"
+          cat > stage/README.txt <<'EOF'
+          HITMAKR Synth - macOS universal test build
+          Extract the tar.gz archive to preserve executable permissions.
+          Standalone: open HITMAKER Synthesizer.app.
+          VST3: copy the entire .vst3 bundle into ~/Library/Audio/Plug-Ins/VST3.
+          Audio Unit: copy the entire .component bundle into ~/Library/Audio/Plug-Ins/Components.
+          Restart your DAW and scan for the plugin.
+          Test MIDI input, presets, audio output, effects and project state recall.
+          This is a development build, not a Developer ID-signed and notarized installer.
+          EOF
+          tar -czf dist/HITMAKR-Synth-macOS-universal.tar.gz -C stage .
+          tar -xzf dist/HITMAKR-Synth-macOS-universal.tar.gz -C verified
+          for ext in app vst3 component; do
+            binary="verified/HITMAKER Synthesizer.$ext/Contents/MacOS/HITMAKER Synthesizer"
+            test -x "$binary"
+            test -s "verified/HITMAKER Synthesizer.$ext/Contents/Info.plist"
+            lipo -verify_arch arm64 x86_64 "$binary"
+            file "$binary"
+          done
+          shasum -a 256 dist/HITMAKR-Synth-macOS-universal.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
